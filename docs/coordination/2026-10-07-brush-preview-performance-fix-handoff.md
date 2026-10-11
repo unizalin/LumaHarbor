@@ -89,7 +89,7 @@ Mac 文件差異的 Gemini 初審為 `CHANGES_REQUESTED`：`CURRENT.md` 引用�
 
 ## Remaining bounded action
 
-產品、自動效能驗收、兩輪獨立唯讀 review、可執行的 Mac follow-up、PERF-UI、iPad Simulator slice 與 Alpha 例外整合已收尾。從 merged SHA `8e64407c49d3bea108d9951ba878e29303670296` 重建的 Mac Release `0.1.0 (3)` 已完成 codesign、安裝、產物雜湊一致性與 launch smoke，均 PASS。實體 iPad 仍為 `unavailable`，signed install／版本核對／launch 為 `BLOCKED`；沒有合格灰卡／ROI reference。裝置／受控素材到位後補實體 iPad／Pencil／鍵盤／VoiceOver／旋轉／Split View、四色滴管與灰卡矩陣。中途手勢人工案例需能同時維持 pointer-down 與觸發第二動作的輸入通道。不要修改門檻或 benchmark；來源 branch/worktree 保留。
+產品、自動效能驗收、兩輪獨立唯讀 review、可執行的 Mac follow-up、PERF-UI、iPad Simulator slice 與 Alpha 例外整合已收尾。從 merged SHA `8e64407c49d3bea108d9951ba878e29303670296` 重建的 Mac Release `0.1.0 (3)` 已完成 codesign、安裝、產物雜湊一致性與 launch smoke，均 PASS。2026-10-11 實體 iPad 已連線；從 coordination-only main `809450e` 建置的相同產品 tree signed Release 已完成 profile／codesign 驗證、安裝、版本 `0.1.0 (3)` 核對、信任後 launch 與 process-presence smoke，均 PASS。`UI-DEVICE-01` 因 Pencil、旋轉／Split View、保存／重開與真機 heartbeat 尚未操作而維持 PARTIAL；`UI-INPUT-01`、四色滴管與灰卡仍為 NOT RUN。中途手勢人工案例需能同時維持 pointer-down 與觸發第二動作的輸入通道。不要修改門檻或 benchmark；來源 branch/worktree 保留。
 
 ## 2026-10-08 實作方向補充
 

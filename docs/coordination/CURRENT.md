@@ -1,6 +1,6 @@
 # Current Coordination State
 
-## Brush preview performance fix（2026-10-10；最新有效狀態）
+## Brush preview performance fix（2026-10-11；最新有效狀態）
 
 - **狀態**：`DONE_WITH_CONCERNS`；PR #2 已依 2026-10-10 使用者授權與 D-014 的 Alpha 例外 squash-merged 至 `origin/main`，merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`，所有 `PARTIAL`／`NOT RUN` 邊界維持不變。7 個效能 FAIL 已由兩個根因修正：warm RAW decoded-preview cache，以及 bounded brush coverage／mask fan-out。Gemini 唯一提出的 256×256／128×128 規格落差已由 Sol 對齊；synthetic stress、B/O `PERF-COVERAGE`、真實 RAW warm preview、original-size export、preview/export memory、pixel parity、cancellation、50-cycle worker convergence 與 30 次前景 `PERF-UI` 均已通過。實體裝置、輸入、灰卡與部分人工競態仍保留。
 - **工作樹／版本**：產品整合 merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`；來源 branch `luna/brush-preview-performance-fix` 與獨立 task-scoped worktree 保留。效能 product／harness HEAD=`7af212512f59768801081765808202fe84a85b25`；Mac snapshot follow-up product HEAD=`5d32550029fd317e377a732fa68b57ec2ff2cf85`；UI observation isolation HEAD=`ae8c59a457aa6f6298da43278edd53588562661e`；PERF-UI gesture fix／正式量測 HEAD=`5530e91f8f7cae86b6d6633cfd38f13d72bc896b`；reviewed branch head=`7938aa4c1090cf6cc09aac3dd69a0ffdbba41355`。
@@ -13,8 +13,8 @@
 - **iPad Simulator**：`UI-SIM-01` PARTIAL。iPad Pro 11-inch (M4)、iOS 18.6 的 fresh Debug build／install／launch、直向／橫向、Files 選取／Quick Look 後返回、真實 Split View 窄窗、建立筆刷、paint、完成筆畫 Undo／Redo、曝光 0.0→0.1、autosave 與 relaunch persistence 已通過；窄窗新增後重啟仍為 1 mask／2 paint strokes／exposure 0.1。Files 直接交件與 app-copy／in-place 無法由 UI 判別；畫布 clamp 為 1×～5×且 UI 無精確倍率讀值，因此原 0.75×／1×／2× source-marker mapping、鍵盤與 hands-on VoiceOver 未完成，且不能取代實體 Pencil／裝置驗收。
 - **整合結果**：PR [#2](https://github.com/unizalin/LumaHarbor/pull/2) 已從 reviewed head `7938aa4c1090cf6cc09aac3dd69a0ffdbba41355` 以 squash 方式合併；GitHub 最終狀態 `MERGED`，merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`，且合併當下遠端 `main` 已核對為同一 SHA；後續純文件落地紀錄不改變產品 tree，來源 branch 仍保留，未 force-push、未刪除 worktree。
 - **文件同步**：Task 1 已將根目錄 README 對齊 Sidecar v5、白平衡數值輸入／滴管、有順序的 adjustment brush masks、paint／erase、筆畫 Undo／Redo，以及新舊筆刷共存但不自動轉換的契約；Alpha 摘要連至目前驗收報告並保留實機、輸入裝置與灰卡 `NOT RUN` 邊界。該文件與產品候選已隨 PR #2 進入 `main`。
-- **交付同步**：從精確 merge SHA `8e64407c49d3bea108d9951ba878e29303670296` 執行 `Scripts/build-app-bundle.sh release`，exit 0；Mac Release `0.1.0 (3)` 的 codesign 與 bundle 核對 PASS，安裝後執行檔 SHA-256 與建置產物一致，launch smoke PASS。實體 iPad 在 CoreDevice 中仍為 `unavailable`，因此 signed Release 安裝／版本核對／launch 維持 `BLOCKED`；未以 Simulator 或可用 iPhone 代替。
-- **下一步**：裝置與受控素材到位後補實體 iPad／Pencil／鍵盤／VoiceOver／旋轉／Split View、四色滴管與灰卡矩陣；Simulator 無法證明的 storage mode 與精確 zoom/source mapping，以及中途手勢人工競態，維持 `PARTIAL`／`NOT RUN`。
+- **交付同步**：從精確 merge SHA `8e64407c49d3bea108d9951ba878e29303670296` 執行 `Scripts/build-app-bundle.sh release`，exit 0；Mac Release `0.1.0 (3)` 的 codesign 與 bundle 核對 PASS，安裝後執行檔 SHA-256 與建置產物一致，launch smoke PASS。2026-10-11 另從當時最新 `main` `809450e7881512413db25805e064992f0e9c4deb` 建置 iPad signed Release；此 SHA 只比產品 merge 多 coordination-only 文件，產品 tree 未變。embedded profile 未過期、僅含目前裝置且 bundle entitlement 相符，codesign PASS；裝置安裝、版本 `0.1.0 (3)` 核對、信任後 launch 與 process-presence smoke 均 PASS。簽章 Team、裝置識別碼、profile 與本機路徑未寫入 Git。
+- **下一步**：實體 iPad 部署／版本／launch 已解除 `BLOCKED`；`UI-DEVICE-01` 改為 PARTIAL，仍需在目前 Release 上補 Pencil、旋轉／Split View、保存／重開與真機 heartbeat。`UI-INPUT-01`、四色滴管、灰卡、精確 zoom/source mapping 與中途手勢人工競態維持 `NOT RUN`／PARTIAL。
 
 ## Brush review fixes（2026-10-07；最新有效狀態）
 

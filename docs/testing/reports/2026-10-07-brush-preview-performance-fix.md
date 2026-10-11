@@ -101,7 +101,7 @@ B/O 各 30 次 Release 前景手勢；O 30/30 完整、0 取消。正式 O 樣�
 | `STORE-01` | PASS；paint→原尺寸 TIFF export→close→reopen、Local off/on paste、batch sync、snapshot restore、快照寫入／重開、刪除最後快照／重開均通過；快照接線缺陷已修正並加入回歸測試 |
 | `PERF-UI` | PASS；B/O 各 30 次完整 Release 前景手勢，O heartbeat p95/max=`26.152/27.835 ms`，warm preview p95=`90.083 ms` |
 | `UI-SIM-01` | PARTIAL；fresh build／install／launch、直向／橫向、Files 選取／Quick Look 後返回、真實 Split View 窄窗、筆刷 paint、完成筆畫 Undo／Redo、曝光變更、autosave 與 relaunch persistence 通過；Files 直接交件、app-copy／in-place、精確 0.75x／1x／2x source mapping、鍵盤與 hands-on VoiceOver 未完成 |
-| `UI-DEVICE-01`／`UI-INPUT-01` | NOT RUN；CoreDevice 中 iPad／iPhone 均為 unavailable |
+| `UI-DEVICE-01`／`UI-INPUT-01` | `UI-DEVICE-01` PARTIAL：2026-10-11 實體 iPad signed Release profile／codesign、安裝、版本 `0.1.0 (3)`、信任後 launch 與 process presence PASS；Pencil、旋轉／Split View、保存／重開與真機 heartbeat 未跑。`UI-INPUT-01` NOT RUN：實體 Pencil／鍵盤／hands-on VoiceOver 尚未操作。 |
 | 灰卡色彩 gate | NOT RUN；未找到合格 RAW 灰卡與受控 ROI reference |
 
 `PERF-COVERAGE` 不再是 NOT RUN；RAW/export harness 沒有把 stage coverage 反推成 gate，仍以其自身的 total wall-time、RSS 與 published-file checks 驗收。
@@ -126,4 +126,4 @@ Task 2 follow-up 另從 Files 選取測試 RAW；檔案先進入 Quick Look，�
 
 ## 尚未完成與 bounded next action
 
-產品效能修正、自動驗收、兩輪獨立唯讀 review、Mac 可執行 follow-up、PERF-UI，以及 Simulator 的 Files 選取／Split View／窄窗保存 follow-up 已完成。Mac 筆刷功能、資料保存與前景 heartbeat gate 已補為 PASS；中途手勢與受控四色滴管因操作通道／素材限制仍為 PARTIAL／NOT RUN。2026-10-10 使用者接受 `DONE_WITH_CONCERNS`，PR #2 已依 D-014 作 Alpha 例外 squash-merged 至 `main`，merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`。同一 SHA 的 Mac Release `0.1.0 (3)` 已完成 build、codesign、安裝、產物雜湊核對與 launch smoke，均 PASS；實體 iPad 仍為 `unavailable`，signed install／版本核對／launch 為 `BLOCKED`。這不會把未完成 gate 改為 PASS，也不會豁免未來版本。裝置與受控素材到位後仍須補實體 iPad／Pencil／鍵盤／VoiceOver、四色滴管與灰卡矩陣；Simulator Files 直接交件與精確 zoom/source mapping 仍需要可觀測 storage mode／倍率及可散布 marker。
+產品效能修正、自動驗收、兩輪獨立唯讀 review、Mac 可執行 follow-up、PERF-UI，以及 Simulator 的 Files 選取／Split View／窄窗保存 follow-up 已完成。Mac 筆刷功能、資料保存與前景 heartbeat gate 已補為 PASS；中途手勢與受控四色滴管因操作通道／素材限制仍為 PARTIAL／NOT RUN。2026-10-10 使用者接受 `DONE_WITH_CONCERNS`，PR #2 已依 D-014 作 Alpha 例外 squash-merged 至 `main`，merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`。同一產品 tree 的 Mac Release `0.1.0 (3)` 已完成 build、codesign、安裝、產物雜湊核對與 launch smoke，均 PASS；2026-10-11 實體 iPad signed Release 亦完成 profile／codesign、安裝、版本 `0.1.0 (3)` 核對、信任後 launch 與 process-presence smoke。這不會把尚未操作的 Pencil、鍵盤、VoiceOver、旋轉／Split View、真機 heartbeat、四色滴管與灰卡改為 PASS；未來版本也不因此豁免。Simulator Files 直接交件與精確 zoom/source mapping 仍需要可觀測 storage mode／倍率及可散布 marker。

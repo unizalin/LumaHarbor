@@ -112,7 +112,7 @@ git diff --check
 
 - [x] 若採 Alpha 例外，只針對本次 exact candidate 記錄，不能永久解除其他版本的驗收要求；未知風險必須明列。2026-10-10 使用者明確接受 PR #2 的 `DONE_WITH_CONCERNS`；D-014 綁定 validated product `5530e91` 與 reviewed pre-decision head `f695488`，未完成 gate 保留。
 - [x] 真正授權後透過 PR 整合，核對 merged SHA 與遠端 main；不得 force-push 或覆寫其他 worktree。PR #2 已 squash-merged，merge commit 為 `8e64407c49d3bea108d9951ba878e29303670296`，合併當下遠端 main 已核對為同一 SHA；後續純文件紀錄不改變產品 tree。
-- [x] 依 AGENTS 的產品版本推送規則，以實際 main SHA 建置／同步 Mac Release 並核對版本、簽章及啟動；Mac `0.1.0 (3)` 已 PASS。實體 iPad 為 `unavailable`，signed install／版本核對／launch 記為 `BLOCKED`；未對外建立新的版本發行。
+- [x] 依 AGENTS 的產品版本推送規則，以實際 main SHA 建置／同步 Mac Release 並核對版本、簽章及啟動；Mac `0.1.0 (3)` 已 PASS。2026-10-11 實體 iPad signed Release 的 profile／codesign、安裝、版本 `0.1.0 (3)` 核對、信任後 launch 與 process-presence smoke 已 PASS；功能／輸入人工 gate 仍依矩陣維持 PARTIAL／NOT RUN。未對外建立新的版本發行。
 - [x] 應用程式安裝成功不取代未完成的功能驗收；來源 branch／worktree 與歷史證據均保留。
 
 ## 執行順序與交接
