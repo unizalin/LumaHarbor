@@ -1,5 +1,12 @@
 # Current Coordination State
 
+## Mac／iPad 輸入欄位與文字可讀性（2026-11-28，Codex）
+
+- **狀態**：`DONE_WITH_CONCERNS`。候選分支 `codex/ui-input-legibility` 由 `origin/main` `f416fece8324ba4d8f576db2399c3879892ed304` 建立，驗測產品提交為 `74814b8f05d4dfe990a62da0a9eb6055f8c3cce7`。Codex 在獨立工作樹負責此範圍。
+- **實作**：調整數值欄支援更寬欄位、原生字級、完整列寬的驗證提示與深淺對比。Mac 單張／批次匯出共用尺寸欄。Mac／iPad 也更新檢閱器搜尋、進階篩選及設定文案。iPad 可在無障礙字級下使用調整分類選單。
+- **驗測**：完整 SwiftPM 2,736 項、22 項跳過、零失敗；完整並行檢查建置、iPad 模擬器及裝置目標建置皆 exit 0。Mac 與 iPad 模擬器實際渲染與原生數值輸入已通過。460 pt 德文窄欄及無障礙字級有畫面與數值證據。
+- **證據／下一步**：見 [Mac／iPad 介面優化驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md)。CoreDevice 所列實體 iPad 未連線，實體觸控、硬體鍵盤、VoiceOver 及系統 Split View 保留 `NOT RUN`。
+
 ## Brush preview performance fix（2026-10-11；最新有效狀態）
 
 - **狀態**：`DONE_WITH_CONCERNS`；PR #2 已依 2026-10-10 使用者授權與 D-014 的 Alpha 例外 squash-merged 至 `origin/main`，merge SHA=`8e64407c49d3bea108d9951ba878e29303670296`，所有 `PARTIAL`／`NOT RUN` 邊界維持不變。7 個效能 FAIL 已由兩個根因修正：warm RAW decoded-preview cache，以及 bounded brush coverage／mask fan-out。Gemini 唯一提出的 256×256／128×128 規格落差已由 Sol 對齊；synthetic stress、B/O `PERF-COVERAGE`、真實 RAW warm preview、original-size export、preview/export memory、pixel parity、cancellation、50-cycle worker convergence 與 30 次前景 `PERF-UI` 均已通過。實體裝置、輸入、灰卡與部分人工競態仍保留。
