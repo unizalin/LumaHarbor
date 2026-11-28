@@ -20,9 +20,9 @@
 | Mac 完整並行檢查建置 | PASS，`swift build -Xswiftc -strict-concurrency=complete` exit 0 |
 | iPad 應用程式建置 | PASS，模擬器及通用 iOS 裝置目標各 exit 0，後者使用 `CODE_SIGNING_ALLOWED=NO` |
 | Mac 原生 UI | PASS，繁中、300 pt 檢閱器、淺色／深色、匯出、篩選與設定。原生數值欄提交 `-1,5` 得 `-1.5`，取消和非法文字保留 `-1.5`；候選版畫面顯示錯誤提示和外框 |
-| iPad 模擬器原生 UI | PASS，iPad Pro 11 吋（M4）、iPadOS 18.6。繁中直向編輯、匯出、篩選與設定，及候選版橫向檢閱器均擷取並檢查 |
+| iPad 模擬器原生 UI | PASS，iPad Pro 11 吋（M4）、iPadOS 18.6。繁中直向編輯、匯出、篩選與設定，及候選版橫向檢閱器均擷取並檢查。另以 Device Hub 點選加號和重設，曝光從 0.0 到 0.1 再回到 0.0 |
 | iPad 窄欄與大字級 | PASS，460 pt 模擬視窗、德文、深色與「提高對比」。原生數值字級從基準版 17 pt 到候選版 31 pt，候選欄高 48 pt。輸入 `-1,5` 得 `-1.5`，非法文字保留值，原生欄附驗證提示 |
-| 系統 Split View 與實體 iPad | NOT RUN，使用 460 pt 的受控視窗檢查窄欄；CoreDevice 所列實體 iPad 未連線。實體觸控、硬體鍵盤與 VoiceOver 尚待人工驗測 |
+| 系統 Split View 與實體 iPad | NOT RUN，使用 460 pt 的受控視窗檢查窄欄。Device Hub 已開啟系統多工選單，點選「分割顯示」時桌面工具回報 `noWindowsAvailable`。CoreDevice 所列實體 iPad 未連線。實體觸控、硬體鍵盤與 VoiceOver 尚待人工驗測 |
 
 SwiftPM 測試指令為 `swift test --scratch-path <QA>/mac-candidate -j 8`。iPad 建置指令為 `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Debug -destination <destination> -derivedDataPath <QA> CODE_SIGNING_ALLOWED=NO build`，兩個目標使用 `generic/platform=iOS Simulator` 和 `generic/platform=iOS`。新增的測試涵蓋窄欄排列、無障礙字級和配色對比，既有測試涵蓋數值驗證、復原及匯出選項接線。
 
