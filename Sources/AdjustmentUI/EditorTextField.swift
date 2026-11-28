@@ -94,9 +94,8 @@ public struct EditorTextField: View {
                     .foregroundStyle(InputPalette.color(palette.supportingText))
                     .accessibilityHidden(true)
             }
-            TextField(label, text: $text, prompt: prompt.map {
-                Text($0).foregroundStyle(InputPalette.color(palette.supportingText))
-            })
+            TextField(label, text: $text, prompt: Text(prompt ?? "")
+                .foregroundStyle(InputPalette.color(palette.supportingText)))
                 .labelsHidden()
                 .textFieldStyle(.plain)
                 .focused($focused)

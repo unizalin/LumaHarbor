@@ -206,25 +206,39 @@ struct PadEditorInspectorContainer: View {
     }
 
     private var undoRedoControls: some View {
-        HStack {
-            Button {
-                editor.undo()
-            } label: {
-                Label(L10n.t("Undo"), systemImage: "arrow.uturn.backward")
-            }
-            .disabled(!editor.canUndo)
-            .accessibilityLabel(Text(L10n.t("Undo")))
-
-            Button {
-                editor.redo()
-            } label: {
-                Label(L10n.t("Redo"), systemImage: "arrow.uturn.forward")
-            }
-            .disabled(!editor.canRedo)
-            .accessibilityLabel(Text(L10n.t("Redo")))
-
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            undoRedoButtons(iconOnly: false)
+                .fixedSize(horizontal: true, vertical: false)
+            undoRedoButtons(iconOnly: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func undoRedoButtons(iconOnly: Bool) -> some View {
+        HStack(spacing: 8) {
+            historyButton("Undo", symbol: "arrow.uturn.backward", enabled: editor.canUndo,
+                          iconOnly: iconOnly, action: editor.undo)
+            historyButton("Redo", symbol: "arrow.uturn.forward", enabled: editor.canRedo,
+                          iconOnly: iconOnly, action: editor.redo)
+        }
+    }
+
+    private func historyButton(
+        _ title: String, symbol: String, enabled: Bool, iconOnly: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if iconOnly {
+                    Image(systemName: symbol)
+                } else {
+                    Label(L10n.t(title), systemImage: symbol)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(Text(L10n.t(title)))
     }
 }
 
