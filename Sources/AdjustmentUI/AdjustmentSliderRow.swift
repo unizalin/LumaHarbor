@@ -44,43 +44,13 @@ struct AdjustmentSliderRow: View {
     var onCommitPreview: () -> Void = {}
 
     var body: some View {
-        AdaptiveRowContainer { composition in
-            VStack(alignment: .leading, spacing: 4) {
-                switch composition {
-                case .inline:
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        titleText
-                        Spacer(minLength: 8)
-                        valueInput
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                case .stacked:
-                    titleText
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    HStack {
-                        Spacer(minLength: 0)
-                        valueInput
-                    }
-                }
-                slider
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            valueInput
+            slider
         }
         .contextMenu {
             Button("\(L10n.t("Reset")) \(label)") { onReset() }
         }
-    }
-
-    private var titleText: some View {
-        Text(label)
-            // Long localized labels (for example Chromatic Aberration) must
-            // wrap before they are replaced by an ellipsis. The adaptive row
-            // already reserves a stacked composition below 340pt; allowing
-            // two lines here also keeps the inline composition honest at its
-            // wider boundary.
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .multilineTextAlignment(.leading)
-            .layoutPriority(1)
     }
 
     private var valueInput: some View {

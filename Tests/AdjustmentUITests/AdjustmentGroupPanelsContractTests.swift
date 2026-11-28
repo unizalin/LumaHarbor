@@ -54,12 +54,12 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
         XCTAssertTrue(source.contains("onEditingChanged(isEditing)"), "the caller's begin/end hook must still fire")
     }
 
-    func testIPadNudgeButtonsUseHighContrastWhiteGlyphs() throws {
+    func testNudgeButtonsUseTheSharedAppearanceAndTouchTargets() throws {
         let source = try Self.loadSource("AdjustmentValueInput.swift")
 
         XCTAssertTrue(
-            source.contains(".foregroundStyle(Color.white)"),
-            "iPad plus/minus glyphs must remain white on the dark circular control"
+            source.contains(".foregroundStyle(InputPalette.color(palette.text))"),
+            "nudge glyphs should adapt to both appearances"
         )
         XCTAssertTrue(source.contains("AdjustmentControlMetrics.nudgeHitTarget"),
                       "the shared nudge controls must keep the platform-specific hit target")
@@ -75,7 +75,10 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
         let source = try Self.loadSource("AdjustmentSliderRow.swift")
 
         XCTAssertFalse(source.contains(".minimumScaleFactor(0.8)"), "the shared row must not rely on 80% label scaling")
-        XCTAssertTrue(source.contains("AdaptiveRowContainer"), "the shared row must switch composition at the shared width threshold")
+        let input = try Self.loadSource("AdjustmentValueInput.swift")
+        XCTAssertTrue(source.contains("AdjustmentValueInput(") && input.contains("AdaptiveRowContainer"))
+        XCTAssertTrue(input.contains("if let message = controller.presentation.message"))
+        XCTAssertTrue(input.contains("@ScaledMetric(relativeTo: .body)"))
         XCTAssertTrue(source.contains("onPreview"), "the shared row must accept a continuous-drag preview write")
         XCTAssertTrue(source.contains("onCommitPreview"), "the shared row must accept a one-shot commit at gesture end")
     }

@@ -47,11 +47,11 @@ struct PadEditorInspectorContainer: View {
         inspectorPanelContent(showsDomainBar: true)
             .frame(width: PadEditorLayoutPolicy.movableInspectorWidth(for: availableSize))
             .frame(maxHeight: PadEditorLayoutPolicy.movableInspectorHeight(for: availableSize))
-            .background(
-                .thickMaterial,
-                in: RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius, style: .continuous)
-            )
-            .shadow(radius: 12)
+            .background {
+                RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius)
+                    .fill(.thickMaterial)
+                    .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
+            }
             .background(sizeReader)
             .offset(
                 x: movableInspectorOrigin.x + floatingPanelOffset.width + dragTranslation.width,
@@ -114,13 +114,13 @@ struct PadEditorInspectorContainer: View {
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text(L10n.t("Adjustments"))
-                .font(.headline)
-            Text(L10n.t("Drag to move this panel."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.t("Adjustments"))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.t("Drag to move this panel."))
+                    .editorSupportingText()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -173,8 +173,12 @@ struct PadEditorInspectorContainer: View {
     private var saveStatusIndicator: some View {
         switch editor.saveState {
         case .unchanged, .saved:
-            Label(L10n.t("Saved"), systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            Label {
+                Text(L10n.t("Saved"))
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            .foregroundStyle(.primary)
         case .pending:
             Label(L10n.t("Unsaved"), systemImage: "clock")
                 .foregroundStyle(.secondary)
@@ -187,14 +191,16 @@ struct PadEditorInspectorContainer: View {
             .foregroundStyle(.secondary)
         case .failed(let message):
             VStack(alignment: .leading, spacing: 4) {
-                Label(L10n.t("Save failed"), systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                Label {
+                    Text(L10n.t("Save failed"))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .foregroundStyle(.primary)
                 Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .editorSupportingText()
                 Text(L10n.t("Your RAW original was not changed."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .editorSupportingText()
             }
         }
     }

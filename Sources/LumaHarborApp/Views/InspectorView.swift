@@ -117,19 +117,23 @@ struct InspectorView: View {
                 Image(systemName: tab.symbol)
                     .imageScale(.small)
                 Text(tab.title)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(2)
+                    .font(.callout.weight(selectedTab == tab ? .semibold : .regular))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
             }
             .frame(minWidth: 112, minHeight: 44)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selectedTab == tab ? Color.accentColor : Color.secondary)
+        .foregroundStyle(.primary)
         .background(
             selectedTab == tab ? Color.accentColor.opacity(0.12) : Color.clear,
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
+        .overlay {
+            if selectedTab == tab {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor)
+            }
+        }
         .accessibilityLabel(Text(tab.title))
         .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
@@ -224,25 +228,21 @@ struct InspectorView: View {
     /// tab is showing -- Presets and Metadata already have their own
     /// search/browse affordances.
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery)
-                .textFieldStyle(.plain)
+        HStack(spacing: 6) {
+            EditorTextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery,
+                            systemImage: "magnifyingglass")
             if !navigation.searchQuery.isEmpty {
                 Button {
                     navigation.clearSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(L10n.t("Clear Search")))
             }
         }
-        .padding(6)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .accessibilityLabel(Text(L10n.t("Search Adjustments")))
     }
 
     private var searchResultsList: some View {

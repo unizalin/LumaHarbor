@@ -1,3 +1,4 @@
+import AdjustmentUI
 import SwiftUI
 import Localization
 import RawProcessingCore
@@ -70,8 +71,7 @@ struct BatchExportSheet: View {
                 if format.supportsBitDepthChoice {
                     bitDepthPicker
                 }
-                resizeFields
-                dpiField
+                exportSizeFields
                 exifPolicyPicker
                 namingPicker
                 collisionPolicyPicker
@@ -148,7 +148,7 @@ struct BatchExportSheet: View {
                 Spacer()
                 Text(verbatim: "\(Int((quality * 100).rounded()))%")
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             Slider(value: $quality, in: 0.4...1.0)
         }
@@ -163,29 +163,10 @@ struct BatchExportSheet: View {
         .pickerStyle(.segmented)
     }
 
-    private var resizeFields: some View {
-        HStack {
-            LabeledContent(L10n.t("Max Width")) {
-                TextField(L10n.t("No limit"), text: $maximumWidthText)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-            }
-            LabeledContent(L10n.t("Max Height")) {
-                TextField(L10n.t("No limit"), text: $maximumHeightText)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-            }
-        }
-        .font(.caption)
-    }
-
-    private var dpiField: some View {
-        LabeledContent(L10n.t("DPI")) {
-            TextField(L10n.t("Default"), text: $dpiText)
-                .frame(width: 90)
-                .multilineTextAlignment(.trailing)
-        }
-        .font(.caption)
+    private var exportSizeFields: some View {
+        ExportSizeFields(
+            widthText: $maximumWidthText, heightText: $maximumHeightText, dpiText: $dpiText
+        )
     }
 
     private var exifPolicyPicker: some View {
@@ -196,8 +177,7 @@ struct BatchExportSheet: View {
                 }
             }
             Text(L10n.t("Your RAW original was not changed."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .editorSupportingText()
         }
     }
 
@@ -232,7 +212,7 @@ struct BatchExportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(L10n.t("Add Watermark"), isOn: $watermarkEnabled)
             if watermarkEnabled {
-                TextField(L10n.t("Watermark Text"), text: $watermarkText)
+                EditorTextField(L10n.t("Watermark Text"), text: $watermarkText, showsLabel: true)
                 Picker(L10n.t("Position"), selection: $watermarkPosition) {
                     ForEach(Watermark.Position.allCases, id: \.self) { candidate in
                         Text(candidate.displayName).tag(candidate)
@@ -249,7 +229,7 @@ struct BatchExportSheet: View {
                 }
             }
         }
-        .font(.caption)
+        .font(.body)
     }
 
     private var progressList: some View {
@@ -261,8 +241,7 @@ struct BatchExportSheet: View {
                         Text(item.request.baseFilename)
                         Spacer()
                         Text(statusLabel(for: item.status))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .editorSupportingText()
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }

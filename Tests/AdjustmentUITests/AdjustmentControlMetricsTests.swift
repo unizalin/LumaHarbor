@@ -11,8 +11,8 @@ final class AdjustmentControlMetricsTests: XCTestCase {
         XCTAssertTrue((28...32).contains(AdjustmentControlMetrics.nudgeHitTarget), "macOS nudge/reset hit target must be 28-32pt")
     }
 
-    func testMacOSNumericFieldWidthIsWithinTheSpecifiedRange() {
-        XCTAssertTrue((64...72).contains(AdjustmentControlMetrics.numericFieldWidth), "macOS numeric field width must be 64-72pt")
+    func testMacNumericFieldLeavesRoomForReadableSignedValues() {
+        XCTAssertGreaterThanOrEqual(AdjustmentControlMetrics.numericFieldWidth, 84)
     }
 
     func testMacOSRowVerticalGapIsWithinTheSpecifiedRange() {

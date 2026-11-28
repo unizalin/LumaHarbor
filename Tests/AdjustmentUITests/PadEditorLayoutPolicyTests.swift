@@ -66,10 +66,9 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         let source = try Self.padToolRailSource()
 
         XCTAssertTrue(source.contains("Text(L10n.t(item.labelKey))"))
-        XCTAssertTrue(
-            source.contains("isSelected ? Color.accentColor : Color.secondary"),
-            "inactive domain labels must remain readable on the dark Inspector surface"
-        )
+        XCTAssertTrue(source.contains(".foregroundStyle(.primary)"))
+        XCTAssertTrue(source.contains(".strokeBorder(Color.accentColor)"))
+        XCTAssertTrue(source.contains("isSelected ? .semibold : .regular"))
     }
 
     func testInspectorHeaderOffersAnExplicitMinimizeAction() throws {

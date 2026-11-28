@@ -24,8 +24,7 @@ public struct BasicAdjustmentPanel: View {
                         Text(BasicAdjustmentPanelModel.unavailableWhiteBalanceMessage(
                             for: editor.whiteBalanceCapability
                         ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                     }
                 } else {
                     row(definition)
@@ -101,50 +100,25 @@ public struct BasicAdjustmentPanel: View {
         )
         let sliderRange = WhiteBalancePresentation.sliderRange(baselineKelvin: baselineKelvin)
 
-        return AdaptiveRowContainer { composition in
-            VStack(alignment: .leading, spacing: 4) {
-                switch composition {
-                case .inline:
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(definition.kind.displayName)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .layoutPriority(1)
-                        Spacer(minLength: 8)
-                        AdjustmentValueInput(
-                            label: "\(definition.kind.displayName) (K)", value: kelvinBinding,
-                            range: WhiteBalancePresentation.minimumKelvin...WhiteBalancePresentation.maximumKelvin,
-                            fractionDigits: 0, step: 50,
-                            onReset: { editor.resetAdjustment(.temperature) },
-                            identity: AnyHashable(editor.photo?.id.rawValue.uuidString ?? ""),
-                            revision: editor.adjustmentRevision, unit: "K"
-                        )
-                    }
-                case .stacked:
-                    HStack {
-                        Text(definition.kind.displayName)
-                        Spacer(minLength: 0)
-                        AdjustmentValueInput(
-                            label: "\(definition.kind.displayName) (K)", value: kelvinBinding,
-                            range: WhiteBalancePresentation.minimumKelvin...WhiteBalancePresentation.maximumKelvin,
-                            fractionDigits: 0, step: 50,
-                            onReset: { editor.resetAdjustment(.temperature) },
-                            identity: AnyHashable(editor.photo?.id.rawValue.uuidString ?? ""),
-                            revision: editor.adjustmentRevision, unit: "K"
-                        )
-                    }
+        return VStack(alignment: .leading, spacing: 4) {
+            AdjustmentValueInput(
+                label: definition.kind.displayName, value: kelvinBinding,
+                range: WhiteBalancePresentation.minimumKelvin...WhiteBalancePresentation.maximumKelvin,
+                fractionDigits: 0, step: 50,
+                onReset: { editor.resetAdjustment(.temperature) },
+                identity: AnyHashable(editor.photo?.id.rawValue.uuidString ?? ""),
+                revision: editor.adjustmentRevision, unit: "K"
+            )
+            Slider(
+                value: sliderBinding,
+                in: sliderRange,
+                onEditingChanged: { editing in
+                    if editing { editor.beginAdjustmentGesture() }
+                    else { editor.commitContinuousEdit(); editor.endAdjustmentGesture() }
                 }
-                Slider(
-                    value: sliderBinding,
-                    in: sliderRange,
-                    onEditingChanged: { editing in
-                        if editing { editor.beginAdjustmentGesture() }
-                        else { editor.commitContinuousEdit(); editor.endAdjustmentGesture() }
-                    }
-                )
-                .accessibilityLabel(Text(definition.kind.displayName))
-                .accessibilityValue(Text("\(Int(kelvinBinding.wrappedValue.rounded())) K"))
-            }
+            )
+            .accessibilityLabel(Text(definition.kind.displayName))
+            .accessibilityValue(Text("\(Int(kelvinBinding.wrappedValue.rounded())) K"))
         }
         .contextMenu {
             Button("\(L10n.t("Reset")) \(definition.kind.displayName)") {

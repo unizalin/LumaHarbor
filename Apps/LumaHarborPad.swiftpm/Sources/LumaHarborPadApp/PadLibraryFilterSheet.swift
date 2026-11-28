@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import PhotoLibraryCore
@@ -45,16 +46,15 @@ struct PadLibraryFilterSheet: View {
 
                 Section(L10n.t("File facts")) {
                     Toggle(L10n.t("Edited"), isOn: $editedOnly)
-                    TextField(L10n.t("Format"), text: $format)
-                    TextField(L10n.t("Camera"), text: $camera)
-                    TextField(L10n.t("Lens"), text: $lens)
+                    EditorTextField(L10n.t("Format"), text: $format, showsLabel: true)
+                    EditorTextField(L10n.t("Camera"), text: $camera, showsLabel: true)
+                    EditorTextField(L10n.t("Lens"), text: $lens, showsLabel: true)
                 }
 
                 Section(L10n.t("Keywords")) {
-                    TextField(L10n.t("Keyword"), text: $keyword)
+                    EditorTextField(L10n.t("Keyword"), text: $keyword, showsLabel: true)
                     Text(L10n.t("Matches photos that contain this keyword."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                 }
 
                 Section(L10n.t("Capture Date")) {

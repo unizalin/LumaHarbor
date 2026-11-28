@@ -4,6 +4,13 @@ import SwiftUI
 /// Owns one native field's draft and updates its native buffer synchronously.
 @MainActor
 final class AdjustmentInputController: ObservableObject {
+    struct Presentation: Equatable {
+        var isEditing = false
+        var message: String?
+    }
+
+    @Published private(set) var presentation = Presentation()
+    private var pendingPresentation = Presentation()
     private(set) var state: AdjustmentInputState
     private var binding: Binding<Double>
     private var unit: String
@@ -85,5 +92,15 @@ final class AdjustmentInputController: ObservableObject {
             message = nil
         }
         render?(state.draft, message)
+
+        let next = Presentation(isEditing: state.isEditing, message: message)
+        guard next != pendingPresentation else { return }
+        pendingPresentation = next
+        // Native field updates can arrive during SwiftUI reconciliation. Keep its
+        // text synchronous and publish the surrounding decoration afterwards.
+        Task { @MainActor [weak self] in
+            guard let self, presentation != pendingPresentation else { return }
+            presentation = pendingPresentation
+        }
     }
 }

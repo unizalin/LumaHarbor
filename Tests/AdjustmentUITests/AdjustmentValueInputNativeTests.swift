@@ -9,9 +9,36 @@ final class AdjustmentValueInputNativeTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("Sources/AdjustmentUI/AdjustmentValueInput.swift"), encoding: .utf8)
-        XCTAssertGreaterThanOrEqual(source.components(separatedBy: "stepButton(systemName:").count - 1, 3)
+        XCTAssertTrue(source.contains("stepButton(systemName: \"minus\""))
+        XCTAssertTrue(source.contains("stepButton(systemName: \"plus\""))
         XCTAssertFalse(source.contains("#if os(iOS)\n            stepButton"))
-        XCTAssertTrue(source.contains(".foregroundStyle(Color.white)"))
+        XCTAssertFalse(source.contains(".foregroundStyle(Color.white)"))
+    }
+
+    func testNumericInputPaletteMeetsTextContrastInBothAppearances() {
+        for isDark in [false, true] {
+            for increasedContrast in [false, true] {
+                let palette = InputPalette(isDark: isDark, increasedContrast: increasedContrast)
+                for foreground in [palette.text, palette.supportingText, palette.errorText] {
+                    XCTAssertGreaterThanOrEqual(contrast(foreground, palette.fieldBackground), 4.5)
+                    XCTAssertGreaterThanOrEqual(contrast(foreground, isDark ? 0x202124 : 0xffffff), 4.5)
+                }
+                XCTAssertGreaterThanOrEqual(contrast(palette.border, palette.fieldBackground), 3)
+            }
+        }
+    }
+
+    private func contrast(_ first: UInt32, _ second: UInt32) -> Double {
+        func luminance(_ rgb: UInt32) -> Double {
+            let channels = [16, 8, 0].map { shift in
+                let channel = Double((rgb >> shift) & 0xff) / 255
+                return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+        }
+        let a = luminance(first)
+        let b = luminance(second)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 
     func testControllerSubmitsChangedNativeDraftOnceAndBlurIsIdempotent() {

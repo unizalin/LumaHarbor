@@ -20,8 +20,10 @@ struct SettingsView: View {
             }
             .pickerStyle(.inline)
         }
+        .font(.body)
+        .controlSize(.large)
         .padding(20)
-        .frame(width: 320)
+        .frame(minWidth: 320)
         // Integration hardening review finding: this window let the user
         // pick a theme but never applied it to itself, so it stayed on the
         // system appearance regardless of the choice -- the one window

@@ -31,7 +31,9 @@ final class BatchExportSheetContractTests: XCTestCase {
     // MARK: - Option plumbing, reused from the single-photo sheet
 
     func testBatchExportSheetLabelsEveryFormatAwareOption() throws {
-        let source = try Self.batchExportSheetSource()
+        let sheet = try Self.batchExportSheetSource()
+        XCTAssertTrue(sheet.contains("ExportSizeFields("))
+        let source = sheet + (try Self.loadSource("Sources/LumaHarborApp/Views/ExportSizeFields.swift"))
         for key in ["Format", "Quality", "Bit Depth", "Max Width", "Max Height", "DPI", "EXIF"] {
             XCTAssertTrue(
                 source.contains("L10n.t(\"\(key)\")"),

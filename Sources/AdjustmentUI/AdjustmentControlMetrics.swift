@@ -35,13 +35,28 @@ public enum AdjustmentControlMetrics {
         #endif
     }
 
-    /// Numeric field width. Spec: "64 to 72 pt" on macOS, "72 to 88 pt" on
-    /// iPad.
+    /// Baseline numeric field width, including side padding. Larger text can grow it.
     public static var numericFieldWidth: CGFloat {
         #if os(iOS)
-        80
+        96
         #else
-        68
+        84
+        #endif
+    }
+
+    public static var fieldMinimumHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+
+    static var numericFontSize: CGFloat {
+        #if os(iOS)
+        17
+        #else
+        14
         #endif
     }
 

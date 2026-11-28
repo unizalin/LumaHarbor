@@ -27,15 +27,26 @@ struct AdaptiveWidthContainer<Content: View>: View {
     }
 }
 
-/// Hands the resulting `AdjustmentRowComposition` (`AdaptiveRowLayout`) to
-/// `content` instead of a raw width -- what every adjustment row (label +
-/// numeric controls + slider) switches its layout on.
-struct AdaptiveRowContainer<Content: View>: View {
-    @ViewBuilder let content: (AdjustmentRowComposition) -> Content
+/// Changes the arrangement without replacing the focused native field.
+struct AdaptiveRowContainer<Label: View, Controls: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ViewBuilder let label: () -> Label
+    @ViewBuilder let controls: (CGFloat) -> Controls
 
     var body: some View {
         AdaptiveWidthContainer { width in
-            content(AdaptiveRowLayout.composition(forAvailableWidth: width))
+            let composition = AdaptiveRowLayout.composition(
+                forAvailableWidth: width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            )
+            let layout = composition == .inline
+                ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+                : AnyLayout(VStackLayout(alignment: .trailing, spacing: 5))
+            layout {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                controls(width)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 }

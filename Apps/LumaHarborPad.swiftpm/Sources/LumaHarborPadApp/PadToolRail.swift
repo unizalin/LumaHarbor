@@ -2,13 +2,7 @@ import AdjustmentUI
 import Localization
 import SwiftUI
 
-/// button. Axis-agnostic: `.vertical` for the leading-edge rail in work mode,
-/// `.horizontal` for a compact domain bar. Carries no local state.
-/// A five-item tool rail that exposes every `PadInspectorDomain` as a tappable
-/// button. Axis-agnostic: `.vertical` for the leading-edge rail in work mode,
-/// `.horizontal` for a compact domain bar. Carries no local state.
-/// button. Axis-agnostic: `.vertical` for the leading-edge rail in work mode,
-/// `.horizontal` for a compact domain bar. Carries no local state.
+/// A five-item rail that keeps each adjustment domain reachable at larger text sizes.
 struct PadToolRail: View {
     @Binding var selection: PadInspectorDomain
     var axis: Axis = .vertical
@@ -30,10 +24,12 @@ struct PadToolRail: View {
     var body: some View {
         Group {
             if axis == .vertical {
-                VStack(spacing: 0) {
-                    ForEach(Self.items) { item in railButton(item) }
-                    Spacer()
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        ForEach(Self.items) { item in railButton(item) }
+                    }
                 }
+                .scrollIndicators(.hidden)
             } else {
                 HStack(spacing: 0) {
                     ForEach(Self.items) { item in railButton(item) }
@@ -56,8 +52,7 @@ struct PadToolRail: View {
                 Image(systemName: item.symbol)
                     .imageScale(.small)
                 Text(L10n.t(item.labelKey))
-                    .font(.caption.weight(.medium))
-                    .lineLimit(2)
+                    .font(.footnote.weight(isSelected ? .semibold : .regular))
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
             }
@@ -67,11 +62,16 @@ struct PadToolRail: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+        .foregroundStyle(.primary)
         .background(
             isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
             in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor)
+            }
+        }
         .padding(axis == .vertical ? .horizontal : .vertical, 4)
         .accessibilityLabel(Text(L10n.t(item.labelKey)))
         .accessibilityAddTraits(isSelected ? .isSelected : [])

@@ -1,3 +1,4 @@
+import AdjustmentUI
 import PhotoLibraryCore
 import Localization
 import SwiftUI
@@ -21,17 +22,15 @@ struct LibraryFilterSheet: View {
         NavigationStack {
             Form {
                 Section(L10n.t("File facts")) {
-                    TextField(L10n.t("Format"), text: $format)
-                    TextField(L10n.t("Camera"), text: $camera)
-                    TextField(L10n.t("Lens"), text: $lens)
+                    EditorTextField(L10n.t("Format"), text: $format, showsLabel: true)
+                    EditorTextField(L10n.t("Camera"), text: $camera, showsLabel: true)
+                    EditorTextField(L10n.t("Lens"), text: $lens, showsLabel: true)
                 }
 
                 Section(L10n.t("Keywords")) {
-                    TextField(L10n.t("Keyword"), text: $keyword)
-                        .textFieldStyle(.roundedBorder)
+                    EditorTextField(L10n.t("Keyword"), text: $keyword, showsLabel: true)
                     Text(L10n.t("Matches photos that contain this keyword."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                 }
 
                 Section(L10n.t("Capture Date")) {
@@ -129,8 +128,7 @@ struct PhotoKeywordEditorSheet: View {
                     TextEditor(text: $text)
                         .frame(minHeight: 90)
                     Text(L10n.t("Separate keywords with commas or new lines."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                 }
             }
             .formStyle(.grouped)

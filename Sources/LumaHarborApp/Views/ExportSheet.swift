@@ -1,3 +1,4 @@
+import AdjustmentUI
 import SwiftUI
 import Localization
 import RawProcessingCore
@@ -75,8 +76,7 @@ struct ExportSheet: View {
                 bitDepthPicker
             }
 
-            resizeFields
-            dpiField
+            exportSizeFields
             exifPolicyPicker
             namingPicker
             collisionPolicyPicker
@@ -85,8 +85,7 @@ struct ExportSheet: View {
             Text(L10n.t(
                 "LumaHarbor re-decodes the original RAW at full resolution and tags the result sRGB. If a file with the same name already exists, a number is added — nothing is overwritten."
             ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .editorSupportingText()
                 .fixedSize(horizontal: false, vertical: true)
 
             if let state = model.exportState {
@@ -167,7 +166,7 @@ struct ExportSheet: View {
                 Spacer()
                 Text(verbatim: "\(Int((quality * 100).rounded()))%")
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             Slider(value: $quality, in: 0.4...1.0)
         }
@@ -182,29 +181,10 @@ struct ExportSheet: View {
         .pickerStyle(.segmented)
     }
 
-    private var resizeFields: some View {
-        HStack {
-            LabeledContent(L10n.t("Max Width")) {
-                TextField(L10n.t("No limit"), text: $maximumWidthText)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-            }
-            LabeledContent(L10n.t("Max Height")) {
-                TextField(L10n.t("No limit"), text: $maximumHeightText)
-                    .frame(width: 90)
-                    .multilineTextAlignment(.trailing)
-            }
-        }
-        .font(.caption)
-    }
-
-    private var dpiField: some View {
-        LabeledContent(L10n.t("DPI")) {
-            TextField(L10n.t("Default"), text: $dpiText)
-                .frame(width: 90)
-                .multilineTextAlignment(.trailing)
-        }
-        .font(.caption)
+    private var exportSizeFields: some View {
+        ExportSizeFields(
+            widthText: $maximumWidthText, heightText: $maximumHeightText, dpiText: $dpiText
+        )
     }
 
     private var exifPolicyPicker: some View {
@@ -215,8 +195,7 @@ struct ExportSheet: View {
                 }
             }
             Text(L10n.t("Your RAW original was not changed."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .editorSupportingText()
         }
     }
 
@@ -251,7 +230,7 @@ struct ExportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(L10n.t("Add Watermark"), isOn: $watermarkEnabled)
             if watermarkEnabled {
-                TextField(L10n.t("Watermark Text"), text: $watermarkText)
+                EditorTextField(L10n.t("Watermark Text"), text: $watermarkText, showsLabel: true)
                 Picker(L10n.t("Position"), selection: $watermarkPosition) {
                     ForEach(Watermark.Position.allCases, id: \.self) { candidate in
                         Text(candidate.displayName).tag(candidate)
@@ -268,7 +247,7 @@ struct ExportSheet: View {
                 }
             }
         }
-        .font(.caption)
+        .font(.body)
     }
 
     private func sizeDescription(_ width: Int, _ height: Int) -> String {

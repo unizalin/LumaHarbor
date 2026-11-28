@@ -18,7 +18,16 @@ public enum AdaptiveRowLayout {
     /// composition (spec §5.4: "For available row width below 340 points").
     public static let stackedWidthThreshold: CGFloat = 340
 
-    public static func composition(forAvailableWidth width: CGFloat) -> AdjustmentRowComposition {
-        width >= stackedWidthThreshold ? .inline : .stacked
+    public static func composition(
+        forAvailableWidth width: CGFloat,
+        isAccessibilitySize: Bool = false
+    ) -> AdjustmentRowComposition {
+        width >= stackedWidthThreshold && !isAccessibilitySize ? .inline : .stacked
+    }
+
+    static func stacksActions(
+        availableWidth: CGFloat, valueWidth: CGFloat, actionsWidth: CGFloat, spacing: CGFloat
+    ) -> Bool {
+        valueWidth + actionsWidth + spacing > availableWidth
     }
 }

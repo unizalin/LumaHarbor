@@ -51,23 +51,21 @@ struct PadExportOptionsSheet: View {
                 }
 
                 Section(L10n.t("Size")) {
-                    TextField(L10n.t("Size"), text: $maximumDimensionText)
+                    EditorTextField(L10n.t("Size"), text: $maximumDimensionText, numeric: true)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif
                     Text(L10n.t("Leave blank to keep the full resolution."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                 }
 
                 Section(L10n.t("DPI")) {
-                    TextField(L10n.t("DPI"), text: $dpiText)
+                    EditorTextField(L10n.t("DPI"), text: $dpiText, numeric: true)
                         #if os(iOS)
-                        .keyboardType(.numberPad)
+                        .keyboardType(.numbersAndPunctuation)
                         #endif
                     Text(L10n.t("Leave blank to use the encoder default."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .editorSupportingText()
                 }
 
                 Section(L10n.t("EXIF")) {

@@ -12,6 +12,7 @@ import SwiftUI
 /// `showsDomainBar`: pass `true` for bottom-drawer / floating-panel
 /// presentations where the vertical `PadToolRail` is absent.
 struct PadInspectorHost: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var inspector: PadInspectorCoordinator
     @ObservedObject var navigation: InspectorNavigationModel
     @ObservedObject var editor: EditorSession
@@ -147,10 +148,8 @@ struct PadInspectorHost: View {
 
     private var catalogSearchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-            TextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery)
-                .textFieldStyle(.plain)
+            EditorTextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery,
+                            systemImage: "magnifyingglass")
             if !navigation.searchQuery.isEmpty {
                 Button {
                     navigation.clearSearch()
@@ -286,8 +285,7 @@ struct PadInspectorHost: View {
                             Image(systemName: item.symbol)
                                 .imageScale(.small)
                             Text(L10n.t(item.labelKey))
-                                .font(.caption.weight(.medium))
-                                .lineLimit(2)
+                                .font(.footnote.weight(isSelected ? .semibold : .regular))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .multilineTextAlignment(.center)
                         }
@@ -295,11 +293,16 @@ struct PadInspectorHost: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
+                    .foregroundStyle(.primary)
                     .background(
                         isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                     )
+                    .overlay {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor)
+                        }
+                    }
                     .accessibilityLabel(Text(L10n.t(item.labelKey)))
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
@@ -327,9 +330,15 @@ struct PadInspectorHost: View {
     }
 
     private var adjustSubmodePicker: some View {
-        ViewThatFits(in: .horizontal) {
-            submodePicker
-            submodeMenu
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                submodeMenu
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    submodePicker
+                    submodeMenu
+                }
+            }
         }
         .accessibilityLabel(Text(L10n.t("Adjust submode")))
     }

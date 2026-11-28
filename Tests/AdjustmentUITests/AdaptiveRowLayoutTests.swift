@@ -17,6 +17,15 @@ final class AdaptiveRowLayoutTests: XCTestCase {
         XCTAssertEqual(AdaptiveRowLayout.composition(forAvailableWidth: 0), .stacked)
     }
 
+    func testAccessibilityTextStacksTheLabelEvenWhenThePaneIsWide() {
+        XCTAssertEqual(AdaptiveRowLayout.composition(forAvailableWidth: 600, isAccessibilitySize: true), .stacked)
+    }
+
+    func testLargeValueMovesActionsOntoTheirOwnLineWhenNeeded() {
+        XCTAssertFalse(AdaptiveRowLayout.stacksActions(availableWidth: 260, valueWidth: 96, actionsWidth: 144, spacing: 6))
+        XCTAssertTrue(AdaptiveRowLayout.stacksActions(availableWidth: 260, valueWidth: 160, actionsWidth: 144, spacing: 6))
+    }
+
     func testThresholdIsExactly340Points() {
         XCTAssertEqual(AdaptiveRowLayout.stackedWidthThreshold, 340)
     }

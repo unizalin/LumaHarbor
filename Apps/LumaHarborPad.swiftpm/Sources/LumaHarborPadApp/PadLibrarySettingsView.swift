@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import SwiftUI
@@ -90,6 +91,7 @@ struct PadLibrarySettingsView: View {
                 }
             } footer: {
                 Text(L10n.t("A larger cache keeps more thumbnails available offline, but uses more storage."))
+                    .editorSupportingText()
             }
         }
         .navigationTitle(L10n.t("Thumbnail Cache"))

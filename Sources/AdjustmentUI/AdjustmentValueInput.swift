@@ -7,6 +7,10 @@ import SwiftUI
 public struct AdjustmentValueInput: View {
     @Binding private var value: Double
     @Environment(\.adjustmentEditingContext) private var editingContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var fontSize = AdjustmentControlMetrics.numericFontSize
+    @ScaledMetric(relativeTo: .body) private var fieldWidth = AdjustmentControlMetrics.numericFieldWidth
     private let range: ClosedRange<Double>
     private let fractionDigits: Int
     private let step: Double
@@ -37,35 +41,24 @@ public struct AdjustmentValueInput: View {
     }
 
     public var body: some View {
-        HStack(spacing: AdjustmentControlMetrics.actionSpacing) {
-            stepButton(systemName: "minus", accessibilityKey: "Decrease", delta: -step)
-
-            AdjustmentNativeTextField(controller: controller, label: label, value: $value,
-                range: range, fractionDigits: fractionDigits, identity: identity,
-                revision: currentContext().1, unit: unit, readContext: contextReader)
-                .padding(.horizontal, 10)
-                .frame(width: AdjustmentControlMetrics.numericFieldWidth)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-
-            stepButton(systemName: "plus", accessibilityKey: "Increase", delta: step)
-
-            Button {
-                controller.cancel()
-                onReset()
-                configureController()
-            } label: {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: AdjustmentControlMetrics.resetVisualDiameter,
-                           height: AdjustmentControlMetrics.resetVisualDiameter)
-                    .background(Color.accentColor.opacity(0.12), in: Circle())
+        let palette = InputPalette(colorScheme, contrast)
+        VStack(alignment: .leading, spacing: 5) {
+            AdaptiveRowContainer {
+                Text(fieldLabel)
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            } controls: { availableWidth in
+                controls(availableWidth: availableWidth, palette: palette)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .frame(width: AdjustmentControlMetrics.resetHitTarget,
-                   height: AdjustmentControlMetrics.resetHitTarget)
-            .contentShape(Rectangle())
-            .accessibilityLabel(Text("\(label) \(L10n.t("Reset"))"))
+
+            if let message = controller.presentation.message {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(InputPalette.color(palette.errorText))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         #if os(macOS)
         .accessibilityAdjustableAction { direction in
@@ -77,6 +70,46 @@ public struct AdjustmentValueInput: View {
             }
         }
         #endif
+    }
+
+    private var fieldLabel: String {
+        unit.isEmpty ? label : "\(label) (\(unit))"
+    }
+
+    private func controls(availableWidth: CGFloat, palette: InputPalette) -> some View {
+        let spacing = AdjustmentControlMetrics.actionSpacing
+        let actionsWidth = 2 * AdjustmentControlMetrics.nudgeHitTarget
+            + AdjustmentControlMetrics.resetHitTarget + 2 * spacing
+        let valueWidth = min(fieldWidth, availableWidth)
+        let stackActions = AdaptiveRowLayout.stacksActions(
+            availableWidth: availableWidth, valueWidth: valueWidth, actionsWidth: actionsWidth, spacing: spacing
+        )
+        let layout = stackActions
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: spacing))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        return layout {
+            AdjustmentNativeTextField(controller: controller, label: fieldLabel, value: $value,
+                range: range, fractionDigits: fractionDigits, identity: identity,
+                revision: currentContext().1, unit: unit, readContext: contextReader,
+                fontSize: fontSize, textColor: InputPalette.color(palette.text))
+                .padding(.horizontal, 10)
+                .frame(width: valueWidth)
+                .background {
+                    EditorFieldBackground(palette: palette, focused: controller.presentation.isEditing,
+                                          invalid: controller.presentation.message != nil)
+                }
+            HStack(spacing: spacing) {
+                stepButton(systemName: "minus", accessibilityKey: "Decrease", delta: -step, palette: palette)
+                stepButton(systemName: "plus", accessibilityKey: "Increase", delta: step, palette: palette)
+                actionButton(systemName: "arrow.counterclockwise", accessibilityKey: "Reset", palette: palette,
+                             hitTarget: AdjustmentControlMetrics.resetHitTarget,
+                             diameter: AdjustmentControlMetrics.resetVisualDiameter) {
+                    controller.cancel()
+                    onReset()
+                    configureController()
+                }
+            }
+        }
     }
 
     private func configureController() {
@@ -98,23 +131,33 @@ public struct AdjustmentValueInput: View {
         }
     }
 
-    private func stepButton(systemName: String, accessibilityKey: String, delta: Double) -> some View {
-        Button {
+    private func stepButton(
+        systemName: String, accessibilityKey: String, delta: Double, palette: InputPalette
+    ) -> some View {
+        actionButton(systemName: systemName, accessibilityKey: accessibilityKey, palette: palette,
+                     hitTarget: AdjustmentControlMetrics.nudgeHitTarget,
+                     diameter: AdjustmentControlMetrics.nudgeVisualDiameter) {
             configureController()
             controller.nudge(by: delta)
-        } label: {
+        }
+    }
+
+    private func actionButton(
+        systemName: String, accessibilityKey: String, palette: InputPalette,
+        hitTarget: CGFloat, diameter: CGFloat, action: @escaping () -> Void
+    ) -> some View {
+        let description = "\(L10n.t(accessibilityKey)) \(label)"
+        return Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 13, weight: .semibold))
-                .frame(width: AdjustmentControlMetrics.nudgeVisualDiameter,
-                       height: AdjustmentControlMetrics.nudgeVisualDiameter)
-                .background(Color.primary.opacity(0.08), in: Circle())
+                .foregroundStyle(InputPalette.color(palette.text))
+                .frame(width: diameter, height: diameter)
+                .background(InputPalette.color(palette.fieldBackground), in: Circle())
+                .frame(width: hitTarget, height: hitTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.white)
-        .frame(width: AdjustmentControlMetrics.nudgeHitTarget,
-               height: AdjustmentControlMetrics.nudgeHitTarget)
-        .contentShape(Rectangle())
-        .accessibilityLabel(Text("\(L10n.t(accessibilityKey)) \(label)"))
-        .help("\(L10n.t(accessibilityKey)) \(label)")
+        .accessibilityLabel(Text(description))
+        .help(description)
     }
 }

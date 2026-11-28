@@ -13,6 +13,29 @@ private final class AdjustmentNSTextField: NSTextField {
 }
 
 @MainActor
+final class AdjustmentFieldContainer: NSView {
+    fileprivate let field = AdjustmentNSTextField()
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(field)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(field)
+    }
+}
+
+@MainActor
 struct AdjustmentNativeTextField: NSViewRepresentable {
     let controller: AdjustmentInputController
     let label: String
@@ -23,52 +46,43 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
     let revision: UInt64
     let unit: String
     let readContext: () -> (AnyHashable, UInt64)
+    let fontSize: CGFloat
+    let textColor: Color
 
     func makeCoordinator() -> Coordinator { Coordinator(controller) }
 
-    func makeNSView(context: Context) -> NSStackView {
-        let field = AdjustmentNSTextField()
+    func makeNSView(context: Context) -> AdjustmentFieldContainer {
+        let container = AdjustmentFieldContainer()
+        let field = container.field
         field.isBordered = false
         field.drawsBackground = false
         field.alignment = .right
-        field.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        field.usesSingleLineMode = true
         field.focusRingType = .none
         field.setAccessibilityLabel(label)
         field.delegate = context.coordinator
         field.onFocus = { [weak controller] in controller?.focus() }
 
-        let errorLabel = NSTextField(wrappingLabelWithString: "")
-        errorLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        errorLabel.textColor = .systemRed
-        errorLabel.alignment = .right
-        errorLabel.isHidden = true
-
-        let stack = NSStackView(views: [field, errorLabel])
-        stack.orientation = .vertical
-        stack.alignment = .trailing
-        stack.spacing = 2
-        field.translatesAutoresizingMaskIntoConstraints = false
-        errorLabel.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            field.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            field.heightAnchor.constraint(greaterThanOrEqualToConstant: AdjustmentControlMetrics.nudgeHitTarget),
-            errorLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
-        ])
-
-        controller.render = { [weak field, weak errorLabel] text, error in
-            field?.stringValue = text
+        controller.render = { [weak field] text, error in
+            if field?.stringValue != text { field?.stringValue = text }
             if let editor = field?.currentEditor(), editor.string != text { editor.string = text }
             field?.setAccessibilityHelp(error)
-            errorLabel?.stringValue = error ?? ""
-            errorLabel?.setAccessibilityLabel(error)
-            errorLabel?.isHidden = error == nil
         }
-        configure()
-        return stack
+        return container
     }
 
-    func updateNSView(_ nsView: NSStackView, context: Context) {
+    func updateNSView(_ container: AdjustmentFieldContainer, context: Context) {
+        let field = container.field
+        if field.font?.pointSize != fontSize {
+            field.font = .monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
+        }
+        field.textColor = NSColor(textColor)
         configure()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AdjustmentFieldContainer, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return CGSize(width: width, height: max(AdjustmentControlMetrics.fieldMinimumHeight, ceil(fontSize * 1.35)))
     }
 
     private func configure() {
@@ -128,13 +142,14 @@ struct AdjustmentNativeTextField: UIViewRepresentable {
     let revision: UInt64
     let unit: String
     let readContext: () -> (AnyHashable, UInt64)
+    let fontSize: CGFloat
+    let textColor: Color
 
     func makeCoordinator() -> Coordinator { Coordinator(controller) }
 
-    func makeUIView(context: Context) -> UIStackView {
+    func makeUIView(context: Context) -> UITextField {
         let field = AdjustmentUITextField()
         field.textAlignment = .right
-        field.font = .monospacedDigitSystemFont(ofSize: UIFont.labelFontSize, weight: .regular)
         field.keyboardType = .numbersAndPunctuation
         field.returnKeyType = .done
         field.accessibilityLabel = label
@@ -142,28 +157,24 @@ struct AdjustmentNativeTextField: UIViewRepresentable {
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
         field.onCancel = { [weak controller] in controller?.cancel() }
 
-        let errorLabel = UILabel()
-        errorLabel.font = .preferredFont(forTextStyle: .caption2)
-        errorLabel.textColor = .systemRed
-        errorLabel.numberOfLines = 0
-        errorLabel.textAlignment = .right
-        errorLabel.isHidden = true
-        let stack = UIStackView(arrangedSubviews: [field, errorLabel])
-        stack.axis = .vertical
-        stack.spacing = 2
-        field.heightAnchor.constraint(greaterThanOrEqualToConstant: AdjustmentControlMetrics.nudgeHitTarget).isActive = true
-        controller.render = { [weak field, weak errorLabel] text, error in
+        controller.render = { [weak field] text, error in
             if field?.text != text { field?.text = text }
             field?.accessibilityHint = error
-            errorLabel?.text = error
-            errorLabel?.isHidden = error == nil
         }
-        configure()
-        return stack
+        return field
     }
 
-    func updateUIView(_ uiView: UIStackView, context: Context) {
+    func updateUIView(_ field: UITextField, context: Context) {
+        if field.font?.pointSize != fontSize {
+            field.font = .monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
+        }
+        field.textColor = UIColor(textColor)
         configure()
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return CGSize(width: width, height: max(AdjustmentControlMetrics.fieldMinimumHeight, ceil(fontSize * 1.35) + 6))
     }
 
     private func configure() {
