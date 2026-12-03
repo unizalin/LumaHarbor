@@ -105,10 +105,16 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
 
     public let libraryRootURL: URL
     private let fileManager: FileManager
+    private let quarantinesCorruptSidecars: Bool
 
     public init(libraryRootURL: URL, fileManager: FileManager = .default) {
+        self.init(libraryRootURL: libraryRootURL, fileManager: fileManager, quarantinesCorruptSidecars: true)
+    }
+
+    init(libraryRootURL: URL, fileManager: FileManager, quarantinesCorruptSidecars: Bool) {
         self.libraryRootURL = libraryRootURL
         self.fileManager = fileManager
+        self.quarantinesCorruptSidecars = quarantinesCorruptSidecars
     }
 
     public var containerURL: URL {
@@ -269,7 +275,7 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
             guard sidecar.schemaVersion >= 1 else {
                 throw SidecarError.corruptSidecar(
                     photoID: photoID,
-                    quarantinedAt: quarantine(url, label: photoID.description)?.path,
+                    quarantinedAt: quarantinesCorruptSidecars ? quarantine(url, label: photoID.description)?.path : nil,
                     reason: "Schema version \(sidecar.schemaVersion) is not valid."
                 )
             }
@@ -279,7 +285,7 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         } catch {
             // Spec §10: keep the RAW, set the bad JSON aside, surface a
             // diagnosable error. Never silently overwrite.
-            let quarantined = quarantine(url, label: photoID.description)
+            let quarantined = quarantinesCorruptSidecars ? quarantine(url, label: photoID.description) : nil
             throw SidecarError.corruptSidecar(
                 photoID: photoID,
                 quarantinedAt: quarantined?.path,

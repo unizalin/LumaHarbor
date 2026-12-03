@@ -200,7 +200,10 @@ public actor PhotoDocumentStore {
 
         return matches
             .map { document in
-                let sidecar = try? sidecarRepository(documentID: document.id).loadSidecar(for: PhotoID(document.id))
+                // This lookup only ranks candidates. Let the actual open
+                // surface corruption rather than moving a sidecar here.
+                let sidecar = try? sidecarRepository(documentID: document.id, quarantinesCorruptSidecars: false)
+                    .loadSidecar(for: PhotoID(document.id))
                 return (
                     document: document,
                     hasSavedAdjustments: !(sidecar?.adjustments.isNeutral ?? true),
@@ -705,17 +708,30 @@ public actor PhotoDocumentStore {
     /// rather than being silently overwritten — `FileSidecarRepository`
     /// enforces that.
     public func loadAdjustments(documentID: UUID) throws -> PhotoAdjustments {
+        try loadEditState(documentID: documentID).adjustments
+    }
+
+    public func loadSnapshots(documentID: UUID) throws -> [EditSnapshot] {
+        try loadEditState(documentID: documentID).snapshots
+    }
+
+    /// Opens both parts of the edit state from a single sidecar read.
+    public func loadEditState(
+        documentID: UUID
+    ) throws -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot]) {
         let record = try loadRecord(id: documentID)
         let repository = try sidecarRepository(documentID: documentID)
         if let sidecar = try repository.loadSidecar(for: PhotoID(documentID)) {
-            return sidecar.adjustments
+            return (sidecar.adjustments, sidecar.snapshots)
         }
-        return .neutral(using: record.effectiveRawRenderingCompatibility)
+        return (.neutral(using: record.effectiveRawRenderingCompatibility), [])
     }
 
     public func saveAdjustments(_ adjustments: PhotoAdjustments, documentID: UUID) throws {
         let document = try loadDocument(id: documentID)
-        let repository = try sidecarRepository(documentID: documentID)
+        // Adjustments and snapshots share this sidecar. Neither writer may
+        // move damaged edits out of the other writer's way.
+        let repository = try sidecarRepository(documentID: documentID, quarantinesCorruptSidecars: false)
         let existing = try repository.loadSidecar(for: PhotoID(documentID))
         let sidecar = existing?.updating(adjustments: adjustments) ?? PhotoSidecar(
             photoID: PhotoID(documentID),
@@ -724,6 +740,28 @@ public actor PhotoDocumentStore {
             adjustments: adjustments
         )
         try repository.write(sidecar: sidecar)
+    }
+
+    /// Replaces only the snapshots, including an empty list after the last deletion.
+    public func saveSnapshots(_ snapshots: [EditSnapshot], documentID: UUID) throws {
+        let document = try loadDocument(id: documentID)
+        // Leave damaged edits in place so retrying cannot mistake them for a
+        // missing sidecar and write a new baseline over the user's edit state.
+        let repository = try sidecarRepository(documentID: documentID, quarantinesCorruptSidecars: false)
+        let photoID = PhotoID(documentID)
+        if let existing = try repository.loadSidecar(for: photoID) {
+            try repository.write(sidecar: existing.updating(snapshots: snapshots))
+        } else {
+            let record = try loadRecord(id: documentID)
+            let baseline = PhotoAdjustments.neutral(using: record.effectiveRawRenderingCompatibility)
+            try repository.write(sidecar: PhotoSidecar(
+                photoID: photoID,
+                sourceRelativePath: document.workingURL.lastPathComponent,
+                sourceFingerprint: document.workingFingerprint,
+                adjustments: baseline,
+                snapshots: snapshots
+            ))
+        }
     }
 
     /// Reclaims two different traces a process kill can leave behind, both
@@ -1263,10 +1301,17 @@ public actor PhotoDocumentStore {
         return resolvedDocument(from: migratedRecord)
     }
 
-    private func sidecarRepository(documentID: UUID) throws -> FileSidecarRepository {
+    private func sidecarRepository(
+        documentID: UUID,
+        quarantinesCorruptSidecars: Bool = true
+    ) throws -> FileSidecarRepository {
         let libraryRoot = sidecarsDirectoryURL(documentID: documentID)
         try fileManager.createDirectory(at: libraryRoot, withIntermediateDirectories: true)
-        return FileSidecarRepository(libraryRootURL: libraryRoot, fileManager: fileManager)
+        return FileSidecarRepository(
+            libraryRootURL: libraryRoot,
+            fileManager: fileManager,
+            quarantinesCorruptSidecars: quarantinesCorruptSidecars
+        )
     }
 
     /// Streams both files start to finish, comparing their bytes exactly

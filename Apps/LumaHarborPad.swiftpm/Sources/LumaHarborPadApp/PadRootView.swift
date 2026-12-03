@@ -169,6 +169,10 @@ struct PadRootView: View {
                 sceneWorkspaceState: $workspaceState,
                 adjustmentClipboard: $adjustmentClipboard
             )
+            // Keep the old editor visible while flushing it, without allowing
+            // a gesture or action to change it during the document handoff.
+            .disabled(editor.isPreparingDocument)
+            .allowsHitTesting(!editor.isPreparingDocument)
         } else if editor.pendingRelink != nil {
             // No "Cancel" here, deliberately: this prompt is the only way
             // back to this specific document, and dismissing the file
