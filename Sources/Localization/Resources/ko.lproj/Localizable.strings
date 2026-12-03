@@ -545,6 +545,8 @@
 "Select" = "선택";
 "selected" = "선택됨";
 "Select All" = "모두 선택";
+"Clear Selection" = "선택 해제";
+"Batch actions" = "일괄 작업";
 "Filename A-Z" = "파일 이름 A-Z";
 "Filename Z-A" = "파일 이름 Z-A";
 "Compact" = "간결";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "플래그를 저장할 수 없음";
 "Include rejected photos" = "거부된 사진 포함";
 "Advanced Filters" = "고급 필터";
+"Clear Filters" = "필터 지우기";
 "File facts" = "파일 정보";
 "Keyword" = "키워드";
 "Keywords" = "키워드";
 "Matches photos that contain this keyword." = "이 키워드가 포함된 사진을 표시합니다.";
 "Limit by capture date" = "촬영 날짜로 제한";
+"Date range" = "날짜 범위";
 "From" = "시작";
 "To" = "끝";
 "Apply" = "적용";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "키워드를 저장할 수 없습니다";
 "Collision" = "같은 이름의 파일";
 "Leave blank to keep the full resolution." = "전체 해상도를 유지하려면 비워 두세요.";
+"Enter a valid DPI." = "유효한 DPI를 입력하세요.";
 "Leave blank to use the encoder default." = "인코더 기본값을 사용하려면 비워 두세요.";
 
 "Search Adjustments" = "조정 항목 검색";
+"Tools" = "도구";
 "Clear Search" = "검색 지우기";
 "No matching tools" = "일치하는 도구 없음";
 "Add to Favorites" = "즐겨찾기에 추가";
@@ -726,6 +732,7 @@
 "White Balance" = "화이트 밸런스";
 "As Shot" = "촬영 시 값";
 "Adjusted" = "조정됨";
+"Uses Masks" = "마스크 사용";
 "Requested Camera Profile" = "요청한 카메라 프로필";
 "Resolved Profile" = "확정된 프로필";
 "Profile Preserved, Not Applied" = "프로필 보존됨, 적용 안 함";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "조정 브러시 삭제";
 "Flow" = "흐름";
 "Density" = "밀도";
+"Show Mask" = "마스크 표시";
+"Hide Mask" = "마스크 숨기기";

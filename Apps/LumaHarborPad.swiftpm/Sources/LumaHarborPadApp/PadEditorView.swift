@@ -36,6 +36,7 @@ struct PadEditorView: View {
     let services: PadAppServices
     @ObservedObject private var presetLibrary: PadPresetLibrary
     @Binding private var sceneWorkspaceState: PadWorkspaceState
+    @Binding private var adjustmentClipboard: PadAdjustmentClipboard?
 
     /// Document-scoped canvas scale and floating-panel position.
     @State private var workspaceState = PadDocumentScopedWorkspaceState.initial
@@ -78,7 +79,6 @@ struct PadEditorView: View {
     @State private var isExporting = false
     @State private var isPresentingExportOptions = false
     @State private var exportOptions = PadExportOptions()
-    @State private var adjustmentClipboard: PadAdjustmentClipboard?
     @State private var clipboardFields = Set(AdjustmentFieldID.allCases)
     @State private var copyIncludesGeometry = false
     @State private var copyIncludesLocalAdjustments = false
@@ -99,7 +99,8 @@ struct PadEditorView: View {
         presetLibrary: PadPresetLibrary,
         library: PadLibraryModel,
         services: PadAppServices,
-        sceneWorkspaceState: Binding<PadWorkspaceState>
+        sceneWorkspaceState: Binding<PadWorkspaceState>,
+        adjustmentClipboard: Binding<PadAdjustmentClipboard?>
     ) {
         self.model = model
         self.editor = model.editor
@@ -109,6 +110,7 @@ struct PadEditorView: View {
         self.services = services
         self._batchCoordinator = ObservedObject(wrappedValue: services.batchCoordinator)
         self._sceneWorkspaceState = sceneWorkspaceState
+        self._adjustmentClipboard = adjustmentClipboard
     }
 
     var body: some View {
@@ -218,11 +220,7 @@ struct PadEditorView: View {
     /// `PadAdjustSubmode`, so search/favorites/smart-follow never need their
     /// own copy of that mapping.
     private func applyInspectorNavigation(_ sectionID: InspectorSectionID) {
-        let section = InspectorCatalog.section(sectionID)
-        inspector.selectDomain(section.domain)
-        if let submode = section.submode {
-            inspector.selectAdjustSubmode(submode)
-        }
+        inspector.synchronizeSection(sectionID)
     }
 
     private func minimizeInspector() {

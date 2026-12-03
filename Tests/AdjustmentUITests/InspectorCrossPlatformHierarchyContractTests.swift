@@ -98,10 +98,12 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             source.contains("case .preset, .info:"),
             "Preset and Info must keep their own page-specific controls"
         )
-        XCTAssertTrue(
-            source.contains("if showsCatalogNavigation,\n               !navigation.searchQuery"),
-            "catalog results must not intercept Preset or Info content"
-        )
+        let editableContent = try XCTUnwrap(source.range(of: "if !displaysTools, !displaysAdjusted"))
+        let searchGate = try XCTUnwrap(source.range(of: "if showsCatalogNavigation,", range: editableContent.upperBound..<source.endIndex))
+        let results = try XCTUnwrap(source.range(of: "searchResultsList", range: searchGate.upperBound..<source.endIndex))
+        let gate = source[searchGate.lowerBound..<results.lowerBound]
+        XCTAssertTrue(gate.contains("!navigation.searchQuery"), "editable pages show results only for an active query")
+        XCTAssertTrue(source[results.upperBound...].contains("activeDomainContent"), "Preset and Info use their own content")
     }
 
     func testGeometrySlidersUseContinuousPreviewLifecycle() throws {
@@ -227,10 +229,11 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             railSource.contains(".contentShape(Rectangle())"),
             "the canonical iPad rail must make the full 44pt cell tappable"
         )
-        XCTAssertTrue(
-                standaloneHostSource.contains(".frame(minWidth: 88, minHeight: 52)\n                        .contentShape(Rectangle())"),
-            "the compact domain bar must make its full label cell tappable"
-        )
+        let entryStart = try XCTUnwrap(standaloneHostSource.range(of: "private func compactEntryButton("))
+        let entryEnd = try XCTUnwrap(standaloneHostSource.range(of: "private func selectEntry(", range: entryStart.upperBound..<standaloneHostSource.endIndex))
+        let entry = standaloneHostSource[entryStart.lowerBound..<entryEnd.lowerBound]
+        XCTAssertTrue(entry.contains("minHeight: 44"))
+        XCTAssertTrue(entry.contains(".contentShape(Rectangle())"), "the whole compact entry is tappable")
     }
 
     func testSharedInspectorPickersUsePlatformTouchMetrics() throws {

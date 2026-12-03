@@ -545,6 +545,8 @@
 "Select" = "選取";
 "selected" = "已選取";
 "Select All" = "全選";
+"Clear Selection" = "取消選取";
+"Batch actions" = "批次操作";
 "Filename A-Z" = "檔名 A-Z";
 "Filename Z-A" = "檔名 Z-A";
 "Compact" = "緊湊";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "無法儲存旗標";
 "Include rejected photos" = "包含拒絕的照片";
 "Advanced Filters" = "進階篩選";
+"Clear Filters" = "清除篩選";
 "File facts" = "檔案資訊";
 "Keyword" = "關鍵字";
 "Keywords" = "關鍵字";
 "Matches photos that contain this keyword." = "篩選包含此關鍵字的照片。";
 "Limit by capture date" = "依拍攝日期篩選";
+"Date range" = "日期範圍";
 "From" = "從";
 "To" = "到";
 "Apply" = "套用";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "無法儲存關鍵字";
 "Collision" = "同名檔案";
 "Leave blank to keep the full resolution." = "留白以保留完整解析度。";
+"Enter a valid DPI." = "請輸入有效的 DPI。";
 "Leave blank to use the encoder default." = "留白以使用編碼器預設值。";
 
 "Search Adjustments" = "搜尋調整工具";
+"Tools" = "工具";
 "Clear Search" = "清除搜尋";
 "No matching tools" = "沒有符合的工具";
 "Add to Favorites" = "加入收藏";
@@ -726,6 +732,7 @@
 "White Balance" = "白平衡";
 "As Shot" = "拍攝值";
 "Adjusted" = "已調整";
+"Uses Masks" = "使用遮罩";
 "Requested Camera Profile" = "要求的相機描述檔";
 "Resolved Profile" = "解析後描述檔";
 "Profile Preserved, Not Applied" = "描述檔已保留，未套用";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "刪除調整筆刷";
 "Flow" = "流量";
 "Density" = "密度";
+"Show Mask" = "顯示遮罩";
+"Hide Mask" = "隱藏遮罩";

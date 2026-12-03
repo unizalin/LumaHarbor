@@ -100,6 +100,51 @@ final class EditorSessionCompareModeTests: XCTestCase {
         XCTAssertEqual(editor.compareMode, .single)
     }
 
+    func testBrushCoverageRequiresAnActiveBrushAndSingleImageView() async throws {
+        let editor = try await makeComparableEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "Sky"))
+        editor.selectBrushMask(id: id)
+        editor.setBrushMaskPreviewVisible(true)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+        let frame = CGSize(width: 100, height: 100)
+        let request = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: frame))
+        editor.setBrushMaskPreviewVisible(true)
+        let image = try XCTUnwrap(editor.originalImage)
+        XCTAssertTrue(editor.setBrushMaskPreviewImage(image, for: request))
+
+        editor.setCompareMode(.sideBySide)
+        XCTAssertFalse(editor.canShowBrushMaskPreview)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        XCTAssertNil(editor.brushMaskPreviewImage)
+        editor.setBrushMaskPreviewVisible(true)
+        XCTAssertNil(editor.makeBrushMaskPreviewRequest(frameSize: frame))
+
+        editor.setCompareMode(.single)
+        XCTAssertTrue(editor.canShowBrushMaskPreview)
+        XCTAssertEqual(editor.selectedBrushMaskID, id)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+
+        editor.setBrushMaskPreviewVisible(true)
+        editor.isShowingOriginal = true
+        editor.setBrushMaskPreviewVisible(true)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        editor.isShowingOriginal = false
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+
+        editor.createSnapshot(name: "Comparison")
+        let snapshot = try XCTUnwrap(editor.snapshots.first)
+        editor.setBrushMaskPreviewVisible(true)
+        editor.setComparisonSnapshot(snapshot)
+        editor.setBrushMaskPreviewVisible(true)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        editor.setComparisonSnapshot(nil)
+        XCTAssertTrue(editor.canShowBrushMaskPreview)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+    }
+
     /// Spec §6.1 / §4.3: "沒有原圖或沒有編輯時，比較入口應安全停用". A photo with no
     /// edits yet (`hasEdits == false`) must not be able to enter a
     /// comparison layout at all -- there would be nothing different to show.

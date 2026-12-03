@@ -114,11 +114,9 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         XCTAssertTrue(padSource.contains("PadSaveStateBlock(saveState:"))
         XCTAssertTrue(padSource.contains("PadMetadataBlock("))
         XCTAssertTrue(macSource.contains("Label(tab.title, systemImage: tab.symbol)"))
-        for source in [padSource, padHostSource] {
-            XCTAssertTrue(source.contains("Image(systemName: item.symbol)"), "iPad domain tabs must keep a visible icon")
-            XCTAssertTrue(source.contains("Text(L10n.t(item.labelKey))"), "iPad domain tabs must keep the full localized label")
-            XCTAssertTrue(source.contains(".fixedSize(horizontal: false, vertical: true)"), "iPad domain labels must wrap instead of clipping")
-        }
+        XCTAssertTrue(padSource.contains("Image(systemName: item.symbol)"), "iPad tool rail keeps visible icons")
+        XCTAssertTrue(padHostSource.contains("Text(L10n.t(item.labelKey))"), "compact entries keep their localized labels")
+        XCTAssertTrue(padHostSource.contains(".fixedSize(horizontal: false, vertical: true)"), "compact labels can wrap")
     }
 
     func testInfoPageKeepsMetadataAndCurationParityAcrossHosts() throws {
@@ -171,16 +169,16 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         }
     }
 
-    func testiPadCompactDomainBarKeepsTabsReadableAtNarrowWidths() throws {
-        let padSource = try Self.padEditorSource()
-        let padHostSource = try Self.padInspectorHostSource()
+    func testiPadCompactInspectorEntriesFitTheAvailableWidth() throws {
+        let host = try Self.padInspectorHostSource()
+        let start = try XCTUnwrap(host.range(of: "private var compactDomainBar:"))
+        let end = try XCTUnwrap(host.range(of: "private func selectEntry(", range: start.upperBound..<host.endIndex))
+        let entryBar = host[start.lowerBound..<end.lowerBound]
 
-        for source in [padSource, padHostSource] {
-            XCTAssertTrue(source.contains("ScrollView(.horizontal, showsIndicators: false)"),
-                          "compact domain tabs must scroll instead of compressing five labels into unreadable columns")
-            XCTAssertTrue(source.contains(".frame(minWidth: 88, minHeight: 52)"),
-                          "each compact domain tab needs a stable readable width and touch target")
-        }
+        XCTAssertTrue(entryBar.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(entryBar.contains("VStack(spacing: 4)"))
+        XCTAssertTrue(entryBar.contains("minHeight: 44"))
+        XCTAssertFalse(entryBar.contains("ScrollView(.horizontal"))
     }
 
     func testNarrowInspectorNavigationKeepsLabelsAndActionsUsable() throws {

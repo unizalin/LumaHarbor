@@ -16,7 +16,17 @@ struct PadExportOptionsSheet: View {
         self._options = options
         self.onExport = onExport
         self._maximumDimensionText = State(initialValue: options.wrappedValue.maximumDimension.map(String.init) ?? "")
-        self._dpiText = State(initialValue: options.wrappedValue.dpi.map { String(Int($0)) } ?? "")
+        let dpiText = options.wrappedValue.dpi.flatMap { value -> String? in
+            guard value.isFinite else { return nil }
+            let text = String(value)
+            return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
+        }
+        self._dpiText = State(initialValue: dpiText ?? "")
+    }
+
+    private var isDPIInputValid: Bool {
+        dpiText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || PadAdjustmentPolicy.parseDecimal(dpiText) != nil
     }
 
     var body: some View {
@@ -64,7 +74,7 @@ struct PadExportOptionsSheet: View {
                         #if os(iOS)
                         .keyboardType(.numbersAndPunctuation)
                         #endif
-                    Text(L10n.t("Leave blank to use the encoder default."))
+                    Text(L10n.t(isDPIInputValid ? "Leave blank to use the encoder default." : "Enter a valid DPI."))
                         .editorSupportingText()
                 }
 
@@ -94,6 +104,7 @@ struct PadExportOptionsSheet: View {
                         commitOptionalFields()
                         onExport()
                     }
+                    .disabled(!isDPIInputValid)
                 }
             }
         }
@@ -102,8 +113,7 @@ struct PadExportOptionsSheet: View {
     private func commitOptionalFields() {
         let dimension = Int(maximumDimensionText.trimmingCharacters(in: .whitespacesAndNewlines))
         options.setMaximumDimension(dimension)
-        let dpi = Double(dpiText.trimmingCharacters(in: .whitespacesAndNewlines))
-        options.setDPI(dpi)
+        options.setDPI(PadAdjustmentPolicy.parseDecimal(dpiText))
     }
 }
 

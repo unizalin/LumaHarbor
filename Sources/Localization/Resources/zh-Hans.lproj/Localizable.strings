@@ -545,6 +545,8 @@
 "Select" = "选择";
 "selected" = "已选择";
 "Select All" = "全选";
+"Clear Selection" = "取消选择";
+"Batch actions" = "批量操作";
 "Filename A-Z" = "文件名 A-Z";
 "Filename Z-A" = "文件名 Z-A";
 "Compact" = "紧凑";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "无法保存标记";
 "Include rejected photos" = "包含拒绝的照片";
 "Advanced Filters" = "高级筛选";
+"Clear Filters" = "清除筛选";
 "File facts" = "文件信息";
 "Keyword" = "关键字";
 "Keywords" = "关键字";
 "Matches photos that contain this keyword." = "筛选包含此关键字的照片。";
 "Limit by capture date" = "按拍摄日期筛选";
+"Date range" = "日期范围";
 "From" = "从";
 "To" = "到";
 "Apply" = "应用";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "无法保存关键字";
 "Collision" = "同名文件";
 "Leave blank to keep the full resolution." = "留空以保留完整分辨率。";
+"Enter a valid DPI." = "请输入有效的 DPI。";
 "Leave blank to use the encoder default." = "留空以使用编码器默认值。";
 
 "Search Adjustments" = "搜索调整工具";
+"Tools" = "工具";
 "Clear Search" = "清除搜索";
 "No matching tools" = "没有匹配的工具";
 "Add to Favorites" = "添加收藏";
@@ -726,6 +732,7 @@
 "White Balance" = "白平衡";
 "As Shot" = "拍摄值";
 "Adjusted" = "已调整";
+"Uses Masks" = "使用蒙版";
 "Requested Camera Profile" = "请求的相机配置文件";
 "Resolved Profile" = "解析后的配置文件";
 "Profile Preserved, Not Applied" = "配置文件已保留，未套用";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "删除调整画笔";
 "Flow" = "流量";
 "Density" = "密度";
+"Show Mask" = "显示蒙版";
+"Hide Mask" = "隐藏蒙版";

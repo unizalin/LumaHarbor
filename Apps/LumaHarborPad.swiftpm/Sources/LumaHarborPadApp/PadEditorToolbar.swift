@@ -205,8 +205,7 @@ struct PadEditorToolbar: ToolbarContent {
             }
             .disabled(batchCoordinator.lastTransaction == nil)
         } label: {
-            Image(systemName: "slider.horizontal.2.square")
+            Label(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
         }
-        .accessibilityLabel(Text(L10n.t("Copy Adjustments")))
     }
 }

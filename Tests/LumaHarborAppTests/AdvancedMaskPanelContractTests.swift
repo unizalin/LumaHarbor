@@ -61,10 +61,18 @@ final class AdvancedMaskPanelContractTests: XCTestCase {
 
     func testMaskAndSpotHealRowsExposeTheWholeStableTouchTarget() throws {
         let source = try Self.panelSource()
-        // The two legacy selection rows keep their explicit full-width hit
-        // targets; the adjustment-brush selection button contributes a third
-        // 44-point row through its full-width label.
-        XCTAssertEqual(source.components(separatedBy: ".contentShape(Rectangle())").count - 1, 2)
-        XCTAssertEqual(source.components(separatedBy: ".frame(minHeight: 44, alignment: .leading)").count - 1, 3)
+        let buttons = [
+            ("func maskSelectionButton", "func maskActions", ".frame(minHeight: 44, alignment: .leading)"),
+            ("func spotHealSelectionButton", "func spotHealActions", ".frame(minHeight: 44, alignment: .leading)"),
+            ("func adjustmentBrushRow", "adjustment-brush-enabled-", ".frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)"),
+            ("if showsBrushMaskPreview, selected", "brush-mask-preview-toggle", ".frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)")
+        ]
+        for (start, end, frame) in buttons {
+            let startRange = try XCTUnwrap(source.range(of: start))
+            let endRange = try XCTUnwrap(source.range(of: end, range: startRange.upperBound..<source.endIndex))
+            let button = source[startRange.upperBound..<endRange.lowerBound]
+            XCTAssertTrue(button.contains(frame), start)
+            XCTAssertTrue(button.contains(".contentShape(Rectangle())"), start)
+        }
     }
 }

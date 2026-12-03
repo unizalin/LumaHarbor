@@ -545,6 +545,8 @@
 "Select" = "選択";
 "selected" = "選択済み";
 "Select All" = "すべて選択";
+"Clear Selection" = "選択を解除";
+"Batch actions" = "一括操作";
 "Filename A-Z" = "ファイル名 A-Z";
 "Filename Z-A" = "ファイル名 Z-A";
 "Compact" = "コンパクト";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "フラグを保存できませんでした";
 "Include rejected photos" = "却下した写真を含める";
 "Advanced Filters" = "詳細フィルタ";
+"Clear Filters" = "フィルターをクリア";
 "File facts" = "ファイル情報";
 "Keyword" = "キーワード";
 "Keywords" = "キーワード";
 "Matches photos that contain this keyword." = "このキーワードを含む写真を表示します。";
 "Limit by capture date" = "撮影日で絞り込む";
+"Date range" = "期間";
 "From" = "開始";
 "To" = "終了";
 "Apply" = "適用";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "キーワードを保存できませんでした";
 "Collision" = "同名ファイル";
 "Leave blank to keep the full resolution." = "完全な解像度を維持するには空欄にします。";
+"Enter a valid DPI." = "有効な DPI を入力してください。";
 "Leave blank to use the encoder default." = "エンコーダーのデフォルトを使用するには空欄にします。";
 
 "Search Adjustments" = "調整項目を検索";
+"Tools" = "ツール";
 "Clear Search" = "検索をクリア";
 "No matching tools" = "一致するツールがありません";
 "Add to Favorites" = "お気に入りに追加";
@@ -726,6 +732,7 @@
 "White Balance" = "ホワイトバランス";
 "As Shot" = "撮影時の値";
 "Adjusted" = "調整済み";
+"Uses Masks" = "マスクを使用";
 "Requested Camera Profile" = "要求されたカメラプロファイル";
 "Resolved Profile" = "解決済みプロファイル";
 "Profile Preserved, Not Applied" = "プロファイルを保持（未適用）";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "調整ブラシを削除";
 "Flow" = "流量";
 "Density" = "密度";
+"Show Mask" = "マスクを表示";
+"Hide Mask" = "マスクを非表示";

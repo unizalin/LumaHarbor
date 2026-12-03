@@ -140,6 +140,7 @@ public enum ToneCurveEditorModel {
 }
 
 public struct CurveAdjustmentPanel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var editor: EditorSession
     @State private var selectedChannel: ToneCurveChannel = .composite
 
@@ -149,7 +150,9 @@ public struct CurveAdjustmentPanel: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            curveHeader
+            if !dynamicTypeSize.isAccessibilitySize {
+                curveHeader
+            }
 
             channelPicker
 
@@ -171,6 +174,14 @@ public struct CurveAdjustmentPanel: View {
                 }
             )
             .frame(minHeight: 170, maxHeight: 230)
+            .accessibilityIdentifier("ipad-inspector-curve-graph")
+
+            if dynamicTypeSize.isAccessibilitySize {
+                Menu(L10n.t("Reset")) {
+                    resetButtons
+                }
+                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
+            }
 
             HStack {
                 Text(statusText)
@@ -185,24 +196,28 @@ public struct CurveAdjustmentPanel: View {
     }
 
     private var channelPicker: some View {
-        ViewThatFits(in: .horizontal) {
-            Picker(L10n.t("Tone curve"), selection: $selectedChannel) {
-                ForEach(ToneCurveChannel.allCases) { channel in
-                    Text(L10n.t(channel.localizationKey)).tag(channel)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                channelChoice.pickerStyle(.menu)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    channelChoice.pickerStyle(.segmented)
+                    channelChoice.pickerStyle(.menu)
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
-
-            Picker(L10n.t("Tone curve"), selection: $selectedChannel) {
-                ForEach(ToneCurveChannel.allCases) { channel in
-                    Text(L10n.t(channel.localizationKey)).tag(channel)
-                }
         }
-        .pickerStyle(.menu)
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
-    }
         .accessibilityLabel(Text(L10n.t("Tone curve")))
+        .accessibilityValue(Text(L10n.t(selectedChannel.localizationKey)))
+        .accessibilityIdentifier("ipad-inspector-curve-channel")
+    }
+
+    private var channelChoice: some View {
+        Picker(L10n.t("Tone curve"), selection: $selectedChannel) {
+            ForEach(ToneCurveChannel.allCases) { channel in
+                Text(L10n.t(channel.localizationKey)).tag(channel)
+            }
+        }
     }
 
     /// Reset actions remain beside the title when the inspector is wide, but

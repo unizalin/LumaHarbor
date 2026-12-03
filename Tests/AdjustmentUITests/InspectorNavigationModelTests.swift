@@ -1,5 +1,6 @@
 import XCTest
 import EditorCore
+import RawProcessingCore
 @testable import AdjustmentUI
 
 /// P2: `InspectorNavigationModel` is the shared state machine both platforms attach
@@ -78,6 +79,53 @@ final class InspectorNavigationModelTests: XCTestCase {
     }
 
     @MainActor
+    func testSearchMatchesLocalizedCurveAliases() {
+        let model = makeModel()
+
+        model.searchQuery = "Kurve"
+        XCTAssertTrue(model.searchResults.contains(where: { $0.id == .curve }))
+
+        model.searchQuery = "曲線"
+        XCTAssertTrue(model.searchResults.contains(where: { $0.id == .curve }))
+    }
+
+    @MainActor
+    func testAdjustedSectionsIncludeProfileMonochromeAndBrushEdits() {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.renderingProfile.profileID = "lumaharbor.vivid"
+        adjustments.rawCameraProfile.requestedName = "Adobe Standard"
+        adjustments.monochrome.isEnabled = true
+        adjustments.brushMasks = [BrushMask(name: "Empty brush")]
+        adjustments.localAdjustments = [LocalAdjustment(kind: .linearGradient, isEnabled: false, adjustments: LocalAdjustmentPatch(exposure: 1))]
+        XCTAssertFalse(modelAdjustedSections(for: adjustments).contains { $0.id == .local })
+
+        adjustments.brushMasks = [BrushMask(name: "Portrait brush", strokes: [
+            BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)])
+        ], adjustments: BrushMaskPatch(exposure: 1))]
+
+        let adjusted = Set(modelAdjustedSections(for: adjustments).map(\.id))
+
+        XCTAssertTrue(adjusted.contains(.basic))
+        XCTAssertTrue(adjusted.contains(.hsl))
+        XCTAssertTrue(adjusted.contains(.local))
+    }
+
+    @MainActor
+    func testSelectingTheSameSectionCreatesANewNavigationRequest() {
+        let model = makeModel()
+
+        model.select(.curve)
+        let firstRequest = model.selectionRequest
+        model.select(.curve)
+        let secondRequest = model.selectionRequest
+
+        XCTAssertNotNil(firstRequest)
+        XCTAssertNotNil(secondRequest)
+        XCTAssertNotEqual(firstRequest?.id, secondRequest?.id)
+        XCTAssertEqual(secondRequest?.sectionID, .curve)
+    }
+
+    @MainActor
     func testClearSearchEmptiesTheQueryAndResults() {
         let model = makeModel()
         model.searchQuery = "crop"
@@ -94,5 +142,10 @@ final class InspectorNavigationModelTests: XCTestCase {
         XCTAssertFalse(model.isFavorite(.basic))
         model.toggleFavorite(.basic)
         XCTAssertTrue(model.isFavorite(.basic))
+    }
+
+    @MainActor
+    private func modelAdjustedSections(for adjustments: PhotoAdjustments) -> [InspectorSectionDescriptor] {
+        makeModel().adjustedSections(in: adjustments)
     }
 }

@@ -14,12 +14,7 @@ public enum PadAdjustmentPolicy {
         range: ClosedRange<Double>,
         fractionDigits: Int
     ) -> Double? {
-        let normalized = text
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
-        guard !normalized.isEmpty, let value = Double(normalized), value.isFinite else {
-            return nil
-        }
+        guard let value = parseDecimal(text) else { return nil }
 
         let scale = pow(10.0, Double(max(0, fractionDigits)))
         let rounded = (value * scale).rounded() / scale
@@ -29,11 +24,14 @@ public enum PadAdjustmentPolicy {
     /// Parses an editing draft without display rounding or clamping. Native
     /// nudge actions must continue from the exact text the user entered.
     static func parseExact(_ text: String, range: ClosedRange<Double>) -> Double? {
+        guard let value = parseDecimal(text), range.contains(value) else { return nil }
+        return value
+    }
+
+    public static func parseDecimal(_ text: String) -> Double? {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
-        guard let value = Double(normalized), value.isFinite, range.contains(value) else {
-            return nil
-        }
+        guard let value = Double(normalized), value.isFinite else { return nil }
         return value
     }
 

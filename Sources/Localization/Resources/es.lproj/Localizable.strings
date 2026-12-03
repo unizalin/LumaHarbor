@@ -545,6 +545,8 @@
 "Select" = "Seleccionar";
 "selected" = "seleccionadas";
 "Select All" = "Seleccionar todo";
+"Clear Selection" = "Deseleccionar todo";
+"Batch actions" = "Acciones por lotes";
 "Filename A-Z" = "Nombre A-Z";
 "Filename Z-A" = "Nombre Z-A";
 "Compact" = "Compacto";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "No se pudo guardar la marca";
 "Include rejected photos" = "Incluir fotos rechazadas";
 "Advanced Filters" = "Filtros avanzados";
+"Clear Filters" = "Borrar filtros";
 "File facts" = "Información del archivo";
 "Keyword" = "Palabra clave";
 "Keywords" = "Palabras clave";
 "Matches photos that contain this keyword." = "Muestra fotos que contienen esta palabra clave.";
 "Limit by capture date" = "Limitar por fecha de captura";
+"Date range" = "Periodo";
 "From" = "Desde";
 "To" = "Hasta";
 "Apply" = "Aplicar";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "No se pudieron guardar las palabras clave";
 "Collision" = "Archivo existente";
 "Leave blank to keep the full resolution." = "Déjalo vacío para conservar la resolución completa.";
+"Enter a valid DPI." = "Introduce un valor de PPP válido.";
 "Leave blank to use the encoder default." = "Déjalo vacío para usar el valor predeterminado del codificador.";
 
 "Search Adjustments" = "Buscar ajustes";
+"Tools" = "Herramientas";
 "Clear Search" = "Borrar búsqueda";
 "No matching tools" = "No hay herramientas coincidentes";
 "Add to Favorites" = "Añadir a favoritos";
@@ -726,6 +732,7 @@
 "White Balance" = "Balance de blancos";
 "As Shot" = "Como se tomó";
 "Adjusted" = "Ajustado";
+"Uses Masks" = "Con máscara";
 "Requested Camera Profile" = "Perfil de cámara solicitado";
 "Resolved Profile" = "Perfil resuelto";
 "Profile Preserved, Not Applied" = "Perfil conservado, no aplicado";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "Eliminar pincel de ajuste";
 "Flow" = "Flujo";
 "Density" = "Densidad";
+"Show Mask" = "Mostrar máscara";
+"Hide Mask" = "Ocultar máscara";

@@ -47,6 +47,112 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
         try BrushCoordinateMapping(sourceSize: CGSize(width: 100, height: 100))
     }
 
+    private func previewImage() -> CGImage {
+        let context = CGContext(
+            data: nil,
+            width: 2,
+            height: 2,
+            bitsPerComponent: 8,
+            bytesPerRow: 8,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return context.makeImage()!
+    }
+
+    func testRenameBrushMaskPreservesCoverageAndRecordsAnUndoableName() async throws {
+        let counter = BrushSaveCounter()
+        let editor = makeEditor(counter: counter)
+        let maskID = try XCTUnwrap(editor.addBrushMask(name: "Adjustment Brush"))
+        let otherID = try XCTUnwrap(editor.addBrushMask(name: "Adjustment Brush"))
+        editor.updateAdjustments { adjustments in
+            adjustments.brushMasks[0].strokes.append(
+                BrushMaskStroke(points: [BrushMaskPoint(x: 0.3, y: 0.4)])
+            )
+        }
+        editor.selectBrushMask(id: maskID)
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+        let before = editor.adjustments
+
+        XCTAssertFalse(editor.renameBrushMask(id: UUID(), newName: "Sky"))
+        XCTAssertFalse(editor.renameBrushMask(id: maskID, newName: "  "))
+        XCTAssertFalse(editor.renameBrushMask(id: maskID, newName: " Adjustment Brush "))
+        XCTAssertEqual(editor.adjustments, before)
+
+        XCTAssertTrue(editor.renameBrushMask(id: maskID, newName: "  Sky  "))
+        var expected = before
+        expected.brushMasks[0].name = "Sky"
+        XCTAssertEqual(editor.adjustments, expected)
+        XCTAssertEqual(editor.adjustments.brushMasks[1].id, otherID)
+        XCTAssertEqual(editor.selectedBrushMaskID, maskID)
+        XCTAssertTrue(editor.isBrushMaskPreviewVisible)
+
+        editor.undo()
+        XCTAssertEqual(editor.adjustments, before)
+        editor.redo()
+        XCTAssertEqual(editor.adjustments, expected)
+        await editor.save()
+        let saved = await counter.values
+        XCTAssertEqual(saved.last, expected)
+        let encoded = try JSONEncoder().encode(expected)
+        XCTAssertEqual(try JSONDecoder().decode(PhotoAdjustments.self, from: encoded), expected)
+    }
+
+    func testBrushMaskPreviewIsTransientAndClearsWhenSelectionOrToolChanges() throws {
+        let editor = makeEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "A"))
+        editor.selectBrushMask(id: id)
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+        XCTAssertTrue(editor.isBrushMaskPreviewVisible)
+        XCTAssertNotNil(editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 100, height: 100)))
+
+        editor.setToolMode(.adjust)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        XCTAssertNil(editor.brushMaskPreviewImage)
+
+        editor.selectBrushMask(id: id)
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+        editor.selectBrushMask(id: nil)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        XCTAssertNil(editor.brushMaskPreviewImage)
+    }
+
+    func testBrushMaskPreviewRejectsResultFromAnOlderAdjustmentRevision() throws {
+        let editor = makeEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "A"))
+        editor.selectBrushMask(id: id)
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+        let request = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 100, height: 100)))
+
+        editor.updateAdjustments { $0.brushMasks[0].strokes.append(
+            BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)])
+        ) }
+
+        XCTAssertFalse(editor.setBrushMaskPreviewImage(previewImage(), for: request))
+        XCTAssertNil(editor.brushMaskPreviewImage)
+    }
+
+    func testUndoRemovingSelectedBrushHidesPreviewWithoutDroppingTypedSelection() throws {
+        let editor = makeEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "A"))
+        editor.selectBrushMask(id: id)
+        editor.setToolMode(.brushMask)
+        editor.setBrushMaskPreviewVisible(true)
+
+        editor.undo()
+        XCTAssertEqual(editor.selectedBrushMaskID, id)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        XCTAssertNil(editor.brushMaskPreviewImage)
+
+        editor.redo()
+        XCTAssertEqual(editor.selectedBrushMaskID, id)
+        XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+    }
+
     func testActivatingBrushMaskAndEmptyOrOutsideReleaseDoNotCreateHistory() throws {
         let editor = makeEditor()
         editor.setToolMode(.brushMask)

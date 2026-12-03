@@ -15,15 +15,18 @@ public struct BrushMaskOverlayView: View {
     @ObservedObject private var editor: EditorSession
     @ObservedObject private var brushDisplayState: EditorBrushDisplayState
     private let imageFrame: CGRect
+    private let showsCoveragePreview: Bool
 
     @State private var gestureContext: BrushMaskGestureContext?
     @State private var performanceGestureID: UUID?
     @State private var cursorLocation: CGPoint?
+    @State private var coverageTask: Task<CGImage?, Never>?
 
-    public init(editor: EditorSession, imageFrame: CGRect) {
+    public init(editor: EditorSession, imageFrame: CGRect, showsCoveragePreview: Bool = false) {
         self.editor = editor
         self.brushDisplayState = editor.brushDisplayState
         self.imageFrame = imageFrame
+        self.showsCoveragePreview = showsCoveragePreview
     }
 
     private var masks: [BrushMask] {
@@ -57,8 +60,12 @@ public struct BrushMaskOverlayView: View {
 
     public var body: some View {
         ZStack {
-            ForEach(masks) { mask in
-                maskOverlay(mask)
+            coveragePreview
+
+            if !showsCoveragePreview {
+                ForEach(masks) { mask in
+                    maskOverlay(mask)
+                }
             }
 
             if editor.toolMode == .brushMask {
@@ -99,6 +106,61 @@ public struct BrushMaskOverlayView: View {
             gestureContext = nil
             performanceGestureID = nil
             cursorLocation = nil
+            coverageTask?.cancel()
+            coverageTask = nil
+            if showsCoveragePreview {
+                editor.setBrushMaskPreviewVisible(false)
+            }
+        }
+        .onAppear { refreshCoveragePreview() }
+        .onChange(of: editor.selectedBrushMaskID) { _, _ in refreshCoveragePreview() }
+        .onChange(of: editor.isBrushMaskPreviewVisible) { _, _ in refreshCoveragePreview() }
+        .onChange(of: editor.adjustmentRevision) { _, _ in refreshCoveragePreview() }
+        .onChange(of: brushDisplayState.revision) { _, _ in refreshCoveragePreview() }
+        .onChange(of: imageFrame.size) { _, _ in refreshCoveragePreview() }
+    }
+
+    @ViewBuilder
+    private var coveragePreview: some View {
+        if showsCoveragePreview,
+           editor.isBrushMaskPreviewVisible,
+           let image = editor.brushMaskPreviewImage {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .scaledToFit()
+                .frame(width: imageFrame.width, height: imageFrame.height)
+                .position(x: imageFrame.midX, y: imageFrame.midY)
+                .opacity(0.48)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func refreshCoveragePreview() {
+        coverageTask?.cancel()
+        coverageTask = nil
+        guard showsCoveragePreview,
+              editor.isBrushMaskPreviewVisible,
+              let selectedID = editor.selectedBrushMaskID,
+              let mask = masks.first(where: { $0.id == selectedID }),
+              let mapping,
+              let request = editor.makeBrushMaskPreviewRequest(frameSize: imageFrame.size) else {
+            return
+        }
+        let sourceExtent = mapping.sourceExtent
+        let worker = Task.detached(priority: .userInitiated) {
+            try? BrushMaskRenderer.renderCoveragePreview(
+                mask,
+                sourceExtent: sourceExtent,
+                mapping: mapping,
+                maxDimension: BrushMaskRenderer.maximumCoveragePreviewDimension
+            )
+        }
+        coverageTask = worker
+        Task { @MainActor in
+            let result = await worker.value
+            guard !Task.isCancelled, let result else { return }
+            _ = editor.setBrushMaskPreviewImage(result, for: request)
         }
     }
 

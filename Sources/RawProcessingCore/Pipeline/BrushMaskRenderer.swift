@@ -106,6 +106,9 @@ public enum BrushMaskRenderer {
     public enum Error: Swift.Error, Equatable, Sendable { case renderFailed }
     public typealias CancellationCheck = @Sendable () throws -> Void
     internal static let coverageTileSize = 128
+    /// The iPad inspector never needs full-resolution coverage. Capping the
+    /// longest edge keeps detached preview work responsive in Split View.
+    public static let maximumCoveragePreviewDimension = 512
 
     public static func apply(
         _ masks: [BrushMask],
@@ -347,6 +350,97 @@ public enum BrushMaskRenderer {
 
     public static func render(masks: [BrushMask], to image: CIImage, mapping: BrushCoordinateMapping? = nil) -> CIImage {
         apply(masks, to: image, mapping: mapping)
+    }
+
+    /// Creates a solid-color, transparent coverage image for one selected
+    /// brush. The coverage itself is rendered by the same tiled paint/erase
+    /// rasterizer used by the photo pipeline, then geometry is applied to the
+    /// overlay only. This method never renders or changes the source photo.
+    public static func renderCoveragePreview(
+        _ mask: BrushMask,
+        sourceExtent: CGRect,
+        mapping: BrushCoordinateMapping? = nil,
+        maxDimension: Int = maximumCoveragePreviewDimension,
+        cancellationCheck: @escaping CancellationCheck = { try Task.checkCancellation() }
+    ) throws -> CGImage {
+        guard sourceExtent.width.isFinite, sourceExtent.height.isFinite,
+              sourceExtent.width > 0, sourceExtent.height > 0 else {
+            throw Error.renderFailed
+        }
+        let boundedDimension = min(max(maxDimension, 1), maximumCoveragePreviewDimension)
+        let scale = min(
+            1,
+            CGFloat(boundedDimension) / max(sourceExtent.width, sourceExtent.height)
+        )
+        let boundedExtent = CGRect(
+            x: sourceExtent.minX,
+            y: sourceExtent.minY,
+            width: max((sourceExtent.width * scale).rounded(), 1),
+            height: max((sourceExtent.height * scale).rounded(), 1)
+        )
+        var geometry = mapping?.geometry ?? .neutral
+        // Preserve at least one raster pixel for an extremely narrow crop.
+        // The bounded preview can otherwise round a valid 1% crop to zero
+        // pixels on panoramas, even though the full-resolution render is
+        // representable.
+        if let crop = geometry.crop, !crop.isFull {
+            let rotatedWidth: CGFloat
+            let rotatedHeight: CGFloat
+            if geometry.rotationDegrees == 90 || geometry.rotationDegrees == 270 {
+                rotatedWidth = boundedExtent.height
+                rotatedHeight = boundedExtent.width
+            } else {
+                rotatedWidth = boundedExtent.width
+                rotatedHeight = boundedExtent.height
+            }
+            let minimumWidth = min(1, 1 / rotatedWidth)
+            let minimumHeight = min(1, 1 / rotatedHeight)
+            let width = max(crop.width, minimumWidth)
+            let height = max(crop.height, minimumHeight)
+            geometry.crop = NormalizedCropRect(
+                x: min(crop.x, 1 - width),
+                y: min(crop.y, 1 - height),
+                width: width,
+                height: height
+            )
+        }
+        // Rasterize in source space first. A geometry mapping rejects points
+        // outside the current crop by design, but a selected brush may retain
+        // valid source strokes there; those strokes must be clipped by the
+        // same crop/rotation stage as the photo, not fail the preview.
+        let rasterMapping = try BrushCoordinateMapping(
+            sourceExtent: boundedExtent,
+            geometry: .neutral
+        )
+        let coverage = try renderCoverage(
+            mask,
+            imageExtent: boundedExtent,
+            mapping: rasterMapping,
+            cancellationCheck: cancellationCheck
+        )
+        try cancellationCheck()
+        let transformedCoverage = GeometryRenderer.apply(geometry, to: coverage)
+        let extent = transformedCoverage.extent
+        guard !extent.isInfinite, !extent.isEmpty else { throw Error.renderFailed }
+
+        let colour = CIImage(color: CIColor(red: 1, green: 0.32, blue: 0.05, alpha: 1))
+            .cropped(to: extent)
+        let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0))
+            .cropped(to: extent)
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = colour
+        blend.backgroundImage = clear
+        blend.maskImage = transformedCoverage
+        guard let overlay = blend.outputImage?.cropped(to: extent),
+              let image = CIContext(options: nil).createCGImage(
+                  overlay,
+                  from: extent,
+                  format: .RGBA8,
+                  colorSpace: CGColorSpace(name: CGColorSpace.sRGB)
+              ) else {
+            throw Error.renderFailed
+        }
+        return image
     }
 
     /// Test-only coverage entry point used by the deterministic performance

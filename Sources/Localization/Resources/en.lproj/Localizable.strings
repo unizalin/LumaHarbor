@@ -545,6 +545,8 @@
 "Select" = "Select";
 "selected" = "selected";
 "Select All" = "Select All";
+"Clear Selection" = "Clear Selection";
+"Batch actions" = "Batch actions";
 "Filename A-Z" = "Filename A-Z";
 "Filename Z-A" = "Filename Z-A";
 "Compact" = "Compact";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "Couldn't save flag";
 "Include rejected photos" = "Include rejected photos";
 "Advanced Filters" = "Advanced Filters";
+"Clear Filters" = "Clear Filters";
 "File facts" = "File facts";
 "Keyword" = "Keyword";
 "Keywords" = "Keywords";
 "Matches photos that contain this keyword." = "Matches photos that contain this keyword.";
 "Limit by capture date" = "Limit by capture date";
+"Date range" = "Date range";
 "From" = "From";
 "To" = "To";
 "Apply" = "Apply";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "Couldn't save keywords";
 "Collision" = "Existing file";
 "Leave blank to keep the full resolution." = "Leave blank to keep the full resolution.";
+"Enter a valid DPI." = "Enter a valid DPI.";
 "Leave blank to use the encoder default." = "Leave blank to use the encoder default.";
 
 "Search Adjustments" = "Search Adjustments";
+"Tools" = "Tools";
 "Clear Search" = "Clear Search";
 "No matching tools" = "No matching tools";
 "Add to Favorites" = "Add to Favorites";
@@ -726,6 +732,7 @@
 "White Balance" = "White Balance";
 "As Shot" = "As Shot";
 "Adjusted" = "Adjusted";
+"Uses Masks" = "Uses Masks";
 "Requested Camera Profile" = "Requested Camera Profile";
 "Resolved Profile" = "Resolved Profile";
 "Profile Preserved, Not Applied" = "Profile Preserved, Not Applied";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "Delete Adjustment Brush";
 "Flow" = "Flow";
 "Density" = "Density";
+"Show Mask" = "Show Mask";
+"Hide Mask" = "Hide Mask";

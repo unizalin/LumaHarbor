@@ -229,8 +229,14 @@ final class PadLibraryCompositionContractTests: XCTestCase {
     /// decode-in-progress state keeps its own distinct, already-shipped
     /// `Decoding RAW…` copy rather than being folded into a generic spinner.
     func testPadEditorUsesSaveFailedCopyAndRawSafetyHint() throws {
-        let source = try String(contentsOf: Self.padAppSourceURL("PadEditorInspectorContainer.swift"), encoding: .utf8)
-            + String(contentsOf: Self.padAppSourceURL("PadEditorCanvasView.swift"), encoding: .utf8)
+        let inspector = try String(contentsOf: Self.padAppSourceURL("PadEditorInspectorContainer.swift"), encoding: .utf8)
+        let source = inspector + (try String(contentsOf: Self.padAppSourceURL("PadEditorCanvasView.swift"), encoding: .utf8))
+        let compactBranch = try XCTUnwrap(
+            inspector.components(separatedBy: "if showsDomainBar && dynamicTypeSize.isAccessibilitySize {").last?
+                .components(separatedBy: "} else {").first
+        )
+        XCTAssertTrue(compactBranch.contains("if case .failed = editor.saveState"))
+        XCTAssertTrue(compactBranch.contains("saveStatusIndicator"))
 
         XCTAssertTrue(source.contains("L10n.t(\"Save failed\")"))
         XCTAssertFalse(source.contains("L10n.t(\"Not saved\")"))

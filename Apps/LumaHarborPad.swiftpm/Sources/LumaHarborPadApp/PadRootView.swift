@@ -22,6 +22,9 @@ struct PadRootView: View {
     /// discarded view.
     @State private var workspaceState = PadWorkspaceState.initial
 
+    /// Keep copied adjustments when this window returns to the library.
+    @State private var adjustmentClipboard: PadAdjustmentClipboard?
+
     var body: some View {
         NavigationStack {
             content
@@ -163,7 +166,8 @@ struct PadRootView: View {
                 presetLibrary: services.presetLibrary,
                 library: library,
                 services: services,
-                sceneWorkspaceState: $workspaceState
+                sceneWorkspaceState: $workspaceState,
+                adjustmentClipboard: $adjustmentClipboard
             )
         } else if editor.pendingRelink != nil {
             // No "Cancel" here, deliberately: this prompt is the only way

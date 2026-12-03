@@ -174,24 +174,22 @@ public enum PadEditorLayoutPolicy {
         return min(maximumInspectorWidth, max(minimumInspectorWidth, availableWidth))
     }
 
-    /// Width for the single Inspector surface while it is being moved over
-    /// the canvas. This is intentionally wider than `floatingPanelWidth`:
-    /// moving the bottom drawer changes only its origin, never its editing
-    /// layout or readable control width.
+    /// Prefer the usual readable width and insets. A narrow multitasking
+    /// window takes precedence over the preferred minimum.
     public static func movableInspectorWidth(for size: CGSize) -> CGFloat {
-        let availableWidth = max(0, size.width - (2 * movableInspectorHorizontalInset))
-        return min(movableInspectorMaximumWidth, max(minimumInspectorWidth, availableWidth))
+        let viewportWidth = max(0, size.width)
+        let insetWidth = viewportWidth - (2 * movableInspectorHorizontalInset)
+        return min(viewportWidth, movableInspectorMaximumWidth, max(minimumInspectorWidth, insetWidth))
     }
 
-    /// Bounds the single compact Inspector surface so portrait and Split View
-    /// keep a useful canvas while the Inspector body remains scrollable. The
-    /// minimum is intentionally below a typical iPad height; when a container
-    /// is smaller still, the clamp policy keeps the header reachable.
+    /// Keep the body scrollable within the current viewport, including when
+    /// the on-screen keyboard takes up much of a short window.
     public static func movableInspectorHeight(for size: CGSize) -> CGFloat {
-        let availableHeight = max(0, size.height - (2 * movableInspectorHorizontalInset))
+        let viewportHeight = max(0, size.height)
+        let insetHeight = viewportHeight - (2 * movableInspectorHorizontalInset)
         return min(
-            movableInspectorMaximumHeight,
-            max(movableInspectorMinimumHeight, availableHeight)
+            viewportHeight, movableInspectorMaximumHeight,
+            max(movableInspectorMinimumHeight, insetHeight)
         )
     }
 
@@ -213,8 +211,8 @@ public enum PadEditorLayoutPolicy {
         panelSize: CGSize
     ) -> CGPoint {
         CGPoint(
-            x: max(movableInspectorHorizontalInset, (size.width - panelSize.width) / 2),
-            y: max(movableInspectorHorizontalInset, size.height - panelSize.height - movableInspectorHorizontalInset)
+            x: max(0, (size.width - panelSize.width) / 2),
+            y: max(0, size.height - panelSize.height - movableInspectorHorizontalInset)
         )
     }
 

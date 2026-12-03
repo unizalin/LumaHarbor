@@ -37,6 +37,36 @@ public enum EditorSelectionIdentity: Equatable, Sendable {
 
 public typealias BrushMaskSelection = EditorSelectionIdentity
 
+/// Identity captured by an asynchronous iPad brush-coverage render. This is
+/// UI-only state: it is never written to a sidecar or the edit history.
+public struct BrushMaskPreviewRequest: Equatable, Sendable {
+    public let id: UUID
+    public let photoID: PhotoID
+    public let maskID: UUID
+    public let adjustmentRevision: UInt64
+    public let brushDisplayRevision: UInt64
+    public let frameWidth: Double
+    public let frameHeight: Double
+
+    public init(
+        id: UUID = UUID(),
+        photoID: PhotoID,
+        maskID: UUID,
+        adjustmentRevision: UInt64,
+        brushDisplayRevision: UInt64,
+        frameWidth: Double,
+        frameHeight: Double
+    ) {
+        self.id = id
+        self.photoID = photoID
+        self.maskID = maskID
+        self.adjustmentRevision = adjustmentRevision
+        self.brushDisplayRevision = brushDisplayRevision
+        self.frameWidth = frameWidth
+        self.frameHeight = frameHeight
+    }
+}
+
 /// Settings frozen at brush press time.  Every point in one gesture uses the
 /// same settings; changing a control while the pointer is down cannot mutate
 /// the pending stroke behind the editor's back.
@@ -205,7 +235,15 @@ public final class EditorSession: ObservableObject {
     public var canUndo: Bool { historyState.canUndo }
     public var canRedo: Bool { historyState.canRedo }
     public let brushDisplayState = EditorBrushDisplayState()
-    @Published public var isShowingOriginal = false
+    /// Temporary iPad-only coverage preview state. The default is hidden so
+    /// Mac and existing iPad callers retain their current brush appearance.
+    @Published public private(set) var isBrushMaskPreviewVisible = false
+    @Published public private(set) var brushMaskPreviewImage: CGImage?
+    @Published public var isShowingOriginal = false {
+        didSet {
+            if isShowingOriginal { resetBrushMaskPreviewState() }
+        }
+    }
     @Published public var alert: EditorAlert?
 
     /// Before/after comparison layout (spec §6.1). `.single` is the
@@ -265,6 +303,7 @@ public final class EditorSession: ObservableObject {
             } else if case .brushMask = selectedAdjustmentIdentity {
                 selectedAdjustmentIdentity = nil
             }
+            resetBrushMaskPreviewState()
         }
     }
 
@@ -281,7 +320,11 @@ public final class EditorSession: ObservableObject {
 
     /// Transient snapshot reference used for A/B comparison.
     /// Toggling comparison changes session state only; never mutates adjustments or writes sidecar.
-    @Published public private(set) var comparisonSnapshot: EditSnapshot?
+    @Published public private(set) var comparisonSnapshot: EditSnapshot? {
+        didSet {
+            if comparisonSnapshot != nil { resetBrushMaskPreviewState() }
+        }
+    }
 
     /// Longest edge the preview should cover, in backing-store pixels.
     @Published public var previewPixelDimension = 1_600
@@ -355,6 +398,7 @@ public final class EditorSession: ObservableObject {
         var acceptsNextPoint: Bool
     }
     private var activeBrushMaskGesture: ActiveBrushMaskGesture?
+    private var activeBrushMaskPreviewRequest: BrushMaskPreviewRequest?
     /// A committed stroke already redraws through the canvas and local-panel
     /// views that observe `EditorSession` directly.  The app-level model uses
     /// this synchronous scope to avoid forwarding the same burst of changes
@@ -597,6 +641,7 @@ public final class EditorSession: ObservableObject {
         self.previewIntentVersion += 1
         self.previewRequestGeneration = nil
         self.previewImageReflectsAPreview = false
+        resetBrushMaskPreviewState()
         self.toolMode = .adjust
         self.selectedLocalAdjustmentID = nil
         self.selectedBrushMaskID = nil
@@ -652,6 +697,7 @@ public final class EditorSession: ObservableObject {
         previewIntentVersion += 1
         previewRequestGeneration = nil
         previewImageReflectsAPreview = false
+        resetBrushMaskPreviewState()
         toolMode = .adjust
         selectedLocalAdjustmentID = nil
         selectedBrushMaskID = nil
@@ -806,12 +852,14 @@ public final class EditorSession: ObservableObject {
         services?.onEndAdjustmentGesture?(history.current)
     }
 
-    /// Switches the on-canvas interaction mode. Purely UI state -- it never
-    /// touches `history`, `saveState` or the preview, unlike every other
-    /// method in this section.
+    /// Switches the on-canvas interaction mode and clears the transient
+    /// brush coverage when leaving the brush tool.
     public func setToolMode(_ mode: EditorToolMode) {
         if mode != .brushMask, activeBrushMaskGesture != nil {
             cancelBrushMaskGesture()
+        }
+        if mode != .brushMask {
+            resetBrushMaskPreviewState()
         }
         toolMode = mode
     }
@@ -831,6 +879,85 @@ public final class EditorSession: ObservableObject {
 
     /// Compatibility name used by canvas clients.
     public func selectBrushMask(_ id: UUID?) { selectBrushMask(id: id) }
+
+    // MARK: - iPad adjustment-brush coverage preview
+
+    public var canShowBrushMaskPreview: Bool {
+        guard photo != nil, toolMode == .brushMask, compareMode == .single,
+              !isShowingOriginal, comparisonSnapshot == nil,
+              let selectedBrushMaskID else { return false }
+        return history.current.brushMasks.contains { $0.id == selectedBrushMaskID }
+    }
+
+    /// Shows or hides temporary coverage without changing adjustments or history.
+    public func setBrushMaskPreviewVisible(_ visible: Bool) {
+        guard visible, canShowBrushMaskPreview else {
+            resetBrushMaskPreviewState()
+            return
+        }
+        guard !isBrushMaskPreviewVisible else { return }
+        isBrushMaskPreviewVisible = true
+    }
+
+    /// Captures the state required for a detached coverage worker. The frame
+    /// size is part of the token so a result for an old Split View width is
+    /// rejected even when the photo and edit revisions did not change.
+    public func makeBrushMaskPreviewRequest(frameSize: CGSize) -> BrushMaskPreviewRequest? {
+        guard isBrushMaskPreviewVisible,
+              let photo,
+              let maskID = selectedBrushMaskID,
+              history.current.brushMasks.contains(where: { $0.id == maskID }),
+              frameSize.width.isFinite, frameSize.height.isFinite,
+              frameSize.width > 0, frameSize.height > 0 else {
+            return nil
+        }
+        let request = BrushMaskPreviewRequest(
+            photoID: photo.id,
+            maskID: maskID,
+            adjustmentRevision: adjustmentRevision,
+            brushDisplayRevision: brushDisplayState.revision,
+            frameWidth: Double(frameSize.width),
+            frameHeight: Double(frameSize.height)
+        )
+        activeBrushMaskPreviewRequest = request
+        brushMaskPreviewImage = nil
+        return request
+    }
+
+    /// Publishes a worker result only when every captured UI/edit identity is
+    /// still current. Stale detached work becomes a no-op.
+    @discardableResult
+    public func setBrushMaskPreviewImage(
+        _ image: CGImage,
+        for request: BrushMaskPreviewRequest
+    ) -> Bool {
+        guard isBrushMaskPreviewVisible,
+              let photo,
+              request == activeBrushMaskPreviewRequest,
+              request.photoID == photo.id,
+              request.maskID == selectedBrushMaskID,
+              request.adjustmentRevision == adjustmentRevision,
+              request.brushDisplayRevision == brushDisplayState.revision else {
+            return false
+        }
+        brushMaskPreviewImage = image
+        return true
+    }
+
+    private func resetBrushMaskPreviewState() {
+        guard isBrushMaskPreviewVisible || brushMaskPreviewImage != nil || activeBrushMaskPreviewRequest != nil else {
+            return
+        }
+        isBrushMaskPreviewVisible = false
+        brushMaskPreviewImage = nil
+        activeBrushMaskPreviewRequest = nil
+    }
+
+    private func invalidateBrushMaskPreviewImage() {
+        guard brushMaskPreviewImage != nil || activeBrushMaskPreviewRequest != nil else { return }
+        brushMaskPreviewImage = nil
+        activeBrushMaskPreviewRequest = nil
+    }
 
     // MARK: - Adjustment brush gestures
 
@@ -1036,6 +1163,22 @@ public final class EditorSession: ObservableObject {
     }
 
     @discardableResult
+    public func renameBrushMask(id: UUID, newName: String) -> Bool {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard photo != nil, !name.isEmpty,
+              let index = history.current.brushMasks.firstIndex(where: { $0.id == id }),
+              history.current.brushMasks[index].name != name else {
+            return false
+        }
+
+        var updated = history.current
+        updated.brushMasks[index].name = name
+        guard history.record(updated) else { return false }
+        didChangeAdjustments()
+        return true
+    }
+
+    @discardableResult
     public func deleteBrushMask(id: UUID) -> Bool {
         guard photo != nil, history.current.brushMasks.contains(where: { $0.id == id }) else { return false }
         var updated = history.current
@@ -1076,6 +1219,9 @@ public final class EditorSession: ObservableObject {
         guard mode == .single || canCompareWithOriginal else { return }
         guard mode != compareMode else { return }
         activeBrushMaskGesture = nil
+        if mode != .single {
+            resetBrushMaskPreviewState()
+        }
         compareMode = mode
         invalidateEyedropperInteraction()
         requestInteractivePreview()
@@ -1621,6 +1767,7 @@ public final class EditorSession: ObservableObject {
             objectWillChange.send()
         }
         adjustmentRevision &+= 1
+        invalidateBrushMaskPreviewImage()
     }
 
     private func didChangeAdjustments(notifyAdjustmentObservers: Bool = true) {
@@ -1640,6 +1787,12 @@ public final class EditorSession: ObservableObject {
         committedWhiteBalanceDiagnostic = .none
         refreshWhiteBalanceDiagnostic()
         refreshUndoState()
+        if let selectedBrushMaskID,
+           !history.current.brushMasks.contains(where: { $0.id == selectedBrushMaskID }) {
+            // Keep the typed selection so Undo/Redo can restore it, but never
+            // keep a visible overlay for a mask that is absent from history.
+            resetBrushMaskPreviewState()
+        }
         // Interactive first so the slider keeps up (spec §11), then the good one
         // once the user stops -- the preview always follows the sliders,
         // dirty or not.

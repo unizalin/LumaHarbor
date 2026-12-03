@@ -1,5 +1,6 @@
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import RawProcessingCore
 import SwiftUI
 
@@ -16,10 +17,19 @@ import SwiftUI
 /// panel's own "add / list / select / delete, plus the selected entry's own
 /// controls" structure.
 public struct LocalAdjustmentsPanel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @ObservedObject private var editor: EditorSession
+    @State private var brushMaskRename: BrushMaskRenameRequest?
+    @State private var renameFocusReturn: BrushMaskRenameFocusReturn?
+    @AccessibilityFocusState(for: .voiceOver) private var focusedBrushID: UUID?
+    @State private var pendingBrushModeFocus: BrushMaskStrokeMode?
+    @AccessibilityFocusState(for: .voiceOver) private var focusedBrushMode: BrushMaskStrokeMode?
+    private let showsBrushMaskPreview: Bool
 
-    public init(editor: EditorSession) {
+    public init(editor: EditorSession, showsBrushMaskPreview: Bool = false) {
         self.editor = editor
+        self.showsBrushMaskPreview = showsBrushMaskPreview
     }
 
     private var masks: [LocalAdjustment] {
@@ -92,6 +102,18 @@ public struct LocalAdjustmentsPanel: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .sheet(item: $brushMaskRename, onDismiss: restoreBrushMaskFocus) { request in
+            BrushMaskRenameSheet(request: request)
+        }
+    }
+
+    private func restoreBrushMaskFocus() {
+        guard let destination = renameFocusReturn else { return }
+        renameFocusReturn = nil
+        guard isVoiceOverEnabled, editor.photo?.id == destination.photoID,
+              editor.selectedBrushMaskID == destination.brushID,
+              editor.adjustments.brushMasks.contains(where: { $0.id == destination.brushID }) else { return }
+        focusedBrushID = destination.brushID
     }
 
     private var maskToolbar: some View {
@@ -965,6 +987,7 @@ public struct LocalAdjustmentsPanel: View {
             Text(L10n.t("Adjustment Brush"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("adjustment-brush-section")
 
             Button {
                 _ = editor.addBrushMask(
@@ -993,55 +1016,116 @@ public struct LocalAdjustmentsPanel: View {
                 adjustmentBrushControls(for: brush)
             }
         }
-        .accessibilityIdentifier("adjustment-brush-section")
+        .accessibilityElement(children: .contain)
     }
 
     private func adjustmentBrushRow(_ brush: BrushMask) -> some View {
         let selected = brush.id == editor.selectedBrushMaskID
-        return HStack(spacing: 4) {
-            Button {
-                editor.selectBrushMask(id: brush.id)
-                editor.setToolMode(.brushMask)
-            } label: {
-                Label(
-                    brush.name.isEmpty ? L10n.t("Adjustment Brush") : brush.name,
-                    systemImage: "paintbrush.pointed"
-                )
-                .fontWeight(selected ? .semibold : .regular)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            .frame(minHeight: 44, alignment: .leading)
-            .accessibilityLabel(Text(brush.name.isEmpty ? L10n.t("Adjustment Brush") : brush.name))
-            .accessibilityIdentifier("adjustment-brush-\(brush.id.uuidString)")
+        let name = brush.name.isEmpty ? L10n.t("Adjustment Brush") : brush.name
+        let stacksControls = showsBrushMaskPreview && dynamicTypeSize.isAccessibilitySize
+        let rowLayout = stacksControls
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
 
-            Toggle(L10n.t("Enabled"), isOn: Binding(
-                get: { brush.isEnabled },
-                set: { value in
-                    editor.updateAdjustments { adjustments in
-                        guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
-                        adjustments.brushMasks[index].isEnabled = value
+        return VStack(alignment: .leading, spacing: 4) {
+            rowLayout {
+                Button {
+                    editor.selectBrushMask(id: brush.id)
+                    editor.setToolMode(.brushMask)
+                } label: {
+                    Group {
+                        if stacksControls {
+                            Text(name)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Label(name, systemImage: "paintbrush.pointed")
+                                .lineLimit(2)
+                        }
                     }
+                    .fontWeight(selected ? .semibold : .regular)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-            ))
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .frame(minWidth: 44, minHeight: 44)
-            .accessibilityIdentifier("adjustment-brush-enabled-\(brush.id.uuidString)")
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(name))
+                .accessibilityIdentifier("adjustment-brush-\(brush.id.uuidString)")
+                .accessibilityFocused($focusedBrushID, equals: brush.id)
 
-            Button(role: .destructive) {
-                _ = editor.deleteBrushMask(id: brush.id)
-                if editor.toolMode == .brushMask, editor.selectedBrushMaskID == nil {
-                    editor.setToolMode(.adjust)
+                HStack(spacing: 4) {
+                    Toggle(L10n.t("Enabled"), isOn: Binding(
+                        get: { brush.isEnabled },
+                        set: { value in
+                            editor.updateAdjustments { adjustments in
+                                guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
+                                adjustments.brushMasks[index].isEnabled = value
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityIdentifier("adjustment-brush-enabled-\(brush.id.uuidString)")
+
+                    if showsBrushMaskPreview, selected {
+                        Button {
+                            let photoID = editor.photo?.id
+                            if isVoiceOverEnabled {
+                                focusedBrushID = nil
+                                renameFocusReturn = BrushMaskRenameFocusReturn(photoID: photoID, brushID: brush.id)
+                            }
+                            brushMaskRename = BrushMaskRenameRequest(id: brush.id, name: brush.name) { [weak editor] name in
+                                guard let editor, editor.photo?.id == photoID else { return }
+                                editor.renameBrushMask(id: brush.id, newName: name)
+                            }
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 20))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(L10n.t("Rename")))
+                        .accessibilityIdentifier("brush-mask-rename")
+                    }
+
+                    Button(role: .destructive) {
+                        _ = editor.deleteBrushMask(id: brush.id)
+                        if editor.toolMode == .brushMask, editor.selectedBrushMaskID == nil {
+                            editor.setToolMode(.adjust)
+                        }
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(L10n.t("Delete Adjustment Brush")))
+                    .accessibilityIdentifier("delete-adjustment-brush-\(brush.id.uuidString)")
                 }
-            } label: {
-                Image(systemName: "trash")
             }
-            .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
-            .accessibilityLabel(Text(L10n.t("Delete Adjustment Brush")))
-            .accessibilityIdentifier("delete-adjustment-brush-\(brush.id.uuidString)")
+
+            if showsBrushMaskPreview, selected, editor.canShowBrushMaskPreview {
+                let visible = editor.isBrushMaskPreviewVisible
+                let title = L10n.t(visible ? "Hide Mask" : "Show Mask")
+                Button {
+                    editor.setBrushMaskPreviewVisible(!visible)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: visible ? "eye.slash" : "eye")
+                            .font(.system(size: 22))
+                            .accessibilityHidden(true)
+                        Text(title)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("brush-mask-preview-toggle")
+                .accessibilityLabel(Text(title))
+            }
         }
         .padding(4)
         .background(selected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -1049,14 +1133,7 @@ public struct LocalAdjustmentsPanel: View {
 
     private func adjustmentBrushControls(for brush: BrushMask) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(L10n.t("Mode"), selection: brushModeBinding) {
-                Text(L10n.t("Paint")).tag(BrushMaskStrokeMode.paint)
-                Text(L10n.t("Erase")).tag(BrushMaskStrokeMode.erase)
-            }
-            .pickerStyle(.segmented)
-            .frame(minHeight: 44)
-            .accessibilityLabel(Text(L10n.t("Brush Mode")))
-            .accessibilityIdentifier("adjustment-brush-mode")
+            brushModeControl
 
             brushSlider(label: "Size", keyPath: \.size, range: 0.005...1, value: editor.brushMaskGestureSettings.size)
             brushSlider(label: "Feather", keyPath: \.feather, range: 0...1, value: editor.brushMaskGestureSettings.feather)
@@ -1092,6 +1169,83 @@ public struct LocalAdjustmentsPanel: View {
         .padding(.leading, 8)
     }
 
+    @ViewBuilder
+    private var brushModeControl: some View {
+        #if os(iOS)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: 4) {
+                brushModeButton("Paint", mode: .paint)
+                brushModeButton("Erase", mode: .erase)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(L10n.t("Brush Mode")))
+            .accessibilityIdentifier("adjustment-brush-mode")
+            .task(id: pendingBrushModeFocus) {
+                guard let mode = pendingBrushModeFocus else { return }
+                // Wait for the selected trait to reach VoiceOver before restoring focus.
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, pendingBrushModeFocus == mode,
+                      editor.brushMaskGestureSettings.mode == mode, isVoiceOverEnabled else { return }
+                focusedBrushMode = mode
+                pendingBrushModeFocus = nil
+            }
+        } else {
+            segmentedBrushMode
+        }
+        #else
+        segmentedBrushMode
+        #endif
+    }
+
+    private var segmentedBrushMode: some View {
+        Picker(L10n.t("Mode"), selection: brushModeBinding) {
+            Text(L10n.t("Paint")).tag(BrushMaskStrokeMode.paint)
+            Text(L10n.t("Erase")).tag(BrushMaskStrokeMode.erase)
+        }
+        .pickerStyle(.segmented)
+        .frame(minHeight: 44)
+        .accessibilityLabel(Text(L10n.t("Brush Mode")))
+        .accessibilityIdentifier("adjustment-brush-mode")
+    }
+
+    #if os(iOS)
+    private func brushModeButton(_ titleKey: String, mode: BrushMaskStrokeMode) -> some View {
+        let selected = editor.brushMaskGestureSettings.mode == mode
+        return Button {
+            guard !selected else { return }
+            if isVoiceOverEnabled {
+                focusedBrushMode = nil
+                pendingBrushModeFocus = mode
+            }
+            editor.brushMaskGestureSettings.mode = mode
+        } label: {
+            HStack(spacing: 8) {
+                Text(L10n.t(titleKey))
+                    .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .background(
+                selected ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.08),
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("adjustment-brush-mode-\(mode.rawValue)")
+        .accessibilityFocused($focusedBrushMode, equals: mode)
+    }
+    #endif
+
     private var brushModeBinding: Binding<BrushMaskStrokeMode> {
         Binding(
             get: { editor.brushMaskGestureSettings.mode },
@@ -1113,7 +1267,85 @@ public struct LocalAdjustmentsPanel: View {
             onChange: { value in editor.brushMaskGestureSettings[keyPath: keyPath] = value },
             onReset: { editor.brushMaskGestureSettings[keyPath: keyPath] = BrushMaskGestureSettings()[keyPath: keyPath] },
             onPreview: { value in editor.brushMaskGestureSettings[keyPath: keyPath] = value },
-            onCommitPreview: { }
+            onCommitPreview: { },
+            expandsSliderAtAccessibilitySize: true
         )
+    }
+}
+
+
+private struct BrushMaskRenameRequest: Identifiable {
+    let id: UUID
+    let name: String
+    let save: (String) -> Void
+}
+
+private struct BrushMaskRenameFocusReturn {
+    let photoID: PhotoID?
+    let brushID: UUID
+}
+
+private struct BrushMaskRenameSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
+    @AccessibilityFocusState(for: .voiceOver) private var isNameFocused: Bool
+    @State private var name: String
+    let request: BrushMaskRenameRequest
+
+    init(request: BrushMaskRenameRequest) {
+        self.request = request
+        _name = State(initialValue: request.name)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L10n.t("Rename"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                TextField(L10n.t("Name"), text: $name)
+                    .font(.body)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minHeight: 44)
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .accessibilityLabel(Text(L10n.t("Name")))
+                    .accessibilityIdentifier("brush-mask-name")
+                    .accessibilityFocused($isNameFocused)
+
+                Button(action: save) {
+                    Text(L10n.t("Save"))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(trimmedName.isEmpty)
+                .accessibilityIdentifier("brush-mask-rename-save")
+
+                Button {
+                    dismiss()
+                } label: {
+                    Text(L10n.t("Cancel"))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("brush-mask-rename-cancel")
+            }
+            .padding(20)
+        }
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled, isVoiceOverEnabled else { return }
+            isNameFocused = true
+        }
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func save() {
+        guard !trimmedName.isEmpty else { return }
+        request.save(trimmedName)
+        dismiss()
     }
 }

@@ -192,7 +192,11 @@ struct PadEditorCanvasView: View {
                 LegacyBrushMaskOverlayView(editor: editor, imageFrame: imageFrame)
             }
             if editor.toolMode == .brushMask {
-                BrushMaskOverlayView(editor: editor, imageFrame: imageFrame)
+                BrushMaskOverlayView(
+                    editor: editor,
+                    imageFrame: imageFrame,
+                    showsCoveragePreview: true
+                )
             }
             if editor.toolMode == .linearGradient {
                 LinearGradientMaskOverlayView(editor: editor, imageFrame: imageFrame)

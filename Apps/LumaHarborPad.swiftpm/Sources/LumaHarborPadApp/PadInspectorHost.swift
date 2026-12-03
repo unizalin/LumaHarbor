@@ -4,6 +4,7 @@ import Localization
 import PresetCore
 import RawProcessingCore
 import SwiftUI
+import UIKit
 
 /// Routes the inspector panel to the correct content for the active domain.
 /// The Adjust and Preset domains are fully wired. Never holds a second copy
@@ -20,6 +21,23 @@ struct PadInspectorHost: View {
     @ObservedObject var library: PadLibraryModel
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
     let showsDomainBar: Bool
+    private enum CompactEntry: Hashable {
+        case tools
+        case adjusted
+        case domain(PadInspectorDomain)
+    }
+
+    private struct CompactEntryItem: Identifiable {
+        let id: CompactEntry
+        let labelKey: String
+    }
+
+    @State private var selectedEntry: CompactEntry = .tools
+    @State private var lastConsumedSelectionRequestID: UUID?
+    @State private var maskSummarySelectionID: UUID?
+    @State private var adjustedSummaryFocusRequestID: UUID?
+    @AccessibilityFocusState(for: .voiceOver) private var isLocalHeaderFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var isAdjustedMaskSummaryFocused: Bool
     // Adjustments starts with only Basic open. Dedicated Geometry and Local
     // pages are already inside their own first-level host, so they open with
     // their page content available on first visit rather than showing a
@@ -33,49 +51,79 @@ struct PadInspectorHost: View {
                 compactDomainBar
                 Divider()
             }
-            if showsCatalogNavigation {
+            if displaysTools {
+                toolsBrowser
+            } else if displaysAdjusted {
+                adjustedBrowser
+            } else if showsCatalogNavigation {
                 catalogToolbar
                 Divider()
-            }
-            if showsCatalogNavigation,
-               !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                searchResultsList
             } else {
-                switch inspector.activeDomain {
-                case .adjust:
-                    adjustPanel
-                case .preset:
-                    PadPresetPanel(editor: editor, presetLibrary: presetLibrary)
-                case .geometry:
-                    ScrollView {
-                        domainSection(
-                            .geometry,
-                            titleKey: "Geometry"
-                        ) {
-                            GeometryAdjustmentPanel(editor: editor)
-                        }
-                        .padding()
-                    }
-                case .local:
-                    ScrollView {
-                        domainSection(
-                            .local,
-                            titleKey: "Local Adjustments"
-                        ) {
-                            LocalAdjustmentsPanel(editor: editor)
-                        }
-                        .padding()
-                    }
-                case .info:
-                    infoPanel
+                EmptyView()
+            }
+            if !displaysTools, !displaysAdjusted {
+                if showsCatalogNavigation,
+                   !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    searchResultsList
+                } else {
+                    activeDomainContent
                 }
             }
         }
-        .onChange(of: inspector.activeDomain) { _, _ in
+        .onChange(of: editor.photo?.id) { _, _ in
+            maskSummarySelectionID = nil
+            adjustedSummaryFocusRequestID = nil
+        }
+        .onChange(of: inspector.activeDomain) { _, domain in
+            if domain != .local {
+                maskSummarySelectionID = nil
+                adjustedSummaryFocusRequestID = nil
+            }
             // A domain switch is an explicit navigation action. Do not leave
             // an old catalog query intercepting the newly selected page; the
             // Preset page owns its own search field and Info has none.
-            navigation.clearSearch()
+            if !displaysTools { navigation.clearSearch() }
+        }
+    }
+
+    private var displayedEntry: CompactEntry {
+        showsDomainBar ? selectedEntry : .domain(inspector.activeDomain)
+    }
+
+    private var displaysTools: Bool { displayedEntry == .tools }
+    private var displaysAdjusted: Bool { displayedEntry == .adjusted }
+
+    @ViewBuilder
+    private var activeDomainContent: some View {
+        switch inspector.activeDomain {
+        case .adjust:
+            adjustPanel
+        case .preset:
+            PadPresetPanel(editor: editor, presetLibrary: presetLibrary)
+        case .geometry:
+            geometryPanel
+        case .local:
+            localPanel
+        case .info:
+            infoPanel
+        }
+    }
+
+    private var geometryPanel: some View {
+        sectionScrollView {
+            domainSection(.geometry, titleKey: "Geometry") {
+                GeometryAdjustmentPanel(editor: editor)
+            }
+            .padding()
+        }
+    }
+
+    private var localPanel: some View {
+        sectionScrollView {
+            domainSection(.local, titleKey: "Local Adjustments") {
+                LocalAdjustmentsPanel(editor: editor, showsBrushMaskPreview: true)
+            }
+            .padding()
         }
     }
 
@@ -113,8 +161,61 @@ struct PadInspectorHost: View {
                         : expandedSections.subtracting([sectionID])
                 }
             ),
+            headerAccessibilityFocus: sectionID == .local ? $isLocalHeaderFocused : nil,
             content: content
         )
+        .id(sectionID)
+    }
+
+    /// Keeps the scroll target tied to the mounted view tree. A selection
+    /// request arrives after the coordinator has switched domain/submode, and
+    /// this reader resolves the target by stable section ID rather than by a
+    /// fixed delay.
+    private func sectionScrollView<Content: View>(
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                content()
+            }
+            .onChange(of: inspector.sectionSelectionRequest) { _, request in
+                prepareSelection(request)
+            }
+            .task(id: inspector.sectionSelectionRequest?.id) {
+                guard let request = inspector.sectionSelectionRequest,
+                      request.id != lastConsumedSelectionRequestID else { return }
+                prepareSelection(request)
+                // Yield once so the state-driven disclosure expansion mounts
+                // its target before resolving the scroll anchor.
+                await Task.yield()
+                guard !Task.isCancelled, inspector.sectionSelectionRequest?.id == request.id,
+                      request.id != lastConsumedSelectionRequestID else { return }
+                lastConsumedSelectionRequestID = request.id
+                if request.id == maskSummarySelectionID, UIAccessibility.isVoiceOverRunning {
+                    proxy.scrollTo(request.sectionID, anchor: .top)
+                    // Allow VoiceOver to finish removing the focused browser row.
+                    // Focusing during that transition can move to the adjacent app.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled, inspector.sectionSelectionRequest?.id == request.id,
+                          request.id == maskSummarySelectionID, selectedEntry == .domain(.local),
+                          inspector.activeDomain == .local, UIAccessibility.isVoiceOverRunning else { return }
+                    isLocalHeaderFocused = true
+                } else {
+                    withAnimation {
+                        proxy.scrollTo(request.sectionID, anchor: .top)
+                    }
+                }
+            }
+        }
+    }
+
+    private func prepareSelection(_ request: PadInspectorSectionSelection?) {
+        guard let request else { return }
+        if request.sectionID == .whiteBalance {
+            expandedSections.insert(.hsl)
+        } else {
+            expandedSections.insert(request.sectionID)
+        }
     }
 
     // MARK: - Shared catalog toolbar (search, favorite, pin, reset)
@@ -126,19 +227,28 @@ struct PadInspectorHost: View {
     /// Info domains, which are not part of the field catalog: favorite/reset
     /// simply hide rather than show a control with nothing to act on.
     private var catalogToolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                catalogSearchField
-                Spacer(minLength: 4)
-                catalogToolbarActions
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                catalogSearchField
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        Group {
+            if showsDomainBar {
                 HStack {
                     Spacer(minLength: 0)
                     catalogToolbarActions
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        catalogSearchField
+                        Spacer(minLength: 4)
+                        catalogToolbarActions
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        catalogSearchField
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack {
+                            Spacer(minLength: 0)
+                            catalogToolbarActions
+                        }
+                    }
                 }
             }
         }
@@ -150,17 +260,198 @@ struct PadInspectorHost: View {
         HStack(spacing: 8) {
             EditorTextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery,
                             systemImage: "magnifyingglass")
+                .accessibilityIdentifier("ipad-inspector-search")
             if !navigation.searchQuery.isEmpty {
                 Button {
                     navigation.clearSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel(Text(L10n.t("Clear Search")))
             }
         }
         .frame(minHeight: 44)
+    }
+
+    // MARK: Tools and Adjusted browsers
+
+    private var toolsBrowser: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                catalogSearchField
+                if navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let favorites = InspectorCatalog.allSections.filter { navigation.isFavorite($0.id) }
+                    if !favorites.isEmpty {
+                        toolCategory(L10n.t("Favorites"), sections: favorites)
+                    }
+                    toolCategory(L10n.t("Tone"), sections: InspectorCatalog.sections(in: .light))
+                    toolCategory(L10n.t("Color"), sections: InspectorCatalog.sections(in: .color))
+                    toolCategory(L10n.t("Detail"), sections: InspectorCatalog.sections(in: .detail))
+                    toolCategory(
+                        L10n.t("Geometry"),
+                        sections: InspectorCatalog.sections(in: .geometry)
+                    )
+                    toolCategory(L10n.t("Local Adjustments"), sections: InspectorCatalog.sections(in: .local))
+                    compactToolEntry("Presets", symbol: "sparkles", entry: .domain(.preset))
+                    compactToolEntry("Info", symbol: "info.circle", entry: .domain(.info))
+                } else {
+                    toolResults(navigation.searchResults)
+                }
+            }
+            .padding()
+        }
+    }
+
+    private var adjustedBrowser: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    let sections = navigation.adjustedSections(in: editor.adjustments)
+                    if sections.isEmpty {
+                        Text(L10n.t("Not Adjusted"))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    } else {
+                        let usesMasks = InspectorGroupSummary.usesMasks(in: editor.adjustments)
+                        ForEach(sections) { section in
+                            toolRow(section, showsMaskSummary: section.id == .local && usesMasks)
+                                .id(section.id)
+                        }
+                    }
+                }
+                .padding()
+            }
+            .task(id: adjustedSummaryFocusRequestID) {
+                guard let requestID = adjustedSummaryFocusRequestID else { return }
+                defer {
+                    if adjustedSummaryFocusRequestID == requestID {
+                        adjustedSummaryFocusRequestID = nil
+                    }
+                }
+                // Resolve the scroll anchor after the Adjusted list has mounted.
+                await Task.yield()
+                guard !Task.isCancelled, requestID == adjustedSummaryFocusRequestID,
+                      InspectorGroupSummary.usesMasks(in: editor.adjustments) else { return }
+                proxy.scrollTo(InspectorSectionID.local, anchor: .top)
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, requestID == adjustedSummaryFocusRequestID,
+                      UIAccessibility.isVoiceOverRunning,
+                      InspectorGroupSummary.usesMasks(in: editor.adjustments) else { return }
+                isAdjustedMaskSummaryFocused = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func toolCategory(
+        _ title: String,
+        sections: [InspectorSectionDescriptor]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            toolResults(sections)
+        }
+    }
+
+    @ViewBuilder
+    private func toolResults(_ sections: [InspectorSectionDescriptor]) -> some View {
+        if sections.isEmpty {
+            Text(L10n.t("No matching tools"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(sections) { section in
+                toolRow(section)
+            }
+        }
+    }
+
+    private func toolRow(
+        _ section: InspectorSectionDescriptor,
+        showsMaskSummary: Bool = false
+    ) -> some View {
+        let sectionButton = Button {
+            selectSection(section.id, fromMaskSummary: showsMaskSummary)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: section.symbol)
+                    .font(.system(size: 19))
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.t(section.titleKey))
+                    if showsMaskSummary {
+                        Text(L10n.t("Uses Masks"))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ipad-inspector-tool-\(section.id.rawValue)")
+
+        return HStack(spacing: 8) {
+            if showsMaskSummary {
+                sectionButton.accessibilityFocused($isAdjustedMaskSummaryFocused)
+            } else {
+                sectionButton
+            }
+
+            Button {
+                navigation.toggleFavorite(section.id)
+            } label: {
+                Image(systemName: navigation.isFavorite(section.id) ? "star.fill" : "star")
+                    .foregroundStyle(navigation.isFavorite(section.id) ? .yellow : .secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(navigation.isFavorite(section.id)
+                ? L10n.t("Remove from Favorites")
+                : L10n.t("Add to Favorites")))
+            .accessibilityIdentifier("ipad-inspector-favorite-\(section.id.rawValue)")
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func compactToolEntry(
+        _ titleKey: String,
+        symbol: String,
+        entry: CompactEntry
+    ) -> some View {
+        Button {
+            selectEntry(entry)
+        } label: {
+            Label(L10n.t(titleKey), systemImage: symbol)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ipad-inspector-tool-\(titleKey.lowercased())")
+    }
+
+    private func selectSection(_ sectionID: InspectorSectionID, fromMaskSummary: Bool = false) {
+        if fromMaskSummary {
+            isLocalHeaderFocused = false
+        }
+        adjustedSummaryFocusRequestID = nil
+        expandedSections.insert(sectionID == .whiteBalance ? .hsl : sectionID)
+        selectedEntry = .domain(InspectorCatalog.section(sectionID).domain)
+        navigation.select(sectionID)
+        navigation.clearSearch()
+        inspector.selectSection(sectionID)
+        maskSummarySelectionID = fromMaskSummary ? inspector.sectionSelectionRequest?.id : nil
     }
 
     @ViewBuilder
@@ -171,16 +462,19 @@ struct PadInspectorHost: View {
             } label: {
                 Image(systemName: navigation.isFavorite(sectionID) ? "star.fill" : "star")
                     .foregroundStyle(navigation.isFavorite(sectionID) ? .yellow : .secondary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(Text(navigation.isFavorite(sectionID) ? L10n.t("Remove from Favorites") : L10n.t("Add to Favorites")))
+            .accessibilityIdentifier("ipad-inspector-favorite-\(sectionID.rawValue)")
         }
         Button {
             navigation.togglePin()
         } label: {
             Image(systemName: navigation.isPinned ? "pin.fill" : "pin")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(Text(navigation.isPinned ? L10n.t("Unpin Section") : L10n.t("Pin Section")))
         .accessibilityAddTraits(navigation.isPinned ? .isSelected : [])
         if let domain = currentResetDomain {
@@ -190,8 +484,9 @@ struct PadInspectorHost: View {
                 }
             } label: {
                 Image(systemName: "arrow.counterclockwise")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(minWidth: 44, minHeight: 44)
             .disabled(editor.photo == nil || InspectorCatalog.isNeutral(domain: domain, in: editor.adjustments))
             .accessibilityLabel(Text(L10n.t("Reset")))
         }
@@ -202,15 +497,26 @@ struct PadInspectorHost: View {
     /// domain, not one section). `nil` for Preset/Info, which the shared
     /// catalog does not cover.
     private var currentSectionID: InspectorSectionID? {
+        let active = navigation.activeSectionID
+        let activeDescriptor = InspectorCatalog.section(active)
         switch inspector.activeDomain {
         case .adjust:
             switch inspector.adjustSubmode {
-            case .light: return .basic
-            case .color: return .whiteBalance
-            case .detail: return .detail
+            case .light:
+                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .light
+                    ? active
+                    : .basic
+            case .color:
+                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .color
+                    ? active
+                    : .whiteBalance
+            case .detail:
+                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .detail
+                    ? active
+                    : .detail
             }
-        case .geometry: return .geometry
-        case .local: return .local
+        case .geometry: return active == .geometry ? active : .geometry
+        case .local: return active == .local ? active : .local
         case .preset, .info: return nil
         }
     }
@@ -225,33 +531,7 @@ struct PadInspectorHost: View {
     private var searchResultsList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                let results = navigation.searchResults
-                if results.isEmpty {
-                    Text(L10n.t("No matching tools"))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding()
-                } else {
-                    ForEach(results) { section in
-                        Button {
-                            navigation.select(section.id)
-                            navigation.clearSearch()
-                        } label: {
-                            HStack {
-                                Image(systemName: section.symbol)
-                                Text(L10n.t(section.titleKey))
-                                Spacer()
-                                if navigation.isFavorite(section.id) {
-                                    Image(systemName: "star.fill")
-                                        .foregroundStyle(.yellow)
-                                }
-                            }
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                toolResults(navigation.searchResults)
             }
             .padding()
         }
@@ -259,69 +539,92 @@ struct PadInspectorHost: View {
 
     // MARK: Compact domain bar
 
-    private struct DomainBarItem: Identifiable {
-        let id: PadInspectorDomain
-        let symbol: String
-        let labelKey: String
-    }
-
-    private static let domainBarItems: [DomainBarItem] = [
-        DomainBarItem(id: .adjust,   symbol: "slider.horizontal.3", labelKey: "Adjustments"),
-        DomainBarItem(id: .preset,   symbol: "sparkles",            labelKey: "Presets"),
-        DomainBarItem(id: .geometry, symbol: "crop.rotate",         labelKey: "Geometry"),
-        DomainBarItem(id: .local,    symbol: "paintbrush.pointed",  labelKey: "Local Adjustments"),
-        DomainBarItem(id: .info,     symbol: "info.circle",         labelKey: "Info"),
+    private static let compactEntryItems: [CompactEntryItem] = [
+        CompactEntryItem(id: .tools, labelKey: "Tools"),
+        CompactEntryItem(id: .adjusted, labelKey: "Adjusted"),
     ]
 
     private var compactDomainBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
-                ForEach(Self.domainBarItems) { item in
-                    let isSelected = inspector.activeDomain == item.id
-                    Button {
-                        inspector.selectDomain(item.id)
-                    } label: {
-                        VStack(spacing: 2) {
-                            Image(systemName: item.symbol)
-                                .imageScale(.small)
-                            Text(L10n.t(item.labelKey))
-                                .font(.footnote.weight(isSelected ? .semibold : .regular))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(minWidth: 88, minHeight: 52)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.primary)
-                    .background(
-                        isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                    .overlay {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor)
-                        }
-                    }
-                    .accessibilityLabel(Text(L10n.t(item.labelKey)))
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                ForEach(Self.compactEntryItems) { item in
+                    compactEntryButton(item)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            VStack(spacing: 4) {
+                ForEach(Self.compactEntryItems) { item in
+                    compactEntryButton(item)
                 }
             }
         }
-        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
+    }
+
+    private func compactEntryButton(_ item: CompactEntryItem) -> some View {
+        let isSelected = item.id == .tools ? displayedEntry != .adjusted : displayedEntry == item.id
+        return Button {
+            selectEntry(item.id)
+        } label: {
+            Text(L10n.t(item.labelKey))
+                .font(.footnote.weight(isSelected ? .semibold : .regular))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .accessibilityIdentifier("ipad-inspector-entry-\(accessibilityID(for: item.id))")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func selectEntry(_ entry: CompactEntry) {
+        if entry == .adjusted, displayedEntry == .domain(.local), inspector.activeDomain == .local,
+           let maskSummarySelectionID, maskSummarySelectionID == inspector.sectionSelectionRequest?.id,
+           UIAccessibility.isVoiceOverRunning {
+            isAdjustedMaskSummaryFocused = false
+            adjustedSummaryFocusRequestID = maskSummarySelectionID
+        } else {
+            adjustedSummaryFocusRequestID = nil
+        }
+        maskSummarySelectionID = nil
+        selectedEntry = entry
+        switch entry {
+        case .tools, .adjusted:
+            navigation.clearSearch()
+        case .domain(let domain):
+            inspector.selectDomain(domain)
+            navigation.clearSearch()
+        }
+    }
+
+    private func accessibilityID(for entry: CompactEntry) -> String {
+        switch entry {
+        case .tools: return "tools"
+        case .adjusted: return "adjusted"
+        case .domain(let domain): return "domain-\(domain.rawValue)"
+        }
     }
 
     // MARK: Adjust domain
 
     @ViewBuilder
     private var adjustPanel: some View {
-        adjustSubmodePicker
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-        Divider()
-        ScrollView {
+        if !showsDomainBar {
+            adjustSubmodePicker
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+            Divider()
+        }
+        sectionScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 adjustContent
             }
@@ -394,6 +697,8 @@ struct PadInspectorHost: View {
         case .color:
             adjustmentSection(.hsl, titleKey: "Color", summarySections: [.whiteBalance, .hsl]) {
                 Level2Section(L10n.t("White Balance")) {
+                    let eyedropperTitle = L10n.t(editor.toolMode == .whiteBalance
+                        ? "Cancel Eyedropper" : "White Balance Eyedropper")
                     Button {
                         if editor.toolMode == .whiteBalance {
                             editor.cancelEyedropperPreview()
@@ -402,18 +707,21 @@ struct PadInspectorHost: View {
                             editor.setToolMode(.whiteBalance)
                         }
                     } label: {
-                        Label(
-                            editor.toolMode == .whiteBalance
-                                ? L10n.t("Cancel Eyedropper")
-                                : L10n.t("White Balance Eyedropper"),
-                            systemImage: "eyedropper"
-                        )
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        if showsDomainBar && dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: editor.toolMode == .whiteBalance ? "xmark" : "eyedropper")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        } else {
+                            Label(eyedropperTitle, systemImage: "eyedropper")
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
                     }
+                    .accessibilityLabel(Text(eyedropperTitle))
                     .buttonStyle(.bordered)
                     .disabled(editor.photo == nil || (editor.toolMode != .whiteBalance && editor.whiteBalanceCapability != .valid))
                     BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.whiteBalance).adjustmentKinds)
                 }
+                .id(InspectorSectionID.whiteBalance)
                 ColorAdjustmentPanel(editor: editor)
             }
             adjustmentSection(.colorGrading, titleKey: "Color Grading") {
@@ -459,6 +767,7 @@ struct PadInspectorHost: View {
             ),
             content: content
         )
+        .id(sectionID)
     }
 
     // MARK: Info domain

@@ -545,6 +545,8 @@
 "Select" = "Sélectionner";
 "selected" = "sélectionné(s)";
 "Select All" = "Tout sélectionner";
+"Clear Selection" = "Tout désélectionner";
+"Batch actions" = "Actions par lot";
 "Filename A-Z" = "Nom de fichier A-Z";
 "Filename Z-A" = "Nom de fichier Z-A";
 "Compact" = "Compacte";
@@ -606,11 +608,13 @@
 "Couldn't save flag" = "Impossible d’enregistrer la marque";
 "Include rejected photos" = "Inclure les photos rejetées";
 "Advanced Filters" = "Filtres avancés";
+"Clear Filters" = "Effacer les filtres";
 "File facts" = "Informations du fichier";
 "Keyword" = "Mot-clé";
 "Keywords" = "Mots-clés";
 "Matches photos that contain this keyword." = "Affiche les photos contenant ce mot-clé.";
 "Limit by capture date" = "Limiter par date de prise de vue";
+"Date range" = "Période";
 "From" = "Du";
 "To" = "Au";
 "Apply" = "Appliquer";
@@ -620,9 +624,11 @@
 "Couldn't save keywords" = "Impossible d’enregistrer les mots-clés";
 "Collision" = "Fichier existant";
 "Leave blank to keep the full resolution." = "Laissez vide pour conserver la résolution complète.";
+"Enter a valid DPI." = "Saisissez une valeur PPP valide.";
 "Leave blank to use the encoder default." = "Laissez vide pour utiliser la valeur par défaut de l’encodeur.";
 
 "Search Adjustments" = "Rechercher des réglages";
+"Tools" = "Outils";
 "Clear Search" = "Effacer la recherche";
 "No matching tools" = "Aucun outil correspondant";
 "Add to Favorites" = "Ajouter aux favoris";
@@ -726,6 +732,7 @@
 "White Balance" = "Balance des blancs";
 "As Shot" = "Prise de vue";
 "Adjusted" = "Modifié";
+"Uses Masks" = "Avec masque";
 "Requested Camera Profile" = "Profil d’appareil demandé";
 "Resolved Profile" = "Profil résolu";
 "Profile Preserved, Not Applied" = "Profil conservé, non appliqué";
@@ -752,3 +759,5 @@
 "Delete Adjustment Brush" = "Supprimer le pinceau de réglage";
 "Flow" = "Flux";
 "Density" = "Densité";
+"Show Mask" = "Afficher le masque";
+"Hide Mask" = "Masquer le masque";

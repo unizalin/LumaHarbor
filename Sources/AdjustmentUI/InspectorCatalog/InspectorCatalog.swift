@@ -1,4 +1,5 @@
 import Foundation
+import Localization
 import RawProcessingCore
 
 /// The single declaration point for every Adjust/Geometry/Local Inspector
@@ -50,7 +51,7 @@ public enum InspectorCatalog {
             titleKey: "Curve",
             symbol: "curve",
             fieldIDs: ["advancedToneCurve"],
-            searchTokens: ["curve", "tone curve", "points", "rgb curve"]
+            searchTokens: ["curve", "tone curve", "points", "rgb curve", "kurve", "曲線"]
         ),
         InspectorSectionDescriptor(
             id: .presence,
@@ -148,9 +149,25 @@ public enum InspectorCatalog {
         guard !trimmed.isEmpty else { return [] }
         return allSections.filter { section in
             if section.titleKey.lowercased().contains(trimmed) { return true }
+            if L10n.t(section.titleKey).lowercased().contains(trimmed) { return true }
             if section.fieldIDs.contains(where: { $0.lowercased().contains(trimmed) }) { return true }
             if section.searchTokens.contains(where: { $0.lowercased().contains(trimmed) }) { return true }
             return false
+        }
+    }
+
+    /// Returns the catalog rows that represent a real edit in the supplied
+    /// photo. The summary owns the field-level rules, including controls that
+    /// are not plain sliders such as profiles, monochrome, and brush masks.
+    public static func adjustedSections(in adjustments: PhotoAdjustments) -> [InspectorSectionDescriptor] {
+        allSections.filter { section in
+            if section.id == .local {
+                return InspectorGroupSummary.usesMasks(in: adjustments)
+                    || adjustments.localAdjustments.contains {
+                        $0.kind == .spotHeal && $0.isEnabled
+                    }
+            }
+            return !InspectorGroupSummary.isNeutral(section.id, in: adjustments)
         }
     }
 

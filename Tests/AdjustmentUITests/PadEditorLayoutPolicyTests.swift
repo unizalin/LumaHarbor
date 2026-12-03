@@ -294,13 +294,29 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
 
         XCTAssertEqual(origin.x, 24, accuracy: 0.01)
         XCTAssertEqual(origin.y, 504, accuracy: 0.01)
+    }
 
-        let narrowOrigin = PadEditorLayoutPolicy.movableInspectorOrigin(
-            for: CGSize(width: 320, height: 700),
-            panelSize: CGSize(width: 360, height: 652)
-        )
-        XCTAssertGreaterThanOrEqual(narrowOrigin.x, 24)
-        XCTAssertGreaterThanOrEqual(narrowOrigin.y, 24)
+    func testMovableInspectorFitsTheActualSplitViewPane() {
+        for width in [CGFloat(320), 344, 360, 380, 407, 504] {
+            let viewport = CGSize(width: width, height: 1_136)
+            let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: viewport), height: 680)
+            let origin = PadEditorLayoutPolicy.movableInspectorOrigin(for: viewport, panelSize: panel)
+
+            XCTAssertGreaterThanOrEqual(origin.x, 0)
+            XCTAssertLessThanOrEqual(origin.x + panel.width, width, "Inspector must stay inside the \(width) pt pane")
+            XCTAssertEqual(origin.x, (width - panel.width) / 2, accuracy: 0.01)
+        }
+    }
+
+    func testMovableInspectorFitsWhenKeyboardReducesAvailableHeight() {
+        for height in [CGFloat(220), 248, 280, 300, 350] {
+            let viewport = CGSize(width: 320, height: height)
+            let panel = CGSize(width: 320, height: PadEditorLayoutPolicy.movableInspectorHeight(for: viewport))
+            let origin = PadEditorLayoutPolicy.movableInspectorOrigin(for: viewport, panelSize: panel)
+
+            XCTAssertGreaterThanOrEqual(origin.y, 0)
+            XCTAssertLessThanOrEqual(origin.y + panel.height, height, "Inspector must fit above the keyboard")
+        }
     }
 
     // MARK: - Square

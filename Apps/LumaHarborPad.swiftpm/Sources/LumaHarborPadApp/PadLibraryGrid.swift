@@ -399,6 +399,14 @@ struct PadLibraryGrid: View {
     private var filterMenu: some View {
         Menu {
             Button {
+                isShowingFilters = true
+            } label: {
+                Label(L10n.t("Advanced Filters"), systemImage: "slider.horizontal.3")
+            }
+
+            Divider()
+
+            Button {
                 library.setRatingFilter(nil)
             } label: {
                 Label(L10n.t("Any Rating"), systemImage: library.ratingFilter == nil ? "checkmark" : "")
@@ -448,11 +456,6 @@ struct PadLibraryGrid: View {
                 Label(L10n.t("Edited"), systemImage: library.hasEditsFilter == true ? "checkmark" : "")
             }
             Button {
-                isShowingFilters = true
-            } label: {
-                Label(L10n.t("Advanced Filters"), systemImage: "slider.horizontal.3")
-            }
-            Button {
                 library.clearCatalogFilters()
             } label: {
                 Label(L10n.t("Clear"), systemImage: "xmark.circle")
@@ -468,16 +471,20 @@ struct PadLibraryGrid: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 selectionSummary
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 8)
-                selectionActions
+                selectionActionRow
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 selectionSummary
-                HStack {
-                    Spacer(minLength: 0)
-                    selectionActions
+                ViewThatFits(in: .horizontal) {
+                    selectionActionRow
+                    VStack(alignment: .trailing, spacing: 4) {
+                        selectionActions
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(.horizontal, 16)
@@ -488,28 +495,45 @@ struct PadLibraryGrid: View {
     }
 
     private var selectionSummary: some View {
-        Label(
-            "\(library.selectedPhotoIDs.count) \(L10n.t("selected"))",
-            systemImage: "checkmark.circle.fill"
-        )
-        .lineLimit(1)
+        Label {
+            Text("\(library.selectedPhotoIDs.count) \(L10n.t("selected"))")
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 20))
+        }
     }
 
-    private var selectionActions: some View {
+    private var selectionActionRow: some View {
         HStack(spacing: 4) {
-            Button(L10n.t("Select All")) {
-                library.selectAllVisiblePhotos()
-            }
-            .frame(minWidth: 44, minHeight: 44)
-
-            Button(L10n.t("Clear")) {
-                library.clearPhotoSelection()
-                isSelectMode = false
-            }
-            .frame(minWidth: 44, minHeight: 44)
-
-            batchActionsMenu
+            selectionActions
         }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder
+    private var selectionActions: some View {
+        Button {
+            library.selectAllVisiblePhotos()
+        } label: {
+            Text(L10n.t("Select All"))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+
+        Button {
+            library.clearPhotoSelection()
+            isSelectMode = false
+        } label: {
+            Text(L10n.t("Clear Selection"))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+
+        batchActionsMenu
     }
 
     private var batchActionsMenu: some View {
@@ -555,7 +579,9 @@ struct PadLibraryGrid: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
+                .font(.system(size: 22))
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Batch actions")))
     }

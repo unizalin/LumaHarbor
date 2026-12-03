@@ -11,6 +11,10 @@ final class BrushMaskRendererTests: XCTestCase {
 
     private func sample(_ image: CIImage, at point: CGPoint) throws -> (UInt8, UInt8, UInt8, UInt8) {
         let cg = try ImageRenderService().makeCGImage(image)
+        return try sample(cg, at: point)
+    }
+
+    private func sample(_ cg: CGImage, at point: CGPoint) throws -> (UInt8, UInt8, UInt8, UInt8) {
         var bytes = [UInt8](repeating: 0, count: 4)
         let context = try XCTUnwrap(CGContext(
             data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
@@ -26,6 +30,74 @@ final class BrushMaskRendererTests: XCTestCase {
 
     func testCoverageTileSizeMatchesAcceptanceSpec() {
         XCTAssertEqual(BrushMaskRenderer.coverageTileSize, 128)
+    }
+
+    func testCoveragePreviewIsBoundedAndPreservesTransparentOutsidePaint() throws {
+        let mask = BrushMask(
+            strokes: [BrushMaskStroke(
+                points: [BrushMaskPoint(x: 0.5, y: 0.5)],
+                size: 0.2,
+                feather: 0.2
+            )]
+        )
+        let image = try BrushMaskRenderer.renderCoveragePreview(
+            mask,
+            sourceExtent: CGRect(x: 0, y: 0, width: 4_000, height: 2_000),
+            maxDimension: 512
+        )
+
+        XCTAssertEqual(max(image.width, image.height), 512)
+        XCTAssertEqual(image.width, 512)
+        XCTAssertEqual(image.height, 256)
+
+        let centre = try sample(image, at: CGPoint(x: 256, y: 128))
+        let corner = try sample(image, at: CGPoint(x: 0, y: 0))
+        XCTAssertGreaterThan(centre.3, 0)
+        XCTAssertEqual(corner.3, 0)
+    }
+
+    func testCoveragePreviewHonoursEraseAndGeometryMapping() throws {
+        let mask = BrushMask(strokes: [
+            BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)], size: 0.3),
+            BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)], mode: .erase, size: 0.1),
+            BrushMaskStroke(points: [BrushMaskPoint(x: 0.05, y: 0.05)], size: 0.1)
+        ])
+        let geometry = GeometryAdjustments(
+            crop: NormalizedCropRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+            rotationDegrees: 90
+        )
+        let mapping = try BrushCoordinateMapping(
+            sourceExtent: CGRect(x: 0, y: 0, width: 800, height: 400),
+            geometry: geometry
+        )
+        let image = try BrushMaskRenderer.renderCoveragePreview(
+            mask,
+            sourceExtent: mapping.sourceExtent,
+            mapping: mapping,
+            maxDimension: 512
+        )
+
+        XCTAssertEqual(image.width, 128)
+        XCTAssertEqual(image.height, 256)
+        let centre = try sample(image, at: CGPoint(x: 64, y: 128))
+        XCTAssertEqual(centre.3, 0, accuracy: 3)
+    }
+
+    func testCoveragePreviewKeepsAnExtremelyNarrowCropRepresentable() throws {
+        let geometry = GeometryAdjustments(
+            crop: NormalizedCropRect(x: 0.49, y: 0.49, width: 0.01, height: 0.01)
+        )
+        let mapping = try BrushCoordinateMapping(
+            sourceExtent: CGRect(x: 0, y: 0, width: 100, height: 10_000),
+            geometry: geometry
+        )
+        let image = try BrushMaskRenderer.renderCoveragePreview(
+            BrushMask(strokes: [BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)])]),
+            sourceExtent: mapping.sourceExtent,
+            mapping: mapping
+        )
+        XCTAssertGreaterThan(image.width, 0)
+        XCTAssertGreaterThan(image.height, 0)
     }
 
     func testCoverageRejectsExtentAtUnrepresentableIntegerBoundary() throws {

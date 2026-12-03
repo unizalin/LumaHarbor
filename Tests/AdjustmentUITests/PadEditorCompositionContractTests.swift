@@ -48,6 +48,21 @@ final class PadEditorCompositionContractTests: XCTestCase {
         }
     }
 
+    func testAdjustmentClipboardLivesAcrossTheLibraryAndEditorRoutes() throws {
+        let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadRootView.swift")
+        let editor = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+
+        XCTAssertTrue(root.contains("@State private var adjustmentClipboard: PadAdjustmentClipboard?"))
+        XCTAssertTrue(root.contains("adjustmentClipboard: $adjustmentClipboard"))
+        XCTAssertFalse(editor.contains("@State private var adjustmentClipboard"))
+        XCTAssertTrue(editor.contains("@Binding private var adjustmentClipboard: PadAdjustmentClipboard?"))
+        XCTAssertTrue(editor.contains("self._adjustmentClipboard = adjustmentClipboard"))
+        XCTAssertTrue(editor.contains("adjustmentClipboard: $adjustmentClipboard"))
+
+        let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
+        XCTAssertTrue(toolbar.contains(#"Label(L10n.t("Adjustments Actions"), systemImage:"#))
+    }
+
     func testFocusedEditorSourcesArePresentAndInTheXcodeTarget() throws {
         let project = try source("Apps/LumaHarborPad.xcodeproj/project.pbxproj")
         let fileNames = [

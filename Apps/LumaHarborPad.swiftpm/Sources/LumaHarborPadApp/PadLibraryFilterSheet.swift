@@ -10,6 +10,7 @@ import SwiftUI
 struct PadLibraryFilterSheet: View {
     @ObservedObject var library: PadLibraryModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var ratingChoice = "any"
     @State private var flagChoice = "any"
@@ -22,26 +23,40 @@ struct PadLibraryFilterSheet: View {
     @State private var startDate = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
     @State private var endDate = Date()
 
+    private struct Choice: Identifiable {
+        let id: String
+        let title: String
+    }
+
+    private var ratingOptions: [Choice] {
+        [Choice(id: "any", title: L10n.t("Any Rating")), Choice(id: "unrated", title: L10n.t("Unrated"))]
+            + (1...5).map { Choice(id: "rating-\($0)", title: String($0)) }
+    }
+
+    private var flagOptions: [Choice] {
+        [Choice(id: "any", title: L10n.t("Any Flag")), Choice(id: "pick", title: L10n.t("Pick")),
+         Choice(id: "reject", title: L10n.t("Reject")), Choice(id: "none", title: L10n.t("No Flag"))]
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Text(L10n.t("Advanced Filters"))
+                        .font(.headline)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                        .listRowBackground(Color.clear)
+                }
+
                 Section(L10n.t("Rating")) {
-                    Picker(L10n.t("Rating"), selection: $ratingChoice) {
-                        Text(L10n.t("Any Rating")).tag("any")
-                        Text(L10n.t("Unrated")).tag("unrated")
-                        ForEach(1...5, id: \.self) { value in
-                            Text("\(value)").tag("rating-\(value)")
-                        }
-                    }
+                    filterPicker(L10n.t("Rating"), selection: $ratingChoice, options: ratingOptions)
                 }
 
                 Section(L10n.t("Flag")) {
-                    Picker(L10n.t("Flag"), selection: $flagChoice) {
-                        Text(L10n.t("Any Flag")).tag("any")
-                        Text(L10n.t("Pick")).tag("pick")
-                        Text(L10n.t("Reject")).tag("reject")
-                        Text(L10n.t("No Flag")).tag("none")
-                    }
+                    filterPicker(L10n.t("Flag"), selection: $flagChoice, options: flagOptions)
                 }
 
                 Section(L10n.t("File facts")) {
@@ -58,36 +73,164 @@ struct PadLibraryFilterSheet: View {
                 }
 
                 Section(L10n.t("Capture Date")) {
-                    Toggle(L10n.t("Limit by capture date"), isOn: $limitsDateRange)
+                    captureDateToggle
                     if limitsDateRange {
-                        DatePicker(L10n.t("From"), selection: $startDate, displayedComponents: [.date])
-                        DatePicker(L10n.t("To"), selection: $endDate, displayedComponents: [.date])
+                        captureDatePicker(L10n.t("From"), selection: $startDate)
+                        captureDatePicker(L10n.t("To"), selection: $endDate)
+                    }
+                }
+
+                if dynamicTypeSize.isAccessibilitySize {
+                    Section {
+                        clearButton
                     }
                 }
             }
-            .navigationTitle(L10n.t("Advanced Filters"))
+            .textCase(nil)
+            .navigationTitle(dynamicTypeSize.isAccessibilitySize ? "" : L10n.t("Advanced Filters"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(dynamicTypeSize.isAccessibilitySize ? .hidden : .visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Cancel")) { dismiss() }
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                ToolbarItem(placement: .automatic) {
-                    Button(L10n.t("Clear")) {
-                        library.clearCatalogFilters()
-                        dismiss()
+                if !dynamicTypeSize.isAccessibilitySize {
+                    ToolbarItem(placement: .cancellationAction) {
+                        cancelButton
                     }
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("Apply")) {
-                        apply()
-                        dismiss()
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    cancelButton
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                        .background(.bar)
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { filterActions }
             .onAppear(perform: loadCurrentValues)
         }
+    }
+
+    @ViewBuilder
+    private func filterPicker(_ title: String, selection: Binding<String>, options: [Choice]) -> some View {
+        let picker = Picker(title, selection: selection) {
+            ForEach(options) { option in
+                Text(option.title).tag(option.id)
+            }
+        }
+
+        if dynamicTypeSize.isAccessibilitySize {
+            let selectedTitle = options.first { $0.id == selection.wrappedValue }?.title ?? title
+            Menu {
+                picker.pickerStyle(.inline)
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(selectedTitle)
+                        .lineLimit(nil)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 17, weight: .semibold))
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(selectedTitle))
+        } else {
+            picker
+        }
+    }
+
+    private var captureDateToggle: some View {
+        let title = L10n.t("Limit by capture date")
+        return Toggle(isOn: $limitsDateRange) {
+            Text(dynamicTypeSize.isAccessibilitySize ? L10n.t("Date range") : title)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityLabel(Text(title))
+    }
+
+    @ViewBuilder
+    private func captureDatePicker(_ title: String, selection: Binding<Date>) -> some View {
+        let picker = DatePicker(title, selection: selection, displayedComponents: [.date])
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title)
+                    .font(.subheadline)
+                    .accessibilityHidden(true)
+                picker.labelsHidden()
+                    .datePickerStyle(.compact)
+                    // Keep the native compact control inside a narrow form.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        } else {
+            picker
+        }
+    }
+
+    private var filterActions: some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                applyButton
+                    .frame(maxWidth: .infinity)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        clearButton.fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        applyButton.fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(spacing: 8) {
+                        applyButton
+                        clearButton
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 8 : 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private var clearButton: some View {
+        Button {
+            library.clearCatalogFilters()
+            dismiss()
+        } label: {
+            actionLabel(L10n.t("Clear Filters"))
+        }
+    }
+
+    private var cancelButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            actionLabel(L10n.t("Cancel"))
+        }
+    }
+
+    private var applyButton: some View {
+        Button {
+            apply()
+            dismiss()
+        } label: {
+            actionLabel(L10n.t("Apply"))
+        }
+        .buttonStyle(.borderedProminent)
+    }
+
+    private func actionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .lineLimit(nil)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func loadCurrentValues() {

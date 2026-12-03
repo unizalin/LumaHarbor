@@ -8,6 +8,7 @@ import SwiftUI
 /// compact presentations. The parent owns only document-scoped geometry and
 /// receives movement/minimize events through closures.
 struct PadEditorInspectorContainer: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var inspector: PadInspectorCoordinator
     @ObservedObject var navigation: InspectorNavigationModel
     @ObservedObject var editor: EditorSession
@@ -80,7 +81,19 @@ struct PadEditorInspectorContainer: View {
     @ViewBuilder
     private func inspectorPanelContent(showsDomainBar: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            inspectorPanelHeader
+            if showsDomainBar && dynamicTypeSize.isAccessibilitySize {
+                compactInspectorHeader
+                PadEditorHistoryObservedContent(historyState: editor.historyState) {
+                    if case .failed = editor.saveState {
+                        saveStatusIndicator
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8)
+                            .padding(.bottom, 4)
+                    }
+                }
+            } else {
+                inspectorPanelHeader
+            }
             Divider()
             PadInspectorHost(
                 inspector: inspector,
@@ -92,6 +105,19 @@ struct PadEditorInspectorContainer: View {
                 showsDomainBar: showsDomainBar
             )
         }
+    }
+
+    private var compactInspectorHeader: some View {
+        HStack(spacing: 4) {
+            inspectorPanelDragHandle
+            Spacer(minLength: 0)
+            PadEditorHistoryObservedContent(historyState: editor.historyState) {
+                undoRedoButtons(iconOnly: true)
+            }
+            inspectorMinimizeButton
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
     }
 
     private var inspectorPanelHeader: some View {
@@ -114,15 +140,17 @@ struct PadEditorInspectorContainer: View {
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.t("Adjustments"))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L10n.t("Drag to move this panel."))
-                    .editorSupportingText()
+            if presentation != .bottomDrawer || !dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("Adjustments"))
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(L10n.t("Drag to move this panel."))
+                        .editorSupportingText()
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(L10n.t("Adjustments")))
@@ -148,7 +176,7 @@ struct PadEditorInspectorContainer: View {
     private var inspectorMinimizeButton: some View {
         Button(action: onMinimize) {
             Image(systemName: "xmark.circle.fill")
-                .imageScale(.large)
+                .font(.system(size: 24))
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
@@ -230,6 +258,7 @@ struct PadEditorInspectorContainer: View {
             Group {
                 if iconOnly {
                     Image(systemName: symbol)
+                        .font(.system(size: 20))
                 } else {
                     Label(L10n.t(title), systemImage: symbol)
                 }

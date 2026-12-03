@@ -23,6 +23,16 @@ final class PadExportOptionsTests: XCTestCase {
         XCTAssertEqual(options.dpi, 2_400)
     }
 
+    func testDecimalDPIAcceptsCommaAndDotWithoutRounding() {
+        var options = PadExportOptions()
+        options.setDPI(PadAdjustmentPolicy.parseDecimal(" 72,5125 "))
+        XCTAssertEqual(options.dpi, 72.5125)
+        options.setDPI(PadAdjustmentPolicy.parseDecimal("72.5125"))
+        XCTAssertEqual(options.dpi, 72.5125)
+        XCTAssertNil(PadAdjustmentPolicy.parseDecimal("72,5.4"))
+        XCTAssertNil(PadAdjustmentPolicy.parseDecimal("infinity"))
+    }
+
     func testRequestMapsTIFFBitDepthAndMaximumDimension() {
         var options = PadExportOptions()
         options.format = .tiff

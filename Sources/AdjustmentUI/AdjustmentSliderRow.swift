@@ -1,5 +1,8 @@
 import Localization
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// A labeled slider row for one sub-struct field (HSL band, sharpening
 /// amount, vignette feather, ...) -- the same macOS reset affordances
@@ -8,6 +11,11 @@ import SwiftUI
 /// grouped panel (Color/Detail/Effects) gets identical reset semantics
 /// instead of each one inventing its own.
 struct AdjustmentSliderRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.layoutDirection) private var layoutDirection
+    #endif
+
     let label: String
     /// The value to display -- the caller's live/previewed value, not
     /// necessarily the committed one, so the row reflects an in-progress
@@ -42,11 +50,12 @@ struct AdjustmentSliderRow: View {
     /// (however many ticks it reported) becomes exactly one Undo entry and
     /// one autosave (spec §5.6: "one gesture, one edit"). No-op by default.
     var onCommitPreview: () -> Void = {}
+    var expandsSliderAtAccessibilitySize = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             valueInput
-            slider
+            sizedSlider
         }
         .contextMenu {
             Button("\(L10n.t("Reset")) \(label)") { onReset() }
@@ -65,33 +74,133 @@ struct AdjustmentSliderRow: View {
         .layoutPriority(1)
     }
 
+    @ViewBuilder
+    private var sizedSlider: some View {
+        #if os(iOS)
+        if expandsSliderAtAccessibilitySize && dynamicTypeSize.isAccessibilitySize {
+            slider
+                .controlSize(.large)
+                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .contentShape(Rectangle())
+                .overlay(alignment: .top) { sliderTouchEdge }
+                .overlay(alignment: .bottom) { sliderTouchEdge }
+        } else {
+            slider
+        }
+        #else
+        slider
+        #endif
+    }
+
+    #if os(iOS)
+    /// The native thumb only accepts touches in its central strip. Extend
+    /// horizontal dragging into the remaining top and bottom of the target.
+    private var sliderTouchEdge: some View {
+        SliderEdgeTouchTarget(
+            onProgress: { fraction in
+                let progress = layoutDirection == .rightToLeft ? 1 - fraction : fraction
+                previewSliderValue(range.lowerBound + progress * (range.upperBound - range.lowerBound))
+            },
+            onEditingChanged: sliderEditingChanged
+        )
+        .frame(maxWidth: .infinity)
+        .frame(height: 8)
+        .accessibilityHidden(true)
+    }
+    #endif
+
     private var slider: some View {
         Slider(
-                value: Binding(
-                    get: { value },
-                    set: { newValue in
-                        let snapped = PadAdjustmentPolicy.snapped(
-                            newValue,
-                            step: step,
-                            range: range,
-                            fractionDigits: fractionDigits
-                        )
-                        (onPreview ?? onChange)(snapped)
-                    }
-                ),
-                in: range,
-                onEditingChanged: { isEditing in
-                    // The preview must be committed to history *before* the
-                    // gesture-end hook fires, so a batch-sync listener reads
-                    // the just-committed final value rather than a stale
-                    // pre-commit one (spec §5.6: "one gesture, one edit").
-                    if !isEditing {
-                        onCommitPreview()
-                    }
-                    onEditingChanged(isEditing)
-                }
+            value: Binding(get: { value }, set: previewSliderValue),
+            in: range,
+            onEditingChanged: { isEditing in
+                sliderEditingChanged(isEditing)
+            }
         )
         .accessibilityLabel(Text(label))
         .accessibilityValue(Text(BasicAdjustmentPanelModel.formatted(value, fractionDigits: fractionDigits)))
     }
+
+    private func previewSliderValue(_ value: Double) {
+        let snapped = PadAdjustmentPolicy.snapped(
+            value,
+            step: step,
+            range: range,
+            fractionDigits: fractionDigits
+        )
+        (onPreview ?? onChange)(snapped)
+    }
+
+    private func sliderEditingChanged(_ isEditing: Bool) {
+        // Commit the preview before ending the gesture so batch sync reads
+        // the final value.
+        if !isEditing {
+            onCommitPreview()
+        }
+        onEditingChanged(isEditing)
+    }
 }
+
+
+#if os(iOS)
+private struct SliderEdgeTouchTarget: UIViewRepresentable {
+    var onProgress: (Double) -> Void
+    var onEditingChanged: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.accessibilityElementsHidden = true
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan))
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.target = self
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var target: SliderEdgeTouchTarget
+
+        init(_ target: SliderEdgeTouchTarget) {
+            self.target = target
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            otherGestureRecognizer.view is UIScrollView
+        }
+
+        @objc func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let view = pan.view, view.bounds.width > 0 else { return }
+            let fraction = Double(min(max(pan.location(in: view).x / view.bounds.width, 0), 1))
+            switch pan.state {
+            case .began:
+                target.onEditingChanged(true)
+                target.onProgress(fraction)
+            case .changed:
+                target.onProgress(fraction)
+            case .ended:
+                target.onProgress(fraction)
+                target.onEditingChanged(false)
+            case .cancelled:
+                target.onEditingChanged(false)
+            default:
+                break
+            }
+        }
+    }
+}
+#endif

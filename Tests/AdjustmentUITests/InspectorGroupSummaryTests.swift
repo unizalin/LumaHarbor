@@ -42,6 +42,69 @@ final class InspectorGroupSummaryTests: XCTestCase {
         XCTAssertEqual(InspectorGroupSummary.summary(for: .hsl, in: adjustments), .adjusted(count: 3))
     }
 
+    func testHSLSectionCountsAnEnabledMonochromeMixerEvenBeforeBandChanges() {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.monochrome.isEnabled = true
+
+        XCTAssertEqual(InspectorGroupSummary.summary(for: .hsl, in: adjustments), .adjusted(count: 1))
+    }
+
+    func testBasicSectionIncludesRenderingAndRawCameraProfiles() {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.renderingProfile.profileID = "lumaharbor.vivid"
+        XCTAssertEqual(InspectorGroupSummary.summary(for: .basic, in: adjustments), .adjusted(count: 1))
+
+        adjustments.rawCameraProfile.requestedName = "Adobe Standard"
+        XCTAssertEqual(InspectorGroupSummary.summary(for: .basic, in: adjustments), .adjusted(count: 2))
+    }
+
+    func testLocalSectionIncludesIndependentBrushMasks() {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.brushMasks = [BrushMask(name: "Mask")]
+
+        XCTAssertEqual(InspectorGroupSummary.summary(for: .local, in: adjustments), .adjusted(count: 1))
+    }
+
+    func testAdjustedLocalMaskIndicatorExcludesDraftsDisabledMasksAndSpotHeal() {
+        var adjustments = PhotoAdjustments.neutral
+        let stroke = BrushMaskStroke(points: [BrushMaskPoint(x: 0.5, y: 0.5)])
+        let patch = BrushMaskPatch(exposure: 1)
+        var disabledMask = BrushMask(name: "Disabled", strokes: [stroke], adjustments: patch)
+        disabledMask.isEnabled = false
+        adjustments.brushMasks = [
+            BrushMask(name: "Empty", adjustments: patch),
+            BrushMask(name: "Neutral", strokes: [stroke], adjustments: BrushMaskPatch(exposure: 0)),
+            disabledMask
+        ]
+        XCTAssertFalse(InspectorGroupSummary.usesMasks(in: adjustments))
+        XCTAssertFalse(InspectorCatalog.adjustedSections(in: adjustments).contains { $0.id == .local })
+
+        adjustments.localAdjustments = [LocalAdjustment(kind: .spotHeal, opacity: 0)]
+        XCTAssertTrue(InspectorCatalog.adjustedSections(in: adjustments).contains { $0.id == .local })
+        XCTAssertFalse(InspectorGroupSummary.usesMasks(in: adjustments))
+
+        adjustments.brushMasks.append(BrushMask(name: "Sky", strokes: [stroke], adjustments: patch))
+        XCTAssertTrue(InspectorGroupSummary.usesMasks(in: adjustments))
+    }
+
+    func testAdjustedLocalMaskIndicatorRecognizesAnEnabledLegacyMaskWithAnEffect() {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.localAdjustments = [
+            LocalAdjustment(kind: .linearGradient, name: "Foreground", opacity: 0,
+                            adjustments: LocalAdjustmentPatch(exposure: 1))
+        ]
+        XCTAssertFalse(InspectorGroupSummary.usesMasks(in: adjustments))
+
+        adjustments.localAdjustments[0].opacity = 65
+        adjustments.localAdjustments[0].adjustments.exposure = 0
+        XCTAssertFalse(InspectorGroupSummary.usesMasks(in: adjustments))
+        XCTAssertFalse(InspectorCatalog.adjustedSections(in: adjustments).contains { $0.id == .local })
+
+        adjustments.localAdjustments[0].adjustments.exposure = 1
+        XCTAssertTrue(InspectorGroupSummary.usesMasks(in: adjustments))
+        XCTAssertTrue(InspectorCatalog.adjustedSections(in: adjustments).contains { $0.id == .local })
+    }
+
     func testPresenceSectionCountsEachNonZeroField() {
         var adjustments = PhotoAdjustments.neutral
         adjustments.presence.texture = 15
