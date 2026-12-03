@@ -1,4 +1,5 @@
 import Foundation
+import Localization
 import XCTest
 @testable import EditorCore
 import PhotoLibraryCore
@@ -595,7 +596,85 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertEqual(relaunched.editor.snapshots.map(\.name), ["Before close"])
     }
 
-    func testSnapshotsDoNotReplaceADamagedSidecarDuringSaveRetry() async throws {
+    func testSnapshotsAndAdjustmentsRecoverADamagedSidecarOnClose() async throws {
+        let harness = Harness()
+        let editor = harness.makeEditor()
+        editor.beginSelecting(harness.makeSourceFile())
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document != nil }
+        let documentID = try XCTUnwrap(editor.document?.id)
+        editor.editor.setAdjustment(.contrast, to: 16)
+        editor.editor.createSnapshot(name: "Before damage")
+        let snapshotID = try XCTUnwrap(editor.editor.snapshots.first?.id)
+        let flushed = await editor.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let sidecarURL = harness.sidecarURL(for: documentID)
+        let damagedBytes = Data("invalid sidecar".utf8)
+        try AtomicFileWriter.write(damagedBytes, to: sidecarURL)
+        editor.editor.setAdjustment(.contrast, to: 19)
+
+        let closedWithDamagedSidecar = await editor.closeCurrentDocument()
+        XCTAssertFalse(closedWithDamagedSidecar)
+        XCTAssertEqual(editor.document?.id, documentID)
+        XCTAssertEqual(editor.editor.alert?.message, L10n.t("The damaged file was preserved."))
+        XCTAssertEqual(editor.editor.alert?.nextStep, L10n.t("Try again."))
+        let repaired = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(repaired.adjustments.contrast, 19)
+        XCTAssertEqual(repaired.snapshots.map(\.id), [snapshotID])
+
+        let closedAfterRepair = await editor.closeCurrentDocument()
+        XCTAssertTrue(closedAfterRepair)
+        XCTAssertNil(editor.document)
+
+        let quarantined = try FileManager.default.contentsOfDirectory(
+            at: sidecarURL.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent(FileSidecarRepository.quarantineDirectoryName, isDirectory: true),
+            includingPropertiesForKeys: nil
+        )
+        XCTAssertEqual(quarantined.count, 1)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(quarantined.first)), damagedBytes)
+
+        let sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(sidecar.schemaVersion, PhotoSidecar.currentSchemaVersion)
+        XCTAssertEqual(sidecar.adjustments.contrast, 19)
+        XCTAssertEqual(sidecar.snapshots.map(\.id), [snapshotID])
+        XCTAssertEqual(sidecar.snapshots.map(\.name), ["Before damage"])
+        XCTAssertEqual(sidecar.snapshots.first?.adjustments.contrast, 16)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.openLibraryAsset(.appCopy(documentID: documentID))
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == documentID }
+        XCTAssertEqual(relaunched.editor.adjustments.contrast, 19)
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.id), [snapshotID])
+    }
+
+    func testSnapshotSaveRecoversADamagedSidecarAndRetainsTheCurrentAdjustments() async throws {
+        let harness = Harness()
+        let editor = harness.makeEditor()
+        editor.beginSelecting(harness.makeSourceFile())
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document != nil }
+        let documentID = try XCTUnwrap(editor.document?.id)
+        editor.editor.setAdjustment(.contrast, to: 24)
+        let flushed = await editor.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let sidecarURL = harness.sidecarURL(for: documentID)
+        try AtomicFileWriter.write(Data("invalid sidecar".utf8), to: sidecarURL)
+        editor.editor.createSnapshot(name: "New snapshot")
+        let closedWithDamagedSidecar = await editor.closeCurrentDocument()
+        XCTAssertFalse(closedWithDamagedSidecar)
+        XCTAssertEqual(editor.editor.alert?.message, L10n.t("The damaged file was preserved."))
+
+        let closedAfterRepair = await editor.closeCurrentDocument()
+        XCTAssertTrue(closedAfterRepair)
+        let sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(sidecar.adjustments.contrast, 24)
+        XCTAssertEqual(sidecar.snapshots.map(\.name), ["New snapshot"])
+    }
+
+    func testSnapshotRecoveryLetsUndoUpdateTheRebuiltSidecar() async throws {
         let harness = Harness()
         let editor = harness.makeEditor()
         editor.beginSelecting(harness.makeSourceFile())
@@ -607,25 +686,21 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertTrue(flushed)
 
         let sidecarURL = harness.sidecarURL(for: documentID)
-        let validBytes = try Data(contentsOf: sidecarURL)
-        let damagedBytes = Data("invalid sidecar".utf8)
-        try AtomicFileWriter.write(damagedBytes, to: sidecarURL)
+        try AtomicFileWriter.write(Data("invalid sidecar".utf8), to: sidecarURL)
         editor.editor.setAdjustment(.contrast, to: 19)
-        await editor.editor.save()
-        XCTAssertEqual(try Data(contentsOf: sidecarURL), damagedBytes)
-        editor.editor.createSnapshot(name: "Still pending")
+        editor.editor.createSnapshot(name: "After adjustment")
+        let flushedSnapshots = await editor.editor.flushSnapshotWrites(for: PhotoID(documentID))
+        XCTAssertFalse(flushedSnapshots)
+        let repaired = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(repaired.adjustments.contrast, 19)
 
-        let closedWithDamagedSidecar = await editor.closeCurrentDocument()
-        XCTAssertFalse(closedWithDamagedSidecar)
-        XCTAssertEqual(try Data(contentsOf: sidecarURL), damagedBytes)
-        XCTAssertEqual(editor.document?.id, documentID)
-
-        try AtomicFileWriter.write(validBytes, to: sidecarURL)
-        let closedAfterRepair = await editor.closeCurrentDocument()
-        XCTAssertTrue(closedAfterRepair)
+        editor.editor.undo()
+        XCTAssertEqual(editor.editor.adjustments.contrast, 16)
+        let closed = await editor.closeCurrentDocument()
+        XCTAssertTrue(closed)
         let sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
-        XCTAssertEqual(sidecar.adjustments.contrast, 19)
-        XCTAssertEqual(sidecar.snapshots.map(\.name), ["Still pending"])
+        XCTAssertEqual(sidecar.adjustments.contrast, 16)
+        XCTAssertEqual(sidecar.snapshots.first?.adjustments.contrast, 19)
     }
 
     func testSnapshotsOpenAnOlderSidecarWithoutSnapshotsAndUpgradeOnlyOnSave() async throws {
