@@ -10,14 +10,14 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/ipad-snapshot-persistence` | `75722c0` 為已驗證的程式與測試基準，另有交接提交 | Codex | 0.1.1（build 5）候選，待唯讀審查與實機重啟驗收 |
+| `codex/ipad-snapshot-persistence` | `75722c0` 為已驗證的程式與測試基準，另有交接提交 | Codex | 0.1.1（build 5）草稿，Claude 已審查，P2 建議合併前修正，實機冷啟待補測 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `BLOCKED` | Claude 0.1.1 唯讀審查，登入工作階段已過期 | [0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md) |
+| `BLOCKED` | 0.1.1 唯讀審查 P2，照片開啟時若 sidecar 損毀，保存失敗後缺少復原或離開流程 | [0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md) |
 | `NOT RUN` | iPad 0.1.1 建立快照、完全終止 App、重開後讀回 | [0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
@@ -35,4 +35,4 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 ## 下一步
 
-先補 0.1.1 候選的 Claude 唯讀審查，再依使用者安排實機冷啟驗收。0.2.0 範圍待使用者決定。
+先處理 0.1.1 候選的損毀 sidecar 復原或離開流程。實體 iPad 冷啟依使用者安排補測。0.2.0 範圍待使用者決定。
