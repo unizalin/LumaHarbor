@@ -1,11 +1,181 @@
 # Current Coordination State
 
+## iPad 窄窗 build 4 已完成本機提交（2026-12-03，Codex）
+
+- **狀態**　`DONE`。本機分支 `codex/ui-input-legibility`，產品提交 `0cd666dc778b38e26555fb03b5160a2055b84dba`，基準 `f416fece8324ba4d8f576db2399c3879892ed304`。程式與測試、交接文件分開提交，均保留在本機。
+- **交付**　Release 0.1.0（build 4）使用本機開發簽署。簽署版及來源驗測包在 `build/ui-qa/ipad-narrow-0.1.0-build-4-delivery/`。校驗通過，來源與產品提交相符。
+- **驗收**　沿用 build 4 最大字級窄窗實機跨照片複製與單次復原、SwiftPM 測試，以及已封存的窄窗和遮罩驗測。
+- **待補測**　VoiceOver 開啟時的手指畫布直通繪製／擦除，以及實體鍵盤在曝光欄按 Return 提交與 Esc 取消。
+- **交接**　[交接紀錄](2026-12-03-ipad-narrow-build-4-handoff.md) · [計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#ipad-窄窗-build-4-交付收尾2026-12-03) · [交付目錄說明](../../build/ui-qa/ipad-narrow-0.1.0-build-4-delivery/README.md)
+
+## 正式 iPad Release 跨照片複製調整已驗收（2026-12-03，Codex）
+
+- **狀態**　`DONE`。新版 Release 0.1.0（build 4）本機開發簽章及安裝通過。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af`、產品及測試摘要 `0a8933c121b43a2c27f176e1e263cdd3ad20acce9c81fd978b434319fdb8fcc4`。
+- **驗收**　實機 403.5 × 834 pt、最大無障礙字級。複製時勾選「包含局部調整」，關閉 A 回圖庫後開啟 B，仍可貼上。B 的曝光顯示由 −0.5 變成與 A 相同的 1.2，遮罩換成 A 的同一識別碼。按一次「復原」後，B 的曝光回到 −0.5，原遮罩以相同識別碼回來。XCTest 1／1 通過。
+- **設定**　測後還原原系統字級。舊遮罩案例、旁白與實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#跨照片複製調整的簽署版實機驗收2026-12-03) · [實機結果](../../build/ui-qa/ipad-clipboard-release-installed-2026-12-03/evidence/clipboard-release-summary.json)
+
+## iPad 窄窗收尾與跨照片複製接續（2026-12-03，Codex）
+
+- **狀態**　遮罩本輪驗收已收尾。接續 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的 iPad 窄窗候選。
+- **完成**　實體 iPad 405.5 × 834 pt 窄窗、繁體中文最大無障礙字級，隔離 QA 1 項 XCTest 通過。從 A 複製並勾選局部調整，關閉照片回圖庫後，點開 B 仍可貼上。B 成功取得來源曝光與具名遮罩，單次復原後回到原曝光及原遮罩。SwiftPM 共 2,756 項，2,734 通過、22 跳過、0 失敗。iPad Release 產品建置通過。
+- **候選**　來源及測試本機差異 SHA-256 `0a8933c121b43a2c27f176e1e263cdd3ad20acce9c81fd978b434319fdb8fcc4`。新版已簽署並安裝，正式版證據見上方。
+- **驗收**　[實機結果](../../build/ui-qa/ipad-clipboard-2026-12-03/evidence/clipboard-device-summary.json)
+- **計劃**　[已完成、待補實機及下一個功能](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#窄窗現況與下一個功能2026-12-03)
+
+## 正式 iPad Release 遮罩刪除的復原與重做（2026-12-03，Codex）
+
+- **狀態**　`DONE`。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一張合成 DNG、403.5 × 834 pt 和 Large 字級。
+- **驗收**　觸控刪除遮罩，復原後同一遮罩和原筆劃回來，兩處已擦除的筆劃維持消失。重做後遮罩再次移除。實機 XCTest 1／1 和畫布比對通過。
+- **設定**　測後再復原並儲存原遮罩，預覽已關閉。VoiceOver 和實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#遮罩刪除的復原與重做2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-delete-undo-redo/evidence/mask-delete-undo-redo-summary.json)
+
+## 正式 iPad Release 重做擦除的存檔與重啟（2026-12-03，Codex）
+
+- **狀態**　`DONE`。續驗 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一張合成 DNG、403.5 × 834 pt 實機窄窗與 Large 字級。
+- **驗收**　確認上一輪重做擦除已儲存，在預覽開啟時完全關閉 App。重啟後 App 自動回到同一張合成 DNG。復原與重做均停用，預覽預設關閉。手動開啟後，原筆劃保留，兩處擦除維持。實機 XCTest 1／1 通過，三處畫布比對通過。
+- **設定**　測後關閉預覽。VoiceOver 與實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#重做擦除的存檔與-app-重啟2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-erase-save-restart/evidence/mask-erase-save-restart-summary.json)
+
+## 正式 iPad Release 重啟後擦除已儲存的筆劃（2026-12-03，Codex）
+
+- **狀態**　`DONE`。續驗 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一份合成 DNG、403.5 × 834 pt 實機窄窗與 Large 字級。
+- **驗收**　完全重啟後，在原遮罩開啟預覽，沿原路以一般觸控擦除已存筆劃。復原後重現，重做後再次消失。原筆劃保留，先前擦除區維持。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　重做擦除已儲存，測後已關閉預覽。VoiceOver 與實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#app-重啟後擦除已儲存的筆劃2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-post-restart-erase/evidence/mask-post-restart-erase-summary.json)
+
+## 正式 iPad Release 遮罩重做存檔與重啟（2026-12-03，Codex）
+
+- **狀態**　`DONE`。續驗 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一份合成 DNG、403.5 × 834 pt 實機窄窗與 Large 字級。
+- **驗收**　接續上一輪仍可用的「重做」，等檢閱器顯示「已儲存」後完全停止 App 並重啟。重啟後 App 自動回到原合成 DNG。兩個歷程按鈕均停用。手動開啟預覽後新、舊筆劃保留，先前擦除區維持。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　測後保留已儲存的新筆劃，關閉預覽。VoiceOver 與實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#遮罩重做存檔與-app-重啟2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-redo-save-restart/evidence/mask-redo-save-restart-summary.json)
+
+## 正式 iPad Release 重啟後的遮罩復原／重做（2026-12-03，Codex）
+
+- **狀態**　`DONE`。續驗 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一份合成 DNG、403.5 × 834 pt 實機窄窗與 Large 字級。
+- **驗收**　完全重啟後，兩個歷程按鈕均停用。開啟預覽在畫布另一處觸控繪製，新筆劃可復原與重做。原筆劃保留，先前擦除區維持。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　測後再次復原測試筆並關閉預覽。VoiceOver 保持關閉，實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#app-重啟後的遮罩復原重做2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-restart-history/evidence/mask-restart-history-summary.json)
+
+## 正式 iPad Release 冷啟動後的遮罩存檔（2026-12-03，Codex）
+
+- **狀態**　`DONE`。續驗 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 的已安裝 Release 0.1.0（build 3）。同一份合成 DNG、403.5 × 834 pt 實機窄窗與 Large 字級。
+- **驗收**　保持照片及預覽開啟，確認 App 程序完全停止後重啟。重新啟動時，App 自動回到原合成 DNG。選取同一遮罩後預覽預設關閉。手動開啟後原筆劃保留，擦掉的新筆劃未重現。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　測後關閉預覽。VoiceOver 保持關閉，實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#完全關閉-app-後的遮罩存檔2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-cold-launch/evidence/mask-cold-launch-summary.json)
+
+## 正式 iPad Release 遮罩存檔與照片重開（2026-12-03，Codex）
+
+- **狀態**　`DONE`。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af`、已安裝 Release 0.1.0（build 3）與同一份合成 DNG。實機 403.5 × 834 pt 和標準字級 Large。
+- **驗收**　重做擦除後保持預覽開啟，從編輯器關閉照片，再從圖庫開啟原副本。相同遮罩的預覽預設關閉。手動開啟後原筆劃保留，已擦除的新筆劃未回來。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　測後關閉預覽。VoiceOver 保持關閉，實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#遮罩存檔與照片重開2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-save-reopen/evidence/mask-save-reopen-summary.json)
+
+## 正式 iPad Release 遮罩復原／重做（2026-12-03，Codex）
+
+- **狀態**　`DONE`。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 與既有候選差異。實機 Release 0.1.0（build 3）、原合成 DNG、403.5 × 834 pt 和標準字級 Large。
+- **驗收**　以一般觸控繪製與擦除。開著預覽分別復原與重做，四次操作均顯示預期覆蓋。原筆劃保持。實機 XCTest 1／1 通過，畫布比對通過。
+- **設定**　VoiceOver 保持關閉，實體鍵盤跳過。測後回到繪製並關閉預覽。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#遮罩繪製與擦除的復原重做2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/mask-undo-redo/evidence/mask-undo-redo-summary.json)
+
+## 正式 iPad Release 一般觸控續驗（2026-12-03，Codex）
+
+- **狀態**　`DONE`。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 與既有差異。實機 Release 0.1.0（build 3）和同一張合成 DNG。
+- **裝置**　已讀回 VoiceOver 關閉、字級 Large、較大輔助使用字級關閉。一般觸控在 403.5 × 834 pt 窄窗驗收通過。預覽開啟時能繪製、擦除且保留舊筆劃。測後選回繪製並關閉預覽。
+- **驗收後續**　XCTest 1／1 通過，exit 0。依使用者指示，VoiceOver 開啟時的手指畫布繪製與擦除留待補測。實體鍵盤跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#恢復原設定後的一般觸控驗收2026-12-03) · [實機結果](../../build/ui-qa/ipad-release-installed-2026-12-02/standard-touch/evidence/standard-touch-summary.json)
+
+## 正式 iPad Release VoiceOver 畫布直通（2026-12-02，Codex）
+
+- **狀態**　`DONE_WITH_CONCERNS`。任務 `LH-IPAD-NARROW-RELEASE-DEVICE` 的直通補驗，沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 和既有差異。正式 App 仍為已安裝的 Release 0.1.0（build 3）。本輪只改驗測工具與紀錄。
+- **實機**　403.5 × 834 pt 窄窗、最大字級。VoiceOver 全程開啟時，合成雙點按住拖曳未出現新覆蓋，原筆劃維持。另以 VoiceOver 關閉操作同一畫布路徑，確實畫出新覆蓋。自動化程序成功，畫布的新筆劃驗收未通過。
+- **接續**　以實體手指在同一合成副本重做系統直通手勢，再依像素確認繪製與擦除。測後已關閉預覽並還原字級、VoiceOver。實體鍵盤依指示跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#正式-release-的-voiceover-畫布直通2026-12-02) · [驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#正式-ipad-release-voiceover-畫布直通2026-12-02) · [直通驗測證據](../../build/ui-qa/ipad-release-installed-2026-12-02/passthrough/evidence/passthrough-summary.json)
+
+## 正式 iPad Release 畫筆補驗（2026-12-02，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-NARROW-RELEASE-DEVICE` 的畫筆補驗。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 與先前候選差異。產品程式和已安裝的 Release 0.1.0（build 3）維持同一份。
+- **實機**　403.5 × 834 pt、最大無障礙字級。預覽開啟時透過直接觸控繪製與擦除，像素比對通過。VoiceOver 正確播報兩種模式的選取狀態，尺寸、羽化、流量、密度的滑桿和數值欄雙向同步。
+- **設定**　XCTest 最終 1／1 通過，exit 0。測後關閉預覽，字級與 VoiceOver 恢復原狀。實體鍵盤依使用者指示跳過。
+- **證據**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#正式-release-畫筆補驗2026-12-02) · [驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#正式-ipad-release-畫筆補驗2026-12-02) · [畫筆證據](../../build/ui-qa/ipad-release-installed-2026-12-02/brush/evidence/brush-summary.json)
+
+## iPad Release 安裝與正式 App 補驗（2026-12-02，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-NARROW-RELEASE-DEVICE`。沿用 `codex/ui-input-legibility`、HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 與先前候選差異，基準 `f416fece8324ba4d8f576db2399c3879892ed304`。正式 Release 0.1.0（build 3）已安裝並啟動。本輪更新驗測與交接，無產品程式變更。
+- **實機**　系統已授權自動化，正式 App 已從「開啟 RAW…」匯入合成 DNG。403.5 × 834 pt 窄窗、最大無障礙字級。「工具」、展開曲線、「已調整」摘要跳轉、遮罩覆蓋開關與焦點均通過 VoiceOver 驗收。畫布比對通過。XCTest 最終 1／1 通過，exit 0。
+- **設定**　測後還原字級和 VoiceOver。實體鍵盤依使用者指示跳過。
+- **證據**　[實機計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#ipad-release-安裝與正式-app-補驗2026-12-02) · [驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#正式-ipad-release-voiceover-補驗完成2026-12-02) · [裝置狀態](../../build/ui-qa/ipad-release-installed-2026-12-02/release-device-status.json)
+
+## iPad 窄窗交付審查（2026-12-02，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-NARROW-CANDIDATE`。候選位於 `codex/ui-input-legibility`，HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 加本機差異。基準為 `origin/main` `f416fece8324ba4d8f576db2399c3879892ed304`，ahead 4／behind 0，無 upstream。工作樹保留本機程式和紀錄，未建立新 commit、push、merge 或 rebase。
+- **修正**　比較檢視關閉遮罩覆蓋，調回零值即移除遮罩標記。窄窗顯示儲存失敗原因，匯出 DPI 接受逗號和句點。實機發現的遮罩摘要及畫筆模式 VoiceOver 焦點均已修正。
+- **驗收**　SwiftPM 2,755 項，22 跳過、0 失敗。iPad 0.1.0（build 3）Release 本機開發簽署通過。405.5 pt 實機最大字級共 7 類流程通過，最後一輪 3／3 通過。實體鍵盤與產品安裝 `NOT RUN`。
+- **交付**　補丁可從乾淨基準重建 535 份來源及測試，SHA-256 `b01e98e64288aa642347d8ab416b23b7f041514a5f82841fc7e72ff7e21f5afc`。保存來源、測試、畫面、簽署版及重跑方式。後續接手可從來源補丁和[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#ipad-窄窗交付審查2026-12-02)接續。發布與產品 App 安裝仍按專案的授權流程。
+- **成果**　[來源與證據](../../build/ui-qa/ipad-narrow-candidate-2026-12-02/LumaHarbor-iPad-narrow-0.1.0-source-and-QA.zip) · [iPad Release 本機簽署版](../../build/ui-qa/ipad-narrow-candidate-2026-12-02/LumaHarborPad-0.1.0-iPad-Release-local.zip) · [詳細驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-窄窗交付驗測2026-12-02)
+
+## iPad「已調整」遮罩摘要（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-ADJUSTED-MASK-SUMMARY`，沿用 `codex/ui-input-legibility` 候選工作樹。「已調整」的局部調整列在有使用遮罩時標記「使用遮罩」。點選會展開局部調整，保留既有預覽狀態。
+- **驗測**　405.5 pt iPad 並排窄窗、德文最大無障礙字級，3 項 XCTest 通過。確認一般曝光列無標記、跳轉時預覽維持關閉、手動預覽可用，空白與未套用遮罩維持未調整。正式 iPad 建置及 SwiftPM 2,753 項、22 跳過、0 失敗。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad已調整遮罩摘要)
+- **VoiceOver 補測**　405.5 pt iPad 原生並排窄窗、繁體中文最大無障礙字級。摘要念出「局部調整、使用遮罩」，雙點後焦點移到已展開的局部調整標頭，預覽保持關閉。修正後實機 4 項 XCTest 通過，含 VoiceOver 及原有 3 項觸控案例。VoiceOver 已恢復關閉。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#voiceover-補測已調整遮罩摘要2026-11-30)
+- **VoiceOver 回程（2026-12-01）**　從已展開的局部調整雙點「已調整」後，焦點回到原遮罩摘要，旁白重新念出「局部調整、使用遮罩」。405.5 pt 實機窄窗、繁體中文最大無障礙字級，預覽維持關閉。實機 4 項 XCTest、正式 iPad 建置與 SwiftPM 通過。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#voiceover-從局部調整回到已調整2026-12-01)
+- **VoiceOver 再次進入（2026-12-01）**　405.5 pt 實機並排窄窗、繁體中文最大無障礙字級。回到遮罩摘要後直接雙點，焦點再次移到「局部調整」標頭並播報「局部調整，展開」。遮罩預覽維持關閉。實機 1 項 XCTest 通過。[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-回到遮罩摘要後再次進入局部調整2026-12-01)
+- **VoiceOver 手動開啟 Mask A（2026-12-01）**　405.5 pt 實機窄窗、繁體中文最大無障礙字級。第二次進入後選取 Mask A，預覽保持關閉。手動開啟後只顯示 A，旁白念出「隱藏遮罩」，焦點留在預覽按鈕。實機 XCTest 1 項通過。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#voiceover-再次進入局部調整後手動開啟-mask-a-預覽2026-12-01)
+- **畫筆 VoiceOver（2026-12-01）**　重建隔離 QA 與 Mask A 基準通過。繪製／擦除可切換並播報已選取，四個滑桿及數值欄雙向同步。[目前進度與剩餘驗收](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#目前進度與剩餘驗收2026-12-01)
+- **工具 VoiceOver（2026-12-01）**　搜尋／收藏曲線、通道切換和實際調值、白平衡定位皆已通過。曲線選單現會播報目前通道，下一項為遮罩改名表單。[目前進度](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#目前進度與剩餘驗收2026-12-01)
+- **預覽開啟時往返（2026-12-02）**　405.5 pt 實機窄窗、繁體中文最大無障礙字級。VoiceOver 焦點依序在摘要與標頭，往返只顯示 A。手動關閉後念出「顯示遮罩」，焦點留在預覽按鈕。1 項 XCTest、11 項畫布比較通過。
+- **實體鍵盤（2026-12-02）**　405.5 pt iPad 原生並排窄窗重跑。缺少實體鍵盤，依使用者指示跳過本輪 Return／Esc 實按驗收。遠端換行提交 -2.3，遠端 Esc 未清草稿。[驗測紀錄](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#曝光欄實體鍵盤補測2026-12-02)
+
+## iPad 調整筆刷遮罩重新命名（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-BRUSH-MASK-RENAME`，沿用 `codex/ui-input-legibility` 候選工作樹。已選取的筆刷可改名，既有筆劃與調整值留在同一遮罩。
+- **驗測**　405.5 pt iPad 實機德文最大無障礙字級，通過取消、空白驗證、保存、復原、重做、預覽及重新開啟照片。正式 iPad 建置與 SwiftPM 2,751 項、22 跳過、0 失敗。以一般觸控驗收。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-調整筆刷遮罩重新命名)
+- **接續**　[計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#下一階段已調整的遮罩摘要) 記錄下一階段的「已調整」遮罩摘要與驗收步驟。
+- **VoiceOver 改名（2026-12-02）**　iPad 實機窄窗、繁體中文最大無障礙字級。名稱欄自動聚焦，空白不可儲存。取消及儲存後焦點回原遮罩列，儲存播報新名稱，重開照片後仍保留。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#遮罩改名的-voiceover-實機驗收2026-12-02)
+
+## iPad 最大字級的畫筆參數（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-BRUSH-PARAMETER-LAYOUT`，沿用 `codex/ui-input-legibility` 候選。四條畫筆滑桿在 iPad 無障礙字級下有 44 pt 的觸控高度，橫向調值，垂直捲動。
+- **驗測**　405.5 pt iPad 實機並排窄窗、德文最大字級。四條滑桿各 276 × 44 pt，數值欄各 250.5 × 71 pt。上下緣拖曳與數值欄逗號小數雙向更新，垂直捲動時數值不變。XCTest 2 項、iPad 產品建置與全套 SwiftPM 通過。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-最大字級的畫筆參數)
+
+## iPad 最大字級的畫筆模式（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-BRUSH-MODE-LARGE-TEXT`，沿用 `codex/ui-input-legibility` 的候選工作樹和本機差異。無障礙字級下「繪製／擦除」各有全寬可換行按鈕，勾號標示目前模式。
+- **驗測**　405.5 pt iPad 實機德文最大字級，左右點按區由 138 × 32 pt 改為分列 276 × 75.5 pt。從右側點按並在畫布實際提交擦除、繪製，XCTest 1 項通過。全套 SwiftPM 2,750 項，22 跳過、0 失敗。正式 iPad 建置通過。本輪以一般觸控驗收。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-最大字級的畫筆模式)
+
+## iPad 調整畫筆遮罩快速預覽（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-MASK-QUICK-PREVIEW`，候選分支 `codex/ui-input-legibility`，HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 加本機差異。[跨帳號計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#後續開發ipad-遮罩快速預覽)
+- **驗測**　405.5 pt iPad 實機與 320 pt 模擬器各通過 1 項 XCTest 及 8 項畫布像素比對。遮罩顯示、隱藏、畫筆、擦除與切換皆驗證。德文最大無障礙字級下，預覽名稱完整換行。SwiftPM 2,750 項、22 跳過、0 失敗，iPad 產品建置 exit 0。僅於獨立 QA App 安裝驗測。[驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-調整畫筆遮罩快速預覽2026-11-30)
+- **VoiceOver 補測**　405.5 pt 實機窄窗、德文最大無障礙字級。從未選取狀態用旁白雙點選取 `Mask A`，由「下一項」移至預覽。兩次切換分別播報 `Maske ausblenden` 與 `Maske anzeigen`，原生焦點框都留在同一顆按鈕。完整補跑 XCTest 1 項通過，已還原旁白設定。[計劃表補測紀錄](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-實機補測2026-11-30)
+- **VoiceOver 遮罩切換**　同一 405.5 pt 實機、德文最大字級。由已顯示覆蓋的 Mask A 雙點切到 Mask B，系統念出新名稱，選取後焦點框仍在 Mask B。舊覆蓋消失，新覆蓋需要手動開啟。XCTest 1 項與 6 項像素比對均通過，旁白已還原。（[計劃表補測紀錄](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-遮罩切換補測2026-11-30)）
+- **VoiceOver 切回 Mask A**　同一 405.5 pt 實機與德文最大字級，依序開啟 A、切到 B 並開啟其預覽，再用旁白雙點切回 A。旁白念出 Mask A，焦點框留在該列，B 覆蓋關閉，A 舊覆蓋維持關閉。完整 XCTest 1 項、10 項像素比對通過，旁白已還原。[切回遮罩驗收](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-從-mask-b-切回-mask-a2026-11-30)
+- **VoiceOver 手動重開 Mask A**　繁體中文最大無障礙字級、405.5 pt iPad 實機並排窄窗。A → B → A 後雙點「顯示遮罩」，只有 A 的覆蓋出現。系統念出「隱藏遮罩」，焦點仍在同一按鈕。XCTest 1 項、13 項畫布像素比對通過。旁白已還原關閉。[驗收計劃](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-手動重開-mask-a-預覽2026-11-30)
+- **VoiceOver 關閉重開後的 Mask A**　405.5 pt 實機窄窗、繁體中文最大字級。同一輪重開 A 後再次雙點，A 覆蓋消失且 B 維持隱藏；播報為「顯示遮罩」，原生焦點框留在預覽按鈕。XCTest 1 項、16 項像素比對通過，旁白已還原。[驗收計劃](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-關閉重開後的-mask-a-預覽2026-11-30)
+- **VoiceOver 離開畫筆再返回**　405.5 pt 實機窄窗、繁體中文最大字級。雙點進入裁切時清除覆蓋，選回 Mask A 時保持隱藏，手動重開後只顯示原有 A 筆劃。XCTest 1 項、8 項像素比對通過。旁白已還原。[驗收計劃](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md#voiceover-離開畫筆再返回-mask-a2026-11-30)
+- **接續步驟**　在同一候選工作樹查看計劃、工作差異與 `build/ui-qa/ipad-mask-preview-2026-11-30/` 的測試證據。保留既有未提交差異。
+
+## iPad 檢閱器工具與已調整（2026-11-30，Codex）
+
+- **狀態**　`DONE`。任務 `LH-IPAD-INSPECTOR-BROWSE`，候選分支 `codex/ui-input-legibility`，HEAD `0e346d880befa76a94efeb9ac1a18b2c811678af` 加本機差異。[跨帳號計劃表](../superpowers/plans/2026-11-30-ipad-inspector-tools-and-edited.md)
+- **已驗證**　405.5 pt 實機及 320 pt 模擬器以德文最大無障礙字級通過各 1 項 XCTest。工具整合分類、搜尋、收藏，重點曲線可直接看到完整圖表，跨分類可定位白平衡。曝光修改後可從「已調整」返回原數值。SwiftPM 2,744 項，22 跳過、0 失敗，iPad 產品建置 exit 0。[驗測結果與截圖](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-檢閱器工具與已調整2026-11-30)
+
 ## Mac／iPad 輸入欄位與文字可讀性（2026-11-28，Codex）
 
 - **狀態**：`DONE_WITH_CONCERNS`。候選分支 `codex/ui-input-legibility` 由 `origin/main` `f416fece8324ba4d8f576db2399c3879892ed304` 建立，驗測產品提交為 `74814b8f05d4dfe990a62da0a9eb6055f8c3cce7`。Codex 在獨立工作樹負責此範圍。
 - **實作**：調整數值欄支援更寬欄位、原生字級、完整列寬的驗證提示與深淺對比。Mac 單張／批次匯出共用尺寸欄。Mac／iPad 也更新檢閱器搜尋、進階篩選及設定文案。iPad 可在無障礙字級下使用調整分類選單。
 - **驗測**：完整 SwiftPM 2,736 項、22 項跳過、零失敗；完整並行檢查建置、iPad 模擬器及裝置目標建置皆 exit 0。Mac 與 iPad 模擬器實際渲染與原生數值輸入已通過。460 pt 德文窄欄及無障礙字級有畫面與數值證據。
-- **證據／下一步**：見 [Mac／iPad 介面優化驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md)。CoreDevice 所列實體 iPad 未連線，實體觸控、硬體鍵盤、VoiceOver 及系統 Split View 保留 `NOT RUN`。
+- **系統分割視窗複驗**。工作樹 `0e346d880befa76a94efeb9ac1a18b2c811678af` 加三份產品來源及一份版面測試差異。模擬器 320 pt 與實體 iPad 405.5 pt 均通過數值輸入、調整列與重設。標準字級為 17 pt，無障礙大字級為 31 pt。實機大字級及提高對比套用於獨立 QA App。完整 SwiftPM 2,738 項、22 跳過、0 失敗，產品 iPad 模擬器與裝置建置及嚴格並行建置皆 exit 0。VoiceOver 為 `NOT RUN`。[驗測報告與截圖](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#系統分割視窗補測)
+- **實體 iPad 鍵盤遠端補測**。在 405.5 pt 並排窄窗逐鍵輸入兩個負小數草稿。遠端 Return 與 Esc 未在 App 端觀察到事件、提交或取消，實體控制鍵仍待驗證。[鍵盤補測紀錄](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#實體-ipad-鍵盤遠端補測)
+- **iPad 匯出與檢閱器補測**。候選工作樹另含兩份 iPad 來源修改。匯出表單重開時保留小數 DPI。釘選、收藏、重設與清除搜尋的圖示採用 44 pt 點按範圍。模擬器四項 XCTest 與 SwiftPM 63 項聚焦測試均通過。這輪鍵盤驗收暫緩。[匯出與檢閱器補測](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-匯出與檢閱器補測)
+- **實體 iPad 匯出與工具列**。iPad Pro 11 吋（第 3 代，iPadOS 27.3）的 405.5 pt 並排窄窗通過 4 項 XCTest，0 失敗，exit 0。重開匯出表單保留 `72.5` 與 `300` DPI。釘選、收藏、重設與清除搜尋各量得 `44 × 44 pt`，由按鈕角落點按皆有預期結果。[實機複驗](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#實體-ipad-匯出-dpi-與工具列複驗)
+- **iPad 圖庫批次選取**。候選工作樹再加入圖庫選取列與八種語言文案更新。窄窗的最大無障礙字級下，選取數量可換行，操作依實際空間分列。320 pt 模擬器 3 項與 405.5 pt 實機 1 項 XCTest 通過，SwiftPM 聚焦 79 項通過。[驗測與前後畫面](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-圖庫批次選取)
+- **iPad 進階篩選**。同一候選工作樹調整篩選表單、圖庫入口和八份語系。德文最大無障礙字級在 405.5 pt 實機並排窄窗通過 1 項 XCTest，涵蓋標題換行、日期控制、套用、取消與清除。320 pt 模擬器通過 3 項 XCTest。完整 SwiftPM 2,738 項、22 跳過、0 失敗，iPad 裝置目標建置 exit 0。[進階篩選驗測](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#ipad-進階篩選2026-11-30)
+- **iPad 進階篩選大字級操作列**。無障礙字級的「清除篩選」移至表單末端，「套用」固定在底部。德文最大字級下，320 pt 模擬器與 405.5 pt 實機的表單可視高度分別增加 195.5 pt 與 133.5 pt。模擬器 3 項與實機 1 項 XCTest 通過，含套用、取消、清除及標準字級回歸。完整 SwiftPM 2,738 項、22 跳過、0 失敗，iPad 裝置建置 exit 0。[操作列複驗與截圖](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#大字級表單操作列)
+- **iPad 進階篩選日期範圍與套用**。八語短版日期開關標籤保留完整輔助使用名稱。德文最大無障礙字級下，405.5 pt 實機的日期開關由 279.5 pt 降至 93.5 pt，320 pt 模擬器的「套用」由 139.5 pt 降至 77.5 pt。實機 1 項與模擬器 3 項 XCTest 通過，完整 SwiftPM 2,738 項、22 跳過、0 失敗，iPad 裝置建置 exit 0。[複驗與截圖](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#日期範圍與套用按鈕)
+- **剩餘實機驗收**。11 月 30 日確認實體 Return 與 Esc 仍為 `NOT RUN`。取得實體鍵盤後在 405.5 pt 並排窄窗複驗曝光提交與取消。當日確認旁白關閉，VoiceOver 驗收為 `NOT RUN`。[鍵盤補測紀錄](../testing/reports/2026-11-28-mac-ipad-input-legibility.md#實體-ipad-鍵盤遠端補測)
 
 ## Brush preview performance fix（2026-10-11；最新有效狀態）
 
