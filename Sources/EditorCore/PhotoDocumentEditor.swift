@@ -158,7 +158,7 @@ extension PhotoDocumentEditorDependencies {
 /// editable, its scope untouched.
 @MainActor
 public final class PhotoDocumentEditor: ObservableObject {
-    public let editor = EditorSession()
+    public let editor = EditorSession(orderedSnapshotWrites: true)
 
     /// The currently open document, or `nil` before anything has been
     /// opened / after it has been closed. Never set until the editor is
@@ -170,7 +170,9 @@ public final class PhotoDocumentEditor: ObservableObject {
     /// read — before the switch to it (or the initial open) actually
     /// happens. Distinct from `editor.isRendering`, which only covers
     /// preview decoding of an already-open document.
-    @Published public private(set) var isPreparingDocument = false
+    @Published public private(set) var isPreparingDocument = false {
+        didSet { editor.snapshotEditingSuspended = isPreparingDocument }
+    }
 
     /// A file has been picked and is waiting for the user to choose
     /// in-place vs. copy. The security scope backing the pick lives in
@@ -245,17 +247,30 @@ public final class PhotoDocumentEditor: ObservableObject {
     public init(dependencies: PhotoDocumentEditorDependencies) {
         self.dependencies = dependencies
         let store = dependencies.store
+        let session = editor
         editor.attach(dependencies: EditorDependencies(
             previewScheduler: dependencies.previewScheduler,
             previewRenderer: dependencies.previewRenderer,
             loadAdjustments: { photo in
                 try await store.loadAdjustments(documentID: photo.id.rawValue)
             },
-            saveAdjustments: { adjustments, photo in
-                try await store.saveAdjustments(adjustments, documentID: photo.id.rawValue)
+            saveAdjustments: { [weak session] adjustments, photo in
+                let state = await session?.documentEdits(for: photo.id)
+                try await store.saveAdjustments(
+                    adjustments, documentID: photo.id.rawValue, snapshotsForRecovery: state?.snapshots
+                )
             },
             onBeginAdjustmentGesture: dependencies.onBeginAdjustmentGesture,
-            onEndAdjustmentGesture: dependencies.onEndAdjustmentGesture
+            onEndAdjustmentGesture: dependencies.onEndAdjustmentGesture,
+            loadSnapshots: { photo in
+                try await store.loadSnapshots(documentID: photo.id.rawValue)
+            },
+            saveSnapshots: { [weak session] snapshots, photo in
+                let state = await session?.documentEdits(for: photo.id)
+                try await store.saveSnapshots(
+                    snapshots, documentID: photo.id.rawValue, adjustmentsForRecovery: state?.adjustments
+                )
+            }
         ))
     }
 
@@ -383,12 +398,12 @@ public final class PhotoDocumentEditor: ObservableObject {
                 runtimeDocument = await reconciledInPlaceDocument(loadedDocument, resolvedTo: resolved)
             }
 
-            let (photo, adjustments) = try await loadEditorState(for: runtimeDocument)
+            let state = try await loadEditorState(for: runtimeDocument)
             guard isCurrent(token) else {
                 candidateScope?.stop()
                 return
             }
-            await commitDocument(token: token, document: runtimeDocument, scope: candidateScope, photo: photo, adjustments: adjustments)
+            await commitDocument(token: token, document: runtimeDocument, scope: candidateScope, state: state)
         } catch RestoreError.missingBookmark {
             candidateScope?.stop()
             guard isCurrent(token) else { return }
@@ -639,12 +654,12 @@ public final class PhotoDocumentEditor: ObservableObject {
                     scope.stop()
                     return
                 }
-                let (photo, adjustments) = try await self.loadEditorState(for: relinkedDocument)
+                let state = try await self.loadEditorState(for: relinkedDocument)
                 guard self.isCurrent(token) else {
                     scope.stop()
                     return
                 }
-                await self.commitDocument(token: token, document: relinkedDocument, scope: scope, photo: photo, adjustments: adjustments)
+                await self.commitDocument(token: token, document: relinkedDocument, scope: scope, state: state)
             } catch RelinkError.fingerprintMismatch, RelinkError.contentMismatch, RelinkError.bookmarkIdentityMismatch {
                 scope.stop()
                 guard self.isCurrent(token) else { return }
@@ -788,7 +803,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     return
                 }
 
-                let (photo, adjustments) = try await self.loadEditorState(for: creation.document)
+                let state = try await self.loadEditorState(for: creation.document)
 
                 guard !Task.isCancelled, self.isCurrent(token) else {
                     await self.discard(creation, sourceScope: mode == .inPlace ? scope : nil)
@@ -870,8 +885,8 @@ public final class PhotoDocumentEditor: ObservableObject {
                 self.documentScope = mode == .inPlace ? scope : nil
                 self.document = creation.document
                 self.editor.open(
-                    photo: photo, sourceURL: creation.document.workingURL,
-                    adjustments: adjustments, isReadOnly: false
+                    photo: state.photo, sourceURL: creation.document.workingURL,
+                    adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
                 )
                 self.isPreparingDocument = false
                 self.pendingRelink = nil
@@ -1012,7 +1027,18 @@ public final class PhotoDocumentEditor: ObservableObject {
                 let bookmarkData = try? dependencies.makeBookmark(url)
 
                 if let existingDocument = try? await dependencies.store.committedInPlaceDocument(matching: url) {
-                    let (photo, adjustments) = try await self.loadEditorState(for: existingDocument)
+                    guard !Task.isCancelled, self.isCurrent(token) else {
+                        scope.stop()
+                        return
+                    }
+                    if self.document?.id == existingDocument.id {
+                        // This editor already has the latest in-memory snapshots.
+                        scope.stop()
+                        self.isPreparingDocument = false
+                        self.pendingRelink = nil
+                        return
+                    }
+                    let state = try await self.loadEditorState(for: existingDocument)
                     guard !Task.isCancelled, self.isCurrent(token) else {
                         scope.stop()
                         return
@@ -1071,12 +1097,16 @@ public final class PhotoDocumentEditor: ObservableObject {
                         }
                     }
 
+                    guard !Task.isCancelled, self.isCurrent(token) else {
+                        scope.stop()
+                        return
+                    }
                     let previousScope = self.documentScope
                     self.documentScope = scope
                     self.document = existingDocument
                     self.editor.open(
-                        photo: photo, sourceURL: existingDocument.workingURL,
-                        adjustments: adjustments, isReadOnly: false
+                        photo: state.photo, sourceURL: existingDocument.workingURL,
+                        adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
                     )
                     self.isPreparingDocument = false
                     self.pendingRelink = nil
@@ -1099,7 +1129,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     return
                 }
 
-                let (photo, adjustments) = try await self.loadEditorState(for: creation.document)
+                let state = try await self.loadEditorState(for: creation.document)
                 guard !Task.isCancelled, self.isCurrent(token) else {
                     await self.discard(creation, sourceScope: scope)
                     return
@@ -1155,8 +1185,8 @@ public final class PhotoDocumentEditor: ObservableObject {
                 self.documentScope = scope
                 self.document = creation.document
                 self.editor.open(
-                    photo: photo, sourceURL: creation.document.workingURL,
-                    adjustments: adjustments, isReadOnly: false
+                    photo: state.photo, sourceURL: creation.document.workingURL,
+                    adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
                 )
                 self.isPreparingDocument = false
                 self.pendingRelink = nil
@@ -1187,7 +1217,7 @@ public final class PhotoDocumentEditor: ObservableObject {
 
     /// An existing, already-`.committed` App-copy document -- opens the
     /// record directly and never calls `importCopy` again. Structurally
-    /// parallel to `commitDocument(token:document:scope:photo:adjustments:)`
+    /// parallel to `commitDocument(token:document:scope:state:)`
     /// (used by restore/relink), except this must *also* flush-and-replace
     /// whatever document is currently open first: unlike restore (runs only
     /// at startup, before anything is open) and relink (only reachable
@@ -1221,8 +1251,13 @@ public final class PhotoDocumentEditor: ObservableObject {
                 guard loadedDocument.storageMode == .appCopy else {
                     throw LibraryAssetOpenError.notAnAppCopy
                 }
+                if self.document?.id == loadedDocument.id {
+                    self.isPreparingDocument = false
+                    self.pendingRelink = nil
+                    return
+                }
 
-                let (photo, adjustments) = try await self.loadEditorState(for: loadedDocument)
+                let state = try await self.loadEditorState(for: loadedDocument)
                 guard !Task.isCancelled, self.isCurrent(token) else { return }
 
                 let oldFlushed = await self.flushCurrentDocumentIfDirty()
@@ -1262,8 +1297,8 @@ public final class PhotoDocumentEditor: ObservableObject {
                 self.documentScope = nil
                 self.document = loadedDocument
                 self.editor.open(
-                    photo: photo, sourceURL: loadedDocument.workingURL,
-                    adjustments: adjustments, isReadOnly: false
+                    photo: state.photo, sourceURL: loadedDocument.workingURL,
+                    adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
                 )
                 self.isPreparingDocument = false
                 self.pendingRelink = nil
@@ -1335,7 +1370,9 @@ public final class PhotoDocumentEditor: ObservableObject {
 
     // MARK: - Shared open machinery
 
-    private func loadEditorState(for document: PhotoDocument) async throws -> (photo: PhotoAsset, adjustments: PhotoAdjustments) {
+    private typealias OpenEditorState = (photo: PhotoAsset, adjustments: PhotoAdjustments, snapshots: [EditSnapshot])
+
+    private func loadEditorState(for document: PhotoDocument) async throws -> OpenEditorState {
         let decoder = dependencies.decoder
         let workingURL = document.workingURL
         // RAW metadata decoding is synchronous, non-actor-isolated work —
@@ -1344,16 +1381,20 @@ public final class PhotoDocumentEditor: ObservableObject {
         let metadata = try await runOffActor(priority: .userInitiated) {
             try decoder.readMetadata(at: workingURL)
         }
-        let adjustments = try await dependencies.store.loadAdjustments(documentID: document.id)
+        let photoID = PhotoID(document.id)
+        guard await editor.flushSnapshotWrites(for: photoID) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let state = try await dependencies.store.loadEditState(documentID: document.id)
         let photo = PhotoAsset(
-            id: PhotoID(document.id),
+            id: photoID,
             libraryID: LibraryID(),
             relativePath: document.workingURL.lastPathComponent,
             fingerprint: document.workingFingerprint,
             metadata: metadata,
             status: .ready
         )
-        return (photo, adjustments)
+        return (photo, state.adjustments, state.snapshots)
     }
 
     /// Commits an already-fully-prepared *existing* document (the restore
@@ -1374,17 +1415,21 @@ public final class PhotoDocumentEditor: ObservableObject {
         token: OperationToken,
         document: PhotoDocument,
         scope: (any SecurityScopedResource)?,
-        photo: PhotoAsset,
-        adjustments: PhotoAdjustments
+        state: OpenEditorState
     ) async {
         documentScope = scope
         self.document = document
-        editor.open(photo: photo, sourceURL: document.workingURL, adjustments: adjustments, isReadOnly: false)
+        editor.open(
+            photo: state.photo, sourceURL: document.workingURL,
+            adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
+        )
         do {
             try await dependencies.store.saveActiveDocumentID(document.id)
         } catch {
+            guard isCurrent(token), !Task.isCancelled else { return }
             cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember this photo for next time.")
         }
+        guard isCurrent(token), !Task.isCancelled else { return }
         isPreparingDocument = false
         pendingRelink = nil
     }

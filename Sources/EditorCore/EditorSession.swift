@@ -344,7 +344,7 @@ public final class EditorSession: ObservableObject {
     /// to write next-to-nothing, and since `resetAll()`/`undo()` re-mark
     /// `.pending` unconditionally, there was no way back to a clean state and
     /// therefore no way to navigate away at all (found manually 2026-08-18).
-    private var lastSavedAdjustments: PhotoAdjustments = .neutral
+    private var lastSavedAdjustments: PhotoAdjustments? = .neutral
     /// Monotonic token for in-flight sidecar writes.  Every edit, photo
     /// transition, and save submission advances it so an older completion
     /// cannot claim a newer document is saved.
@@ -539,7 +539,26 @@ public final class EditorSession: ObservableObject {
 
     public var canCompareWithOriginal: Bool { originalImage != nil && hasEdits }
 
-    public init() {}
+    private struct SnapshotWrite {
+        let token: UUID
+        let photo: PhotoAsset
+        let snapshots: [EditSnapshot]
+        let task: Task<Bool, Never>
+    }
+
+    private let orderedSnapshotWrites: Bool
+    private var snapshotWrites: [PhotoID: SnapshotWrite] = [:]
+    // The iPad document controller owns this transition. Library editors
+    // leave it false and retain their existing snapshot behavior.
+    var snapshotEditingSuspended = false
+
+    public convenience init() {
+        self.init(orderedSnapshotWrites: false)
+    }
+
+    init(orderedSnapshotWrites: Bool) {
+        self.orderedSnapshotWrites = orderedSnapshotWrites
+    }
 
     deinit {
         eventTask?.cancel()
@@ -554,6 +573,11 @@ public final class EditorSession: ObservableObject {
         guard services == nil else { return }
         services = dependencies
         startObservingPreviews(scheduler: dependencies.previewScheduler)
+    }
+
+    func documentEdits(for photoID: PhotoID) -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot])? {
+        guard photo?.id == photoID else { return nil }
+        return (adjustments, snapshots)
     }
 
     /// Test support for editor-only interaction tests that do not run a real
@@ -1389,7 +1413,7 @@ public final class EditorSession: ObservableObject {
 
     /// Captures the current adjustments as a new snapshot (spec §6.6).
     public func createSnapshot(name: String) {
-        guard let photo else { return }
+        guard !snapshotEditingSuspended, let photo else { return }
         activeBrushMaskGesture = nil
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let snapshotName = trimmed.isEmpty ? "\(L10n.t("Snapshot")) \(snapshots.count + 1)" : trimmed
@@ -1401,7 +1425,8 @@ public final class EditorSession: ObservableObject {
 
     /// Renames an existing snapshot by ID.
     public func renameSnapshot(id: UUID, newName: String) {
-        guard let photo, let index = snapshots.firstIndex(where: { $0.id == id }) else { return }
+        guard !snapshotEditingSuspended, let photo,
+              let index = snapshots.firstIndex(where: { $0.id == id }) else { return }
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         activeBrushMaskGesture = nil
@@ -1411,7 +1436,8 @@ public final class EditorSession: ObservableObject {
 
     /// Duplicates an existing snapshot.
     public func duplicateSnapshot(id: UUID) {
-        guard let photo, let snapshot = snapshots.first(where: { $0.id == id }) else { return }
+        guard !snapshotEditingSuspended, let photo,
+              let snapshot = snapshots.first(where: { $0.id == id }) else { return }
         activeBrushMaskGesture = nil
         let copy = EditSnapshot(
             name: "\(snapshot.name) \(L10n.t("Copy"))",
@@ -1423,7 +1449,8 @@ public final class EditorSession: ObservableObject {
 
     /// Deletes a snapshot by ID.
     public func deleteSnapshot(id: UUID) {
-        guard let photo, let index = snapshots.firstIndex(where: { $0.id == id }) else { return }
+        guard !snapshotEditingSuspended, let photo,
+              let index = snapshots.firstIndex(where: { $0.id == id }) else { return }
         activeBrushMaskGesture = nil
         snapshots.remove(at: index)
         if comparisonSnapshot?.id == id {
@@ -1435,7 +1462,7 @@ public final class EditorSession: ObservableObject {
 
     /// Restores adjustments from a snapshot in a single compound undo transaction (spec §6.6).
     public func restoreSnapshot(id: UUID) {
-        guard let snapshot = snapshots.first(where: { $0.id == id }) else { return }
+        guard !snapshotEditingSuspended, let snapshot = snapshots.first(where: { $0.id == id }) else { return }
         updateAdjustments { adjustments in
             adjustments = snapshot.adjustments
         }
@@ -1474,10 +1501,82 @@ public final class EditorSession: ObservableObject {
 
     private func persistSnapshots(for photo: PhotoAsset) {
         guard let save = services?.saveSnapshots else { return }
-        let currentSnapshots = self.snapshots
-        Task {
-            try? await save(currentSnapshots, photo)
+        let currentSnapshots = snapshots
+        if orderedSnapshotWrites {
+            enqueueSnapshotWrite(currentSnapshots, for: photo, save: save)
+        } else {
+            // Keep the existing library snapshot behavior on Mac.
+            Task {
+                try? await save(currentSnapshots, photo)
+            }
         }
+    }
+
+    private func enqueueSnapshotWrite(
+        _ snapshots: [EditSnapshot],
+        for photo: PhotoAsset,
+        save: @escaping @Sendable ([EditSnapshot], PhotoAsset) async throws -> Void
+    ) {
+        let photoID = photo.id
+        let token = UUID()
+        let precedingWrite = snapshotWrites[photoID]?.task
+        let task = Task { [weak self] in
+            _ = await precedingWrite?.value
+            // Coalesce saves that were superseded before reaching the store.
+            if let self, self.snapshotWrites[photoID]?.token != token { return false }
+            do {
+                try await save(snapshots, photo)
+                if self?.snapshotWrites[photoID]?.token == token {
+                    self?.snapshotWrites.removeValue(forKey: photoID)
+                }
+            } catch {
+                guard let self, self.photo?.id == photoID else { return false }
+                if case .corruptSidecar(_, .some, _)? = error as? SidecarError {
+                    // Recovery can also write the current adjustments. An undo
+                    // to the old baseline still needs to update the new file.
+                    self.lastSavedAdjustments = nil
+                    self.historyState.saveState = .pending
+                    self.scheduleAutosave()
+                    self.alert = self.saveErrorAlert(for: error)
+                    return true
+                }
+                if self.snapshotWrites[photoID]?.token == token {
+                    self.alert = self.saveErrorAlert(for: error)
+                }
+            }
+            return false
+        }
+        snapshotWrites[photoID] = SnapshotWrite(token: token, photo: photo, snapshots: snapshots, task: task)
+    }
+
+    private func saveErrorAlert(for error: Error) -> EditorAlert {
+        if orderedSnapshotWrites, case .corruptSidecar(_, let quarantinedAt, _)? = error as? SidecarError {
+            return EditorAlert(
+                title: SafeErrorPresentation.message(for: error),
+                message: quarantinedAt != nil ? L10n.t("The damaged file was preserved.") : L10n.t("Your edits couldn't be saved."),
+                nextStep: quarantinedAt != nil ? L10n.t("Try again.") : nil
+            )
+        }
+        let title = L10n.t("Couldn't save your edits")
+        return SafeErrorPresentation.alert(title: title, for: error)
+    }
+
+    /// Waits for the latest snapshot write for this document. A failed write
+    /// stays pending, so the next transition can retry it with the same data.
+    func flushSnapshotWrites(for photoID: PhotoID) async -> Bool {
+        var retried = false
+        for _ in 0..<Self.maximumFlushAttempts {
+            guard let pending = snapshotWrites[photoID] else { return true }
+            let reportedQuarantine = await pending.task.value
+            guard let latest = snapshotWrites[photoID] else { return true }
+            guard latest.token == pending.token else { continue }
+            guard !retried, let save = services?.saveSnapshots else { return false }
+            retried = true
+            enqueueSnapshotWrite(latest.snapshots, for: latest.photo, save: save)
+            // Keep the editor visible for the quarantine alert.
+            if reportedQuarantine { return false }
+        }
+        return snapshotWrites[photoID] == nil
     }
 
     /// Safe, fixed, localizable text per diagnostic code -- never the
@@ -2110,11 +2209,19 @@ public final class EditorSession: ObservableObject {
             }
             onSaved?(photo.id, !adjustments.isNeutral)
         } catch {
-            guard operationGeneration == saveOperationGeneration,
-                  self.photo?.id == photoID,
-                  history.current == adjustments else { return }
+            guard operationGeneration == saveOperationGeneration, self.photo?.id == photoID else { return }
+            if orderedSnapshotWrites, case .corruptSidecar(_, .some, _)? = error as? SidecarError {
+                lastSavedAdjustments = nil
+                if history.current != adjustments {
+                    historyState.saveState = .pending
+                    scheduleAutosave()
+                    alert = saveErrorAlert(for: error)
+                    return
+                }
+            }
+            guard history.current == adjustments else { return }
             historyState.saveState = .failed(SafeErrorPresentation.message(for: error))
-            alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't save your edits"), for: error)
+            alert = saveErrorAlert(for: error)
         }
     }
 
@@ -2130,6 +2237,14 @@ public final class EditorSession: ObservableObject {
     /// must stay exactly where it is.
     @discardableResult
     public func flushPendingEdits() async -> Bool {
+        guard orderedSnapshotWrites, let photoID = photo?.id else {
+            return await flushPendingAdjustments()
+        }
+        guard await flushPendingAdjustments() else { return false }
+        return await flushSnapshotWrites(for: photoID)
+    }
+
+    private func flushPendingAdjustments() async -> Bool {
         // The debounce is about to be redundant either way.
         autosaveTask?.cancel()
         autosaveTask = nil

@@ -407,6 +407,7 @@
 "The copy didn't match the original file, so nothing was saved." = "The copy didn't match the original file, so nothing was saved.";
 "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings." = "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings.";
 "The damaged file has been set aside. Rescan the folder to rebuild it." = "The damaged file has been set aside. Rescan the folder to rebuild it.";
+"The damaged file was preserved." = "The damaged file was preserved.";
 "The drive holding this library isn't available." = "The drive holding this library isn't available.";
 "The drive holding this library isn't connected." = "The drive holding this library isn't connected.";
 "The export location isn't available." = "The export location isn't available.";
