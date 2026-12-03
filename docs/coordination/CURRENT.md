@@ -10,7 +10,6 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/process-and-backlog` | 開工基準 `230ce36`；目前 HEAD 由 `git rev-parse codex/process-and-backlog` 取得 | Codex | 文件盤點與提案，待審查 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -33,4 +32,4 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 ## 下一步
 
-審查 `codex/process-and-backlog` 的流程提案和 0.2.0 建議範圍，再決定是否授權整合這三筆文件提交。
+修正 iPad 快照未持久化（`PhotoDocumentEditor` 未注入 `saveSnapshots`），以 0.1.1 發布。0.2.0 範圍待使用者決定。
