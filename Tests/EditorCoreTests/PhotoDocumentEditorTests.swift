@@ -276,6 +276,10 @@ private final class Harness {
     }
 
     var dependencies: PhotoDocumentEditorDependencies {
+        dependencies(for: store)
+    }
+
+    private func dependencies(for store: PhotoDocumentStore) -> PhotoDocumentEditorDependencies {
         PhotoDocumentEditorDependencies(
             store: store,
             decoder: decoder,
@@ -300,6 +304,18 @@ private final class Harness {
 
     func makeEditor() -> PhotoDocumentEditor {
         PhotoDocumentEditor(dependencies: dependencies)
+    }
+
+    func makeRelaunchedEditor() -> PhotoDocumentEditor {
+        let freshStore = PhotoDocumentStore(rootURL: rootURL.appendingPathComponent("Store", isDirectory: true))
+        return PhotoDocumentEditor(dependencies: dependencies(for: freshStore))
+    }
+
+    func sidecarURL(for documentID: UUID) -> URL {
+        let documentSidecars = rootURL
+            .appendingPathComponent("Store/Sidecars", isDirectory: true)
+            .appendingPathComponent(documentID.uuidString, isDirectory: true)
+        return FileSidecarRepository(libraryRootURL: documentSidecars).sidecarURL(for: PhotoID(documentID))
     }
 
     /// Reads the real, durably persisted active-document pointer directly
@@ -344,6 +360,307 @@ private func waitUntil(
 
 @MainActor
 final class PhotoDocumentEditorTests: XCTestCase {
+
+    // MARK: - Snapshot persistence
+
+    func testSnapshotsPersistAfterCreateRenameDuplicateAndDelete() async throws {
+        let harness = Harness()
+        let source = harness.makeSourceFile()
+        let originalBytes = try Data(contentsOf: source)
+        let first = harness.makeEditor()
+        first.beginSelecting(source)
+        first.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !first.isPreparingDocument && first.document != nil }
+        let document = try XCTUnwrap(first.document)
+
+        let mask = BrushMask(
+            name: "Subject",
+            strokes: [BrushMaskStroke(points: [BrushMaskPoint(x: 0.2, y: 0.3)])],
+            adjustments: BrushMaskPatch(exposure: 1)
+        )
+        first.editor.updateAdjustments {
+            $0.exposure = 1.25
+            $0.brushMasks = [mask]
+        }
+        first.editor.createSnapshot(name: "First")
+        let originalID = try XCTUnwrap(first.editor.snapshots.first?.id)
+        first.editor.renameSnapshot(id: originalID, newName: "Renamed")
+        first.editor.duplicateSnapshot(id: originalID)
+        first.editor.createSnapshot(name: "Discard")
+        let discardedID = try XCTUnwrap(first.editor.snapshots.last?.id)
+        first.editor.deleteSnapshot(id: discardedID)
+        first.editor.updateAdjustments {
+            $0.exposure = -0.5
+            $0.brushMasks = []
+        }
+        let expected = first.editor.snapshots
+        let flushed = await first.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.performStartupSequence()
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == document.id }
+        let actual = relaunched.editor.snapshots
+        XCTAssertEqual(actual.map(\.id), expected.map(\.id))
+        XCTAssertEqual(actual.map(\.name), expected.map(\.name))
+        XCTAssertEqual(actual.map(\.adjustments), expected.map(\.adjustments))
+        XCTAssertEqual(actual.map { $0.adjustments.brushMasks }, [[mask], [mask]])
+        for (persisted, original) in zip(actual, expected) {
+            XCTAssertEqual(persisted.createdAt.timeIntervalSince1970, original.createdAt.timeIntervalSince1970, accuracy: 1)
+        }
+        XCTAssertEqual(relaunched.editor.adjustments.exposure, -0.5)
+        XCTAssertTrue(relaunched.editor.adjustments.brushMasks.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: source), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: document.workingURL), originalBytes)
+    }
+
+    func testSnapshotsAutosaveAndReselectingTheOpenDocumentKeepsTheNewName() async throws {
+        let harness = Harness()
+        let first = harness.makeEditor()
+        first.beginSelecting(harness.makeSourceFile())
+        first.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !first.isPreparingDocument && first.document != nil }
+        let documentID = try XCTUnwrap(first.document?.id)
+        let initialAdjustments = first.editor.adjustments
+        let sidecarURL = harness.sidecarURL(for: documentID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecarURL.path))
+
+        first.editor.createSnapshot(name: "Autosaved")
+        let snapshotID = try XCTUnwrap(first.editor.snapshots.first?.id)
+        try await waitUntil {
+            guard let data = try? Data(contentsOf: sidecarURL),
+                  let saved = try? SidecarCoding.decode(PhotoSidecar.self, from: data) else { return false }
+            return saved.snapshots.map(\.id) == [snapshotID]
+        }
+        let saved = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(saved.adjustments, initialAdjustments)
+
+        first.editor.renameSnapshot(id: snapshotID, newName: "Latest")
+        first.openLibraryAsset(.appCopy(documentID: documentID))
+        try await waitUntil { !first.isPreparingDocument }
+        XCTAssertEqual(first.editor.snapshots.map(\.name), ["Latest"])
+
+        // Autosave should not depend on closing or saving adjustment changes.
+        try await waitUntil {
+            guard let data = try? Data(contentsOf: sidecarURL),
+                  let saved = try? SidecarCoding.decode(PhotoSidecar.self, from: data) else { return false }
+            return saved.snapshots.map(\.name) == ["Latest"]
+        }
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.performStartupSequence()
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == documentID }
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.name), ["Latest"])
+    }
+
+    func testSnapshotsRejectANewerSidecarAndRetryWithoutLosingTheEdit() async throws {
+        let harness = Harness()
+        let first = harness.makeEditor()
+        first.beginSelecting(harness.makeSourceFile())
+        first.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !first.isPreparingDocument && first.document != nil }
+        let document = try XCTUnwrap(first.document)
+        let sidecarURL = harness.sidecarURL(for: document.id)
+        var existing = PhotoSidecar(
+            schemaVersion: PhotoSidecar.currentSchemaVersion + 1,
+            photoID: PhotoID(document.id),
+            sourceRelativePath: document.workingURL.lastPathComponent,
+            sourceFingerprint: document.workingFingerprint
+        )
+        let newerBytes = try SidecarCoding.encode(existing)
+        try AtomicFileWriter.write(newerBytes, to: sidecarURL)
+
+        first.editor.createSnapshot(name: "Must survive")
+        let closedWhileWriteFailed = await first.closeCurrentDocument()
+        XCTAssertFalse(closedWhileWriteFailed)
+        XCTAssertEqual(first.document?.id, document.id)
+        XCTAssertEqual(first.editor.snapshots.map(\.name), ["Must survive"])
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), newerBytes)
+
+        existing.schemaVersion = PhotoSidecar.currentSchemaVersion
+        try AtomicFileWriter.write(SidecarCoding.encode(existing), to: sidecarURL)
+        let closedAfterRetry = await first.closeCurrentDocument()
+        XCTAssertTrue(closedAfterRetry)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.openLibraryAsset(.appCopy(documentID: document.id))
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == document.id }
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.name), ["Must survive"])
+    }
+
+    func testSnapshotsStayEmptyAfterDeletingLastSnapshotAndReopening() async throws {
+        let harness = Harness()
+        let first = harness.makeEditor()
+        first.beginSelecting(harness.makeSourceFile())
+        first.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !first.isPreparingDocument && first.document != nil }
+        let documentID = try XCTUnwrap(first.document?.id)
+
+        first.editor.setAdjustment(.contrast, to: 12)
+        first.editor.createSnapshot(name: "Last")
+        let snapshotID = try XCTUnwrap(first.editor.snapshots.first?.id)
+        let flushed = await first.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let reopened = harness.makeRelaunchedEditor()
+        reopened.performStartupSequence()
+        try await waitUntil { !reopened.isPreparingDocument && reopened.document?.id == documentID }
+        XCTAssertEqual(reopened.editor.snapshots.map(\.id), [snapshotID])
+        reopened.editor.deleteSnapshot(id: snapshotID)
+        let closed = await reopened.closeCurrentDocument()
+        XCTAssertTrue(closed)
+
+        let sidecarData = try Data(contentsOf: harness.sidecarURL(for: documentID))
+        let sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: sidecarData)
+        XCTAssertEqual(sidecar.schemaVersion, 5)
+        XCTAssertEqual(sidecar.adjustments.contrast, 12)
+        XCTAssertTrue(sidecar.snapshots.isEmpty)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.openLibraryAsset(.appCopy(documentID: documentID))
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == documentID }
+        XCTAssertTrue(relaunched.editor.snapshots.isEmpty)
+    }
+
+    func testSnapshotsStayWithTheirDocumentsWhenSwitchingPhotosQuickly() async throws {
+        let harness = Harness()
+        let editor = harness.makeEditor()
+        let firstSource = harness.makeSourceFile(named: "first.ARW")
+        let secondSource = harness.makeSourceFile(named: "second.ARW", pattern: 0xB4)
+        editor.beginSelecting(firstSource)
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document != nil }
+        let firstID = try XCTUnwrap(editor.document?.id)
+        editor.editor.createSnapshot(name: "First")
+        let firstSnapshotID = try XCTUnwrap(editor.editor.snapshots.first?.id)
+        editor.editor.renameSnapshot(id: firstSnapshotID, newName: "First final")
+
+        editor.beginSelecting(secondSource)
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document?.workingURL.lastPathComponent == "second.ARW" }
+        let secondID = try XCTUnwrap(editor.document?.id)
+        XCTAssertTrue(editor.editor.snapshots.isEmpty)
+        editor.editor.createSnapshot(name: "Second")
+        let secondSnapshotID = try XCTUnwrap(editor.editor.snapshots.first?.id)
+        editor.editor.renameSnapshot(id: secondSnapshotID, newName: "Second final")
+
+        editor.openLibraryAsset(.appCopy(documentID: firstID))
+        try await waitUntil { !editor.isPreparingDocument && editor.document?.id == firstID }
+        XCTAssertEqual(editor.editor.snapshots.map(\.id), [firstSnapshotID])
+        XCTAssertEqual(editor.editor.snapshots.map(\.name), ["First final"])
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.openLibraryAsset(.appCopy(documentID: secondID))
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == secondID }
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.id), [secondSnapshotID])
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.name), ["Second final"])
+    }
+
+    func testSnapshotsCannotChangeAfterTheCloseHasFlushedEdits() async throws {
+        let harness = Harness()
+        let editor = harness.makeEditor()
+        editor.beginSelecting(harness.makeSourceFile())
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document != nil }
+        let documentID = try XCTUnwrap(editor.document?.id)
+        editor.editor.createSnapshot(name: "Before close")
+        let snapshotID = try XCTUnwrap(editor.editor.snapshots.first?.id)
+
+        let pointerWrite = expectation(description: "close reached its active document pointer write")
+        let releaseWrite = DispatchSemaphore(value: 0)
+        harness.writeFailureInjector.setPredicate { data, url in
+            guard url.lastPathComponent == "ActiveDocument.json",
+                  let pointer = try? JSONDecoder().decode(ActivePointerProbe.self, from: data),
+                  pointer.documentID == nil else { return false }
+            pointerWrite.fulfill()
+            _ = releaseWrite.wait(timeout: .now() + 5)
+            return false
+        }
+        defer {
+            releaseWrite.signal()
+            harness.writeFailureInjector.setPredicate(nil)
+        }
+
+        let close = Task { await editor.closeCurrentDocument() }
+        await fulfillment(of: [pointerWrite], timeout: 3)
+        editor.editor.renameSnapshot(id: snapshotID, newName: "Late rename")
+        editor.editor.deleteSnapshot(id: snapshotID)
+        XCTAssertEqual(editor.editor.snapshots.map(\.name), ["Before close"])
+        releaseWrite.signal()
+        let closed = await close.value
+        XCTAssertTrue(closed)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.openLibraryAsset(.appCopy(documentID: documentID))
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == documentID }
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.name), ["Before close"])
+    }
+
+    func testSnapshotsDoNotReplaceADamagedSidecarDuringSaveRetry() async throws {
+        let harness = Harness()
+        let editor = harness.makeEditor()
+        editor.beginSelecting(harness.makeSourceFile())
+        editor.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !editor.isPreparingDocument && editor.document != nil }
+        let documentID = try XCTUnwrap(editor.document?.id)
+        editor.editor.setAdjustment(.contrast, to: 16)
+        let flushed = await editor.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let sidecarURL = harness.sidecarURL(for: documentID)
+        let validBytes = try Data(contentsOf: sidecarURL)
+        let damagedBytes = Data("invalid sidecar".utf8)
+        try AtomicFileWriter.write(damagedBytes, to: sidecarURL)
+        editor.editor.setAdjustment(.contrast, to: 19)
+        await editor.editor.save()
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), damagedBytes)
+        editor.editor.createSnapshot(name: "Still pending")
+
+        let closedWithDamagedSidecar = await editor.closeCurrentDocument()
+        XCTAssertFalse(closedWithDamagedSidecar)
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), damagedBytes)
+        XCTAssertEqual(editor.document?.id, documentID)
+
+        try AtomicFileWriter.write(validBytes, to: sidecarURL)
+        let closedAfterRepair = await editor.closeCurrentDocument()
+        XCTAssertTrue(closedAfterRepair)
+        let sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(sidecar.adjustments.contrast, 19)
+        XCTAssertEqual(sidecar.snapshots.map(\.name), ["Still pending"])
+    }
+
+    func testSnapshotsOpenAnOlderSidecarWithoutSnapshotsAndUpgradeOnlyOnSave() async throws {
+        let harness = Harness()
+        let first = harness.makeEditor()
+        first.beginSelecting(harness.makeSourceFile())
+        first.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil { !first.isPreparingDocument && first.document != nil }
+        let document = try XCTUnwrap(first.document)
+        let legacy = PhotoSidecar(
+            schemaVersion: 4,
+            photoID: PhotoID(document.id),
+            sourceRelativePath: document.workingURL.lastPathComponent,
+            sourceFingerprint: document.workingFingerprint,
+            adjustments: PhotoAdjustments(exposure: 0.75)
+        )
+        let sidecarURL = harness.sidecarURL(for: document.id)
+        let oldBytes = try SidecarCoding.encode(legacy)
+        try AtomicFileWriter.write(oldBytes, to: sidecarURL)
+
+        let reopened = harness.makeRelaunchedEditor()
+        reopened.performStartupSequence()
+        try await waitUntil { !reopened.isPreparingDocument && reopened.document?.id == document.id }
+        XCTAssertTrue(reopened.editor.snapshots.isEmpty)
+        XCTAssertEqual(reopened.editor.adjustments.exposure, 0.75)
+        XCTAssertEqual(try Data(contentsOf: sidecarURL), oldBytes)
+
+        reopened.editor.createSnapshot(name: "First from legacy")
+        let closed = await reopened.closeCurrentDocument()
+        XCTAssertTrue(closed)
+        let updated = try SidecarCoding.decode(PhotoSidecar.self, from: Data(contentsOf: sidecarURL))
+        XCTAssertEqual(updated.schemaVersion, 5)
+        XCTAssertEqual(updated.adjustments.exposure, 0.75)
+        XCTAssertEqual(updated.snapshots.map(\.name), ["First from legacy"])
+    }
 
     // MARK: 1. Restore on launch
 
