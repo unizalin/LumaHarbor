@@ -2,22 +2,20 @@
 
 ## 已驗證的產品基準
 
-- `origin/main` 於 2026-12-03 核對為 `9b86f81cbac4237e565c4225ec67fe5446fcecae`。
-- 已裝置驗證的產品提交為 `e7a2ca412e3dcf3e1e86957832106cb27b836845`。Mac 與實體 iPad 均安裝並啟動 0.1.0（build 4）。[既有驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md)
+- 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。最新產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
+- Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/ipad-snapshot-persistence` | `1b06820` 為已驗證的程式與測試基準，另有交接提交 | Codex | 0.1.1（build 5）草稿，P2 已修正與自動驗證，實機冷啟待補測 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `NOT RUN` | iPad 0.1.1 建立快照、完全終止 App、重開後讀回 | [0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
@@ -34,4 +32,4 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 ## 下一步
 
-0.1.1 候選的實體 iPad 冷啟依使用者安排補測。0.2.0 範圍待使用者決定。
+0.2.0 範圍待使用者決定。

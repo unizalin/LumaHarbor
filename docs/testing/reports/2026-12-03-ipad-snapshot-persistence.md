@@ -1,11 +1,11 @@
 # iPad 快照持久化驗測與交接
 
-日期 2026-12-03。候選版本 0.1.1（build 5）。狀態 `DONE_WITH_CONCERNS`。Claude 唯讀審查已完成，P2 已修正。實體 iPad 冷啟待補測。
+日期 2026-12-03。候選版本 0.1.1（build 5）。狀態 `DONE`。兩端已部署 0.1.1（build 5），實體 iPad 冷啟驗收通過。
 
 ## 基準與提交
 
 - 寫入者為 Codex，工作範圍在獨立的 `codex/ipad-snapshot-persistence` 工作樹。
-- 基準 `origin/main` 為 `9b86f81cbac4237e565c4225ec67fe5446fcecae`。裝置維持已驗證的 0.1.0（build 4）。
+- PR 基準 `origin/main` 為 `9b86f81cbac4237e565c4225ec67fe5446fcecae`。部署前兩端安裝 0.1.0（build 4）。
 - 產品提交 `59269d6e90bc30745c3e5f722bff82595d649350`。回歸測試提交 `75722c05cc0898fe935410c9b614a9738140147e`。本報告和 `CURRENT.md` 隨後以文件提交加入，精確分支 HEAD 用 `git rev-parse codex/ipad-snapshot-persistence` 查詢。
 
 ## 修改範圍
@@ -38,7 +38,7 @@
 
 - SwiftPM 跳過 22 項既有選用案例。原因包含缺少外部 RAW／Lightroom／外接媒體驗測素材，以及需要另行啟用的效能量測。
 
-## NOT RUN
+## NOT RUN（候選階段）
 
 - **NOT RUN**　實體 iPad 安裝 0.1.1，建立快照 → 完全終止 App → 重開同一份 RAW → 核對快照。依本任務要求，兩端均未重新部署。新的 Store 實例測試已通過。
 - **NOT RUN**　VoiceOver 手指畫布直通，以及實體鍵盤曝光欄 Return／Esc，沿用原先延後決定。
@@ -71,11 +71,23 @@
 - 首次完整套件 exit 1，既有的 `MultiSourceBoundedScanTests.testSelectedSourcePriorityIsHonoredThroughScanLibraries` 在併行建置期間發生啟動順序斷言失敗。同一版本完整重跑 exit 0，包含這個案例。測試及掃描排程程式碼均沿用原本實作。
 - 直接在工作樹做 iPad generic Release 建置成功，但產物隱私掃描發現編譯產物內含本機路徑，該產物未作為交付。從隔離的來源目錄重新建置後的結果另列於 PASS。
 
-### SKIPPED 與 NOT RUN
+### SKIPPED 與 NOT RUN（候選階段）
 
 - **SKIPPED**　22 項既有選用測試，原因沿用上列紀錄。
 - **NOT RUN**　iPad 實機冷啟、VoiceOver 畫布直通及實體鍵盤。兩端裝置維持既有安裝版。
 
+## 0.1.1 合併與部署
+
+2026-12-03 核對 PR #3 的 head 為 `58a5448c73513c3ad14e00760aff8dc55f3c167f`，`origin/main` 為原基準。使用者回報 Claude 已複審該 head 的 P2 修法及測試。把 PR 轉為 Ready 後 squash 合併，核對合併提交 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d` 的唯一父提交為 `9b86f81cbac4237e565c4225ec67fe5446fcecae`，Git tree 與複審的 head 相同。[PR #3](https://github.com/unizalin/LumaHarbor/pull/3)
+
+| 驗收 | 結果 |
+| --- | --- |
+| Mac Release | **INSTALLED / LAUNCHED**。從合併提交執行 `Scripts/build-app-bundle.sh release`，exit 0。舊版移至垃圾桶，安裝後讀回 0.1.1（build 5）。本機 ad-hoc 簽章通過 `codesign --verify --deep --strict`，安裝的執行檔與建置產物相同，隱私掃描通過。啟動後確認程序持續執行、圖庫主視窗與工具列正常顯示。 |
+| 實體 iPad Release | **INSTALLED / LAUNCHED**。從同一提交以 `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' build` 搭配本機開發簽章建置，exit 0。核對 `codesign --verify --deep --strict`、佈建設定有效且涵蓋這台 iPad、隱私掃描通過。USB 覆蓋安裝後，裝置讀回 0.1.1（build 5）。啟動後確認正式 App 程序存在。 |
+| 實體 iPad 快照冷啟 | **PASS**。以獨立 XCTest runner 對已安裝的正式版執行 `testInstalledSnapshotSurvivesColdLaunch`。在合成 DNG 的 App 複本建立 `Snapshot 1`，用 XCTest 終止正式 App 並確認 `notRunning`，再啟動並在同一份文件讀回同名、同數量的快照。 `xcodebuild test-without-building` exit 0，1 通過、0 失敗、0 跳過。測後裝置仍回報 0.1.1（build 5）。 |
+
+簽署產品與去識別化摘要保存在本機的 `build/releases/0.1.1-3b2fe57-origin-main/`。此筆交接提交只更新本報告與 `CURRENT.md`。
+
 ## 接手
 
-產品、測試及本報告分開提交。原工作樹與主線保留。未提交的建置和測試紀錄位於忽略目錄 `build/ui-qa/ipad-snapshot-0.1.1/`。P2 後續改動與驗測證據集中在本分支。工作樹另有既存未追蹤檔 `0`，保留原地。下一步依使用者安排補測實體 iPad 冷啟。PR 保持草稿。
+產品、測試及本報告分開提交。原工作樹與主線保留。未提交的建置和測試紀錄位於忽略目錄 `build/ui-qa/ipad-snapshot-0.1.1/`。P2 後續改動與驗測證據集中在本分支。工作樹另有既存未追蹤檔 `0`，保留原地。0.1.1 已合併並部署。實體 iPad 快照冷啟驗收已完成。0.2.0 的範圍待使用者決定。
