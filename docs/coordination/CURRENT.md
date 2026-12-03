@@ -1,5 +1,12 @@
 # Current Coordination State
 
+## 0.1.0（build 4）已同步 Mac 與 iPad（2026-12-03，Codex）
+
+- **狀態**　`DONE`。依授權快轉推送產品提交 `e7a2ca412e3dcf3e1e86957832106cb27b836845`，並以 `git ls-remote` 核對 GitHub 的 `main`。本機以同一提交重新建置兩端的 Release。這筆交接文件保留在本機。
+- **Mac**　`INSTALLED / LAUNCHED`。已安裝 0.1.0（build 4）。本機簽章及安裝後執行檔比對通過。從安裝位置啟動，確認主視窗和隔離空圖庫資料庫。舊版已移入系統垃圾桶。[驗證摘要](../../build/releases/0.1.0-e7a2ca4-origin-main/mac-deployment-summary.txt)
+- **iPad**　`INSTALLED / LAUNCHED`。同一提交的開發簽署 Release 已覆蓋安裝至實體 iPad。裝置讀回 0.1.0（build 4）；前景啟動後查到這次安裝的執行檔與相符的程序。[驗證摘要](../../build/releases/0.1.0-e7a2ca4-origin-main/ipad-deployment-summary.txt)
+- **待補測**　VoiceOver 開啟時的手指畫布直通繪製／擦除，以及實體鍵盤在曝光欄按 Return 提交、Esc 取消。兩項維持 `NOT RUN`。既有功能測試沿用原驗測紀錄。
+
 ## iPad 窄窗 build 4 已完成本機提交（2026-12-03，Codex）
 
 - **狀態**　`DONE`。本機分支 `codex/ui-input-legibility`，產品提交 `0cd666dc778b38e26555fb03b5160a2055b84dba`，基準 `f416fece8324ba4d8f576db2399c3879892ed304`。程式與測試、交接文件分開提交，均保留在本機。
