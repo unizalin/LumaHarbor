@@ -97,6 +97,29 @@ final class BrushMaskContractTests: XCTestCase {
         XCTAssertFalse(overlay.contains("private func canvasPoint"))
     }
 
+
+    func testBrushRaceSharedOverlayForwardsReleaseAndDisappearance() throws {
+        let overlay = try source("Sources/AdjustmentUI/BrushMaskOverlayView.swift")
+        let disappearance = try XCTUnwrap(overlay.range(of: ".onDisappear {"))
+        let nextModifier = try XCTUnwrap(overlay.range(of: "\n        .", range: disappearance.upperBound..<overlay.endIndex))
+        let disappearBody = overlay[disappearance.upperBound..<nextModifier.lowerBound]
+        XCTAssertTrue(disappearBody.contains("editor.cancelBrushMaskGesture()"))
+        XCTAssertTrue(disappearBody.contains("gestureContext = nil"))
+        XCTAssertTrue(disappearBody.contains("coverageTask?.cancel()"))
+
+        let release = try XCTUnwrap(overlay.range(of: ".onEnded { value in"))
+        let releaseBody = overlay[release.upperBound...]
+        XCTAssertTrue(releaseBody.contains("editor.endBrushMaskGesture(at: value.location, context: context)"))
+        XCTAssertTrue(overlay.contains("editor.setBrushMaskPreviewImage(result, for: request)"))
+
+        let mac = try source("Sources/LumaHarborApp/Views/EditorView.swift")
+        let pad = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+        let model = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorModel.swift")
+        XCTAssertTrue(mac.contains("model.requestSelectPhoto(nil)"))
+        XCTAssertTrue(pad.contains("await model.closeCurrentDocument()"))
+        XCTAssertTrue(model.contains("typealias PadEditorModel = PhotoDocumentEditor"))
+    }
+
     func testExistingBrushStrokesUseOneCanvasPerMaskInsteadOfOneViewPerStroke() throws {
         let overlay = try source("Sources/AdjustmentUI/BrushMaskOverlayView.swift")
         XCTAssertTrue(overlay.contains("Canvas { context"))

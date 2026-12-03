@@ -1,4 +1,6 @@
 import Combine
+import CoreGraphics
+import EditorCore
 import Foundation
 import Localization
 import XCTest
@@ -277,6 +279,174 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
         try? await Task.sleep(for: .milliseconds(200))
 
         XCTAssertNil(model.editor.photo, "A cancelled open still put a photo in the editor")
+    }
+
+
+    // MARK: - B1 brush callbacks during selection
+
+    func testBrushRacePhotoSwitchKeepsSelectedDocumentAndSidecars() async throws {
+        let log = ServiceCallLog()
+        let (model, first, second) = try await makeBrushRaceLibrary(log: log)
+        let repository = FileSidecarRepository(libraryRootURL: libraryRoot)
+        let aURL = repository.sidecarURL(for: first.id)
+        let bURL = repository.sidecarURL(for: second.id)
+        let aBefore = try Data(contentsOf: aURL)
+        let bBefore = try Data(contentsOf: bURL)
+
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            model.requestSelectPhoto(first.id)
+            await waitUntilAppCondition("brush photo A open") { await model.editor.photo?.id == first.id }
+            let old = try startBrushRaceStroke(in: model.editor, mode: mode)
+
+            model.requestSelectPhoto(second.id)
+            await waitUntilAppCondition("brush photo B open") { await model.editor.photo?.id == second.id }
+            let bMask = try XCTUnwrap(model.editor.adjustments.brushMasks.first?.id)
+            model.editor.setToolMode(.brushMask)
+            model.editor.selectBrushMask(id: bMask)
+            model.editor.setBrushMaskPreviewVisible(true)
+            let currentPreview = try XCTUnwrap(model.editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 100, height: 100)))
+            let currentImage = try brushRaceImage(width: 2)
+            XCTAssertTrue(model.editor.setBrushMaskPreviewImage(currentImage, for: currentPreview))
+
+            XCTAssertFalse(model.editor.appendBrushMaskPoint(at: CGPoint(x: 35, y: 35), context: old.gesture))
+            XCTAssertFalse(model.editor.endBrushMaskGesture(at: CGPoint(x: 35, y: 35), context: old.gesture))
+            XCTAssertFalse(model.editor.setBrushMaskPreviewImage(try brushRaceImage(width: 1), for: old.preview))
+            XCTAssertEqual(model.editor.brushMaskPreviewImage?.width, 2)
+            XCTAssertEqual(model.selectedPhotoID, second.id)
+            XCTAssertEqual(model.editor.photo?.id, second.id)
+            XCTAssertEqual(model.editor.selectedBrushMaskID, bMask)
+            XCTAssertEqual(model.editor.adjustments.exposure, -0.5)
+            XCTAssertEqual(model.editor.adjustments.brushMasks[0].strokes.count, 1)
+            XCTAssertEqual(model.editor.snapshots.map(\.name), ["Saved B"])
+            XCTAssertFalse(model.editor.canUndo)
+            let flushed = await model.editor.flushPendingEdits()
+            XCTAssertTrue(flushed)
+        }
+        XCTAssertEqual(try Data(contentsOf: aURL), aBefore)
+        XCTAssertEqual(try Data(contentsOf: bURL), bBefore)
+        let writes = await log.saveCount
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testBrushRaceSwitchWithBlockedSaveDiscardsLatePaint() async throws {
+        try await checkBrushRaceWhileSaving(close: false, mode: .paint)
+    }
+
+    func testBrushRaceSwitchWithBlockedSaveDiscardsLateErase() async throws {
+        try await checkBrushRaceWhileSaving(close: false, mode: .erase)
+    }
+
+    func testBrushRaceCloseWithBlockedSaveDiscardsLatePaint() async throws {
+        try await checkBrushRaceWhileSaving(close: true, mode: .paint)
+    }
+
+    func testBrushRaceCloseWithBlockedSaveDiscardsLateErase() async throws {
+        try await checkBrushRaceWhileSaving(close: true, mode: .erase)
+    }
+
+    private func checkBrushRaceWhileSaving(close: Bool, mode: BrushMaskStrokeMode) async throws {
+
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["LUMAHARBOR_RUN_BRUSH_RACE_REPRO"] == "1",
+            "Known B1 reproduction. Set LUMAHARBOR_RUN_BRUSH_RACE_REPRO=1 to run it."
+        )
+
+        let gate = AsyncGate()
+        let log = ServiceCallLog()
+        let (model, first, second) = try await makeBrushRaceLibrary(log: log, saveGate: gate)
+        let repository = FileSidecarRepository(libraryRootURL: libraryRoot)
+        let beforeB = try Data(contentsOf: repository.sidecarURL(for: second.id))
+        model.requestSelectPhoto(first.id)
+        await waitUntilAppCondition("brush photo A open") { await model.editor.photo?.id == first.id }
+
+        model.editor.setAdjustment(.contrast, to: 15)
+        let old = try startBrushRaceStroke(in: model.editor, mode: mode)
+        let target = close ? nil : second.id
+        model.requestSelectPhoto(target)
+        await waitUntilAppCondition("A's flush entered its save gate") { await gate.enteredCount == 1 }
+
+        XCTAssertEqual(model.selectedPhotoID, first.id)
+        XCTAssertEqual(model.editor.saveState, .saving)
+        let updated = model.editor.appendBrushMaskPoint(at: CGPoint(x: 40, y: 40), context: old.gesture)
+        let released = model.editor.endBrushMaskGesture(at: CGPoint(x: 40, y: 40), context: old.gesture)
+        XCTAssertFalse(updated, "A's late \(mode) update during navigation flush must be ignored")
+        XCTAssertFalse(released, "A's late \(mode) release during navigation flush must be discarded")
+
+        await gate.open()
+        await waitUntilAppCondition("selection transition completed") {
+            await MainActor.run { model.selectedPhotoID == target && model.editor.photo?.id == target }
+        }
+        XCTAssertFalse(model.editor.setBrushMaskPreviewImage(try brushRaceImage(width: 1), for: old.preview))
+
+        let savedA = try XCTUnwrap(repository.loadSidecar(for: first.id))
+        XCTAssertEqual(savedA.adjustments.contrast, 15)
+        XCTAssertEqual(savedA.adjustments.brushMasks.first?.strokes.count, 1, "Only A's completed stroke may be saved")
+        XCTAssertEqual(savedA.snapshots.map(\.name), ["Saved A"])
+        let writes = await log.savedAdjustments
+        XCTAssertEqual(writes.map(\.0), [first.id], "Only the original pending edit may request a write")
+
+        XCTAssertEqual(try Data(contentsOf: repository.sidecarURL(for: second.id)), beforeB)
+    }
+
+    private func makeBrushRaceLibrary(
+        log: ServiceCallLog,
+        saveGate: AsyncGate? = nil
+    ) async throws -> (LibraryViewModel, PhotoAsset, PhotoAsset) {
+        try seedPhotos(["brush-a.ARW", "brush-b.ARW"])
+        let root = try XCTUnwrap(libraryRoot)
+        let services = try makeServices(saveAdjustments: { adjustments, photo in
+            await log.recordSave(photo.id, adjustments)
+            if await log.saveCount == 1 { await saveGate?.enter() }
+            let repository = FileSidecarRepository(libraryRootURL: root)
+            var sidecar = try XCTUnwrap(repository.loadSidecar(for: photo.id))
+            sidecar.adjustments = adjustments
+            sidecar.modifiedAt = Date()
+            try repository.write(sidecar: sidecar)
+        })
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let photos = model.photos.sorted { $0.relativePath < $1.relativePath }
+        XCTAssertEqual(photos.count, 2)
+        let first = try XCTUnwrap(photos.first)
+        let second = try XCTUnwrap(photos.dropFirst().first)
+
+        for (photo, name, exposure) in [(first, "A", 0.5), (second, "B", -0.5)] {
+            var committed = PhotoAdjustments.neutral
+            committed.exposure = exposure
+            committed.brushMasks = [
+                BrushMask(name: name, strokes: [BrushMaskStroke(points: [BrushMaskPoint(x: 0.2, y: 0.3)])])
+            ]
+            try await services.libraryService.saveAdjustments(committed, for: photo)
+            try await services.libraryService.saveSnapshots([EditSnapshot(name: "Saved \(name)", adjustments: committed)], for: photo)
+        }
+        return (model, first, second)
+    }
+
+    private func startBrushRaceStroke(
+        in editor: EditorSession,
+        mode: BrushMaskStrokeMode
+    ) throws -> (gesture: BrushMaskGestureContext, preview: BrushMaskPreviewRequest) {
+        editor.setToolMode(.brushMask)
+        editor.selectBrushMask(id: try XCTUnwrap(editor.adjustments.brushMasks.first?.id))
+        editor.setBrushMaskPreviewVisible(true)
+        let frame = CGSize(width: 100, height: 100)
+        let preview = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: frame))
+        let gesture = try XCTUnwrap(editor.beginBrushMaskGesture(
+            at: CGPoint(x: 10, y: 10),
+            mapping: BrushCoordinateMapping(sourceSize: frame),
+            settings: BrushMaskGestureSettings(mode: mode)
+        ))
+        XCTAssertTrue(editor.appendBrushMaskPoint(at: CGPoint(x: 20, y: 20), context: gesture))
+        return (gesture, preview)
+    }
+
+    private func brushRaceImage(width: Int) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: 1, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        return try XCTUnwrap(context.makeImage())
     }
 
     // MARK: - Addendum §4.1 flush semantics

@@ -289,6 +289,135 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
         XCTAssertTrue(editor.adjustments.brushMasks.isEmpty)
     }
 
+
+    // MARK: - B1 interrupted event delivery
+
+    func testBrushRaceGeometrySwitchDropsOldCallbacksAndNextStrokeSavesOnce() async throws {
+        try await checkInterruptedBrushStroke("geometry tool") { editor in
+            editor.setToolMode(.crop)
+            XCTAssertEqual(editor.toolMode, .crop)
+            XCTAssertFalse(editor.isBrushMaskPreviewVisible)
+        }
+    }
+
+    func testBrushRaceExplicitCancelDropsOldCallbacksAndNextStrokeSavesOnce() async throws {
+        try await checkInterruptedBrushStroke("explicit cancel") { editor in
+            editor.cancelBrushMaskGesture()
+        }
+    }
+
+    func testBrushRaceLateGeometryCallbacksCannotCancelTheNextStroke() throws {
+        try checkLateBrushCallbacksAgainstSuccessor { $0.setToolMode(.crop) }
+    }
+
+    func testBrushRaceLateSnapshotCallbacksCannotCancelTheNextStroke() throws {
+        try checkLateBrushCallbacksAgainstSuccessor { $0.createSnapshot(name: "During stroke") }
+    }
+
+    func testBrushRaceLateCancelCallbacksCannotCancelTheNextStroke() throws {
+        try checkLateBrushCallbacksAgainstSuccessor { $0.cancelBrushMaskGesture() }
+    }
+
+    private func checkInterruptedBrushStroke(
+        _ interruption: String,
+        interrupt: (EditorSession) -> Void
+    ) async throws {
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            let counter = BrushSaveCounter()
+            let editor = makeEditor(counter: counter)
+            let maskID = try XCTUnwrap(editor.addBrushMask(name: "Committed"))
+            editor.updateAdjustments {
+                $0.brushMasks[0].strokes = [BrushMaskStroke(points: [BrushMaskPoint(x: 0.2, y: 0.2)])]
+            }
+            let flushed = await editor.flushPendingEdits()
+            XCTAssertTrue(flushed)
+            let committed = editor.adjustments
+            let undoCount = editor.undoCountForTesting
+            let writesBefore = await counter.count()
+            let mapper = try mapping()
+
+            editor.setToolMode(.brushMask)
+            editor.selectBrushMask(id: maskID)
+            editor.setBrushMaskPreviewVisible(true)
+            let oldPreview = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 100, height: 100)))
+            let old = try XCTUnwrap(editor.beginBrushMaskGesture(
+                at: CGPoint(x: 10, y: 10), mapping: mapper, settings: BrushMaskGestureSettings(mode: mode)
+            ))
+            XCTAssertTrue(editor.appendBrushMaskPoint(at: CGPoint(x: 20, y: 20), context: old))
+            interrupt(editor)
+
+            XCTAssertFalse(editor.hasActiveBrushMaskGesture, "\(interruption), \(mode)")
+            XCTAssertFalse(editor.appendBrushMaskPoint(at: CGPoint(x: 30, y: 30), context: old))
+            XCTAssertFalse(editor.endBrushMaskGesture(at: CGPoint(x: 30, y: 30), context: old))
+            XCTAssertEqual(editor.adjustments, committed)
+            XCTAssertEqual(editor.undoCountForTesting, undoCount)
+            XCTAssertEqual(editor.selectedBrushMaskID, maskID)
+            let flushedAfterInterruption = await editor.flushPendingEdits()
+            let writesAfterInterruption = await counter.count()
+            XCTAssertTrue(flushedAfterInterruption)
+            XCTAssertEqual(writesAfterInterruption, writesBefore)
+
+            // A new viewport request owns the same committed mask after
+            // returning to the tool or refreshing it after explicit cancel.
+            editor.setToolMode(.brushMask)
+            editor.setBrushMaskPreviewVisible(true)
+            let newPreview = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 96, height: 96)))
+            XCTAssertTrue(editor.setBrushMaskPreviewImage(previewImage(), for: newPreview))
+            XCTAssertFalse(editor.setBrushMaskPreviewImage(previewImage(), for: oldPreview))
+            XCTAssertNotNil(editor.brushMaskPreviewImage)
+
+            let next = try XCTUnwrap(editor.beginBrushMaskGesture(
+                at: CGPoint(x: 40, y: 40), mapping: mapper, settings: BrushMaskGestureSettings(mode: mode)
+            ))
+            XCTAssertTrue(editor.appendBrushMaskPoint(at: CGPoint(x: 50, y: 50), context: next))
+            XCTAssertTrue(editor.endBrushMaskGesture(at: CGPoint(x: 50, y: 50), context: next))
+            XCTAssertFalse(editor.endBrushMaskGesture(at: CGPoint(x: 50, y: 50), context: next))
+            XCTAssertEqual(editor.undoCountForTesting, undoCount + 1)
+            XCTAssertEqual(editor.adjustments.brushMasks[0].strokes.count, 2)
+            XCTAssertEqual(editor.adjustments.brushMasks[0].strokes.last?.mode, mode)
+            let flushedAfterNextStroke = await editor.flushPendingEdits()
+            let writesAfterNextStroke = await counter.count()
+            XCTAssertTrue(flushedAfterNextStroke)
+            XCTAssertEqual(writesAfterNextStroke, writesBefore + 1)
+        }
+    }
+
+    private func checkLateBrushCallbacksAgainstSuccessor(
+        interrupt: (EditorSession) -> Void
+    ) throws {
+
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["LUMAHARBOR_RUN_BRUSH_RACE_REPRO"] == "1",
+            "Known B1 reproduction. Set LUMAHARBOR_RUN_BRUSH_RACE_REPRO=1 to run it."
+        )
+
+        let mapper = try mapping()
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            for lateRelease in [false, true] {
+                let editor = makeEditor()
+                editor.setToolMode(.brushMask)
+                let settings = BrushMaskGestureSettings(mode: mode)
+                let old = try XCTUnwrap(editor.beginBrushMaskGesture(
+                    at: CGPoint(x: 10, y: 10), mapping: mapper, settings: settings
+                ))
+                interrupt(editor)
+                XCTAssertFalse(editor.hasActiveBrushMaskGesture)
+                editor.setToolMode(.brushMask)
+                let next = try XCTUnwrap(editor.beginBrushMaskGesture(
+                    at: CGPoint(x: 50, y: 50), mapping: mapper, settings: settings
+                ))
+
+                let delivered = lateRelease
+                    ? editor.endBrushMaskGesture(at: CGPoint(x: 30, y: 30), context: old)
+                    : editor.appendBrushMaskPoint(at: CGPoint(x: 30, y: 30), context: old)
+                let event = lateRelease ? "release" : "update"
+                XCTAssertFalse(delivered, "The old \(mode) \(event) must be rejected")
+                let nextCommitted = editor.endBrushMaskGesture(at: CGPoint(x: 60, y: 60), context: next)
+                XCTAssertTrue(nextCommitted, "The next \(mode) stroke must still commit after a stale \(event)")
+            }
+        }
+    }
+
     func testDeleteBrushMaskIsUndoableAndSelectionIsTyped() throws {
         let editor = makeEditor()
         let id = try XCTUnwrap(editor.addBrushMask(name: "A"))
