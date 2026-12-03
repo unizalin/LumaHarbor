@@ -407,6 +407,7 @@
 "The copy didn't match the original file, so nothing was saved." = "Die Kopie stimmte nicht mit der Originaldatei überein, daher wurde nichts gespeichert.";
 "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings." = "Die beschädigte Datei wurde zur Seite gelegt und Ihr RAW ist unverändert. Beginnen Sie erneut mit der Bearbeitung, um neue Einstellungen zu schreiben.";
 "The damaged file has been set aside. Rescan the folder to rebuild it." = "Die beschädigte Datei wurde zur Seite gelegt. Scannen Sie den Ordner erneut, um sie neu aufzubauen.";
+"The damaged file was preserved." = "Die beschädigte Datei wurde aufbewahrt.";
 "The drive holding this library isn't available." = "Das Laufwerk mit dieser Bibliothek ist nicht verfügbar.";
 "The drive holding this library isn't connected." = "Das Laufwerk mit dieser Bibliothek ist nicht verbunden.";
 "The export location isn't available." = "Der Exportort ist nicht verfügbar.";

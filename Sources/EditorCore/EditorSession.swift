@@ -344,7 +344,7 @@ public final class EditorSession: ObservableObject {
     /// to write next-to-nothing, and since `resetAll()`/`undo()` re-mark
     /// `.pending` unconditionally, there was no way back to a clean state and
     /// therefore no way to navigate away at all (found manually 2026-08-18).
-    private var lastSavedAdjustments: PhotoAdjustments = .neutral
+    private var lastSavedAdjustments: PhotoAdjustments? = .neutral
     /// Monotonic token for in-flight sidecar writes.  Every edit, photo
     /// transition, and save submission advances it so an older completion
     /// cannot claim a newer document is saved.
@@ -543,7 +543,7 @@ public final class EditorSession: ObservableObject {
         let token: UUID
         let photo: PhotoAsset
         let snapshots: [EditSnapshot]
-        let task: Task<Void, Never>
+        let task: Task<Bool, Never>
     }
 
     private let orderedSnapshotWrites: Bool
@@ -573,6 +573,11 @@ public final class EditorSession: ObservableObject {
         guard services == nil else { return }
         services = dependencies
         startObservingPreviews(scheduler: dependencies.previewScheduler)
+    }
+
+    func documentEdits(for photoID: PhotoID) -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot])? {
+        guard photo?.id == photoID else { return nil }
+        return (adjustments, snapshots)
     }
 
     /// Test support for editor-only interaction tests that do not run a real
@@ -1516,28 +1521,43 @@ public final class EditorSession: ObservableObject {
         let token = UUID()
         let precedingWrite = snapshotWrites[photoID]?.task
         let task = Task { [weak self] in
-            await precedingWrite?.value
+            _ = await precedingWrite?.value
             // Coalesce saves that were superseded before reaching the store.
-            if let self, self.snapshotWrites[photoID]?.token != token { return }
+            if let self, self.snapshotWrites[photoID]?.token != token { return false }
             do {
                 try await save(snapshots, photo)
                 if self?.snapshotWrites[photoID]?.token == token {
                     self?.snapshotWrites.removeValue(forKey: photoID)
                 }
             } catch {
-                guard let self, self.photo?.id == photoID, self.snapshotWrites[photoID]?.token == token else { return }
-                self.alert = self.saveErrorAlert(for: error)
+                guard let self, self.photo?.id == photoID else { return false }
+                if case .corruptSidecar(_, .some, _)? = error as? SidecarError {
+                    // Recovery can also write the current adjustments. An undo
+                    // to the old baseline still needs to update the new file.
+                    self.lastSavedAdjustments = nil
+                    self.historyState.saveState = .pending
+                    self.scheduleAutosave()
+                    self.alert = self.saveErrorAlert(for: error)
+                    return true
+                }
+                if self.snapshotWrites[photoID]?.token == token {
+                    self.alert = self.saveErrorAlert(for: error)
+                }
             }
+            return false
         }
         snapshotWrites[photoID] = SnapshotWrite(token: token, photo: photo, snapshots: snapshots, task: task)
     }
 
     private func saveErrorAlert(for error: Error) -> EditorAlert {
-        let title = L10n.t("Couldn't save your edits")
-        if orderedSnapshotWrites, case .corruptSidecar(_, nil, _)? = error as? SidecarError {
-            // The iPad writer leaves the damaged sidecar in place.
-            return EditorAlert(title: title, message: SafeErrorPresentation.message(for: error))
+        if orderedSnapshotWrites, case .corruptSidecar(_, let quarantinedAt, _)? = error as? SidecarError {
+            return EditorAlert(
+                title: SafeErrorPresentation.message(for: error),
+                message: quarantinedAt != nil ? L10n.t("The damaged file was preserved.") : L10n.t("Your edits couldn't be saved."),
+                nextStep: quarantinedAt != nil ? L10n.t("Try again.") : nil
+            )
         }
+        let title = L10n.t("Couldn't save your edits")
         return SafeErrorPresentation.alert(title: title, for: error)
     }
 
@@ -1547,12 +1567,14 @@ public final class EditorSession: ObservableObject {
         var retried = false
         for _ in 0..<Self.maximumFlushAttempts {
             guard let pending = snapshotWrites[photoID] else { return true }
-            await pending.task.value
+            let reportedQuarantine = await pending.task.value
             guard let latest = snapshotWrites[photoID] else { return true }
             guard latest.token == pending.token else { continue }
             guard !retried, let save = services?.saveSnapshots else { return false }
             retried = true
             enqueueSnapshotWrite(latest.snapshots, for: latest.photo, save: save)
+            // Keep the editor visible for the quarantine alert.
+            if reportedQuarantine { return false }
         }
         return snapshotWrites[photoID] == nil
     }
@@ -2187,9 +2209,17 @@ public final class EditorSession: ObservableObject {
             }
             onSaved?(photo.id, !adjustments.isNeutral)
         } catch {
-            guard operationGeneration == saveOperationGeneration,
-                  self.photo?.id == photoID,
-                  history.current == adjustments else { return }
+            guard operationGeneration == saveOperationGeneration, self.photo?.id == photoID else { return }
+            if orderedSnapshotWrites, case .corruptSidecar(_, .some, _)? = error as? SidecarError {
+                lastSavedAdjustments = nil
+                if history.current != adjustments {
+                    historyState.saveState = .pending
+                    scheduleAutosave()
+                    alert = saveErrorAlert(for: error)
+                    return
+                }
+            }
+            guard history.current == adjustments else { return }
             historyState.saveState = .failed(SafeErrorPresentation.message(for: error))
             alert = saveErrorAlert(for: error)
         }

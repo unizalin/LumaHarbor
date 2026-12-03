@@ -247,22 +247,29 @@ public final class PhotoDocumentEditor: ObservableObject {
     public init(dependencies: PhotoDocumentEditorDependencies) {
         self.dependencies = dependencies
         let store = dependencies.store
+        let session = editor
         editor.attach(dependencies: EditorDependencies(
             previewScheduler: dependencies.previewScheduler,
             previewRenderer: dependencies.previewRenderer,
             loadAdjustments: { photo in
                 try await store.loadAdjustments(documentID: photo.id.rawValue)
             },
-            saveAdjustments: { adjustments, photo in
-                try await store.saveAdjustments(adjustments, documentID: photo.id.rawValue)
+            saveAdjustments: { [weak session] adjustments, photo in
+                let state = await session?.documentEdits(for: photo.id)
+                try await store.saveAdjustments(
+                    adjustments, documentID: photo.id.rawValue, snapshotsForRecovery: state?.snapshots
+                )
             },
             onBeginAdjustmentGesture: dependencies.onBeginAdjustmentGesture,
             onEndAdjustmentGesture: dependencies.onEndAdjustmentGesture,
             loadSnapshots: { photo in
                 try await store.loadSnapshots(documentID: photo.id.rawValue)
             },
-            saveSnapshots: { snapshots, photo in
-                try await store.saveSnapshots(snapshots, documentID: photo.id.rawValue)
+            saveSnapshots: { [weak session] snapshots, photo in
+                let state = await session?.documentEdits(for: photo.id)
+                try await store.saveSnapshots(
+                    snapshots, documentID: photo.id.rawValue, adjustmentsForRecovery: state?.adjustments
+                )
             }
         ))
     }

@@ -407,6 +407,7 @@
 "The copy didn't match the original file, so nothing was saved." = "복사본이 원본 파일과 일치하지 않아 아무것도 저장되지 않았습니다.";
 "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings." = "손상된 파일은 따로 보관되었으며 RAW는 그대로입니다. 새 설정을 기록하려면 편집을 다시 시작하세요.";
 "The damaged file has been set aside. Rescan the folder to rebuild it." = "손상된 파일은 따로 보관되었습니다. 폴더를 다시 스캔하여 재구성하세요.";
+"The damaged file was preserved." = "손상된 파일은 보존되었습니다.";
 "The drive holding this library isn't available." = "이 라이브러리가 있는 드라이브를 사용할 수 없습니다.";
 "The drive holding this library isn't connected." = "이 라이브러리가 있는 드라이브가 연결되어 있지 않습니다.";
 "The export location isn't available." = "내보내기 위치를 사용할 수 없습니다.";

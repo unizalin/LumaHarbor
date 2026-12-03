@@ -407,6 +407,7 @@
 "The copy didn't match the original file, so nothing was saved." = "副本与原始文件不一致，因此未保存任何内容。";
 "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings." = "损坏的文件已被隔离，您的 RAW 未受影响。请重新开始编辑以写入全新设置。";
 "The damaged file has been set aside. Rescan the folder to rebuild it." = "损坏的文件已被隔离。请重新扫描该文件夹以重建它。";
+"The damaged file was preserved." = "已保留损坏的文件。";
 "The drive holding this library isn't available." = "存放此图库的硬盘不可用。";
 "The drive holding this library isn't connected." = "存放此图库的硬盘未连接。";
 "The export location isn't available." = "该导出位置目前无法使用。";

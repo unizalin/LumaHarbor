@@ -58,6 +58,8 @@ public actor PhotoDocumentStore {
     private let copyFile: @Sendable (URL, URL) throws -> Void
     private let checkCancellation: @Sendable () throws -> Void
     private let writeRecordData: @Sendable (Data, URL, FileManager) throws -> Void
+    /// Keeps a failed rebuild from being retried as a partial first save.
+    private var pendingSidecarRecoveries: [UUID: SidecarError] = [:]
     /// In-memory lifecycle of every receipt `openInPlace`/`importCopy` has
     /// minted in *this* actor instance's lifetime. Backs
     /// `rollbackNewDocument(_:)`'s single-use, unforgeable-receipt
@@ -727,41 +729,87 @@ public actor PhotoDocumentStore {
         return (.neutral(using: record.effectiveRawRenderingCompatibility), [])
     }
 
-    public func saveAdjustments(_ adjustments: PhotoAdjustments, documentID: UUID) throws {
-        let document = try loadDocument(id: documentID)
-        // Adjustments and snapshots share this sidecar. Neither writer may
-        // move damaged edits out of the other writer's way.
-        let repository = try sidecarRepository(documentID: documentID, quarantinesCorruptSidecars: false)
-        let existing = try repository.loadSidecar(for: PhotoID(documentID))
-        let sidecar = existing?.updating(adjustments: adjustments) ?? PhotoSidecar(
-            photoID: PhotoID(documentID),
-            sourceRelativePath: document.workingURL.lastPathComponent,
-            sourceFingerprint: document.workingFingerprint,
-            adjustments: adjustments
-        )
-        try repository.write(sidecar: sidecar)
+    /// Supplies the current snapshots when a damaged sidecar must be rebuilt.
+    public func saveAdjustments(
+        _ adjustments: PhotoAdjustments,
+        documentID: UUID,
+        snapshotsForRecovery: [EditSnapshot]? = nil
+    ) throws {
+        try saveEditState(documentID: documentID, adjustments: adjustments, snapshots: snapshotsForRecovery) {
+            $0.updating(adjustments: adjustments)
+        }
     }
 
-    /// Replaces only the snapshots, including an empty list after the last deletion.
-    public func saveSnapshots(_ snapshots: [EditSnapshot], documentID: UUID) throws {
-        let document = try loadDocument(id: documentID)
-        // Leave damaged edits in place so retrying cannot mistake them for a
-        // missing sidecar and write a new baseline over the user's edit state.
-        let repository = try sidecarRepository(documentID: documentID, quarantinesCorruptSidecars: false)
-        let photoID = PhotoID(documentID)
-        if let existing = try repository.loadSidecar(for: photoID) {
-            try repository.write(sidecar: existing.updating(snapshots: snapshots))
-        } else {
-            let record = try loadRecord(id: documentID)
-            let baseline = PhotoAdjustments.neutral(using: record.effectiveRawRenderingCompatibility)
-            try repository.write(sidecar: PhotoSidecar(
-                photoID: photoID,
-                sourceRelativePath: document.workingURL.lastPathComponent,
-                sourceFingerprint: document.workingFingerprint,
-                adjustments: baseline,
-                snapshots: snapshots
-            ))
+    /// Replaces the snapshots, including an empty list after the last deletion.
+    /// Supplies the current adjustments when a damaged sidecar must be rebuilt.
+    public func saveSnapshots(
+        _ snapshots: [EditSnapshot],
+        documentID: UUID,
+        adjustmentsForRecovery: PhotoAdjustments? = nil
+    ) throws {
+        try saveEditState(documentID: documentID, adjustments: adjustmentsForRecovery, snapshots: snapshots) {
+            $0.updating(snapshots: snapshots)
         }
+    }
+
+    private func saveEditState(
+        documentID: UUID,
+        adjustments: PhotoAdjustments?,
+        snapshots: [EditSnapshot]?,
+        updating: (PhotoSidecar) -> PhotoSidecar
+    ) throws {
+        let document = try loadDocument(id: documentID)
+        let photoID = PhotoID(documentID)
+        // A partial caller cannot reconstruct what was in the damaged file.
+        let repository = try sidecarRepository(
+            documentID: documentID,
+            quarantinesCorruptSidecars: adjustments != nil && snapshots != nil
+        )
+        do {
+            if let existing = try repository.loadSidecar(for: photoID) {
+                try repository.write(sidecar: updating(existing))
+                pendingSidecarRecoveries.removeValue(forKey: documentID)
+                return
+            }
+        } catch let error as SidecarError {
+            guard case .corruptSidecar(_, .some, _) = error else { throw error }
+            pendingSidecarRecoveries[documentID] = error
+        }
+
+        if let quarantine = pendingSidecarRecoveries[documentID] {
+            guard let adjustments, let snapshots else { throw quarantine }
+            do {
+                try repository.write(sidecar: PhotoSidecar(
+                    photoID: photoID,
+                    sourceRelativePath: document.workingURL.lastPathComponent,
+                    sourceFingerprint: document.workingFingerprint,
+                    adjustments: adjustments,
+                    snapshots: snapshots
+                ))
+            } catch {
+                if case .corruptSidecar(_, let quarantinedAt, let reason) = quarantine {
+                    throw SidecarError.corruptSidecar(
+                        photoID: photoID,
+                        quarantinedAt: quarantinedAt,
+                        reason: "\(reason) Rebuilding the sidecar failed: \(error)"
+                    )
+                }
+                throw error
+            }
+            pendingSidecarRecoveries.removeValue(forKey: documentID)
+            // Keep the editor open for the quarantine alert. A retry
+            // updates the recovered file through the normal save path.
+            throw quarantine
+        }
+
+        let record = try loadRecord(id: documentID)
+        let baseline = PhotoSidecar(
+            photoID: photoID,
+            sourceRelativePath: document.workingURL.lastPathComponent,
+            sourceFingerprint: document.workingFingerprint,
+            adjustments: .neutral(using: record.effectiveRawRenderingCompatibility)
+        )
+        try repository.write(sidecar: updating(baseline))
     }
 
     /// Reclaims two different traces a process kill can leave behind, both
