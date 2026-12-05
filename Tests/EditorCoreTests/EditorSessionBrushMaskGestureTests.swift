@@ -181,6 +181,22 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
         XCTAssertFalse(editor.canUndo)
     }
 
+    func testNaNReleaseDiscardsBrushGestureWithoutCreatingHistory() throws {
+        let editor = makeEditor()
+        editor.setToolMode(.brushMask)
+        let context = try XCTUnwrap(editor.beginBrushMaskGesture(
+            at: CGPoint(x: 10, y: 10), mapping: try mapping()
+        ))
+        XCTAssertTrue(editor.hasActiveBrushMaskGesture)
+
+        XCTAssertFalse(editor.endBrushMaskGesture(
+            at: CGPoint(x: CGFloat.nan, y: 10), context: context
+        ))
+        XCTAssertFalse(editor.hasActiveBrushMaskGesture)
+        XCTAssertFalse(editor.canUndo)
+        XCTAssertEqual(editor.undoCountForTesting, 0)
+    }
+
     func testValidGestureCommitsOneEntryAndKeepsGapPathsSeparate() throws {
         let editor = makeEditor()
         editor.setToolMode(.brushMask)
