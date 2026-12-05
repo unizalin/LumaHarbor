@@ -175,8 +175,9 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
             at: CGPoint(x: 10, y: 10), mapping: mapper
         ))
         XCTAssertFalse(editor.endBrushMaskGesture(
-            at: CGPoint(x: CGFloat.nan, y: 10), context: invalidRelease
+            at: CGPoint(x: -1, y: 10), context: invalidRelease
         ))
+        XCTAssertFalse(editor.hasActiveBrushMaskGesture)
         XCTAssertFalse(editor.canUndo)
     }
 
@@ -385,11 +386,6 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
     private func checkLateBrushCallbacksAgainstSuccessor(
         interrupt: (EditorSession) -> Void
     ) throws {
-
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["LUMAHARBOR_RUN_BRUSH_RACE_REPRO"] == "1",
-            "Known B1 reproduction. Set LUMAHARBOR_RUN_BRUSH_RACE_REPRO=1 to run it."
-        )
 
         let mapper = try mapping()
         for mode in [BrushMaskStrokeMode.paint, .erase] {

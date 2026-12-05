@@ -346,11 +346,6 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
 
     private func checkBrushRaceWhileSaving(close: Bool, mode: BrushMaskStrokeMode) async throws {
 
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["LUMAHARBOR_RUN_BRUSH_RACE_REPRO"] == "1",
-            "Known B1 reproduction. Set LUMAHARBOR_RUN_BRUSH_RACE_REPRO=1 to run it."
-        )
-
         let gate = AsyncGate()
         let log = ServiceCallLog()
         let (model, first, second) = try await makeBrushRaceLibrary(log: log, saveGate: gate)
