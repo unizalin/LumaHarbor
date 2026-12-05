@@ -27,6 +27,7 @@ struct EyedropperOverlayView: View {
     @State private var lastSampleLocation: CGPoint?
     @State private var samplingSnapshot: SamplingSnapshot?
     @State private var samplingAttempted = false
+    private enum CanvasSpace: Hashable { case photo }
 
     private struct SamplingSnapshot {
         let image: CGImage
@@ -61,11 +62,12 @@ struct EyedropperOverlayView: View {
                     .allowsHitTesting(false)
             }
         }
+        .coordinateSpace(.named(CanvasSpace.photo))
         .help(L10n.t("Click a point that should be neutral gray"))
     }
 
     private var sampleGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.photo))
             .onChanged { value in
                 sample(at: value.location, commit: false)
             }
@@ -89,7 +91,6 @@ struct EyedropperOverlayView: View {
         guard let snapshot = samplingSnapshot else { return }
         guard snapshot.imageFrame.contains(location) else {
             editor.rejectEyedropperSample(.outOfRange, context: snapshot.context)
-            if commit { samplingSnapshot = nil }
             return
         }
         let pixel = AspectFitRect.imagePixel(
@@ -99,17 +100,13 @@ struct EyedropperOverlayView: View {
         )
         guard let rgb = PixelSampler.sample(at: pixel, in: snapshot.image) else {
             editor.rejectEyedropperSample(.outOfRange, context: snapshot.context)
-            if commit { samplingSnapshot = nil }
             return
         }
         lastSampleLocation = location
         editor.previewEyedropper(sample: WhiteBalanceEyedropper.Sample(red: rgb.red, green: rgb.green, blue: rgb.blue),
                                  context: snapshot.context)
-        if commit {
-            if editor.commitEyedropper(context: snapshot.context) {
-                editor.setToolMode(.adjust)
-            }
-            samplingSnapshot = nil
+        if commit, editor.commitEyedropper(context: snapshot.context) {
+            editor.setToolMode(.adjust)
         }
     }
 

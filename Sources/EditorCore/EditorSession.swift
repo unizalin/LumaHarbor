@@ -387,6 +387,7 @@ public final class EditorSession: ObservableObject {
         let intent: UInt64
         let recipe: PhotoAdjustments
         let isPreview: Bool
+        let eyedropperGestureID: UUID?
     }
     private var frameContexts: [UUID: FrameContext] = [:]
     private var displayedFrameContext: FrameContext?
@@ -1637,7 +1638,8 @@ public final class EditorSession: ObservableObject {
     private func isCurrent(_ context: EyedropperSamplingContext) -> Bool {
         context == activeEyedropperContext && context.photoID == photo?.id
             && context.revision == editRevision
-            && context.generation == lastDisplayedGeneration
+            && (context.generation == lastDisplayedGeneration
+                || displayedFrameContext?.eyedropperGestureID == context.id)
     }
 
     public func previewEyedropper(sample: WhiteBalanceEyedropper.Sample,
@@ -1798,7 +1800,8 @@ public final class EditorSession: ObservableObject {
             return
         }
         displayedFrameContext = FrameContext(revision: editRevision,
-            intent: previewIntentVersion, recipe: history.current, isPreview: false)
+            intent: previewIntentVersion, recipe: history.current, isPreview: false,
+            eyedropperGestureID: activeEyedropperContext?.id)
         previewImageReflectsAPreview = false
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
     }
@@ -1944,7 +1947,8 @@ public final class EditorSession: ObservableObject {
         let intentVersion = previewIntentVersion
         let contextID = UUID()
         let frame = FrameContext(revision: editRevision, intent: intentVersion,
-            recipe: displayedAdjustments, isPreview: isPreviewContext)
+            recipe: displayedAdjustments, isPreview: isPreviewContext,
+            eyedropperGestureID: activeEyedropperContext?.id)
         frameContexts = frameContexts.filter { $0.value.revision == editRevision && $0.value.intent == intentVersion }
         frameContexts[contextID] = frame
         let request = PreviewRequest(

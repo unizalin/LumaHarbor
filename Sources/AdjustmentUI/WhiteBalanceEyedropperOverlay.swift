@@ -13,6 +13,7 @@ public struct WhiteBalanceEyedropperOverlay: View {
     private let image: CGImage
     @State private var snapshot: Snapshot?
     @State private var attempted = false
+    private enum CanvasSpace: Hashable { case photo }
 
     private struct Snapshot {
         let image: CGImage
@@ -27,17 +28,24 @@ public struct WhiteBalanceEyedropperOverlay: View {
     }
 
     public var body: some View {
-        Rectangle()
-            .fill(Color.clear)
-            .contentShape(Rectangle())
-            .frame(width: imageFrame.width, height: imageFrame.height)
-            .position(x: imageFrame.midX, y: imageFrame.midY)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { sample($0.location, commit: false) }
-                    .onEnded { sample($0.location, commit: true); snapshot = nil; attempted = false }
-            )
-            .accessibilityLabel(Text(L10n.t("White Balance Eyedropper")))
+        ZStack {
+            Rectangle()
+                .fill(Color.clear)
+                .contentShape(Rectangle())
+                .frame(width: imageFrame.width, height: imageFrame.height)
+                .position(x: imageFrame.midX, y: imageFrame.midY)
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.photo))
+                        .onChanged { sample($0.location, commit: false) }
+                        .onEnded {
+                            sample($0.location, commit: true)
+                            snapshot = nil
+                            attempted = false
+                        }
+                )
+                .accessibilityLabel(Text(L10n.t("White Balance Eyedropper")))
+        }
+        .coordinateSpace(.named(CanvasSpace.photo))
     }
 
     private func sample(_ location: CGPoint, commit: Bool) {
