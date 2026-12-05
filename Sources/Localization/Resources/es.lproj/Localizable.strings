@@ -753,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Rango permitido: %@–%@ %@.";
 "The sampled color is unavailable." = "El color muestreado no está disponible.";
 "Choose a visible pixel inside the photo." = "Elige un píxel visible dentro de la foto.";
+"Choose a less saturated neutral area." = "Elige una zona neutra con menos saturación.";
 "Choose a brighter neutral area." = "Elige un área neutra más clara.";
 "Choose a neutral area without clipped highlights." = "Elige un área neutra sin luces recortadas.";
 "Wait for the current preview before sampling." = "Espera a la vista previa actual antes de muestrear.";

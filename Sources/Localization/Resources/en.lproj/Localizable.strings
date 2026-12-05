@@ -753,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Allowed range: %@–%@ %@.";
 "The sampled color is unavailable." = "The sampled color is unavailable.";
 "Choose a visible pixel inside the photo." = "Choose a visible pixel inside the photo.";
+"Choose a less saturated neutral area." = "Choose a less saturated neutral area.";
 "Choose a brighter neutral area." = "Choose a brighter neutral area.";
 "Choose a neutral area without clipped highlights." = "Choose a neutral area without clipped highlights.";
 "Wait for the current preview before sampling." = "Wait for the current preview before sampling.";

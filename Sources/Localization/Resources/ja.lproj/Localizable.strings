@@ -753,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "許容範囲: %@–%@ %@。";
 "The sampled color is unavailable." = "サンプリングした色を利用できません。";
 "Choose a visible pixel inside the photo." = "写真内の見えるピクセルを選択してください。";
+"Choose a less saturated neutral area." = "彩度の低いニュートラルな領域を選択してください。";
 "Choose a brighter neutral area." = "より明るいニュートラルな領域を選択してください。";
 "Choose a neutral area without clipped highlights." = "ハイライトが白飛びしていないニュートラルな領域を選択してください。";
 "Wait for the current preview before sampling." = "現在のプレビューが表示されるまで待ってからサンプリングしてください。";

@@ -126,6 +126,7 @@ final class LocalizationSmokeTest: XCTestCase {
             "White Balance Eyedropper", "Cancel Eyedropper", "Click a point that should be neutral gray",
             "The sampled color is unavailable.", "Choose a visible pixel inside the photo.",
             "Choose a brighter neutral area.", "Choose a neutral area without clipped highlights.",
+            "Choose a less saturated neutral area.",
             "Wait for the current preview before sampling."
         ]
         for key in keys {

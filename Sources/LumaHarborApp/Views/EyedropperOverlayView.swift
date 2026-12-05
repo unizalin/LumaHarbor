@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import RawProcessingCore
@@ -53,13 +54,7 @@ struct EyedropperOverlayView: View {
                     .allowsHitTesting(false)
             }
             if let issue = editor.eyedropperIssue {
-                Text(issueMessage(for: issue))
-                    .font(.caption)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.72), in: Capsule())
-                    .allowsHitTesting(false)
+                WhiteBalanceEyedropperIssueLabel(issue: issue)
             }
         }
         .coordinateSpace(.named(CanvasSpace.photo))
@@ -107,18 +102,6 @@ struct EyedropperOverlayView: View {
                                  context: snapshot.context)
         if commit, editor.commitEyedropper(context: snapshot.context) {
             editor.setToolMode(.adjust)
-        }
-    }
-
-    private func issueMessage(for issue: WhiteBalanceEyedropper.SampleIssue) -> String {
-        switch issue {
-        case .nonFinite: return L10n.t("The sampled color is unavailable.")
-        case .outOfRange: return L10n.t("Choose a visible pixel inside the photo.")
-        case .tooDark: return L10n.t("Choose a brighter neutral area.")
-        case .clipped: return L10n.t("Choose a neutral area without clipped highlights.")
-        case .tooSaturated: return L10n.t("Click a point that should be neutral gray")
-        case .unavailableBaseline: return L10n.t("White balance is unavailable for this photo.")
-        case .staleFrame: return L10n.t("Wait for the current preview before sampling.")
         }
     }
 }
