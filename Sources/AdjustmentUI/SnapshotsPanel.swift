@@ -132,7 +132,7 @@ public struct SnapshotsPanel: View {
                 Text(snapshot.createdAt, style: .date)
                 Text(snapshot.createdAt, style: .time)
                 Spacer()
-                Button(L10n.t("Restore")) {
+                Button(L10n.t("Restore Snapshot")) {
                     editor.restoreSnapshot(id: snapshot.id)
                 }
                 .font(.caption)
