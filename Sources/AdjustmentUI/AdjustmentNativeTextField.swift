@@ -109,6 +109,11 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)):
                 controller.submit()
+                if controller.state.error == nil, control.window?.firstResponder === textView {
+                    // End the field-editor session so Edit > Undo reaches the
+                    // photo adjustment that was just committed.
+                    control.window?.makeFirstResponder(nil)
+                }
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
                 controller.cancel()

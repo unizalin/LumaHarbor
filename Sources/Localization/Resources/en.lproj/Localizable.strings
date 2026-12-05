@@ -9,11 +9,14 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "A larger cache keeps more thumbnails available offline, but uses more storage.";
 "Add a folder to start browsing RAW files" = "Add a folder to start browsing RAW files";
 "Add a photo folder" = "Add a photo folder";
+"Add as New Source" = "Add as New Source";
 "Add Folder" = "Add Folder";
 "Add Photo Folder…" = "Add Photo Folder…";
 "Add Source" = "Add Source";
 "Adding source…" = "Adding source…";
 "added" = "added";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor can't confirm whether this is a source you already added.";
+"Confirm whether this is the same source, then try again." = "Confirm whether this is the same source, then try again.";
 "Add the folder again." = "Add the folder again.";
 "Adjustments" = "Adjustments";
 "All" = "All";
@@ -493,6 +496,7 @@
 "Your photos are still browsable." = "Your photos are still browsable.";
 "Your RAW original was not changed." = "Your RAW original was not changed.";
 "Geometry" = "Geometry";
+"File Info" = "File Info";
 "Info" = "Info";
 "Rotate & Flip" = "Rotate & Flip";
 "Rotate Left" = "Rotate Left";
@@ -700,6 +704,7 @@
 "Soft Proof" = "Soft Proof";
 "Profile" = "Profile";
 "Simulate Paper & Ink" = "Simulate Paper & Ink";
+"Snapshot %d" = "Snapshot %d";
 "Snapshots" = "Snapshots";
 "Create Snapshot" = "Create Snapshot";
 "New snapshot name" = "New snapshot name";
@@ -748,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Allowed range: %@–%@ %@.";
 "The sampled color is unavailable." = "The sampled color is unavailable.";
 "Choose a visible pixel inside the photo." = "Choose a visible pixel inside the photo.";
+"Choose a less saturated neutral area." = "Choose a less saturated neutral area.";
 "Choose a brighter neutral area." = "Choose a brighter neutral area.";
 "Choose a neutral area without clipped highlights." = "Choose a neutral area without clipped highlights.";
 "Wait for the current preview before sampling." = "Wait for the current preview before sampling.";

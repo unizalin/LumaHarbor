@@ -170,6 +170,7 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var isBatchExporting = false
     @Published private(set) var startupFailure: String?
     @Published var alert: UserAlert?
+    @Published var sourceAddConfirmation: LibrarySourceAddConfirmation?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
 
@@ -863,13 +864,17 @@ public final class LibraryViewModel: ObservableObject {
         Task { await addLibrary(at: url) }
     }
 
-    func addLibrary(at url: URL) async {
+    func addLibrary(at url: URL, confirmAmbiguousSource: LibraryID? = nil) async {
         guard let services else { return }
         do {
-            let folder = try await services.libraryService.addLibrary(at: url)
+            let folder = try await services.libraryService.addLibrary(
+                at: url, confirmAmbiguousSource: confirmAmbiguousSource
+            )
             libraries = await services.libraryService.knownLibraries()
             requestSelectLibrary(folder.id)
             startScan(libraryID: folder.id)
+        } catch LibraryError.ambiguousSource(let libraryID) {
+            sourceAddConfirmation = .init(url: url, ambiguousLibraryID: libraryID)
         } catch {
             alert = UserAlert(title: L10n.t("Couldn't add that folder"), error: error)
         }

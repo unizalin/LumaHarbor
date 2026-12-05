@@ -386,6 +386,20 @@ final class LibrarySourceIdentityTests: XCTestCase {
         XCTAssertEqual(offlineExisting.relationship(to: onlineCandidate), .ambiguous)
     }
 
+    func testSharedVolumeWithDifferentIdentifiersStillAsksWhenLastKnownPathCouldOverlap() {
+        let offline = LibrarySourceIdentity(
+            resourceIdentifier: Data([0x01]),
+            volumeIdentifier: "aa",
+            lastKnownPath: "/Volumes/Drive/Photos"
+        )
+        for path in ["/Volumes/Drive/Photos", "/volumes/drive/photos/Trip", "/Volumes/Drive"] {
+            let candidate = identity(
+                resourceIdentifier: Data([0x02]), volumeIdentifier: "aa", canonicalLivePath: path
+            )
+            XCTAssertEqual(offline.relationship(to: candidate), .ambiguous, path)
+        }
+    }
+
     func testSharedVolumeFingerprintMatchWithNoLivePathIsAmbiguous() {
         let fingerprint = RootFingerprint(childCount: 4, sampleNames: ["a", "b", "c", "d"])
         let mine = identity(volumeIdentifier: "aa", rootFingerprint: fingerprint)

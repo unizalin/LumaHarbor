@@ -20,6 +20,32 @@ private struct TemperatureColorRenderer: PreviewRendering {
 
 @MainActor
 final class EditorSessionEyedropperRenderingTests: XCTestCase {
+    func testHeldEyedropperCommitsAfterItsPreviewReplacesTheDisplayedFrame() async throws {
+        let renderer = TemperatureColorRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer, loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in }
+        ))
+        let photo = PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "fixture.ARW",
+            fingerprint: FileFingerprint(fileSize: 4, edgeDigest: "fixture"), status: .ready)
+        editor.open(photo: photo, sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: .neutral, isReadOnly: false)
+        defer { editor.close() }
+        guard await waitUntil("initial preview", condition: { editor.previewImage != nil }) else { return }
+        editor.setToolMode(.whiteBalance)
+        let image = try XCTUnwrap(editor.previewImage)
+        let context = try XCTUnwrap(editor.beginEyedropperSampling(sourceImage: image))
+        editor.previewEyedropper(sample: .init(red: 0.6, green: 0.5, blue: 0.4), context: context)
+        guard await waitUntil("eyedropper preview", condition: { self.red(of: editor.displayedImage) == 220 })
+        else { return }
+        let candidate = editor.displayedAdjustments
+        XCTAssertTrue(editor.commitEyedropper(context: context))
+        XCTAssertEqual(editor.adjustments, candidate)
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+    }
+
     func testNeutralResampleRestoresDisplayedImageAndHistogram() async throws {
         let renderer = TemperatureColorRenderer()
         let editor = EditorSession()

@@ -9,11 +9,14 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "Una caché más grande mantiene más miniaturas disponibles sin conexión, pero usa más almacenamiento.";
 "Add a folder to start browsing RAW files" = "Añade una carpeta para empezar a explorar archivos RAW";
 "Add a photo folder" = "Añadir una carpeta de fotos";
+"Add as New Source" = "Añadir como fuente nueva";
 "Add Folder" = "Añadir carpeta";
 "Add Photo Folder…" = "Añadir carpeta de fotos…";
 "Add Source" = "Añadir origen";
 "Adding source…" = "Añadiendo origen…";
 "added" = "añadido";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor no puede confirmar si ya añadiste esta fuente.";
+"Confirm whether this is the same source, then try again." = "Comprueba si es la misma fuente y vuelve a intentarlo.";
 "Add the folder again." = "Añade la carpeta de nuevo.";
 "Adjustments" = "Ajustes";
 "All" = "Todo";
@@ -493,6 +496,7 @@
 "Your photos are still browsable." = "Tus fotos se pueden seguir explorando.";
 "Your RAW original was not changed." = "Tu RAW original no se modificó.";
 "Geometry" = "Geometría";
+"File Info" = "Información del archivo";
 "Info" = "Información";
 "Rotate & Flip" = "Girar y voltear";
 "Rotate Left" = "Girar a la izquierda";
@@ -700,6 +704,7 @@
 "Soft Proof" = "Ajuste de prueba";
 "Profile" = "Perfil";
 "Simulate Paper & Ink" = "Simular papel y tinta";
+"Snapshot %d" = "Instantánea %d";
 "Snapshots" = "Instantáneas";
 "Create Snapshot" = "Crear instantánea";
 "New snapshot name" = "Nuevo nombre de instantánea";
@@ -748,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Rango permitido: %@–%@ %@.";
 "The sampled color is unavailable." = "El color muestreado no está disponible.";
 "Choose a visible pixel inside the photo." = "Elige un píxel visible dentro de la foto.";
+"Choose a less saturated neutral area." = "Elige una zona neutra con menos saturación.";
 "Choose a brighter neutral area." = "Elige un área neutra más clara.";
 "Choose a neutral area without clipped highlights." = "Elige un área neutra sin luces recortadas.";
 "Wait for the current preview before sampling." = "Espera a la vista previa actual antes de muestrear.";

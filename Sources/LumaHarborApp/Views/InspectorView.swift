@@ -1,4 +1,5 @@
 import AdjustmentUI
+import AppKit
 import EditorCore
 import PhotoLibraryCore
 import Localization
@@ -15,6 +16,7 @@ struct InspectorView: View {
     /// tabs, resizing, or selecting an HSL band never resets this set).
     @State private var expandedGroups: Set<InspectorGroup> = [.basic]
     @StateObject private var navigation = InspectorNavigationModel()
+    @State private var pendingScrollRequest: InspectorSelectionRequest?
     /// Shared hierarchy sizes are read through `@ScaledMetric` so Mac and
     /// iPad still grow with the user's text-size setting instead of using
     /// flat, unscaled literals.
@@ -172,54 +174,71 @@ struct InspectorView: View {
     }
 
     private var adjustmentContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                searchField
-                if !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    searchResultsList
-                } else {
-                    EditorRenderObservedContent(renderState: model.editor.renderState) {
-                        HistogramPanel(histogram: model.editor.histogram)
-                    }
-                    inspectorGroup(.basic, sectionID: .basic, title: L10n.t("Basic")) {
-                        RenderingProfilePanel(editor: model.editor)
-                        BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
-                    }
-                    inspectorGroup(
-                        .color, sectionID: .whiteBalance, title: L10n.t("Color"),
-                        summarySections: [.whiteBalance, .hsl]
-                    ) {
-                        Level2Section(L10n.t("White Balance"), trailing: {
-                            WhiteBalanceEyedropperButton(editor: model.editor)
-                        }) {
-                            BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.whiteBalanceKinds)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    searchField
+                    if !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        searchResultsList
+                    } else {
+                        EditorRenderObservedContent(renderState: model.editor.renderState) {
+                            HistogramPanel(histogram: model.editor.histogram)
                         }
-                        ColorAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.curve, sectionID: .curve, title: L10n.t("Curve")) {
-                        CurveAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.presence, sectionID: .presence, title: L10n.t("Presence")) {
-                        PresenceAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.colorGrading, sectionID: .colorGrading, title: L10n.t("Color Grading")) {
-                        ColorGradingAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.detail, sectionID: .detail, title: L10n.t("Detail")) {
-                        DetailAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.effects, sectionID: .effects, title: L10n.t("Effects")) {
-                        EffectsAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.geometry, sectionID: .geometry, title: L10n.t("Geometry")) {
-                        GeometryAdjustmentPanel(editor: model.editor)
-                    }
-                    inspectorGroup(.local, sectionID: .local, title: L10n.t("Local Adjustments")) {
-                        LocalAdjustmentsPanel(editor: model.editor)
+                        inspectorGroup(.basic, sectionID: .basic, title: L10n.t("Basic")) {
+                            RenderingProfilePanel(editor: model.editor)
+                            BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
+                        }
+                        inspectorGroup(
+                            .color, sectionID: .whiteBalance, title: L10n.t("Color"),
+                            summarySections: [.whiteBalance, .hsl]
+                        ) {
+                            Level2Section(L10n.t("White Balance"), trailing: {
+                                WhiteBalanceEyedropperButton(editor: model.editor)
+                            }) {
+                                BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.whiteBalanceKinds)
+                            }
+                            .id(InspectorSectionID.whiteBalance)
+                            ColorAdjustmentPanel(editor: model.editor)
+                                .id(InspectorSectionID.hsl)
+                        }
+                        inspectorGroup(.curve, sectionID: .curve, title: L10n.t("Curve")) {
+                            CurveAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.presence, sectionID: .presence, title: L10n.t("Presence")) {
+                            PresenceAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.colorGrading, sectionID: .colorGrading, title: L10n.t("Color Grading")) {
+                            ColorGradingAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.detail, sectionID: .detail, title: L10n.t("Detail")) {
+                            DetailAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.effects, sectionID: .effects, title: L10n.t("Effects")) {
+                            EffectsAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.geometry, sectionID: .geometry, title: L10n.t("Geometry")) {
+                            GeometryAdjustmentPanel(editor: model.editor)
+                        }
+                        inspectorGroup(.local, sectionID: .local, title: L10n.t("Local Adjustments")) {
+                            LocalAdjustmentsPanel(editor: model.editor)
+                        }
                     }
                 }
+                .padding(14)
             }
-            .padding(14)
+            .task(id: pendingScrollRequest?.id) {
+                guard let request = pendingScrollRequest else { return }
+                // Let the expanded sections mount after the search results disappear.
+                await Task.yield()
+                guard !Task.isCancelled, pendingScrollRequest == request else { return }
+                let group = macGroup(for: request.sectionID)
+                if group == .color {
+                    proxy.scrollTo(request.sectionID, anchor: .top)
+                } else {
+                    proxy.scrollTo(group, anchor: .top)
+                }
+                pendingScrollRequest = nil
+            }
         }
     }
 
@@ -256,8 +275,7 @@ struct InspectorView: View {
             } else {
                 ForEach(results) { section in
                     Button {
-                        navigation.select(section.id)
-                        navigation.clearSearch()
+                        showSearchResult(section.id)
                     } label: {
                         HStack {
                             Image(systemName: section.symbol)
@@ -268,13 +286,29 @@ struct InspectorView: View {
                                     .foregroundStyle(.yellow)
                             }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(.vertical, 4)
+                    .buttonStyle(.borderless)
                 }
             }
         }
+    }
+
+    private func showSearchResult(_ sectionID: InspectorSectionID) {
+        let tab = macTab(for: sectionID)
+        expandedGroups.insert(macGroup(for: sectionID))
+        // Let the field editor finish before clearing its bound text.
+        Self.endSearchEditing(in: NSApp.keyWindow)
+        navigation.clearSearch()
+        navigation.select(sectionID)
+        selectedTab = tab
+        pendingScrollRequest = tab == .adjustments ? navigation.selectionRequest : nil
+    }
+
+    static func endSearchEditing(in window: NSWindow?) {
+        guard let window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        window.makeFirstResponder(nil)
     }
 
     private var infoContent: some View {
@@ -421,6 +455,7 @@ struct InspectorView: View {
                 .padding(.leading, InspectorHierarchyMetrics.level1ContentLeadingInset)
             }
         }
+        .id(group)
         // `Divider()` is deliberately a *sibling* of the header/content
         // `VStack` above, not its last child: `adjustmentContent`'s outer
         // `VStack(alignment: .leading, spacing: 12)` then supplies the same

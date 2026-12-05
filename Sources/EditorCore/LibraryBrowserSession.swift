@@ -57,6 +57,24 @@ public enum LibraryBrowserOperationState: Sendable, Equatable {
     case removingSource(LibraryID)
 }
 
+public struct LibrarySourceAddConfirmation: Identifiable, Sendable {
+    public let id = UUID()
+    public let url: URL
+    public let ambiguousLibraryID: LibraryID
+
+    public init(url: URL, ambiguousLibraryID: LibraryID) {
+        self.url = url
+        self.ambiguousLibraryID = ambiguousLibraryID
+    }
+
+    public var message: String {
+        let error = LibraryError.ambiguousSource(ambiguousLibraryID)
+        return [SafeErrorPresentation.message(for: error), SafeErrorPresentation.nextStep(for: error)]
+            .compactMap { $0 }
+            .joined(separator: "\n\n")
+    }
+}
+
 /// What the grid needs to restore its scroll position after a round trip
 /// through the editor: the exact query that was showing, and which photo to
 /// scroll back to. Carries only a `PhotoID`, matching `PhotoPageCursor`'s
@@ -157,6 +175,7 @@ public final class LibraryBrowserSession: ObservableObject {
     /// an offline source, resolving an asset) -- distinct from
     /// `loadState`'s `.failed`, which is specifically a page-fetch failure.
     @Published public var alert: EditorAlert?
+    @Published public var sourceAddConfirmation: LibrarySourceAddConfirmation?
     /// Saved the moment `openAsset(for:)` successfully hands a photo off to
     /// the editor; consumed by `restoreGridPosition()` on return.
     @Published public private(set) var restorationAnchor: GridRestorationState?
@@ -728,12 +747,18 @@ public final class LibraryBrowserSession: ObservableObject {
         }
     }
 
-    public func addSource(at url: URL, sourceKind: LibrarySourceKind) async {
+    public func addSource(
+        at url: URL,
+        sourceKind: LibrarySourceKind,
+        confirmAmbiguousSource: LibraryID? = nil
+    ) async {
         operationState = .addingSource
         do {
-            let folder = try await dependencies.addSource(url, sourceKind)
+            let folder = try await dependencies.addSource(url, sourceKind, confirmAmbiguousSource)
             sources.append(folder)
             sources.sort { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+        } catch LibraryError.ambiguousSource(let libraryID) {
+            sourceAddConfirmation = .init(url: url, ambiguousLibraryID: libraryID)
         } catch {
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't add this source"), for: error)
         }

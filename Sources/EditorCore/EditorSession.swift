@@ -387,6 +387,7 @@ public final class EditorSession: ObservableObject {
         let intent: UInt64
         let recipe: PhotoAdjustments
         let isPreview: Bool
+        let eyedropperGestureID: UUID?
     }
     private var frameContexts: [UUID: FrameContext] = [:]
     private var displayedFrameContext: FrameContext?
@@ -1418,7 +1419,9 @@ public final class EditorSession: ObservableObject {
         guard !snapshotEditingSuspended, let photo else { return }
         activeBrushMaskGesture = nil
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let snapshotName = trimmed.isEmpty ? "\(L10n.t("Snapshot")) \(snapshots.count + 1)" : trimmed
+        let snapshotName = trimmed.isEmpty
+            ? String(format: L10n.t("Snapshot %d"), snapshots.count + 1)
+            : trimmed
         let snapshot = EditSnapshot(name: snapshotName, adjustments: history.current)
         snapshots.append(snapshot)
         invalidateEyedropperInteraction()
@@ -1621,15 +1624,8 @@ public final class EditorSession: ObservableObject {
 
     // MARK: - White balance eyedropper
 
-    /// Shows what sampling `sample` would do to temperature/tint, without
-    /// touching `history`, `saveState` or autosave (spec §6.4: "使用者必須能
-    /// 取消滴管，不得在 hover / preview 階段寫入 sidecar") -- the same
-    /// non-committing contract `previewPreset(_:mode:)` already guarantees
-    /// for presets. `WhiteBalanceEyedropper.delta(neutralizing:)` returns an
-    /// *additive* delta, so repeated sampling (e.g. dragging across the
-    /// photo before releasing) refines the previous preview rather than
-    /// compounding onto it -- each call replaces `previewedEyedropperAdjustments`
-    /// from `history.current`, never from the previous preview.
+    /// Captures the current committed frame for the whole sampling gesture.
+    /// Each sample is relative to that frame's committed white balance.
     public func beginEyedropperSampling(sourceImage: CGImage) -> EyedropperSamplingContext? {
         guard let photo, whiteBalanceCapability == .valid,
               sourceImage === previewImage, let frame = displayedFrameContext,
@@ -1644,7 +1640,8 @@ public final class EditorSession: ObservableObject {
     private func isCurrent(_ context: EyedropperSamplingContext) -> Bool {
         context == activeEyedropperContext && context.photoID == photo?.id
             && context.revision == editRevision
-            && context.generation == lastDisplayedGeneration
+            && (context.generation == lastDisplayedGeneration
+                || displayedFrameContext?.eyedropperGestureID == context.id)
     }
 
     public func previewEyedropper(sample: WhiteBalanceEyedropper.Sample,
@@ -1678,10 +1675,14 @@ public final class EditorSession: ObservableObject {
         }
         previewIntentVersion += 1
         eyedropperIssue = nil
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
-        guard let result = WhiteBalanceEyedropper.applyingResolved(
-            delta: delta, to: history.current,
-            baselineKelvin: whiteBalanceBaseline?.temperatureKelvin
+        guard let baselineKelvin = whiteBalanceBaseline?.temperatureKelvin,
+              let currentKelvin = WhiteBalancePresentation.kelvinIfResolvable(
+                forStoredOffset: history.current.temperature, baselineKelvin: baselineKelvin
+              ),
+              let result = WhiteBalanceEyedropper.applyingResolved(
+                delta: WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: currentKelvin),
+                to: history.current,
+                baselineKelvin: baselineKelvin
         ) else {
             rejectEyedropperSample(.unavailableBaseline)
             return
@@ -1801,7 +1802,8 @@ public final class EditorSession: ObservableObject {
             return
         }
         displayedFrameContext = FrameContext(revision: editRevision,
-            intent: previewIntentVersion, recipe: history.current, isPreview: false)
+            intent: previewIntentVersion, recipe: history.current, isPreview: false,
+            eyedropperGestureID: activeEyedropperContext?.id)
         previewImageReflectsAPreview = false
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
     }
@@ -1947,7 +1949,8 @@ public final class EditorSession: ObservableObject {
         let intentVersion = previewIntentVersion
         let contextID = UUID()
         let frame = FrameContext(revision: editRevision, intent: intentVersion,
-            recipe: displayedAdjustments, isPreview: isPreviewContext)
+            recipe: displayedAdjustments, isPreview: isPreviewContext,
+            eyedropperGestureID: activeEyedropperContext?.id)
         frameContexts = frameContexts.filter { $0.value.revision == editRevision && $0.value.intent == intentVersion }
         frameContexts[contextID] = frame
         let request = PreviewRequest(

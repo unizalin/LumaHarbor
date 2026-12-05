@@ -9,11 +9,14 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "Un cache plus grand conserve plus de vignettes disponibles hors ligne, mais utilise plus d'espace de stockage.";
 "Add a folder to start browsing RAW files" = "Ajoutez un dossier pour commencer à parcourir les fichiers RAW";
 "Add a photo folder" = "Ajouter un dossier de photos";
+"Add as New Source" = "Ajouter comme nouvelle source";
 "Add Folder" = "Ajouter un dossier";
 "Add Photo Folder…" = "Ajouter un dossier de photos…";
 "Add Source" = "Ajouter une source";
 "Adding source…" = "Ajout de la source…";
 "added" = "ajouté";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor ne peut pas vérifier si cette source a déjà été ajoutée.";
+"Confirm whether this is the same source, then try again." = "Vérifiez s’il s’agit de la même source, puis réessayez.";
 "Add the folder again." = "Ajoutez à nouveau le dossier.";
 "Adjustments" = "Réglages";
 "All" = "Tout";
@@ -493,6 +496,7 @@
 "Your photos are still browsable." = "Vos photos restent consultables.";
 "Your RAW original was not changed." = "Votre RAW original n'a pas été modifié.";
 "Geometry" = "Géométrie";
+"File Info" = "Informations sur le fichier";
 "Info" = "Infos";
 "Rotate & Flip" = "Rotation et symétrie";
 "Rotate Left" = "Rotation à gauche";
@@ -700,6 +704,7 @@
 "Soft Proof" = "Épreuvage écran";
 "Profile" = "Profil";
 "Simulate Paper & Ink" = "Simuler papier et encre";
+"Snapshot %d" = "Instantané %d";
 "Snapshots" = "Instantanés";
 "Create Snapshot" = "Créer un instantané";
 "New snapshot name" = "Nom du nouvel instantané";
@@ -748,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Plage autorisée : %@–%@ %@.";
 "The sampled color is unavailable." = "La couleur échantillonnée n’est pas disponible.";
 "Choose a visible pixel inside the photo." = "Choisissez un pixel visible dans la photo.";
+"Choose a less saturated neutral area." = "Choisissez une zone neutre moins saturée.";
 "Choose a brighter neutral area." = "Choisissez une zone neutre plus claire.";
 "Choose a neutral area without clipped highlights." = "Choisissez une zone neutre sans hautes lumières écrêtées.";
 "Wait for the current preview before sampling." = "Attendez l’aperçu actuel avant l’échantillonnage.";

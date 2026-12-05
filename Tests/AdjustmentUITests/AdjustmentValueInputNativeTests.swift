@@ -57,6 +57,32 @@ final class AdjustmentValueInputNativeTests: XCTestCase {
         XCTAssertEqual(writes, [7000])
     }
 
+    func testReturnCommitsAndReleasesTheNativeFieldEditor() throws {
+        _ = NSApplication.shared
+        var value = 3_200.0
+        let controller = AdjustmentInputController(
+            value: Binding(get: { value }, set: { value = $0 }),
+            range: 2_000...50_000, fractionDigits: 0, identity: "white-balance", revision: 0, unit: "K"
+        )
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let field = NSTextField()
+        let coordinator = AdjustmentNativeTextField.Coordinator(controller)
+        field.delegate = coordinator
+        window.contentView = field
+        let textView = try XCTUnwrap(window.fieldEditor(true, for: field) as? NSTextView)
+        XCTAssertTrue(window.makeFirstResponder(textView))
+        controller.focus()
+        controller.edit("3500")
+
+        XCTAssertTrue(coordinator.control(field, textView: textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+
+        XCTAssertEqual(value, 3_500)
+        XCTAssertFalse(window.firstResponder === textView)
+    }
+
     func testControllerRejectsOutOfRangeAndRendersNativeTextAndHelp() {
         var value = 6500.0
         let controller = AdjustmentInputController(

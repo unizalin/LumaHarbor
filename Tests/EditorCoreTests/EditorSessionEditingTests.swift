@@ -301,6 +301,30 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertFalse(editor.canUndo)
     }
 
+    func testNearBlackEyedropperSampleKeepsTheCurrentWhiteBalance() {
+        assertRejectedEyedropperSample(.init(red: 0.04, green: 0.10, blue: 0.08), issue: .tooDark)
+    }
+
+    func testSaturatedEyedropperSampleKeepsTheCurrentWhiteBalance() {
+        assertRejectedEyedropperSample(.init(red: 0.02, green: 0.40, blue: 0.52), issue: .tooSaturated)
+    }
+
+    private func assertRejectedEyedropperSample(
+        _ sample: WhiteBalanceEyedropper.Sample, issue: WhiteBalanceEyedropper.SampleIssue
+    ) {
+        let editor = makeOpenEditor()
+        editor.setAdjustment(.tint, to: 12)
+        let current = editor.adjustments
+        let context = editor.beginEyedropperForTesting()
+        editor.previewEyedropper(sample: .init(red: 0.6, green: 0.5, blue: 0.4), context: context)
+        XCTAssertTrue(editor.hasEyedropperPreview)
+        editor.previewEyedropper(sample: sample, context: context)
+        XCTAssertEqual(editor.eyedropperIssue, issue)
+        XCTAssertFalse(editor.commitEyedropper(context: context))
+        XCTAssertEqual(editor.adjustments, current)
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+    }
+
     /// An already-neutral sample resolves to no delta at all
     /// (`WhiteBalanceEyedropperTests.testAnAlreadyNeutralSampleProducesNoDelta`),
     /// so committing it must add no history entry -- same "no-op transform

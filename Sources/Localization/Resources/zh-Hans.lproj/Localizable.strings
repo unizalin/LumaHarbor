@@ -9,11 +9,14 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "更大的缓存可在离线时保留更多缩略图，但会占用更多存储空间。";
 "Add a folder to start browsing RAW files" = "添加文件夹以开始浏览 RAW 文件";
 "Add a photo folder" = "添加照片文件夹";
+"Add as New Source" = "添加为新来源";
 "Add Folder" = "添加文件夹";
 "Add Photo Folder…" = "添加照片文件夹…";
 "Add Source" = "添加来源";
 "Adding source…" = "正在添加来源…";
 "added" = "已添加";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor 无法确认是否已添加此来源。";
+"Confirm whether this is the same source, then try again." = "请先确认是否为同一来源，然后重试。";
 "Add the folder again." = "请重新添加该文件夹。";
 "Adjustments" = "调整";
 "All" = "全部";
@@ -493,6 +496,7 @@
 "Your photos are still browsable." = "您的照片仍可浏览。";
 "Your RAW original was not changed." = "您的 RAW 原始文件未被更改。";
 "Geometry" = "几何调整";
+"File Info" = "文件信息";
 "Info" = "信息";
 "Rotate & Flip" = "旋转与翻转";
 "Rotate Left" = "向左旋转";
@@ -700,6 +704,7 @@
 "Soft Proof" = "软打样";
 "Profile" = "配置文件";
 "Simulate Paper & Ink" = "模拟纸张与油墨";
+"Snapshot %d" = "快照 %d";
 "Snapshots" = "快照";
 "Create Snapshot" = "创建快照";
 "New snapshot name" = "新快照名称";
@@ -748,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "允许范围：%@–%@ %@。";
 "The sampled color is unavailable." = "无法使用采样的颜色。";
 "Choose a visible pixel inside the photo." = "请选择照片中可见的像素。";
+"Choose a less saturated neutral area." = "请选择颜色较淡的中性区域。";
 "Choose a brighter neutral area." = "请选择更明亮的中性区域。";
 "Choose a neutral area without clipped highlights." = "请选择没有高光溢出的中性区域。";
 "Wait for the current preview before sampling." = "请等待当前预览完成后再取样。";

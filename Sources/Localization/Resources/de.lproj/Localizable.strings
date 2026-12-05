@@ -9,11 +9,14 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "Ein größerer Cache hält mehr Miniaturansichten offline verfügbar, benötigt aber mehr Speicherplatz.";
 "Add a folder to start browsing RAW files" = "Fügen Sie einen Ordner hinzu, um RAW-Dateien zu durchsuchen";
 "Add a photo folder" = "Fotoordner hinzufügen";
+"Add as New Source" = "Als neue Quelle hinzufügen";
 "Add Folder" = "Ordner hinzufügen";
 "Add Photo Folder…" = "Fotoordner hinzufügen…";
 "Add Source" = "Quelle hinzufügen";
 "Adding source…" = "Quelle wird hinzugefügt…";
 "added" = "hinzugefügt";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor kann nicht feststellen, ob diese Quelle bereits hinzugefügt wurde.";
+"Confirm whether this is the same source, then try again." = "Prüfen Sie, ob es sich um dieselbe Quelle handelt, und versuchen Sie es erneut.";
 "Add the folder again." = "Fügen Sie den Ordner erneut hinzu.";
 "Adjustments" = "Anpassungen";
 "All" = "Alle";
@@ -493,6 +496,7 @@
 "Your photos are still browsable." = "Ihre Fotos können weiterhin durchsucht werden.";
 "Your RAW original was not changed." = "Ihr RAW-Original wurde nicht verändert.";
 "Geometry" = "Geometrie";
+"File Info" = "Dateiinformationen";
 "Info" = "Informationen";
 "Rotate & Flip" = "Drehen & Spiegeln";
 "Rotate Left" = "Nach links drehen";
@@ -700,6 +704,7 @@
 "Soft Proof" = "Softproof";
 "Profile" = "Profil";
 "Simulate Paper & Ink" = "Papier und Druckfarbe simulieren";
+"Snapshot %d" = "Schnappschuss %d";
 "Snapshots" = "Schnappschüsse";
 "Create Snapshot" = "Schnappschuss erstellen";
 "New snapshot name" = "Neuer Schnappschussname";
@@ -748,6 +753,7 @@
 "Allowed range: %@–%@ %@." = "Zulässiger Bereich: %@–%@ %@.";
 "The sampled color is unavailable." = "Die abgetastete Farbe ist nicht verfügbar.";
 "Choose a visible pixel inside the photo." = "Wählen Sie ein sichtbares Pixel innerhalb des Fotos.";
+"Choose a less saturated neutral area." = "Wählen Sie einen neutralen Bereich mit geringerer Sättigung.";
 "Choose a brighter neutral area." = "Wählen Sie einen helleren neutralen Bereich.";
 "Choose a neutral area without clipped highlights." = "Wählen Sie einen neutralen Bereich ohne überstrahlte Lichter.";
 "Wait for the current preview before sampling." = "Warten Sie auf die aktuelle Vorschau, bevor Sie abtasten.";

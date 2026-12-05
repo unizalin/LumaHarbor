@@ -29,28 +29,15 @@ public struct LumaHarborMainApp: App {
     }
 }
 
-/// Two earlier fixes for ⌘Z/⌘⇧Z doing nothing both failed real-hardware
-/// testing (2026-08-18, then again 2026-09-05 with a hardware-level `CGEvent`
-/// control-tested against TextEdit): a `CommandGroup(replacing: .undoRedo)`
-/// with `.keyboardShortcut` set directly, and later the same CommandGroup
-/// backed by an `NSEvent.addLocalMonitorForEvents` local key-down monitor.
-/// Neither puts a real `NSResponder` implementing `undo:`/`redo:` anywhere
-/// AppKit's standard key-equivalent dispatch can find it, which is what every
-/// other Mac app (including TextEdit, confirmed by the same control test)
-/// relies on for ⌘Z to work at all.
-///
-/// SwiftUI's standard Undo/Redo items keep the OS key equivalents, but its
-/// hosting responder can claim `undo:` while reporting an empty UndoManager;
-/// that disables the menu before dispatch ever reaches the app delegate.
-/// Routing only those two items explicitly to this delegate avoids that dead
-/// end. Focused editable text still gets first priority through its own
-/// UndoManager, then the photo editor is the app-level fallback.
+/// Routes the native Edit menu and its key equivalents to the focused text
+/// editor's undo manager or the photo history if no text editor has focus.
 @MainActor
 final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var modelObservation: AnyCancellable?
     private var historyObservation: AnyCancellable?
     private var menuDelegateProxies: [ObjectIdentifier: UndoRedoMenuDelegateProxy] = [:]
     var mainMenuProvider: () -> NSMenu? = { NSApplication.shared.mainMenu }
+    var firstResponderProvider: () -> NSResponder? = { NSApplication.shared.keyWindow?.firstResponder }
 
     weak var model: LibraryViewModel? {
         didSet {
@@ -101,13 +88,11 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(undo(_:)):
-            return focusedEditableTextView?.undoManager?.canUndo
-                ?? model?.editor.canUndo
-                ?? false
+            if let textView = focusedEditableTextView { return textView.undoManager?.canUndo == true }
+            return model?.editor.canUndo == true
         case #selector(redo(_:)):
-            return focusedEditableTextView?.undoManager?.canRedo
-                ?? model?.editor.canRedo
-                ?? false
+            if let textView = focusedEditableTextView { return textView.undoManager?.canRedo == true }
+            return model?.editor.canRedo == true
         default: return true
         }
     }
@@ -153,7 +138,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     private var focusedEditableTextView: NSTextView? {
-        guard let textView = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
+        guard let textView = firstResponderProvider() as? NSTextView,
               textView.isEditable else { return nil }
         return textView
     }

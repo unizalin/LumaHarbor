@@ -127,7 +127,8 @@ public struct SystemResourceIdentityResolver: ResourceIdentityResolving, Sendabl
 /// offline. `canonicalLivePath`/`canonicalLivePathCaseSensitivity` are the
 /// one exception — they exist only to detect parent/child/alias overlap
 /// between two *currently reachable* sources at add-time, are never
-/// persisted, and are never taken as identity on their own.
+/// persisted, and are never taken as identity on their own. A last known
+/// path can rule out a disjointness check, but never confirms a match.
 public struct LibrarySourceIdentity: Sendable, Equatable {
     /// A manifest `LibraryID` actually read from `.lumaharbor/library.json`
     /// via a read-only probe — never a locally-minted `LibraryID` standing in
@@ -149,6 +150,7 @@ public struct LibrarySourceIdentity: Sendable, Equatable {
     /// sides, never folded here.
     public var canonicalLivePath: String?
     public var canonicalLivePathCaseSensitivity: PathCaseSensitivity
+    public var lastKnownPath: String?
 
     public init(
         confirmedManifestLibraryID: LibraryID? = nil,
@@ -156,7 +158,8 @@ public struct LibrarySourceIdentity: Sendable, Equatable {
         volumeIdentifier: String? = nil,
         rootFingerprint: RootFingerprint? = nil,
         canonicalLivePath: String? = nil,
-        canonicalLivePathCaseSensitivity: PathCaseSensitivity = .unknown
+        canonicalLivePathCaseSensitivity: PathCaseSensitivity = .unknown,
+        lastKnownPath: String? = nil
     ) {
         self.confirmedManifestLibraryID = confirmedManifestLibraryID
         self.resourceIdentifier = resourceIdentifier
@@ -164,6 +167,7 @@ public struct LibrarySourceIdentity: Sendable, Equatable {
         self.rootFingerprint = rootFingerprint
         self.canonicalLivePath = canonicalLivePath
         self.canonicalLivePathCaseSensitivity = canonicalLivePathCaseSensitivity
+        self.lastKnownPath = lastKnownPath
     }
 
     /// Reads the stable, bookmark-resolvable identity components for a
@@ -275,11 +279,10 @@ public struct LibrarySourceIdentity: Sendable, Equatable {
     ///    `.ambiguous` whenever either side's case sensitivity is unknown.
     /// 6. A bounded fingerprint match is the last resort, and only ever
     ///    yields `.ambiguous` — never `.same`, never `.distinct` outright.
-    /// 7. Anything left unresolved on a *known-shared* volume — no reliable
-    ///    live path on one/both sides, no fingerprint match either — fails
-    ///    closed to `.ambiguous` rather than guessing `.distinct` on a volume
-    ///    known to be shared. With no shared-volume evidence at all, `.distinct`
-    ///    is the safe default.
+    /// 7. An offline source and live candidate on a shared volume are
+    ///    distinct when both resource identifiers differ and their paths
+    ///    could not overlap at the offline source's last known location.
+    ///    Otherwise an unresolved shared-volume comparison is ambiguous.
     public func relationship(to other: LibrarySourceIdentity) -> SourceRelationship {
         let manifestComparison = compareManifestIDs(with: other)
         if manifestComparison == .same {
@@ -339,9 +342,14 @@ public struct LibrarySourceIdentity: Sendable, Equatable {
             return .ambiguous
         }
 
-        // Known to share a volume, yet nothing let us tell same/ancestor/
-        // descendant/distinct apart reliably: fail closed rather than assert
-        // `.distinct` on a volume we know is shared (spec §7).
+        // Matching identifiers already returned above. A historical path
+        // can only rule out overlap alongside distinct resource identities.
+        if resourceIdentifier != nil, other.resourceIdentifier != nil,
+           canonicalLivePath == nil,
+           let lastKnownPath, let candidatePath = other.canonicalLivePath,
+           !Self.possiblyEqualOrContained(mine: lastKnownPath, theirs: candidatePath) {
+            return .distinct
+        }
         return .ambiguous
     }
 

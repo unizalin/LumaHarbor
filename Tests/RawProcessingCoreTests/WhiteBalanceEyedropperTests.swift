@@ -1,21 +1,64 @@
 import XCTest
 @testable import RawProcessingCore
 
-/// Phase 2 Task 2.4: pins the *direction* `WhiteBalanceEyedropper.delta(
-/// neutralizing:)` moves the temperature/tint sliders for a given colour
-/// cast, the same "don't trust the formula by inspection, assert the
-/// direction explicitly" discipline `GeometryRenderer`'s rotate tests
-/// (Task 2.2) and `CropDragMath`'s handle tests (Task 2.3) already
-/// established in this codebase. This is a self-contained, first-version
-/// estimate (design spec §6.4: "一般影像格式則以已解碼 RGB 估算") -- it never
-/// calls into `CIRAWFilter`'s own proprietary neutralLocation/
-/// neutralTemperature algorithm (untestable here with no RAW fixture), so
-/// the same function works identically for a RAW-decoded preview and any
-/// future non-RAW decode path.
 final class WhiteBalanceEyedropperTests: XCTestCase {
+    func testWarmNeutralSolvesNear3200KFromAnEditedWhiteBalance() throws {
+        // Synthetic sRGB gray with the residual warm cast of 3200 K light
+        // rendered at 3726 K. The photo started at 3226 K before a +500 K edit.
+        let sample = WhiteBalanceEyedropper.Sample(red: 0.56, green: 0.47, blue: 0.38)
+        let current = PhotoAdjustments(temperature: 500 / 45.0)
+        let result = try XCTUnwrap(WhiteBalanceEyedropper.applyingResolved(
+            delta: WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 3_726),
+            to: current,
+            baselineKelvin: 3_226
+        ))
+        let kelvin = try XCTUnwrap(WhiteBalancePresentation.kelvinIfResolvable(
+            forStoredOffset: result.adjustments.temperature, baselineKelvin: 3_226
+        ))
+        XCTAssertEqual(kelvin, 3_200, accuracy: 75)
+        XCTAssertEqual(result.diagnostic, .none)
+    }
+
+    func testTintStaysNearZeroAfterRemovingTheWarmCastFrom3200KGray() throws {
+        // Render the same gray at 3726 K and 3200 K with both the red/blue
+        // cast and the smaller green shift seen on native RAW previews.
+        func renderGray(at kelvin: Double, tint: Double = 0) -> WhiteBalanceEyedropper.Sample {
+            let cast = 0.019 * (1_000_000 / 3_200.0 - 1_000_000 / kelvin)
+            func encode(_ linear: Double) -> Double {
+                1.055 * pow(linear, 1.0 / 2.4) - 0.055
+            }
+            return .init(
+                red: encode(0.18 * exp(cast / 2)),
+                green: encode(0.18 * exp(0.15 * cast - 0.016 * tint)),
+                blue: encode(0.18 * exp(-cast / 2))
+            )
+        }
+
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: renderGray(at: 3_726), currentKelvin: 3_726)
+        let result = WhiteBalanceEyedropper.applying(
+            delta: delta, to: .init(temperature: 500 / 45), baselineKelvin: 3_226
+        )
+        let correctedKelvin = try XCTUnwrap(WhiteBalancePresentation.kelvinIfResolvable(
+            forStoredOffset: result.temperature, baselineKelvin: 3_226
+        ))
+        XCTAssertEqual(correctedKelvin, 3_200, accuracy: 25)
+        XCTAssertEqual(result.tint, 0, accuracy: 0.75)
+
+        let secondDelta = WhiteBalanceEyedropper.delta(
+            neutralizing: renderGray(at: correctedKelvin, tint: result.tint), currentKelvin: correctedKelvin
+        )
+        XCTAssertEqual(secondDelta.temperature, 0, accuracy: 0.01)
+        XCTAssertEqual(secondDelta.tint, 0, accuracy: 0.75)
+        let currentTint = 12.0
+        let unchanged = WhiteBalanceEyedropper.applying(
+            delta: secondDelta, to: .init(tint: currentTint), baselineKelvin: correctedKelvin
+        )
+        XCTAssertEqual(unchanged.tint, currentTint + secondDelta.tint, accuracy: 0.0001)
+    }
+
     func testAnAlreadyNeutralSampleProducesNoDelta() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.5, green: 0.5, blue: 0.5)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertEqual(delta.temperature, 0, accuracy: 0.0001)
         XCTAssertEqual(delta.tint, 0, accuracy: 0.0001)
     }
@@ -28,29 +71,29 @@ final class WhiteBalanceEyedropperTests: XCTestCase {
     /// comment: "±100 on the temperature slider spans ±4500 K").
     func testAWarmCastSampleCoolsTheTemperatureDown() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertLessThan(delta.temperature, 0)
     }
 
     func testACoolCastSampleWarmsTheTemperatureUp() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.4, green: 0.5, blue: 0.6)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertGreaterThan(delta.temperature, 0)
     }
 
-    /// Green higher than the red/blue average reads as too green, so the
-    /// correction must add magenta. In the native RAW renderer this is a
+    /// Green higher than the temperature-corrected neutral needs magenta.
+    /// In the native RAW renderer this is a
     /// positive Tint delta; assert rendered direction rather than the old
     /// helper-sign convention.
     func testAGreenCastSampleAddsMagenta() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.5, green: 0.6, blue: 0.5)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertGreaterThan(delta.tint, 0)
     }
 
     func testAMagentaCastSampleAddsGreen() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.55, green: 0.4, blue: 0.55)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertLessThan(delta.tint, 0)
     }
 
@@ -58,20 +101,20 @@ final class WhiteBalanceEyedropperTests: XCTestCase {
     /// and vice versa -- the two axes are independent, matching how the
     /// temperature and tint sliders behave.
     func testAPureWarmCastDoesNotMoveTint() {
-        let sample = WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
-        XCTAssertEqual(delta.tint, 0, accuracy: 0.0001)
+        let sample = WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.524, blue: 0.4)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
+        XCTAssertEqual(delta.tint, 0, accuracy: 0.1)
     }
 
     func testAPureGreenCastDoesNotMoveTemperature() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.5, green: 0.6, blue: 0.5)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertEqual(delta.temperature, 0, accuracy: 0.0001)
     }
 
     func testALargerCastProducesALargerMagnitudeDelta() {
-        let mild = WhiteBalanceEyedropper.delta(neutralizing: .init(red: 0.55, green: 0.5, blue: 0.45))
-        let strong = WhiteBalanceEyedropper.delta(neutralizing: .init(red: 0.7, green: 0.5, blue: 0.3))
+        let mild = WhiteBalanceEyedropper.delta(neutralizing: .init(red: 0.55, green: 0.5, blue: 0.45), currentKelvin: 5_500)
+        let strong = WhiteBalanceEyedropper.delta(neutralizing: .init(red: 0.7, green: 0.5, blue: 0.3), currentKelvin: 5_500)
         XCTAssertLessThan(mild.temperature, 0)
         XCTAssertLessThan(strong.temperature, mild.temperature, "a stronger warm cast must cool down by more")
     }
@@ -80,35 +123,31 @@ final class WhiteBalanceEyedropperTests: XCTestCase {
 
     func testNonFiniteChannelsProduceZeroDeltaRatherThanNaN() {
         let sample = WhiteBalanceEyedropper.Sample(red: .nan, green: 0.5, blue: 0.5)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertEqual(delta.temperature, 0)
         XCTAssertEqual(delta.tint, 0)
     }
 
     func testZeroOrNegativeChannelsDoNotCrashOrProduceNaN() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0, green: 0, blue: 0)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertFalse(delta.temperature.isNaN)
         XCTAssertFalse(delta.tint.isNaN)
     }
 
     func testResultIsAlwaysFinite() {
         let sample = WhiteBalanceEyedropper.Sample(red: 1, green: 0.0001, blue: 1)
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
+        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
         XCTAssertTrue(delta.temperature.isFinite)
         XCTAssertTrue(delta.tint.isFinite)
     }
 
-    func testTemperatureDeltaUsesTheSharedKelvinPresentationMapping() {
+    func testSameResidualCastNeedsLessKelvinCorrectionAtAWarmCurrentBalance() {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4)
-        let ratio = sample.red / sample.blue
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
-
-        XCTAssertEqual(
-            delta.temperature,
-            WhiteBalancePresentation.storedTemperatureOffset(forRedToBlueRatio: ratio),
-            accuracy: 0.0001
-        )
+        let warm = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 3_200)
+        let daylight = WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500)
+        XCTAssertLessThan(daylight.temperature, warm.temperature)
+        XCTAssertLessThan(warm.temperature, 0)
     }
 
     func testApplyingEyedropperDeltaClampsBothAxesWithAnExplicitBaseline() {
@@ -125,13 +164,15 @@ final class WhiteBalanceEyedropperTests: XCTestCase {
     }
 
     func testApplyingEyedropperDeltaClampsTheFinalTemperatureAgainstThePhotoBaseline() {
-        let baseline = 4_536.72802734375
+        let baseline = 2_100.0
         let sample = WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4)
-        let updated = WhiteBalanceEyedropper.applying(
-            delta: WhiteBalanceEyedropper.delta(neutralizing: sample),
+        let result = WhiteBalanceEyedropper.applyingResolved(
+            delta: WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: baseline),
             to: .neutral,
             baselineKelvin: baseline
         )
+        XCTAssertEqual(result?.diagnostic, .clamped)
+        let updated = result?.adjustments ?? .neutral
 
         XCTAssertEqual(updated.temperature, (WhiteBalancePresentation.minimumKelvin - baseline) / 45, accuracy: 0.000001)
         XCTAssertEqual(
@@ -168,16 +209,16 @@ final class WhiteBalanceEyedropperTests: XCTestCase {
         let sample = WhiteBalanceEyedropper.Sample(red: 0.01, green: 0.02, blue: 0.01)
 
         XCTAssertEqual(WhiteBalanceEyedropper.issue(for: sample), .tooDark)
-        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample).temperature, 0)
-        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample).tint, 0)
+        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500).temperature, 0)
+        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500).tint, 0)
     }
 
     func testClippedSampleIsRejectedBeforeCalculatingAWhiteBalanceDelta() {
         let sample = WhiteBalanceEyedropper.Sample(red: 1, green: 0.98, blue: 0.97)
 
         XCTAssertEqual(WhiteBalanceEyedropper.issue(for: sample), .clipped)
-        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample).temperature, 0)
-        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample).tint, 0)
+        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500).temperature, 0)
+        XCTAssertEqual(WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: 5_500).tint, 0)
     }
 
     func testNonFiniteOrOutOfRangeSampleIsRejected() {

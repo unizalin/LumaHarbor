@@ -210,7 +210,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         let source = try Self.loadSource("PadLibraryView.swift")
 
         XCTAssertTrue(
-            source.contains(".sheet(isPresented: $isAddingSource)"),
+            source.contains(".sheet(isPresented: $isAddingSource"),
             "PadLibraryView must present add-source through a sheet, not a detached fileImporter"
         )
         XCTAssertTrue(

@@ -27,10 +27,26 @@ struct PadLibraryView: View {
     @Binding var workspaceState: PadWorkspaceState
     @State private var isSidebarPresented = false
     @State private var isAddingSource = false
+    @State private var pickedSourceURL: URL?
 
     var body: some View {
         GeometryReader { proxy in
             workspace(forWidth: proxy.size.width)
+                .alert(item: $library.sourceAddConfirmation) { confirmation in
+                    Alert(
+                        title: Text(L10n.t("Add Folder")),
+                        message: Text(confirmation.message),
+                        primaryButton: .default(Text(L10n.t("Add as New Source"))) {
+                            Task {
+                                await addSourceFromPickedFolder(
+                                    at: confirmation.url,
+                                    confirmAmbiguousSource: confirmation.ambiguousLibraryID
+                                )
+                            }
+                        },
+                        secondaryButton: .cancel(Text(L10n.t("Cancel")))
+                    )
+                }
         }
         .overlay {
             if let overlay = activeLibraryOverlay {
@@ -45,13 +61,15 @@ struct PadLibraryView: View {
             library.start()
             library.restoreGridPosition()
         }
-        .sheet(isPresented: $isAddingSource) {
+        .sheet(isPresented: $isAddingSource, onDismiss: {
+            guard let url = pickedSourceURL else { return }
+            pickedSourceURL = nil
+            Task { await addSourceFromPickedFolder(at: url) }
+        }) {
             FolderDocumentPicker(
                 onPick: { url in
+                    pickedSourceURL = url
                     isAddingSource = false
-                    Task {
-                        await addSourceFromPickedFolder(at: url)
-                    }
                 },
                 onCancel: {
                     isAddingSource = false
@@ -217,15 +235,12 @@ struct PadLibraryView: View {
     /// `library.sources` (an error leaves it unchanged) -- kicks off one
     /// scan for it, so the folder just picked doesn't sit permanently
     /// empty until some later, unrelated trigger scans it.
-    private func addSourceFromPickedFolder(at url: URL) async {
+    private func addSourceFromPickedFolder(at url: URL, confirmAmbiguousSource: LibraryID? = nil) async {
         let scope = ScopedFolderAccess(url: url, startAccessing: true)
         defer { scope.stop() }
-        await addSource(at: url)
-    }
-
-    private func addSource(at url: URL) async {
         let idsBefore = Set(library.sources.map(\.id))
-        await library.addSource(at: url, sourceKind: .externalFolder)
+        await library.addSource(at: url, sourceKind: .externalFolder,
+                                confirmAmbiguousSource: confirmAmbiguousSource)
         guard let newSource = library.sources.first(where: { !idsBefore.contains($0.id) }) else { return }
         library.scanSource(newSource.id)
     }
