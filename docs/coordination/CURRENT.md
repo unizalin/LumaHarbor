@@ -11,7 +11,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-brush-races` | 測試提交 `34e2a0393434e20de51edbccab97323b604a94f1` | Codex | 基準 `8cb2798306294f75a401a36233dc9b8cdf9edd8e`，只含測試與文件，待 Claude 審查 |
+| `codex/0.2.0-brush-races` | 驗證提交 `eb44a3997b715155276fd68e82e967272aef22b5` | Codex | 沿用 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) 分支。基準 `8cb2798306294f75a401a36233dc9b8cdf9edd8e`，工作樹乾淨，待 Claude 審查 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -24,8 +24,7 @@
 | `FAIL` | Lightroom Gate 2 獨立 hold-out，校正產物未接納 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
 | `NOT RUN` | Lightroom XMP effect／final、Mac／iPad 像素對等及 renderer 開啟後的實機驗收 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md) |
 | `NOT RUN` | PR #2 延後的受控四色滴管與晚到結果 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
-| `FAIL` | B1 自動化重現的五種中斷競態 | 七個具名重現案例失敗，預設 focused 與完整套件均通過。[B1 重現報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
-| `NOT RUN` | B1 Mac App 退出、實體 iPad 離開前景結束 App 與冷啟驗收 | [B1 重現報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
+| `NOT RUN` | B1 Mac 人工重演與 App 正常退出、實體 iPad 離開前景結束 App 與冷啟驗收 | [B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
 | `NOT RUN` | PR #2 模擬器 Files 直接交件、儲存模式及精確縮放的座標對照 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#ipad-simulator-slice) |
 | `NOT RUN` | PR #2 實體 Pencil 與真機前景效能量測 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `NOT RUN` | 合格灰卡與指定 ROI 的色差驗收 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
@@ -33,6 +32,10 @@
 
 PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bounded-alpha-exception)。後續 iPad 窄窗、遮罩保存與部分 VoiceOver 控制已有個別驗測紀錄。
 
+## B1 自動測試
+
+2026-12-05 `PASS`。七個重現案例已納入預設執行。15 個具名案例各通過 20 輪，共 300 次。Focused tests 125 項全數通過。完整 `swift test` 共 2,781 項，2,759 通過、22 跳過、0 失敗。正常 paint／erase 每筆各新增一筆 Undo 和一次存檔。[B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md)
+
 ## 下一步
 
-Claude 審查 B1 自動化事件重現草稿。PR 5 的產品修正待另行開始。
+Claude 唯讀審查 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) 的兩項根因修正與 B1 測試證據。
