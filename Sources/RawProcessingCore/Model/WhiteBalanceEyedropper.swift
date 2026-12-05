@@ -9,6 +9,7 @@ public enum WhiteBalanceEyedropper {
         case outOfRange
         case tooDark
         case clipped
+        case tooSaturated
         case unavailableBaseline
         case staleFrame
     }
@@ -28,8 +29,9 @@ public enum WhiteBalanceEyedropper {
         }
     }
 
-    public static let minimumReliableLuminance = 0.03
+    public static let minimumReliableLuminance = 0.01 // Linear sRGB.
     public static let clippingThreshold = 0.995
+    private static let minimumChannelFraction = 0.04
 
     // Approximate log-linear red/blue response per mired, measured on native
     // RAW previews. The estimate varies with camera, profile and tone mapping.
@@ -43,8 +45,8 @@ public enum WhiteBalanceEyedropper {
     ) -> (temperature: Double, tint: Double) {
         guard issue(for: sample) == nil,
               WhiteBalancePresentation.isValidBaseline(currentKelvin) else { return (0, 0) }
-        let red = linearSRGB(max(sample.red, 0.001))
-        let blue = linearSRGB(max(sample.blue, 0.001))
+        let red = linearSRGB(sample.red)
+        let blue = linearSRGB(sample.blue)
         let currentMired = WhiteBalancePresentation.miredPerKelvin / currentKelvin
         let targetMired = currentMired + log(red / blue) / logRedToBluePerMired
         // A nonpositive estimate falls beyond the cool end of the model.
@@ -53,7 +55,7 @@ public enum WhiteBalanceEyedropper {
             ? WhiteBalancePresentation.miredPerKelvin / targetMired
             : WhiteBalancePresentation.maximumKelvin + 1
         let tintDelta = WhiteBalancePresentation.storedTintOffset(
-            forGreenToNeutralRatio: max(sample.green, 0.001) / ((max(sample.red, 0.001) + max(sample.blue, 0.001)) / 2)
+            forGreenToNeutralRatio: sample.green / ((sample.red + sample.blue) / 2)
         )
         return ((targetKelvin - currentKelvin) / WhiteBalancePresentation.kelvinPerStoredUnit, tintDelta)
     }
@@ -67,9 +69,15 @@ public enum WhiteBalanceEyedropper {
         let channels = [sample.red, sample.green, sample.blue]
         guard channels.allSatisfy(\.isFinite) else { return .nonFinite }
         guard channels.allSatisfy({ (0...1).contains($0) }) else { return .outOfRange }
-        let luminance = 0.2126 * sample.red + 0.7152 * sample.green + 0.0722 * sample.blue
-        if luminance < minimumReliableLuminance { return .tooDark }
         if channels.contains(where: { $0 >= clippingThreshold }) { return .clipped }
+        let red = linearSRGB(sample.red)
+        let green = linearSRGB(sample.green)
+        let blue = linearSRGB(sample.blue)
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        if luminance < minimumReliableLuminance { return .tooDark }
+        if min(red, green, blue) < minimumChannelFraction * max(red, green, blue) {
+            return .tooSaturated
+        }
         return nil
     }
 

@@ -119,6 +119,7 @@ struct EyedropperOverlayView: View {
         case .outOfRange: return L10n.t("Choose a visible pixel inside the photo.")
         case .tooDark: return L10n.t("Choose a brighter neutral area.")
         case .clipped: return L10n.t("Choose a neutral area without clipped highlights.")
+        case .tooSaturated: return L10n.t("Click a point that should be neutral gray")
         case .unavailableBaseline: return L10n.t("White balance is unavailable for this photo.")
         case .staleFrame: return L10n.t("Wait for the current preview before sampling.")
         }
