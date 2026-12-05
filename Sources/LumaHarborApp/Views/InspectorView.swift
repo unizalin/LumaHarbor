@@ -1,4 +1,5 @@
 import AdjustmentUI
+import AppKit
 import EditorCore
 import PhotoLibraryCore
 import Localization
@@ -297,10 +298,17 @@ struct InspectorView: View {
     private func showSearchResult(_ sectionID: InspectorSectionID) {
         let tab = macTab(for: sectionID)
         expandedGroups.insert(macGroup(for: sectionID))
+        // Let the field editor finish before clearing its bound text.
+        Self.endSearchEditing(in: NSApp.keyWindow)
         navigation.clearSearch()
         navigation.select(sectionID)
         selectedTab = tab
         pendingScrollRequest = tab == .adjustments ? navigation.selectionRequest : nil
+    }
+
+    static func endSearchEditing(in window: NSWindow?) {
+        guard let window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        window.makeFirstResponder(nil)
     }
 
     private var infoContent: some View {

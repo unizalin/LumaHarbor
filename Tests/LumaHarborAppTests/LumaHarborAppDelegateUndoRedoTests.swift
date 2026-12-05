@@ -132,6 +132,30 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         XCTAssertEqual(model.editor.adjustments.exposure, 0)
     }
 
+    func testSelectingAnAdjustmentSearchResultReleasesTheFieldEditorForPhotoUndo() throws {
+        _ = NSApplication.shared
+        let model = makeOpenModel()
+        model.editor.setAdjustment(.exposure, to: 1.25)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let search = NSSearchField()
+        window.contentView = search
+        let fieldEditor = try XCTUnwrap(window.fieldEditor(true, for: search) as? NSTextView)
+        XCTAssertTrue(window.makeFirstResponder(fieldEditor))
+        XCTAssertTrue(fieldEditor.isFieldEditor)
+        let delegate = LumaHarborAppDelegate()
+        delegate.model = model
+        delegate.firstResponderProvider = { window.firstResponder }
+
+        InspectorView.endSearchEditing(in: window)
+
+        XCTAssertFalse(window.firstResponder === fieldEditor)
+        delegate.undo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+    }
+
     func testNativeMenuDispatchesCommandZAndShiftCommandZToPhotoHistory() throws {
         _ = NSApplication.shared
         let delegate = LumaHarborAppDelegate()
