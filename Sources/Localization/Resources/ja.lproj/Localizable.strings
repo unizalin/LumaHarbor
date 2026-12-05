@@ -15,6 +15,8 @@
 "Add Source" = "ソースを追加";
 "Adding source…" = "ソースを追加中…";
 "added" = "追加済み";
+"LumaHarbor can't confirm whether this is a source you already added." = "このソースがすでに追加されているか、LumaHarbor で確認できません。";
+"Confirm whether this is the same source, then try again." = "同じソースかどうか確認してから、もう一度お試しください。";
 "Add the folder again." = "フォルダをもう一度追加してください。";
 "Adjustments" = "調整";
 "All" = "すべて";
@@ -494,6 +496,7 @@
 "Your photos are still browsable." = "写真は引き続き閲覧できます。";
 "Your RAW original was not changed." = "RAWオリジナルは変更されていません。";
 "Geometry" = "ジオメトリ";
+"File Info" = "ファイル情報";
 "Info" = "情報";
 "Rotate & Flip" = "回転・反転";
 "Rotate Left" = "左に回転";
@@ -701,6 +704,7 @@
 "Soft Proof" = "校正設定（ソフトプルーフ）";
 "Profile" = "プロファイル";
 "Simulate Paper & Ink" = "紙とインクを用紙シミュレート";
+"Snapshot %d" = "スナップショット %d";
 "Snapshots" = "スナップショット";
 "Create Snapshot" = "スナップショットを作成";
 "New snapshot name" = "新しいスナップショット名";

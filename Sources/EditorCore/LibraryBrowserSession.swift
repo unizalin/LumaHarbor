@@ -68,7 +68,10 @@ public struct LibrarySourceAddConfirmation: Identifiable, Sendable {
     }
 
     public var message: String {
-        LibraryError.ambiguousSource(ambiguousLibraryID).errorDescription ?? ""
+        let error = LibraryError.ambiguousSource(ambiguousLibraryID)
+        return [SafeErrorPresentation.message(for: error), SafeErrorPresentation.nextStep(for: error)]
+            .compactMap { $0 }
+            .joined(separator: "\n\n")
     }
 }
 

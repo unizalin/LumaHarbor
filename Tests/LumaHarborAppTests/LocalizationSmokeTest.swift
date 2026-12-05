@@ -39,6 +39,21 @@ final class LocalizationSmokeTest: XCTestCase {
         XCTAssertEqual(bundle.localizedString(forKey: "Cancel", value: nil, table: "Localizable"), "Cancel")
     }
 
+    func testC1LibraryAndSnapshotStringsUseTraditionalChinese() {
+        let bundle = L10n.resolveBundle(preferences: ["zh-Hant-TW"])
+        let expected = [
+            "Add as New Source": "加入為新來源",
+            "LumaHarbor can't confirm whether this is a source you already added.": "LumaHarbor 無法確認是否已加入這個來源。",
+            "Confirm whether this is the same source, then try again.": "請先確認是否為同一個來源，再試一次。",
+            "File Info": "檔案資訊"
+        ]
+        for (key, value) in expected {
+            XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: "Localizable"), value)
+        }
+        let snapshotFormat = bundle.localizedString(forKey: "Snapshot %d", value: nil, table: "Localizable")
+        XCTAssertEqual(String(format: snapshotFormat, 1), "快照 1")
+    }
+
     func testEveryAdjustmentAndGroupNameHasAChineseTranslation() {
         // The Inspector's adjustment names route through L10n.t from
         // RawProcessingCore, not through this bundle directly -- but they

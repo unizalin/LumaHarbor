@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import EditorCore
+import Localization
 import PhotoLibraryCore
 import RawProcessingCore
 
@@ -41,7 +42,7 @@ final class SnapshotWorkflowTests: XCTestCase {
         let (editor, _) = makeOpenEditor()
         editor.createSnapshot(name: "   ")
         XCTAssertEqual(editor.snapshots.count, 1)
-        XCTAssertTrue(editor.snapshots[0].name.contains("Snapshot"))
+        XCTAssertEqual(editor.snapshots[0].name, String(format: L10n.t("Snapshot %d"), 1))
     }
 
     func testRenameSnapshotUpdatesName() {

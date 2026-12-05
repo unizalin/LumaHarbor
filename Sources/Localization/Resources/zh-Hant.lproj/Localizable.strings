@@ -15,6 +15,8 @@
 "Add Source" = "加入來源";
 "Adding source…" = "正在加入來源…";
 "added" = "已新增";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor 無法確認是否已加入這個來源。";
+"Confirm whether this is the same source, then try again." = "請先確認是否為同一個來源，再試一次。";
 "Add the folder again." = "重新加入這個資料夾。";
 "Adjustments" = "調整";
 "All" = "全部";
@@ -494,6 +496,7 @@
 "Your photos are still browsable." = "你的照片仍然可以瀏覽。";
 "Your RAW original was not changed." = "你的 RAW 原始檔沒有被修改。";
 "Geometry" = "幾何調整";
+"File Info" = "檔案資訊";
 "Info" = "資訊";
 "Rotate & Flip" = "旋轉與翻轉";
 "Rotate Left" = "向左旋轉";
@@ -701,6 +704,7 @@
 "Soft Proof" = "軟體打樣";
 "Profile" = "描述檔";
 "Simulate Paper & Ink" = "模擬紙張與墨水";
+"Snapshot %d" = "快照 %d";
 "Snapshots" = "快照";
 "Create Snapshot" = "建立快照";
 "New snapshot name" = "新快照名稱";

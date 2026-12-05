@@ -15,6 +15,8 @@
 "Add Source" = "Ajouter une source";
 "Adding source…" = "Ajout de la source…";
 "added" = "ajouté";
+"LumaHarbor can't confirm whether this is a source you already added." = "LumaHarbor ne peut pas vérifier si cette source a déjà été ajoutée.";
+"Confirm whether this is the same source, then try again." = "Vérifiez s’il s’agit de la même source, puis réessayez.";
 "Add the folder again." = "Ajoutez à nouveau le dossier.";
 "Adjustments" = "Réglages";
 "All" = "Tout";
@@ -494,6 +496,7 @@
 "Your photos are still browsable." = "Vos photos restent consultables.";
 "Your RAW original was not changed." = "Votre RAW original n'a pas été modifié.";
 "Geometry" = "Géométrie";
+"File Info" = "Informations sur le fichier";
 "Info" = "Infos";
 "Rotate & Flip" = "Rotation et symétrie";
 "Rotate Left" = "Rotation à gauche";
@@ -701,6 +704,7 @@
 "Soft Proof" = "Épreuvage écran";
 "Profile" = "Profil";
 "Simulate Paper & Ink" = "Simuler papier et encre";
+"Snapshot %d" = "Instantané %d";
 "Snapshots" = "Instantanés";
 "Create Snapshot" = "Créer un instantané";
 "New snapshot name" = "Nom du nouvel instantané";

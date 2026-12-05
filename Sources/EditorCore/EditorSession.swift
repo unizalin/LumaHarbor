@@ -1419,7 +1419,9 @@ public final class EditorSession: ObservableObject {
         guard !snapshotEditingSuspended, let photo else { return }
         activeBrushMaskGesture = nil
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let snapshotName = trimmed.isEmpty ? "\(L10n.t("Snapshot")) \(snapshots.count + 1)" : trimmed
+        let snapshotName = trimmed.isEmpty
+            ? String(format: L10n.t("Snapshot %d"), snapshots.count + 1)
+            : trimmed
         let snapshot = EditSnapshot(name: snapshotName, adjustments: history.current)
         snapshots.append(snapshot)
         invalidateEyedropperInteraction()
