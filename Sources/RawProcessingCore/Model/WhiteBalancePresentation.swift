@@ -46,7 +46,8 @@ public enum WhiteBalancePresentation {
     public static let maximumKelvin = 50_000.0
     public static let defaultBaselineKelvin = 5_500.0
     public static let miredPerKelvin = 1_000_000.0
-    public static let eyedropperTintSensitivity = 200.0
+    // Linear-preview green residual to stored tint, in units per stop.
+    public static let eyedropperTintSensitivity = 45.0
 
     /// One stored temperature unit remains 45 K for compatibility with the
     /// existing decoder mapping. The wider range is only a persistence safety

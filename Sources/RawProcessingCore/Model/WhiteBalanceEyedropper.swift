@@ -36,6 +36,9 @@ public enum WhiteBalanceEyedropper {
     // Approximate log-linear red/blue response per mired, measured on native
     // RAW previews. The estimate varies with camera, profile and tone mapping.
     private static let logRedToBluePerMired = 0.019
+    // Changing temperature also shifts green relative to red and blue.
+    // Approximate that coupling in log-linear RGB from native RAW previews.
+    private static let logGreenToNeutralPerLogRedToBlue = 0.16
 
     /// Returns offsets in stored adjustment units. The temperature response
     /// is estimated in reciprocal Kelvin so the same cast has a smaller
@@ -46,17 +49,22 @@ public enum WhiteBalanceEyedropper {
         guard issue(for: sample) == nil,
               WhiteBalancePresentation.isValidBaseline(currentKelvin) else { return (0, 0) }
         let red = linearSRGB(sample.red)
+        let green = linearSRGB(sample.green)
         let blue = linearSRGB(sample.blue)
+        let logRedToBlue = log(red / blue)
         let currentMired = WhiteBalancePresentation.miredPerKelvin / currentKelvin
-        let targetMired = currentMired + log(red / blue) / logRedToBluePerMired
+        let targetMired = currentMired + logRedToBlue / logRedToBluePerMired
         // A nonpositive estimate falls beyond the cool end of the model.
         // Return a finite out-of-range value for the shared resolver to clamp.
         let targetKelvin = targetMired > 0
             ? WhiteBalancePresentation.miredPerKelvin / targetMired
             : WhiteBalancePresentation.maximumKelvin + 1
-        let tintDelta = WhiteBalancePresentation.storedTintOffset(
-            forGreenToNeutralRatio: sample.green / ((sample.red + sample.blue) / 2)
-        )
+        // Opposite gains equalize red and blue at their geometric mean.
+        // Remove the predicted temperature effect on green before measuring
+        // what's left on the green–magenta axis of the current render.
+        let neutral = sqrt(red * blue)
+        let correctedGreen = green * exp(-logGreenToNeutralPerLogRedToBlue * logRedToBlue)
+        let tintDelta = WhiteBalancePresentation.storedTintOffset(forGreenToNeutralRatio: correctedGreen / neutral)
         return ((targetKelvin - currentKelvin) / WhiteBalancePresentation.kelvinPerStoredUnit, tintDelta)
     }
 
