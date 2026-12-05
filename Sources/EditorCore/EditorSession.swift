@@ -1621,15 +1621,8 @@ public final class EditorSession: ObservableObject {
 
     // MARK: - White balance eyedropper
 
-    /// Shows what sampling `sample` would do to temperature/tint, without
-    /// touching `history`, `saveState` or autosave (spec §6.4: "使用者必須能
-    /// 取消滴管，不得在 hover / preview 階段寫入 sidecar") -- the same
-    /// non-committing contract `previewPreset(_:mode:)` already guarantees
-    /// for presets. `WhiteBalanceEyedropper.delta(neutralizing:)` returns an
-    /// *additive* delta, so repeated sampling (e.g. dragging across the
-    /// photo before releasing) refines the previous preview rather than
-    /// compounding onto it -- each call replaces `previewedEyedropperAdjustments`
-    /// from `history.current`, never from the previous preview.
+    /// Captures the current committed frame for the whole sampling gesture.
+    /// Each sample is relative to that frame's committed white balance.
     public func beginEyedropperSampling(sourceImage: CGImage) -> EyedropperSamplingContext? {
         guard let photo, whiteBalanceCapability == .valid,
               sourceImage === previewImage, let frame = displayedFrameContext,
@@ -1678,10 +1671,14 @@ public final class EditorSession: ObservableObject {
         }
         previewIntentVersion += 1
         eyedropperIssue = nil
-        let delta = WhiteBalanceEyedropper.delta(neutralizing: sample)
-        guard let result = WhiteBalanceEyedropper.applyingResolved(
-            delta: delta, to: history.current,
-            baselineKelvin: whiteBalanceBaseline?.temperatureKelvin
+        guard let baselineKelvin = whiteBalanceBaseline?.temperatureKelvin,
+              let currentKelvin = WhiteBalancePresentation.kelvinIfResolvable(
+                forStoredOffset: history.current.temperature, baselineKelvin: baselineKelvin
+              ),
+              let result = WhiteBalanceEyedropper.applyingResolved(
+                delta: WhiteBalanceEyedropper.delta(neutralizing: sample, currentKelvin: currentKelvin),
+                to: history.current,
+                baselineKelvin: baselineKelvin
         ) else {
             rejectEyedropperSample(.unavailableBaseline)
             return
