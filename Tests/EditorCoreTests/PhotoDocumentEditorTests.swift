@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Localization
 import XCTest
@@ -361,6 +362,200 @@ private func waitUntil(
 
 @MainActor
 final class PhotoDocumentEditorTests: XCTestCase {
+
+
+    // MARK: - B1 document transitions used by the iPad editor
+
+    func testBrushRaceDocumentSwitchPersistsBothPhotosAndRejectsOldCallbacks() async throws {
+        let harness = Harness()
+        let model = harness.makeEditor()
+        let a = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(named: "a.ARW"), name: "A")
+        let b = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(named: "b.ARW", pattern: 0x42), name: "B")
+        let aSidecar = harness.sidecarURL(for: a)
+        let bSidecar = harness.sidecarURL(for: b)
+        let savedA = try Data(contentsOf: aSidecar)
+        let savedB = try Data(contentsOf: bSidecar)
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            model.openLibraryAsset(.appCopy(documentID: a))
+            try await waitUntil { !model.isPreparingDocument && model.document?.id == a }
+            let old = try pressBrushRaceStroke(in: model.editor, mode: mode)
+
+            model.openLibraryAsset(.appCopy(documentID: b))
+            try await waitUntil { !model.isPreparingDocument && model.document?.id == b }
+            let mask = try XCTUnwrap(model.editor.adjustments.brushMasks.first)
+            model.editor.setToolMode(.brushMask)
+            model.editor.selectBrushMask(id: mask.id)
+            model.editor.setBrushMaskPreviewVisible(true)
+            let preview = try XCTUnwrap(model.editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 100, height: 100)))
+            XCTAssertTrue(model.editor.setBrushMaskPreviewImage(try brushRaceImage(), for: preview))
+            try rejectBrushRaceCallbacks(in: model.editor, old: old)
+
+            XCTAssertEqual(model.editor.photo?.id, PhotoID(b))
+            XCTAssertEqual(model.editor.selectedBrushMaskID, mask.id)
+            XCTAssertNotNil(model.editor.brushMaskPreviewImage)
+            XCTAssertFalse(model.editor.canUndo)
+            XCTAssertEqual(model.editor.snapshots.map(\.name), ["Saved B"])
+            XCTAssertEqual(try Data(contentsOf: aSidecar), savedA)
+            XCTAssertEqual(try Data(contentsOf: bSidecar), savedB)
+        }
+    }
+
+    func testBrushRaceSnapshotCapturesOnlyCommittedStrokesAndSurvivesReopen() async throws {
+        let harness = Harness()
+        let model = harness.makeEditor()
+        let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+        let expected = model.editor.adjustments
+        let undoCount = model.editor.undoCountForTesting
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            let old = try pressBrushRaceStroke(in: model.editor, mode: mode)
+            model.editor.createSnapshot(name: "During \(mode.rawValue)")
+            XCTAssertFalse(model.editor.hasActiveBrushMaskGesture)
+            let currentPreview = try XCTUnwrap(model.editor.makeBrushMaskPreviewRequest(frameSize: CGSize(width: 90, height: 90)))
+            XCTAssertTrue(model.editor.setBrushMaskPreviewImage(try brushRaceImage(), for: currentPreview))
+            try rejectBrushRaceCallbacks(in: model.editor, old: old)
+            XCTAssertEqual(model.editor.adjustments, expected)
+            XCTAssertEqual(model.editor.undoCountForTesting, undoCount)
+        }
+        let snapshots = model.editor.snapshots
+        XCTAssertEqual(snapshots.map(\.name), ["Saved A", "During paint", "During erase"])
+        XCTAssertEqual(snapshots.map(\.adjustments), [expected, expected, expected])
+        let flushed = await model.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+
+        let relaunched = harness.makeRelaunchedEditor()
+        relaunched.performStartupSequence()
+        try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == id }
+        XCTAssertEqual(relaunched.editor.adjustments, expected)
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.id), snapshots.map(\.id))
+        XCTAssertEqual(relaunched.editor.snapshots.map(\.adjustments), snapshots.map(\.adjustments))
+    }
+
+    func testBrushRaceDocumentCloseDiscardsStrokeAndFreshStoreReopensSavedState() async throws {
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            let harness = Harness()
+            let model = harness.makeEditor()
+            let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+            let snapshots = model.editor.snapshots
+            model.editor.setAdjustment(.contrast, to: 18)
+            let expected = model.editor.adjustments
+            let old = try pressBrushRaceStroke(in: model.editor, mode: mode)
+
+            let closed = await model.closeCurrentDocument()
+            XCTAssertTrue(closed)
+            XCTAssertNil(model.document)
+            XCTAssertNil(model.editor.photo)
+            XCTAssertFalse(model.editor.hasActiveBrushMaskGesture)
+            try rejectBrushRaceCallbacks(in: model.editor, old: old)
+            let activeID = await harness.loadActiveDocumentID()
+            XCTAssertNil(activeID)
+
+            let relaunched = harness.makeRelaunchedEditor()
+            relaunched.openLibraryAsset(.appCopy(documentID: id))
+            try await waitUntil { !relaunched.isPreparingDocument && relaunched.document?.id == id }
+            XCTAssertEqual(relaunched.editor.adjustments, expected)
+            XCTAssertEqual(relaunched.editor.snapshots.map(\.id), snapshots.map(\.id))
+            XCTAssertEqual(relaunched.editor.snapshots.map(\.adjustments), snapshots.map(\.adjustments))
+            XCTAssertFalse(relaunched.editor.canUndo)
+        }
+    }
+
+    func testBrushRaceDocumentCloseFlushFailureLeavesDocumentAndSidecarIntact() async throws {
+        for mode in [BrushMaskStrokeMode.paint, .erase] {
+            let harness = Harness()
+            let model = harness.makeEditor()
+            let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+            let url = harness.sidecarURL(for: id)
+            let confirmedBytes = try Data(contentsOf: url)
+            var foreign = try XCTUnwrap(JSONSerialization.jsonObject(with: confirmedBytes) as? [String: Any])
+            foreign["schemaVersion"] = PhotoSidecar.currentSchemaVersion + 1
+            let protectedBytes = try JSONSerialization.data(withJSONObject: foreign, options: [.sortedKeys])
+            try protectedBytes.write(to: url, options: .atomic)
+
+            model.editor.setAdjustment(.contrast, to: 18)
+            let expected = model.editor.adjustments
+            let undoCount = model.editor.undoCountForTesting
+            let old = try pressBrushRaceStroke(in: model.editor, mode: mode)
+            harness.resetSavedActiveDocumentIDs()
+
+            let closed = await model.closeCurrentDocument()
+            XCTAssertFalse(closed)
+            XCTAssertEqual(model.document?.id, id)
+            XCTAssertEqual(model.editor.photo?.id, PhotoID(id))
+            XCTAssertEqual(model.editor.adjustments, expected)
+            XCTAssertEqual(model.editor.undoCountForTesting, undoCount)
+            XCTAssertNotNil(model.editor.alert)
+            XCTAssertTrue(model.editor.saveState.isDirty)
+            XCTAssertTrue(harness.savedActiveDocumentIDs.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: url), protectedBytes)
+
+            // Restore the confirmed fixture bytes and retry using the same
+            // production close entry while the original stroke is still held.
+            try confirmedBytes.write(to: url, options: .atomic)
+            let retried = await model.closeCurrentDocument()
+            XCTAssertTrue(retried)
+            try rejectBrushRaceCallbacks(in: model.editor, old: old)
+            let saved = try await harness.store.loadAdjustments(documentID: id)
+            XCTAssertEqual(saved, expected)
+        }
+    }
+
+    private func makeBrushRaceDocument(
+        in model: PhotoDocumentEditor,
+        source: URL,
+        name: String
+    ) async throws -> UUID {
+        model.beginSelecting(source)
+        model.beginOpeningPendingSelection(mode: .appCopy)
+        try await waitUntil {
+            !model.isPreparingDocument && model.document?.sourceURL == source
+        }
+        let id = try XCTUnwrap(model.document?.id)
+        model.editor.updateAdjustments {
+            $0.exposure = name == "A" ? 0.5 : -0.5
+            $0.brushMasks = [
+                BrushMask(name: name, strokes: [BrushMaskStroke(points: [BrushMaskPoint(x: 0.2, y: 0.3)])])
+            ]
+        }
+        model.editor.createSnapshot(name: "Saved \(name)")
+        let flushed = await model.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+        return id
+    }
+
+    private func pressBrushRaceStroke(
+        in editor: EditorSession,
+        mode: BrushMaskStrokeMode
+    ) throws -> (gesture: BrushMaskGestureContext, preview: BrushMaskPreviewRequest) {
+        editor.setToolMode(.brushMask)
+        editor.selectBrushMask(id: try XCTUnwrap(editor.adjustments.brushMasks.first?.id))
+        editor.setBrushMaskPreviewVisible(true)
+        let size = CGSize(width: 100, height: 100)
+        let preview = try XCTUnwrap(editor.makeBrushMaskPreviewRequest(frameSize: size))
+        let gesture = try XCTUnwrap(editor.beginBrushMaskGesture(
+            at: CGPoint(x: 10, y: 10),
+            mapping: BrushCoordinateMapping(sourceSize: size),
+            settings: BrushMaskGestureSettings(mode: mode)
+        ))
+        XCTAssertTrue(editor.appendBrushMaskPoint(at: CGPoint(x: 20, y: 20), context: gesture))
+        return (gesture, preview)
+    }
+
+    private func rejectBrushRaceCallbacks(
+        in editor: EditorSession,
+        old: (gesture: BrushMaskGestureContext, preview: BrushMaskPreviewRequest)
+    ) throws {
+        XCTAssertFalse(editor.appendBrushMaskPoint(at: CGPoint(x: 30, y: 30), context: old.gesture))
+        XCTAssertFalse(editor.endBrushMaskGesture(at: CGPoint(x: 30, y: 30), context: old.gesture))
+        XCTAssertFalse(editor.setBrushMaskPreviewImage(try brushRaceImage(), for: old.preview))
+    }
+
+    private func brushRaceImage() throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        return try XCTUnwrap(context.makeImage())
+    }
 
     // MARK: - Snapshot persistence
 

@@ -346,6 +346,8 @@ public final class LibraryViewModel: ObservableObject {
     /// are safely on disk; if that write fails, the selection stays put.
     func requestSelectPhoto(_ photoID: PhotoID?) {
         guard photoID != selectedPhotoID else { return }
+        // Reject late brush callbacks while the current photo's edits flush.
+        editor.cancelBrushMaskGesture()
         enqueue(.photo(photoID))
     }
 

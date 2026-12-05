@@ -1135,8 +1135,10 @@ public final class EditorSession: ObservableObject {
         context: BrushMaskGestureContext? = nil
     ) -> Bool {
         guard let active = activeBrushMaskGesture,
-              isCurrentBrushMaskGesture(active, context: context),
-              (try? active.context.mapping.displayToSource(displayPoint)) != nil else {
+              isCurrentBrushMaskGesture(active, context: context) else {
+            return false
+        }
+        guard (try? active.context.mapping.displayToSource(displayPoint)) != nil else {
             activeBrushMaskGesture = nil
             return false
         }
@@ -1223,8 +1225,8 @@ public final class EditorSession: ObservableObject {
         _ active: ActiveBrushMaskGesture,
         context: BrushMaskGestureContext?
     ) -> Bool {
-        guard context.map({ $0.id == active.context.id }) ?? true,
-              let photo, photo.id == active.context.photoID,
+        if let context, context.id != active.context.id { return false }
+        guard let photo, photo.id == active.context.photoID,
               active.context.revision == editRevision else {
             activeBrushMaskGesture = nil
             return false
