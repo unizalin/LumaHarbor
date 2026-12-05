@@ -9,6 +9,7 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "較大的快取能在離線時保留更多縮圖，但會占用更多儲存空間。";
 "Add a folder to start browsing RAW files" = "加入資料夾以開始瀏覽 RAW 檔案";
 "Add a photo folder" = "加入照片資料夾";
+"Add as New Source" = "加入為新來源";
 "Add Folder" = "加入資料夾";
 "Add Photo Folder…" = "加入照片資料夾…";
 "Add Source" = "加入來源";

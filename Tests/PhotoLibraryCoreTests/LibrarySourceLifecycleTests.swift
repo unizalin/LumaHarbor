@@ -61,6 +61,65 @@ final class LibrarySourceLifecycleTests: TemporaryDirectoryTestCase {
         return (service, bookmarkStore)
     }
 
+    func testUnrelatedFolderCanBeAddedBesideAnOfflineSourceOnTheSameVolume() async throws {
+        let (service, bookmarkStore) = try makeServiceWithExplicitBookmarkStore()
+        let candidate = try makeSubdirectory("Candidate")
+        let resolved = LibrarySourceIdentity.resolve(url: candidate, confirmedManifestLibraryID: nil)
+        let resource = try XCTUnwrap(resolved.resourceIdentifier)
+        let volume = try XCTUnwrap(resolved.volumeIdentifier)
+        let offlineID = LibraryID()
+        try bookmarkStore.save(StoredBookmark(
+            libraryID: offlineID,
+            displayName: "Offline",
+            lastKnownPath: candidate.deletingLastPathComponent().appendingPathComponent("Offline").path,
+            bookmarkData: Data([0x01]),
+            resourceIdentifier: resource + Data([0x01]),
+            volumeIdentifier: volume
+        ))
+        let restored = try await service.restoreLibraries()
+        XCTAssertFalse(try XCTUnwrap(restored.first).isOnline)
+
+        let added = try await service.addLibrary(at: candidate)
+
+        let known = await service.knownLibraries()
+        XCTAssertEqual(Set(known.map(\.id)), [offlineID, added.id])
+        XCTAssertFalse(try XCTUnwrap(known.first(where: { $0.id == offlineID })).isOnline)
+    }
+
+    func testMatchingOfflineFingerprintRequiresExplicitAddAsNewConfirmation() async throws {
+        let (service, bookmarkStore) = try makeServiceWithExplicitBookmarkStore()
+        let candidate = try makeSubdirectory("Candidate")
+        let resolved = LibrarySourceIdentity.resolve(url: candidate, confirmedManifestLibraryID: nil)
+        let offline = StoredBookmark(
+            libraryID: LibraryID(),
+            displayName: "Offline",
+            lastKnownPath: candidate.deletingLastPathComponent().appendingPathComponent("Offline").path,
+            bookmarkData: Data([0x01]),
+            resourceIdentifier: try XCTUnwrap(resolved.resourceIdentifier) + Data([0x01]),
+            volumeIdentifier: try XCTUnwrap(resolved.volumeIdentifier),
+            rootFingerprint: try XCTUnwrap(resolved.rootFingerprint)
+        )
+        try bookmarkStore.save(offline)
+        _ = try await service.restoreLibraries()
+
+        do {
+            _ = try await service.addLibrary(at: candidate)
+            XCTFail("Expected confirmation before adding")
+        } catch let error as LibraryError {
+            XCTAssertEqual(error, .ambiguousSource(offline.libraryID))
+        }
+        let bookmarkBeforeConfirmation = try XCTUnwrap(bookmarkStore.load(libraryID: offline.libraryID))
+        let knownBeforeConfirmation = await service.knownLibraries()
+        XCTAssertEqual(knownBeforeConfirmation.map(\.id), [offline.libraryID])
+
+        let added = try await service.addLibrary(at: candidate, confirmAmbiguousSource: offline.libraryID)
+
+        XCTAssertNotEqual(added.id, offline.libraryID)
+        XCTAssertEqual(try bookmarkStore.load(libraryID: offline.libraryID), bookmarkBeforeConfirmation)
+        let knownAfterConfirmation = await service.knownLibraries()
+        XCTAssertEqual(Set(knownAfterConfirmation.map(\.id)), [offline.libraryID, added.id])
+    }
+
     // MARK: - Exact-source reuse
 
     func testExactSameSourceFocusesInsteadOfDuplicating() async throws {

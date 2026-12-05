@@ -96,7 +96,7 @@ private func makeGridFlowDependencies(_ environment: GridFlowFakeEnvironment) ->
         restoreSources: { try await environment.restoreSources() },
         fetchPage: { query, cursor, limit in try await environment.fetchPage(query, cursor, limit) },
         childDirectories: { _, _ in [] },
-        addSource: { _, _ in throw GridFlowFixtureError.unconfigured },
+        addSource: { _, _, _ in throw GridFlowFixtureError.unconfigured },
         relinkSource: { _, _ in throw GridFlowFixtureError.unconfigured },
         runScan: { _, _ in },
         removeSource: { _ in },

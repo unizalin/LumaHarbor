@@ -20,7 +20,7 @@ public struct LibraryBrowserDependencies: Sendable {
     public var fetchPage: @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
     /// Task 1's lazy folder-tree expansion for the sidebar.
     public var childDirectories: @Sendable (LibraryID, String) async throws -> [LibraryDirectoryNode]
-    public var addSource: @Sendable (URL, LibrarySourceKind) async throws -> LibraryFolder
+    public var addSource: @Sendable (URL, LibrarySourceKind, LibraryID?) async throws -> LibraryFolder
     public var relinkSource: @Sendable (LibraryID, URL) async throws -> LibraryFolder
     /// Task 3's bounded, coordinated scan for one source. The handler is
     /// invoked once per `LibraryScanEvent`, awaited before the next one is
@@ -41,7 +41,7 @@ public struct LibraryBrowserDependencies: Sendable {
         restoreSources: @escaping @Sendable () async throws -> [LibraryFolder],
         fetchPage: @escaping @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage,
         childDirectories: @escaping @Sendable (LibraryID, String) async throws -> [LibraryDirectoryNode],
-        addSource: @escaping @Sendable (URL, LibrarySourceKind) async throws -> LibraryFolder,
+        addSource: @escaping @Sendable (URL, LibrarySourceKind, LibraryID?) async throws -> LibraryFolder,
         relinkSource: @escaping @Sendable (LibraryID, URL) async throws -> LibraryFolder,
         runScan: @escaping @Sendable (LibraryID, @escaping @Sendable (LibraryScanEvent) async -> Void) async -> Void,
         removeSource: @escaping @Sendable (LibraryID) async throws -> Void,
@@ -85,8 +85,8 @@ extension LibraryBrowserDependencies {
                 let indexStore = await service.indexStore
                 return try indexStore.childDirectories(libraryID: libraryID, parent: parent)
             },
-            addSource: { url, sourceKind in
-                try await service.addLibrary(at: url, sourceKind: sourceKind)
+            addSource: { url, sourceKind, confirmedID in
+                try await service.addLibrary(at: url, sourceKind: sourceKind, confirmAmbiguousSource: confirmedID)
             },
             relinkSource: { libraryID, url in
                 try await service.relink(libraryID: libraryID, to: url)

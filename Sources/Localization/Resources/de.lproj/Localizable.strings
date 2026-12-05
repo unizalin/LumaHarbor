@@ -9,6 +9,7 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "Ein größerer Cache hält mehr Miniaturansichten offline verfügbar, benötigt aber mehr Speicherplatz.";
 "Add a folder to start browsing RAW files" = "Fügen Sie einen Ordner hinzu, um RAW-Dateien zu durchsuchen";
 "Add a photo folder" = "Fotoordner hinzufügen";
+"Add as New Source" = "Als neue Quelle hinzufügen";
 "Add Folder" = "Ordner hinzufügen";
 "Add Photo Folder…" = "Fotoordner hinzufügen…";
 "Add Source" = "Quelle hinzufügen";

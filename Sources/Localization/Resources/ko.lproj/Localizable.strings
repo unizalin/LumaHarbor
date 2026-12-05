@@ -9,6 +9,7 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "캐시를 늘리면 오프라인에서 사용할 수 있는 썸네일이 늘어나지만 더 많은 저장 공간을 사용합니다.";
 "Add a folder to start browsing RAW files" = "폴더를 추가하여 RAW 파일 찾아보기 시작";
 "Add a photo folder" = "사진 폴더 추가";
+"Add as New Source" = "새 소스로 추가";
 "Add Folder" = "폴더 추가";
 "Add Photo Folder…" = "사진 폴더 추가…";
 "Add Source" = "소스 추가";

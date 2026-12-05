@@ -9,6 +9,7 @@
 "A larger cache keeps more thumbnails available offline, but uses more storage." = "更大的缓存可在离线时保留更多缩略图，但会占用更多存储空间。";
 "Add a folder to start browsing RAW files" = "添加文件夹以开始浏览 RAW 文件";
 "Add a photo folder" = "添加照片文件夹";
+"Add as New Source" = "添加为新来源";
 "Add Folder" = "添加文件夹";
 "Add Photo Folder…" = "添加照片文件夹…";
 "Add Source" = "添加来源";

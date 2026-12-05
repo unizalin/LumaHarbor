@@ -306,16 +306,16 @@ public actor PhotoLibraryService {
     /// the candidate is collected up front — nothing is mutated while doing
     /// so — before any bookmark, index, in-memory or source mutation
     /// happens. A reliably-detected exact match focuses the existing source
-    /// instead of duplicating it; a reliably-detected parent/child overlap,
-    /// a confirmed manifest conflict, or an ambiguous match (no manifest ID
-    /// or resource identifier agrees, only a bounded fingerprint) is
-    /// rejected outright rather than silently guessed either way; more than
-    /// one confirmed match is itself treated as ambiguous.
+    /// instead of duplicating it. A reliably-detected parent/child overlap
+    /// or a confirmed manifest conflict is rejected. Uncertain matches
+    /// require confirmation before adding as new. Confirmation cannot
+    /// override a confirmed match, overlap, or manifest conflict.
     @discardableResult
     public func addLibrary(
         at url: URL,
         displayName: String? = nil,
-        sourceKind: LibrarySourceKind = .externalFolder
+        sourceKind: LibrarySourceKind = .externalFolder,
+        confirmAmbiguousSource: LibraryID? = nil
     ) throws -> LibraryFolder {
         try recoverPendingRegistryTransaction()
         let repository = FileSidecarRepository(libraryRootURL: url)
@@ -328,7 +328,7 @@ public actor PhotoLibraryService {
             resourceIdentityResolver: resourceIdentityResolver
         )
 
-        switch try preflightDecision(for: candidateIdentity) {
+        switch try preflightDecision(for: candidateIdentity, confirmAmbiguousSource: confirmAmbiguousSource) {
         case .reject(let error):
             throw error
         case .focus(let existing):
@@ -361,12 +361,17 @@ public actor PhotoLibraryService {
     /// `.same` match (itself a data inconsistency, treated as ambiguous);
     /// exactly one `.same` match focuses it; otherwise every relationship is
     /// `.distinct` and a fresh library is added.
+    /// A confirmed retry may proceed if the same uncertain match remains
+    /// first and there is no confirmed match, conflict, or overlap.
     ///
     /// Propagates a `bookmarkStore.load` failure for any known library
     /// rather than treating a lookup failure as "no identity" (spec §7):
     /// an I/O or decode error must fail the whole preflight closed, never
     /// silently read as `.distinct`.
-    private func preflightDecision(for candidate: LibrarySourceIdentity) throws -> PreflightOutcome {
+    private func preflightDecision(
+        for candidate: LibrarySourceIdentity,
+        confirmAmbiguousSource: LibraryID?
+    ) throws -> PreflightOutcome {
         struct Match {
             let library: LibraryFolder
             let relationship: SourceRelationship
@@ -387,11 +392,14 @@ public actor PhotoLibraryService {
         if matches.contains(where: { $0.relationship == .ancestor || $0.relationship == .descendant }) {
             return .reject(.overlappingSource)
         }
-        if let ambiguous = matches.first(where: { $0.relationship == .ambiguous }) {
+        let sameMatches = matches.filter { $0.relationship == .same }.map(\.library)
+        if confirmAmbiguousSource != nil, let same = sameMatches.first {
+            return .reject(.manifestConflict(same.id))
+        }
+        if let ambiguous = matches.first(where: { $0.relationship == .ambiguous }),
+           ambiguous.library.id != confirmAmbiguousSource {
             return .reject(.ambiguousSource(ambiguous.library.id))
         }
-
-        let sameMatches = matches.filter { $0.relationship == .same }.map(\.library)
         switch sameMatches.count {
         case 0: return .addNew
         case 1: return .focus(sameMatches[0])
@@ -733,8 +741,8 @@ public actor PhotoLibraryService {
     /// never assumed from its own in-memory `LibraryID` — so an offline or
     /// never-manifested source compares only on evidence that's actually
     /// been confirmed. Live path/volume data is added only while the source
-    /// is actually reachable right now, so ancestor/descendant detection
-    /// never fires against an offline source's stale path.
+    /// is actually reachable right now. A stale path only helps check for
+    /// potential overlap with a candidate backed by a different resource ID.
     ///
     /// Throws on a bookmark-store I/O or decode failure rather than
     /// swallowing it (spec §7): a lookup that fails is not the same as a
@@ -765,7 +773,10 @@ public actor PhotoLibraryService {
             volumeIdentifier: volumeIdentifier,
             rootFingerprint: stored?.rootFingerprint,
             canonicalLivePath: canonicalLivePath,
-            canonicalLivePathCaseSensitivity: caseSensitivity
+            canonicalLivePathCaseSensitivity: caseSensitivity,
+            lastKnownPath: stored.map {
+                URL(fileURLWithPath: $0.lastKnownPath, isDirectory: true).standardizedFileURL.path
+            }
         )
     }
 

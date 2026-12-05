@@ -14,7 +14,7 @@ private actor FakeLibraryEnvironment {
     // MARK: Sources
 
     var sourcesResult: Result<[LibraryFolder], Error> = .success([])
-    private(set) var addSourceCalls: [(url: URL, sourceKind: LibrarySourceKind)] = []
+    private(set) var addSourceCalls: [(url: URL, sourceKind: LibrarySourceKind, confirmedID: LibraryID?)] = []
     var addSourceResult: Result<LibraryFolder, Error> = .failure(FakeEnvironmentError.unconfigured)
     private(set) var relinkCalls: [(libraryID: LibraryID, url: URL)] = []
     var relinkResult: Result<LibraryFolder, Error> = .failure(FakeEnvironmentError.unconfigured)
@@ -67,8 +67,8 @@ private actor FakeLibraryEnvironment {
         addSourceGateWaiters = []
     }
 
-    func addSource(_ url: URL, _ sourceKind: LibrarySourceKind) async throws -> LibraryFolder {
-        addSourceCalls.append((url, sourceKind))
+    func addSource(_ url: URL, _ sourceKind: LibrarySourceKind, _ confirmedID: LibraryID?) async throws -> LibraryFolder {
+        addSourceCalls.append((url, sourceKind, confirmedID))
         if isAddSourceGated, !isAddSourceGateOpen {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 addSourceGateWaiters.append(continuation)
@@ -274,7 +274,7 @@ private func makeDependencies(_ environment: FakeLibraryEnvironment) -> LibraryB
         restoreSources: { try await environment.restoreSources() },
         fetchPage: { query, cursor, limit in try await environment.fetchPage(query, cursor, limit) },
         childDirectories: { libraryID, parent in try await environment.childDirectories(libraryID, parent) },
-        addSource: { url, sourceKind in try await environment.addSource(url, sourceKind) },
+        addSource: { url, sourceKind, confirmedID in try await environment.addSource(url, sourceKind, confirmedID) },
         relinkSource: { libraryID, url in try await environment.relinkSource(libraryID, url) },
         runScan: { libraryID, handler in await environment.runScan(libraryID, handler) },
         removeSource: { libraryID in try await environment.removeSource(libraryID) },
@@ -1312,6 +1312,35 @@ final class LibraryBrowserSessionTests: XCTestCase {
         await session.addSource(at: URL(fileURLWithPath: "/Volumes/NewDrive"), sourceKind: .externalFolder)
 
         XCTAssertEqual(session.sources.map(\.id), [newFolder.id])
+    }
+
+    func testAmbiguousAddRequestsConfirmationBeforeRetryingWithThePickedFolder() async throws {
+        let environment = FakeLibraryEnvironment()
+        let existingID = LibraryID()
+        await environment.setAddSourceResult(.failure(LibraryError.ambiguousSource(existingID)))
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        let url = URL(fileURLWithPath: "/Volumes/Candidate")
+
+        await session.addSource(at: url, sourceKind: .externalFolder)
+
+        let confirmation = try XCTUnwrap(session.sourceAddConfirmation)
+        XCTAssertNil(session.alert)
+        XCTAssertTrue(session.sources.isEmpty)
+        XCTAssertEqual(confirmation.url, url)
+        XCTAssertEqual(confirmation.ambiguousLibraryID, existingID)
+        let initialCalls = await environment.addSourceCalls
+        XCTAssertEqual(initialCalls.count, 1)
+        XCTAssertNil(initialCalls.first?.confirmedID)
+
+        let added = makeFolder(name: "New Drive")
+        await environment.setAddSourceResult(.success(added))
+        await session.addSource(at: confirmation.url, sourceKind: .externalFolder,
+                                confirmAmbiguousSource: confirmation.ambiguousLibraryID)
+
+        let calls = await environment.addSourceCalls
+        XCTAssertEqual(calls.last?.url, url)
+        XCTAssertEqual(calls.last?.confirmedID, existingID)
+        XCTAssertEqual(session.sources.map(\.id), [added.id])
     }
 
     func testRemoveSourceClearsSelectionWhenTheRemovedSourceWasSelected() async throws {
