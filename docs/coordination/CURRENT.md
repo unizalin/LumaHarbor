@@ -2,16 +2,17 @@
 
 ## 已驗證的產品基準
 
-- 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。最新產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
+- 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。0.1.1 的產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
 - Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
 - 規格與計畫經 [PR #4](https://github.com/unizalin/LumaHarbor/pull/4) 合入 `origin/main`，文件提交 `8cb2798306294f75a401a36233dc9b8cdf9edd8e` 是 B1 測試的分支基準。
+- 2026-12-05 將 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) squash 合併至 `origin/main`，B1 的整合提交為 `163e067aebe403ac79596f3177fc1ff0162548cc`。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-brush-races` | 驗證提交 `eb44a3997b715155276fd68e82e967272aef22b5` | Codex | 沿用 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) 分支。基準 `8cb2798306294f75a401a36233dc9b8cdf9edd8e`，工作樹乾淨，待 Claude 審查 |
+| `codex/0.2.0-brush-nan-release` | 驗證提交 `fbc22e41be5345035bd25dad85d999db99e15ae9` | Codex | 基準 `163e067`，NaN 放開回歸測試，工作樹乾淨，待草稿 PR 審查 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -36,6 +37,8 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 2026-12-05 `PASS`。七個重現案例已納入預設執行。15 個具名案例各通過 20 輪，共 300 次。Focused tests 125 項全數通過。完整 `swift test` 共 2,781 項，2,759 通過、22 跳過、0 失敗。正常 paint／erase 每筆各新增一筆 Undo 和一次存檔。[B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md)
 
+NaN 放開案例已在後續分支補回。NaN 與 `-1` 兩例均確認回傳 `false`、清除筆劃且無 Undo。Focused tests 126 項全數通過。完整 `swift test` 共 2,782 項，2,760 通過、22 跳過、0 失敗。
+
 ## 下一步
 
-Claude 唯讀審查 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) 的兩項根因修正與 B1 測試證據。
+審查 NaN 放開回歸測試的草稿 PR。Mac 與 iPad 實機驗收留待 0.2.0 計畫 PR 6。
