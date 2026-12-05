@@ -13,6 +13,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/0.2.0-brush-nan-release` | 驗證提交 `fbc22e41be5345035bd25dad85d999db99e15ae9` | Codex | 基準 `163e067`，NaN 放開回歸測試，工作樹乾淨，待草稿 PR 審查 |
+| `codex/0.2.0-c1-wb-fixes` | 驗證提交 `7de2dc199edd31ca4b70fb1b01362f67b32681a6` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`，C1 Mac 六項修正已本機提交，工作樹乾淨，待唯讀審查 |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -39,6 +40,12 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 NaN 放開案例已在後續分支補回。NaN 與 `-1` 兩例均確認回傳 `false`、清除筆劃且無 Undo。Focused tests 126 項全數通過。完整 `swift test` 共 2,782 項，2,760 通過、22 跳過、0 失敗。
 
+## C1 修正驗證
+
+2026-12-05。Focused tests `PASS`，234 項中 233 通過、1 跳過。完整 `swift test` `PASS`，2,789 項中 2,779 通過、10 跳過。S1–S4 無介面滴管檢查 `PASS`。Mac 和 iPad Release 編譯 `PASS`，iPad 本機產物的隱私路徑掃描 `FAIL`。Mac 六項人工複驗、實體 iPad 正式場次與雙端部署均為 `NOT RUN`。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
+
 ## 下一步
+
+Claude 唯讀審查 C1 六筆修正及驗證紀錄。
 
 審查 NaN 放開回歸測試的草稿 PR。Mac 與 iPad 實機驗收留待 0.2.0 計畫 PR 6。
