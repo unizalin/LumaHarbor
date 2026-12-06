@@ -78,8 +78,8 @@ public struct WhiteBalanceEyedropperOverlay: View {
         }
         editor.previewEyedropper(sample: .init(red: rgb.red, green: rgb.green, blue: rgb.blue),
             context: snapshot.context)
-        if commit, editor.commitEyedropper(context: snapshot.context) {
-            editor.setToolMode(.adjust)
+        if commit {
+            editor.finishEyedropper(at: pixel, in: snapshot.image, context: snapshot.context)
         }
     }
 }

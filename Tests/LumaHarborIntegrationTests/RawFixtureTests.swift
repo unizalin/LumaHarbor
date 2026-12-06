@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import XCTest
+import EditorCore
 @testable import PhotoLibraryCore
 @testable import RawProcessingCore
 
@@ -264,6 +265,135 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
                 return XCTFail("Preview failed for \(url.lastPathComponent): \(error)")
             }
         }
+    }
+
+    @MainActor
+    func testEyedropperResampleConvergesOnC1Previews() async throws {
+        let samples = [("S1", 6_808.0), ("S2", 3_226.0), ("S3", 3_060.0), ("S4", 3_296.0)]
+        let decoder = CoreImageRawDecoder()
+        let renderer = CoreImagePreviewRenderer(decoder: decoder)
+        let candidates = sonyFixtures.compactMap { url -> (URL, Double)? in
+            let request = RawDecodeRequest(url: url, quality: .thumbnail(maximumPixelDimension: 128))
+            guard let decoded = try? decoder.decode(request) else { return nil }
+            return (url, decoded.baselineTemperature)
+        }
+
+        for (code, baseline) in samples {
+            let matches = candidates.filter { abs($0.1 - baseline) < 2 }
+            guard matches.count == 1 else {
+                throw XCTSkip("A unique C1 fixture for \(code) is unavailable.")
+            }
+            do {
+                try await probeEyedropper(code: code, url: matches[0].0, renderer: renderer)
+            } catch {
+                XCTFail("\(code) preview probe could not complete.")
+            }
+        }
+    }
+
+    @MainActor
+    private func probeEyedropper(code: String, url: URL, renderer: CoreImagePreviewRenderer) async throws {
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer, loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in }
+        ))
+        let photo = PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: code,
+            fingerprint: FileFingerprint(fileSize: 0, edgeDigest: code), status: .ready)
+        editor.open(photo: photo, sourceURL: url, adjustments: .neutral, isReadOnly: true)
+        defer { editor.close() }
+
+        func settledImage(for adjustments: PhotoAdjustments) async throws -> CGImage {
+            let deadline = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < deadline {
+                if let image = editor.previewImage, !editor.isRendering,
+                   editor.adjustments == adjustments, editor.previewQuality == .high {
+                    return image
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw CocoaError(.fileReadUnknown)
+        }
+
+        let original = try await settledImage(for: .neutral)
+        let baseline = try XCTUnwrap(editor.whiteBalanceBaseline?.temperatureKelvin, code)
+        let selectionImage: CGImage
+        if code == "S2" {
+            // Inspect bright paper candidates after a temperature-only correction.
+            // The as-shot render of neutral paper can still have a strong warm cast.
+            let reference = PreviewRequest(subject: PreviewSubject(photo.id.rawValue),
+                url: url, adjustments: .init(temperature: (2_630 - baseline) / 45),
+                targetPixelDimension: editor.previewPixelDimension, quality: .high)
+            selectionImage = try await renderer.render(reference).cgImage
+        } else {
+            selectionImage = original
+        }
+        let point = try XCTUnwrap(Self.neutralProbePoint(in: selectionImage, upperHighlights: code == "S2"), code)
+        if code == "S2" {
+            let rgb = try XCTUnwrap(PixelSampler.sample(at: point, in: selectionImage), code)
+            print(String(format: "S2 reference sRGB %.0f/%.0f/%.0f",
+                rgb.red * 255, rgb.green * 255, rgb.blue * 255))
+        }
+
+        func pick(in image: CGImage) async throws -> PhotoAdjustments {
+            editor.setToolMode(.whiteBalance)
+            let context = try XCTUnwrap(editor.beginEyedropperSampling(sourceImage: image), code)
+            let rgb = try XCTUnwrap(PixelSampler.sample(at: point, in: image), code)
+            editor.previewEyedropper(sample: .init(red: rgb.red, green: rgb.green, blue: rgb.blue),
+                context: context)
+            editor.finishEyedropper(at: point, in: image, context: context)
+            let deadline = ContinuousClock.now + .seconds(8)
+            while ContinuousClock.now < deadline {
+                if editor.toolMode == .adjust { return editor.adjustments }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            throw CocoaError(.fileReadUnknown)
+        }
+
+        let first = try await pick(in: original)
+        let corrected = try await settledImage(for: first)
+        let rgb = try XCTUnwrap(PixelSampler.sample(at: point, in: corrected), code)
+        XCTAssertLessThanOrEqual(max(rgb.red, rgb.green, rgb.blue) - min(rgb.red, rgb.green, rgb.blue),
+            3.0 / 255 + 1e-9, code)
+        let second = try await pick(in: corrected)
+        let firstKelvin = baseline + first.temperature * 45
+        let secondKelvin = baseline + second.temperature * 45
+        print(String(format: "%@ %.0f K → %.1f K / %+.2f → %.1f K / %+.2f (Δ %+.1f K / %+.2f)",
+            code, baseline, firstKelvin, first.tint, secondKelvin, second.tint,
+            secondKelvin - firstKelvin, second.tint - first.tint))
+        if code == "S2" {
+            XCTAssertGreaterThan(baseline - firstKelvin, 400, code)
+        }
+        XCTAssertLessThan(abs(secondKelvin - firstKelvin), 60, code)
+        XCTAssertLessThan(abs(second.tint - first.tint), 1.5, code)
+    }
+
+    private static func neutralProbePoint(in image: CGImage, upperHighlights: Bool) -> CGPoint? {
+        let width = CGFloat(image.width)
+        let height = CGFloat(image.height)
+        let rows = upperHighlights ? 6...49 : 7...93
+        let step = upperHighlights ? 1 : 2
+        let brightness = upperHighlights ? 0.73...0.92 : 0.24...0.85
+        let targetBrightness = upperHighlights ? 0.84 : 0.46
+        var best: (point: CGPoint, score: Double)?
+        for row in stride(from: rows.lowerBound, through: rows.upperBound, by: step) {
+            for column in stride(from: 7, through: 93, by: step) {
+                let point = CGPoint(x: width * CGFloat(column) / 100, y: height * CGFloat(row) / 100)
+                let neighbors = [point, CGPoint(x: point.x + 3, y: point.y),
+                    CGPoint(x: point.x, y: point.y + 3)]
+                let colors = neighbors.compactMap { PixelSampler.sample(at: $0, in: image) }
+                guard colors.count == neighbors.count else { continue }
+                let levels = colors.map { 0.2126 * $0.red + 0.7152 * $0.green + 0.0722 * $0.blue }
+                guard let low = levels.min(), let high = levels.max(),
+                      brightness.contains(low), brightness.contains(high), high - low < 0.035 else { continue }
+                let saturation = colors.map { max($0.red, $0.green, $0.blue) - min($0.red, $0.green, $0.blue) }
+                let score = saturation.reduce(0, +) / Double(colors.count)
+                    + abs(levels[0] - targetBrightness) * 0.15
+                if score < best?.score ?? .infinity { best = (point, score) }
+            }
+        }
+        return best?.point
     }
 
     // MARK: - Performance (spec §11: interactive preview target ≤150ms)

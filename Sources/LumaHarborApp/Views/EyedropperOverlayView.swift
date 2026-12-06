@@ -9,7 +9,7 @@ import SwiftUI
 /// §6.4). A press-and-hold previews the sampled point live
 /// (`EditorSession.previewEyedropper(sample:)`, which never touches
 /// `history`/`saveState`); releasing commits it
-/// (`EditorSession.commitEyedropper()`) and returns to `.adjust`. The ring
+/// (`EditorSession.finishEyedropper(at:in:context:)`) and returns to `.adjust`. The ring
 /// marker is purely visual feedback for where the last sample was taken --
 /// it carries no state of its own that affects the actual white balance.
 struct EyedropperOverlayView: View {
@@ -100,8 +100,8 @@ struct EyedropperOverlayView: View {
         lastSampleLocation = location
         editor.previewEyedropper(sample: WhiteBalanceEyedropper.Sample(red: rgb.red, green: rgb.green, blue: rgb.blue),
                                  context: snapshot.context)
-        if commit, editor.commitEyedropper(context: snapshot.context) {
-            editor.setToolMode(.adjust)
+        if commit {
+            editor.finishEyedropper(at: pixel, in: snapshot.image, context: snapshot.context)
         }
     }
 }

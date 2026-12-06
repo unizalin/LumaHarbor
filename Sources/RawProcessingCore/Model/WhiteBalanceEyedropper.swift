@@ -103,6 +103,80 @@ public enum WhiteBalanceEyedropper {
     public struct ApplicationResult: Equatable, Sendable {
         public let adjustments: PhotoAdjustments
         public let diagnostic: WhiteBalancePresentation.ResolutionDiagnostic
+
+        public init(adjustments: PhotoAdjustments, diagnostic: WhiteBalancePresentation.ResolutionDiagnostic) {
+            self.adjustments = adjustments
+            self.diagnostic = diagnostic
+        }
+    }
+
+    /// Refines the live estimate against the same pixel rendered at trial
+    /// white balances. The two probes measure how both controls affect both
+    /// color ratios, including any coupling introduced by the render pipeline.
+    public static func refine(
+        _ estimate: ApplicationResult,
+        baselineKelvin: Double,
+        sample: @Sendable (PhotoAdjustments) async throws -> Sample?
+    ) async throws -> ApplicationResult {
+        func residual(at adjustments: PhotoAdjustments) async throws -> SIMD2<Double>? {
+            try Task.checkCancellation()
+            guard let color = try await sample(adjustments), issue(for: color) == nil else { return nil }
+            let red = linearSRGB(color.red)
+            let green = linearSRGB(color.green)
+            let blue = linearSRGB(color.blue)
+            return SIMD2(log(red / blue), log(green / sqrt(red * blue)))
+        }
+
+        guard var remaining = try await residual(at: estimate.adjustments) else { return estimate }
+        var best = estimate
+        for _ in 0..<3 {
+            let current = best.adjustments
+            guard magnitude(remaining) > 0.008,
+                  let kelvin = WhiteBalancePresentation.kelvinIfResolvable(
+                    forStoredOffset: current.temperature, baselineKelvin: baselineKelvin
+                  ) else { break }
+
+            // Probe by roughly eight mired, with a minimum step to clear
+            // display quantization. Reverse the probes near an edit limit.
+            let temperatureStep = max(2, 8 * kelvin * kelvin
+                / WhiteBalancePresentation.miredPerKelvin / WhiteBalancePresentation.kelvinPerStoredUnit)
+            var temperatureProbe = applying(delta: (temperatureStep, 0), to: current, baselineKelvin: baselineKelvin)
+            if temperatureProbe.temperature - current.temperature < temperatureStep / 2 {
+                temperatureProbe = applying(delta: (-temperatureStep, 0), to: current, baselineKelvin: baselineKelvin)
+            }
+            let tintStep = current.tint > 94 ? -6.0 : 6.0
+            let tintProbe = applying(delta: (0, tintStep), to: current, baselineKelvin: baselineKelvin)
+            guard let temperatureError = try await residual(at: temperatureProbe),
+                  let tintError = try await residual(at: tintProbe) else { break }
+            let temperatureResponse = temperatureError - remaining
+            let tintResponse = tintError - remaining
+            let determinant = temperatureResponse.x * tintResponse.y - temperatureResponse.y * tintResponse.x
+            // A flat or nearly parallel response cannot distinguish the controls.
+            guard abs(determinant) > 0.0001 else { break }
+
+            let temperatureWeight = (tintResponse.x * remaining.y - tintResponse.y * remaining.x) / determinant
+            let tintWeight = (temperatureResponse.y * remaining.x - temperatureResponse.x * remaining.y) / determinant
+            let temperature = temperatureWeight * (temperatureProbe.temperature - current.temperature)
+            let tint = tintWeight * (tintProbe.tint - current.tint)
+            var improvement = false
+            for scale in [1.0, 0.5] {
+                guard let next = applyingResolved(delta: (temperature * scale, tint * scale),
+                                                  to: current, baselineKelvin: baselineKelvin),
+                      next.adjustments != current,
+                      let error = try await residual(at: next.adjustments),
+                      magnitude(error) < magnitude(remaining) else { continue }
+                best = next
+                remaining = error
+                improvement = true
+                break
+            }
+            if !improvement { break }
+        }
+        return best
+    }
+
+    private static func magnitude(_ residual: SIMD2<Double>) -> Double {
+        hypot(residual.x, residual.y)
     }
 
     public static func applyingResolved(
