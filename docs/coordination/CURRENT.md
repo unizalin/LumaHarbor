@@ -14,7 +14,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 本文件所在的本機協作提交。第五輪受驗產品為 `2fa0e8f140dbbf4185dee9ecf75642b52145f7dd`，遠端 PR #9 HEAD 為 `d9f9cb7`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。C1-13、C1-14 已提交，自動驗證、Mac／iPad Release 建置與隱私重掃均為 `PASS`。第五輪兩端安裝、啟動及新增介面實測為 `NOT RUN`。前輪 iPad 支援矩陣尚有待驗項目，記憶體 TIFF 10／10 為 `PASS`、JPEG 9／10 為 `FAIL`。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06) |
+| `codex/0.2.0-c1-wb-fixes` | 遠端 PR #9 HEAD 與本輪 iPad 建置基準為 `3e9c3bcdd0221f77ccd05a497873a7937f0301fc`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。簽章版 iPad 0.1.1（build 5）原位覆蓋安裝、啟動、C1-14 儲存標題、C1-13 選取底色與觸控均為 `PASS`。P-J-03 補跑 `PASS`，前輪 JPEG 組保留 `FAIL`。S1–S4 預覽矩陣與本輪 16 件交件通過。實體懸停、不確定來源確認與其餘面板抽查待驗。[第五輪 iPad 續驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-ipad-續驗) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -51,4 +51,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Claude 以 `2fa0e8f` 唯讀審查 C1-13、C1-14 的程式與第五輪測試證據。留待實測的游標、繁中標題及觸控項目見第五輪報告。iPad 交件、來源確認及 JPEG P-J-03 的狀態見既有人工紀錄。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06) [PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收)
+待工作區自動核准審查恢復後，續驗 iPad 不確定來源確認框與其餘面板。Claude 可唯讀核對 P-J-03 原始與補跑紀錄及 C1-15。合併須由使用者明確授權。[第五輪 iPad 續驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-ipad-續驗)
