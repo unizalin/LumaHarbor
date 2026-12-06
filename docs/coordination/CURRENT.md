@@ -13,7 +13,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/0.2.0-brush-nan-release` | 驗證提交 `fbc22e41be5345035bd25dad85d999db99e15ae9` | Codex | 基準 `163e067`，NaN 放開回歸測試，工作樹乾淨，待草稿 PR 審查 |
-| `codex/0.2.0-c1-wb-fixes` | 驗證提交 `bb598b4abae8b438f61cf14bbb236a5e635756b7` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`，PR #9 第三輪 C1-11、C1-12 已本機提交，工作樹乾淨，待 Mac 唯讀複驗 |
+| `codex/0.2.0-c1-wb-fixes` | 驗證提交 `3479ce0f8eef4e2818e93a8d863a5b3516cba94d` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`，PR #9 第四輪 Mac 與未簽章 iPad Release 隱私掃描 `PASS`，完整測試 2,789 通過、10 跳過、0 失敗。工作樹乾淨，待 Claude 唯讀核對第四輪證據。簽章版 iPad 建置、雙端安裝及啟動、實機 C1 與第三輪 Mac 人工複驗為 `NOT RUN`。[第四輪報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#ipad-release-隱私掃描) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
