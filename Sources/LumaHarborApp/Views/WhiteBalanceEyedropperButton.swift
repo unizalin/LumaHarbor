@@ -16,6 +16,22 @@ struct WhiteBalanceEyedropperButton: View {
     private var isActive: Bool { editor.toolMode == .whiteBalance }
 
     var body: some View {
+        Group {
+            if isActive {
+                button.buttonStyle(.borderedProminent)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .tint(isActive ? Color.accentColor : nil)
+        .controlSize(.small)
+        .disabled(editor.photo == nil)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .help(isActive ? L10n.t("Cancel Eyedropper") : L10n.t("White Balance Eyedropper"))
+    }
+
+    private var button: some View {
         Button {
             if isActive {
                 editor.cancelEyedropperPreview()
@@ -29,11 +45,5 @@ struct WhiteBalanceEyedropperButton: View {
                 systemImage: "eyedropper"
             )
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.bordered)
-        .tint(isActive ? Color.accentColor : nil)
-        .controlSize(.small)
-        .disabled(editor.photo == nil)
-        .help(isActive ? L10n.t("Cancel Eyedropper") : L10n.t("White Balance Eyedropper"))
     }
 }

@@ -13,6 +13,9 @@ public struct WhiteBalanceEyedropperOverlay: View {
     private let image: CGImage
     @State private var snapshot: Snapshot?
     @State private var attempted = false
+    #if os(iOS)
+    @State private var pointerLocation: CGPoint?
+    #endif
     private enum CanvasSpace: Hashable { case photo }
 
     private struct Snapshot {
@@ -33,6 +36,14 @@ public struct WhiteBalanceEyedropperOverlay: View {
                 .fill(Color.clear)
                 .contentShape(Rectangle())
                 .frame(width: imageFrame.width, height: imageFrame.height)
+                #if os(iOS)
+                .onContinuousHover(coordinateSpace: .named(CanvasSpace.photo)) { phase in
+                    switch phase {
+                    case .active(let location): pointerLocation = location
+                    case .ended: pointerLocation = nil
+                    }
+                }
+                #endif
                 .position(x: imageFrame.midX, y: imageFrame.midY)
                 .gesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.photo))
@@ -44,6 +55,17 @@ public struct WhiteBalanceEyedropperOverlay: View {
                         }
                 )
                 .accessibilityLabel(Text(L10n.t("White Balance Eyedropper")))
+            #if os(iOS)
+            if let pointerLocation {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 1)
+                    .position(pointerLocation)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            #endif
             if let issue = editor.eyedropperIssue {
                 WhiteBalanceEyedropperIssueLabel(issue: issue)
             }

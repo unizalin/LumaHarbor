@@ -1,4 +1,5 @@
 import AdjustmentUI
+import AppKit
 import EditorCore
 import Localization
 import RawProcessingCore
@@ -28,6 +29,7 @@ struct EyedropperOverlayView: View {
     @State private var lastSampleLocation: CGPoint?
     @State private var samplingSnapshot: SamplingSnapshot?
     @State private var samplingAttempted = false
+    @State private var isPointerOverPhoto = false
     private enum CanvasSpace: Hashable { case photo }
 
     private struct SamplingSnapshot {
@@ -42,6 +44,15 @@ struct EyedropperOverlayView: View {
                 .fill(Color.clear)
                 .contentShape(Rectangle())
                 .frame(width: imageFrame.width, height: imageFrame.height)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active:
+                        isPointerOverPhoto = true
+                        NSCursor.crosshair.set()
+                    case .ended:
+                        restoreCursor()
+                    }
+                }
                 .position(x: imageFrame.midX, y: imageFrame.midY)
                 .gesture(sampleGesture)
 
@@ -58,7 +69,17 @@ struct EyedropperOverlayView: View {
             }
         }
         .coordinateSpace(.named(CanvasSpace.photo))
+        .onDisappear(perform: restoreCursor)
         .help(L10n.t("Click a point that should be neutral gray"))
+    }
+
+    private func restoreCursor() {
+        guard isPointerOverPhoto else { return }
+        isPointerOverPhoto = false
+        // Leave a cursor already set by the view the pointer entered alone.
+        if NSCursor.current == .crosshair {
+            NSCursor.arrow.set()
+        }
     }
 
     private var sampleGesture: some Gesture {

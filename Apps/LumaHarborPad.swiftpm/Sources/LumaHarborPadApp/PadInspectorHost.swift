@@ -697,10 +697,11 @@ struct PadInspectorHost: View {
         case .color:
             adjustmentSection(.hsl, titleKey: "Color", summarySections: [.whiteBalance, .hsl]) {
                 Level2Section(L10n.t("White Balance")) {
-                    let eyedropperTitle = L10n.t(editor.toolMode == .whiteBalance
+                    let isEyedropperActive = editor.toolMode == .whiteBalance
+                    let eyedropperTitle = L10n.t(isEyedropperActive
                         ? "Cancel Eyedropper" : "White Balance Eyedropper")
                     Button {
-                        if editor.toolMode == .whiteBalance {
+                        if isEyedropperActive {
                             editor.cancelEyedropperPreview()
                             editor.setToolMode(.adjust)
                         } else {
@@ -708,7 +709,7 @@ struct PadInspectorHost: View {
                         }
                     } label: {
                         if showsDomainBar && dynamicTypeSize.isAccessibilitySize {
-                            Image(systemName: editor.toolMode == .whiteBalance ? "xmark" : "eyedropper")
+                            Image(systemName: isEyedropperActive ? "xmark" : "eyedropper")
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         } else {
@@ -718,7 +719,9 @@ struct PadInspectorHost: View {
                     }
                     .accessibilityLabel(Text(eyedropperTitle))
                     .buttonStyle(.bordered)
-                    .disabled(editor.photo == nil || (editor.toolMode != .whiteBalance && editor.whiteBalanceCapability != .valid))
+                    .background(isEyedropperActive ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityAddTraits(isEyedropperActive ? .isSelected : [])
+                    .disabled(editor.photo == nil || (!isEyedropperActive && editor.whiteBalanceCapability != .valid))
                     BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.whiteBalance).adjustmentKinds)
                 }
                 .id(InspectorSectionID.whiteBalance)
