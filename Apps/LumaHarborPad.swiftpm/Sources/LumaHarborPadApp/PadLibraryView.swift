@@ -1,7 +1,7 @@
 import AdjustmentUI
 import EditorCore
+import Foundation
 import Localization
-import PhotoLibraryCore
 import SwiftUI
 
 /// The adaptive multi-source library container (Task 6): a permanently
@@ -17,6 +17,7 @@ struct PadLibraryView: View {
     @ObservedObject var library: PadLibraryModel
     @ObservedObject var editor: PadEditorModel
     let services: PadAppServices
+    let onAddSource: (URL) async -> Void
     /// Scene-scoped, owned by `PadRootView` -- see that type's own comment
     /// on why this lives above the library/editor route switch instead of
     /// as `@State` here. Only `isSidebarVisible` has a wired effect so far:
@@ -27,26 +28,12 @@ struct PadLibraryView: View {
     @Binding var workspaceState: PadWorkspaceState
     @State private var isSidebarPresented = false
     @State private var isAddingSource = false
-    @State private var pickedSourceURL: URL?
+    @State private var sourcePicker = FolderPickerHandoff()
 
     var body: some View {
+        let sourcePickerID = sourcePicker.id
         GeometryReader { proxy in
             workspace(forWidth: proxy.size.width)
-                .alert(item: $library.sourceAddConfirmation) { confirmation in
-                    Alert(
-                        title: Text(L10n.t("Add Folder")),
-                        message: Text(confirmation.message),
-                        primaryButton: .default(Text(L10n.t("Add as New Source"))) {
-                            Task {
-                                await addSourceFromPickedFolder(
-                                    at: confirmation.url,
-                                    confirmAmbiguousSource: confirmation.ambiguousLibraryID
-                                )
-                            }
-                        },
-                        secondaryButton: .cancel(Text(L10n.t("Cancel")))
-                    )
-                }
         }
         .overlay {
             if let overlay = activeLibraryOverlay {
@@ -62,25 +49,15 @@ struct PadLibraryView: View {
             library.restoreGridPosition()
         }
         .sheet(isPresented: $isAddingSource, onDismiss: {
-            guard let url = pickedSourceURL else { return }
-            pickedSourceURL = nil
-            Task { await addSourceFromPickedFolder(at: url) }
+            handleSourcePickerEvent(.dismissed, id: sourcePickerID)
         }) {
             FolderDocumentPicker(
                 onPick: { url in
-                    pickedSourceURL = url
-                    isAddingSource = false
+                    handleSourcePickerEvent(.picked(url), id: sourcePickerID)
                 },
                 onCancel: {
-                    isAddingSource = false
+                    handleSourcePickerEvent(.cancelled, id: sourcePickerID)
                 }
-            )
-        }
-        .alert(item: $library.alert) { alert in
-            Alert(
-                title: Text(alert.title),
-                message: Text(alertBody(alert)),
-                dismissButton: .default(Text(L10n.t("OK")))
             )
         }
     }
@@ -228,24 +205,15 @@ struct PadLibraryView: View {
 
     private func presentAddSourcePicker() {
         isSidebarPresented = false
+        sourcePicker = FolderPickerHandoff()
         isAddingSource = true
     }
 
-    /// Adds `url` as a new source, then -- if it actually landed in
-    /// `library.sources` (an error leaves it unchanged) -- kicks off one
-    /// scan for it, so the folder just picked doesn't sit permanently
-    /// empty until some later, unrelated trigger scans it.
-    private func addSourceFromPickedFolder(at url: URL, confirmAmbiguousSource: LibraryID? = nil) async {
-        let scope = ScopedFolderAccess(url: url, startAccessing: true)
-        defer { scope.stop() }
-        let idsBefore = Set(library.sources.map(\.id))
-        await library.addSource(at: url, sourceKind: .externalFolder,
-                                confirmAmbiguousSource: confirmAmbiguousSource)
-        guard let newSource = library.sources.first(where: { !idsBefore.contains($0.id) }) else { return }
-        library.scanSource(newSource.id)
-    }
-
-    private func alertBody(_ alert: EditorAlert) -> String {
-        [alert.message, alert.nextStep].compactMap { $0 }.joined(separator: "\n\n")
+    private func handleSourcePickerEvent(_ event: FolderPickerHandoff.Event, id: UUID) {
+        guard sourcePicker.id == id else { return }
+        let url = sourcePicker.receive(event)
+        isAddingSource = false
+        guard let url else { return }
+        Task { await onAddSource(url) }
     }
 }
