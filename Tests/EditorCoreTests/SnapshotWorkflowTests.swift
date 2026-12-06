@@ -62,7 +62,7 @@ final class SnapshotWorkflowTests: XCTestCase {
 
         editor.duplicateSnapshot(id: id)
         XCTAssertEqual(editor.snapshots.count, 2)
-        XCTAssertEqual(editor.snapshots[1].name, "Warm Look Copy")
+        XCTAssertEqual(editor.snapshots[1].name, "Warm Look \(L10n.t("Copy"))")
         XCTAssertEqual(editor.snapshots[1].adjustments.exposure, 0.8)
         XCTAssertNotEqual(editor.snapshots[0].id, editor.snapshots[1].id)
     }
