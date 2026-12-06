@@ -14,7 +14,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 本文件提交，父提交及受驗 PR #9 HEAD 為 `1778173a6d093eed32c3feffa0ba91ac075bd483`，受驗產品提交為 `3479ce0f8eef4e2818e93a8d863a5b3516cba94d` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 第一至四輪自動驗證與 Mac 複驗已完成。實體鍵盤 ⌘Z／⇧⌘Z、簽章版 iPad Release 建置、Mac 與 iPad 正式安裝及啟動、實體 iPad 正式 C1 場次與灰卡色準仍為 `NOT RUN`。工作樹乾淨。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪) |
+| `codex/0.2.0-c1-wb-fixes` | 本文件所在的本機提交，遠端 PR #9 HEAD 為 `237a74d`，受驗產品提交為 `3479ce0` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 自動驗證及 Mac 複驗已完成。Mac 實體鍵盤、iPad 簽章 Release 覆蓋安裝及啟動皆為 `PASS`。iPad 記憶體 TIFF 10／10 為 `PASS`，JPEG 9／10 為 `FAIL`，均無系統終止。iPad 支援矩陣仍有待驗項目。[PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -45,8 +45,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 2026-12-06 第三輪。Focused tests `PASS`，138 項中 137 通過、1 跳過。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。S1–S4 實際 RAW 預覽的重取樣均達門檻。Mac Release、簽章及隱私掃描均為 `PASS`。Claude 在 `ee1163b` 的 Mac Release 候選以實際點擊複驗，C1-11 與 C1-12 均為 `PASS`。[C1 第三輪修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第三輪-c1-修正2026-12-06)
 
-2026-12-06 第四輪。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。Claude 在 `1778173` 獨立重建未簽章 iPad Release，Mac 與 iPad Release 隱私掃描均為 `PASS`。Mac 實際點擊複驗的 S1 近黑取樣、來源確認框與同路徑重建對照均為 `PASS`。選單「還原」可用，實體鍵盤 ⌘Z／⇧⌘Z 仍為 `NOT RUN`。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪)
+2026-12-06 第四輪。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。Claude 在 `1778173` 獨立重建未簽章 iPad Release，Mac 與 iPad Release 隱私掃描均為 `PASS`。Mac 實際點擊複驗的 S1 近黑取樣、來源確認框與同路徑重建對照均為 `PASS`。選單「還原」可用，實體鍵盤 ⌘Z／⇧⌘Z 在第四輪仍為 `NOT RUN`，本輪實體鍵盤結果另見人工驗收。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪)
 
 ## 下一步
 
-由使用者在 Mac Release 候選以實體鍵盤驗證 ⌘Z／⇧⌘Z，並在實體 iPad 完成正式 C1 場次。記錄結果後再決定是否合併 PR #9，合併須由使用者明確授權。
+續驗 iPad 數值白平衡、剩餘快照與原尺寸交件、不確定來源確認，並釐清 JPEG P-J-03。由 Claude 唯讀審查本輪紀錄及 C1-13、C1-14。合併須由使用者明確授權。[PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收)
