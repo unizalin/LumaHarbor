@@ -6,14 +6,15 @@
 - Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
 - 規格與計畫經 [PR #4](https://github.com/unizalin/LumaHarbor/pull/4) 合入 `origin/main`，文件提交 `8cb2798306294f75a401a36233dc9b8cdf9edd8e` 是 B1 測試的分支基準。
 - 2026-12-05 將 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) squash 合併至 `origin/main`，B1 的整合提交為 `163e067aebe403ac79596f3177fc1ff0162548cc`。
+- B1 的 NaN 座標放開回歸測試已 squash 合併至 `origin/main`，整合提交為 `fc78f8fd8601f7ee1f83a99ed05f8593aa98e65c`。[PR #6](https://github.com/unizalin/LumaHarbor/pull/6)
+- 0.2.0 自用驗收範圍已更新為 Sony ARW，合入 `origin/main` 的提交 `fa36a8ac34f2590329aa69bfec7905fe80561b50` 為 PR #9 的基準。[PR #7](https://github.com/unizalin/LumaHarbor/pull/7)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-brush-nan-release` | 驗證提交 `fbc22e41be5345035bd25dad85d999db99e15ae9` | Codex | 基準 `163e067`，NaN 放開回歸測試，工作樹乾淨，待草稿 PR 審查 |
-| `codex/0.2.0-c1-wb-fixes` | 驗證提交 `3479ce0f8eef4e2818e93a8d863a5b3516cba94d` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`，PR #9 第四輪 Mac 與未簽章 iPad Release 隱私掃描 `PASS`，完整測試 2,789 通過、10 跳過、0 失敗。工作樹乾淨，待 Claude 唯讀核對第四輪證據。簽章版 iPad 建置、雙端安裝及啟動、實機 C1 與第三輪 Mac 人工複驗為 `NOT RUN`。[第四輪報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#ipad-release-隱私掃描) |
+| `codex/0.2.0-c1-wb-fixes` | 本文件提交，父提交及受驗 PR #9 HEAD 為 `1778173a6d093eed32c3feffa0ba91ac075bd483`，受驗產品提交為 `3479ce0f8eef4e2818e93a8d863a5b3516cba94d` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 第一至四輪自動驗證與 Mac 複驗已完成。實體鍵盤 ⌘Z／⇧⌘Z、簽章版 iPad Release 建置、Mac 與 iPad 正式安裝及啟動、實體 iPad 正式 C1 場次與灰卡色準仍為 `NOT RUN`。工作樹乾淨。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -38,14 +39,14 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
 
 2026-12-05 `PASS`。七個重現案例已納入預設執行。15 個具名案例各通過 20 輪，共 300 次。Focused tests 125 項全數通過。完整 `swift test` 共 2,781 項，2,759 通過、22 跳過、0 失敗。正常 paint／erase 每筆各新增一筆 Undo 和一次存檔。[B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md)
 
-NaN 放開案例已在後續分支補回。NaN 與 `-1` 兩例均確認回傳 `false`、清除筆劃且無 Undo。Focused tests 126 項全數通過。完整 `swift test` 共 2,782 項，2,760 通過、22 跳過、0 失敗。
+PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）。NaN 與 `-1` 兩例均確認回傳 `false`、清除筆劃且無 Undo。Focused tests 126 項全數通過。完整 `swift test` 共 2,782 項，2,760 通過、22 跳過、0 失敗。B1 的 Mac 與實體 iPad 人工驗收留待 0.2.0 自用候選驗收。[0.2.0 實作計畫](../superpowers/plans/2026-12-04-0.2.0-self-use-stability.md)
 
 ## C1 修正驗證
 
-2026-12-06 第三輪。Focused tests `PASS`，138 項中 137 通過、1 跳過。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過。S1–S4 實際 RAW 預覽的重取樣均達門檻。Mac Release、簽章及隱私掃描均為 `PASS`。第三輪 Mac 人工複驗、實體 iPad 正式 C1 與雙端安裝及啟動為 `NOT RUN`。[C1 第三輪修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第三輪-c1-修正2026-12-06)
+2026-12-06 第三輪。Focused tests `PASS`，138 項中 137 通過、1 跳過。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。S1–S4 實際 RAW 預覽的重取樣均達門檻。Mac Release、簽章及隱私掃描均為 `PASS`。Claude 在 `ee1163b` 的 Mac Release 候選以實際點擊複驗，C1-11 與 C1-12 均為 `PASS`。[C1 第三輪修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第三輪-c1-修正2026-12-06)
+
+2026-12-06 第四輪。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。Claude 在 `1778173` 獨立重建未簽章 iPad Release，Mac 與 iPad Release 隱私掃描均為 `PASS`。Mac 實際點擊複驗的 S1 近黑取樣、來源確認框與同路徑重建對照均為 `PASS`。選單「還原」可用，實體鍵盤 ⌘Z／⇧⌘Z 仍為 `NOT RUN`。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪)
 
 ## 下一步
 
-Claude 以第三輪 Mac 候選唯讀複驗 C1-11 與 C1-12。
-
-審查 NaN 放開回歸測試的草稿 PR。Mac 與 iPad 實機驗收留待 0.2.0 計畫 PR 6。
+由使用者在 Mac Release 候選以實體鍵盤驗證 ⌘Z／⇧⌘Z，並在實體 iPad 完成正式 C1 場次。記錄結果後再決定是否合併 PR #9，合併須由使用者明確授權。
