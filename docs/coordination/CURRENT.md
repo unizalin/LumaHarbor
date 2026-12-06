@@ -14,7 +14,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 本文件所在的本機提交，遠端 PR #9 HEAD 為 `237a74d`，受驗產品提交為 `3479ce0` | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 自動驗證及 Mac 複驗已完成。Mac 實體鍵盤、iPad 簽章 Release 覆蓋安裝及啟動皆為 `PASS`。iPad 記憶體 TIFF 10／10 為 `PASS`，JPEG 9／10 為 `FAIL`，均無系統終止。iPad 支援矩陣仍有待驗項目。[PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收) |
+| `codex/0.2.0-c1-wb-fixes` | 本文件所在的本機協作提交。第五輪受驗產品為 `2fa0e8f140dbbf4185dee9ecf75642b52145f7dd`，遠端 PR #9 HEAD 為 `d9f9cb7`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。C1-13、C1-14 已提交，自動驗證、Mac／iPad Release 建置與隱私重掃均為 `PASS`。第五輪兩端安裝、啟動及新增介面實測為 `NOT RUN`。前輪 iPad 支援矩陣尚有待驗項目，記憶體 TIFF 10／10 為 `PASS`、JPEG 9／10 為 `FAIL`。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -47,6 +47,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 2026-12-06 第四輪。完整 `swift test` `PASS`，2,799 項中 2,789 通過、10 跳過、0 失敗。Claude 在 `1778173` 獨立重建未簽章 iPad Release，Mac 與 iPad Release 隱私掃描均為 `PASS`。Mac 實際點擊複驗的 S1 近黑取樣、來源確認框與同路徑重建對照均為 `PASS`。選單「還原」可用，實體鍵盤 ⌘Z／⇧⌘Z 在第四輪仍為 `NOT RUN`，本輪實體鍵盤結果另見人工驗收。[Claude Mac 複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#claude-mac-複驗第三四輪)
 
+2026-12-06 第五輪。C1-14 補齊八語 112 鍵並加入原始碼覆蓋測試。C1-13 加上 Mac 十字游標、iPad 懸停十字標記和兩端選取樣式。Focused tests 199 項中 197 通過、2 跳過。完整 `swift test` 2,804 項中 2,781 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 隱私掃描為 `PASS`，兩端成品均讀回「儲存狀態」。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06)
+
 ## 下一步
 
-續驗 iPad 數值白平衡、剩餘快照與原尺寸交件、不確定來源確認，並釐清 JPEG P-J-03。由 Claude 唯讀審查本輪紀錄及 C1-13、C1-14。合併須由使用者明確授權。[PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收)
+由 Claude 以 `2fa0e8f` 唯讀審查 C1-13、C1-14 的程式與第五輪測試證據。留待實測的游標、繁中標題及觸控項目見第五輪報告。iPad 交件、來源確認及 JPEG P-J-03 的狀態見既有人工紀錄。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06) [PR #9 人工驗收](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#pr-9-人工驗收)
