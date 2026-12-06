@@ -71,8 +71,8 @@ final class LocalizationKeyParityContractTests: XCTestCase {
     private static let rawDiagnosticsKeys = [
         "Render Diagnostics", "Rendering Mode", "LumaHarbor Native",
         "Lightroom-compatible v1", "White Balance", "As Shot", "Adjusted",
-        "Requested Camera Profile", "Resolved Profile",
-        "Profile Preserved, Not Applied", "Approximate fallback", "Fallback",
+        "Requested Camera Profile", "Resolved Profile", "Decoder", "Metadata",
+        "Profile Preserved, Not Applied", "Approximate fallback", "Fallback", "None",
     ]
 
     func testRawRenderDiagnosticsKeysExistInEveryLanguage() throws {
@@ -84,7 +84,12 @@ final class LocalizationKeyParityContractTests: XCTestCase {
                     "\(language).lproj is missing RAW diagnostics key \"\(key)\""
                 )
             }
+            if language != "en" {
+                XCTAssertNotEqual(table["Decoder"], "Decoder", "\(language) must translate Decoder")
+            }
         }
+        XCTAssertEqual(try Self.keys(for: "zh-Hant")["Decoder"], "解碼器")
+        XCTAssertEqual(try Self.keys(for: "fr")["Decoder"], "Décodeur")
     }
 
     func testP2KeysExistInEveryLanguage() throws {

@@ -743,6 +743,7 @@
 "Resolved Profile" = "확정된 프로필";
 "Profile Preserved, Not Applied" = "프로필 보존됨, 적용 안 함";
 "Approximate fallback" = "근사 대체";
+"Decoder" = "디코더";
 "Fallback" = "대체";
 "White balance baseline is still loading; relative adjustment remains available." = "화이트 밸런스 기준값을 불러오는 중이며 상대 조정은 계속 사용할 수 있습니다.";
 "White balance is unavailable for this photo." = "이 사진에서는 화이트 밸런스를 조정할 수 없습니다.";

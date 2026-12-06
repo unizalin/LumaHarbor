@@ -743,6 +743,7 @@
 "Resolved Profile" = "解析後描述檔";
 "Profile Preserved, Not Applied" = "描述檔已保留，未套用";
 "Approximate fallback" = "近似 fallback";
+"Decoder" = "解碼器";
 "Fallback" = "fallback";
 "White balance baseline is still loading; relative adjustment remains available." = "白平衡基準仍在載入；目前仍可使用相對調整。";
 "White balance is unavailable for this photo." = "這張照片無法使用白平衡調整。";

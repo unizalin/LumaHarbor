@@ -743,6 +743,7 @@
 "Resolved Profile" = "解決済みプロファイル";
 "Profile Preserved, Not Applied" = "プロファイルを保持（未適用）";
 "Approximate fallback" = "近似フォールバック";
+"Decoder" = "デコーダー";
 "Fallback" = "フォールバック";
 "White balance baseline is still loading; relative adjustment remains available." = "ホワイトバランスの基準値を読み込み中です。相対調整は引き続き使用できます。";
 "White balance is unavailable for this photo." = "この写真ではホワイトバランスを調整できません。";

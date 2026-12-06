@@ -743,6 +743,7 @@
 "Resolved Profile" = "Aufgelöstes Profil";
 "Profile Preserved, Not Applied" = "Profil erhalten, nicht angewendet";
 "Approximate fallback" = "Ungefähre Ausweichlösung";
+"Decoder" = "Dekodierer";
 "Fallback" = "Ausweichlösung";
 "White balance baseline is still loading; relative adjustment remains available." = "Der Weißabgleich-Basiswert wird noch geladen; die relative Anpassung ist weiterhin verfügbar.";
 "White balance is unavailable for this photo." = "Für dieses Foto ist kein Weißabgleich verfügbar.";

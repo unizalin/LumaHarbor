@@ -743,6 +743,7 @@
 "Resolved Profile" = "Perfil resuelto";
 "Profile Preserved, Not Applied" = "Perfil conservado, no aplicado";
 "Approximate fallback" = "Alternativa aproximada";
+"Decoder" = "Decodificador";
 "Fallback" = "Alternativa";
 "White balance baseline is still loading; relative adjustment remains available." = "La referencia del balance de blancos aún se está cargando; el ajuste relativo sigue disponible.";
 "White balance is unavailable for this photo." = "El balance de blancos no está disponible para esta foto.";
