@@ -190,6 +190,12 @@
 			knownRegions = (
 				en,
 				"zh-Hant",
+				"zh-Hans",
+				ja,
+				ko,
+				es,
+				fr,
+				de,
 				Base,
 			);
 			mainGroup = 123000000000000000000001;
@@ -376,6 +382,7 @@
 				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LumaHarborPad-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = LumaHarborPad;
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "LumaHarbor saves exported photos to your Photos library when you ask it to.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -408,6 +415,7 @@
 				DEPLOYMENT_POSTPROCESSING = YES;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "LumaHarborPad-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = LumaHarborPad;
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "LumaHarbor saves exported photos to your Photos library when you ask it to.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

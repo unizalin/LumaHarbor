@@ -139,6 +139,52 @@ final class LocalizationKeyParityContractTests: XCTestCase {
         XCTAssertEqual(try Self.keys(for: "zh-Hant")["Save State"], "儲存狀態")
     }
 
+    func testMacAndIPadAppBundlesDeclareEveryResourceLanguage() throws {
+        let root = Self.repositoryRootURL
+        let resources = root.appendingPathComponent("Sources/Localization/Resources")
+        let languages = Set(try FileManager.default.contentsOfDirectory(
+            at: resources,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: .skipsHiddenFiles
+        ).filter {
+            $0.pathExtension == "lproj" && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.map { $0.deletingPathExtension().lastPathComponent })
+        XCTAssertFalse(languages.isEmpty)
+
+        let mac = try propertyList(at: root.appendingPathComponent("Resources/Info.plist"))
+        XCTAssertEqual(Set(mac["CFBundleLocalizations"] as? [String] ?? []), languages, "Mac App")
+
+        let apps = root.appendingPathComponent("Apps")
+        let project = try propertyList(at: apps.appendingPathComponent("LumaHarborPad.xcodeproj/project.pbxproj"))
+        let objects = try XCTUnwrap(project["objects"] as? [String: [String: Any]])
+        let projectID = try XCTUnwrap(project["rootObject"] as? String)
+        let projectSettings = try XCTUnwrap(objects[projectID])
+        let knownRegions = Set(projectSettings["knownRegions"] as? [String] ?? [])
+        XCTAssertTrue(languages.isSubset(of: knownRegions), "iPad project is missing knownRegions: \(languages.subtracting(knownRegions).sorted())")
+
+        let target = try XCTUnwrap(objects.values.first {
+            $0["isa"] as? String == "PBXNativeTarget" && $0["name"] as? String == "LumaHarborPad"
+        })
+        let configurationListID = try XCTUnwrap(target["buildConfigurationList"] as? String)
+        let configurationIDs = try XCTUnwrap(objects[configurationListID]?["buildConfigurations"] as? [String])
+        XCTAssertFalse(configurationIDs.isEmpty)
+        for id in configurationIDs {
+            let configuration = try XCTUnwrap(objects[id])
+            let name = try XCTUnwrap(configuration["name"] as? String)
+            guard let plistPath = (configuration["buildSettings"] as? [String: Any])?["INFOPLIST_FILE"] as? String else {
+                XCTFail("iPad \(name) target needs an Info.plist input declaring CFBundleLocalizations")
+                continue
+            }
+            let ipad = try propertyList(at: apps.appendingPathComponent(plistPath))
+            XCTAssertEqual(Set(ipad["CFBundleLocalizations"] as? [String] ?? []), languages, "iPad \(name) App")
+        }
+    }
+
+    private func propertyList(at url: URL) throws -> [String: Any] {
+        let parsed = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        return try XCTUnwrap(parsed as? [String: Any])
+    }
+
     func testNoLanguageHasAnEmptyValueForAnyKey() throws {
         for language in Self.languages {
             let table = try Self.keys(for: language)
