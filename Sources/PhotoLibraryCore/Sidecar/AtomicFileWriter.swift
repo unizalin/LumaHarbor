@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Localization
 
@@ -56,19 +57,20 @@ public enum AtomicFileWriter {
             throw mapError(error, path: directory.path)
         }
 
-        guard fileManager.isWritableFile(atPath: directory.path) else {
-            throw AtomicWriteError.destinationNotWritable(path: directory.path)
-        }
-
         let temporaryURL = directory.appendingPathComponent(
             ".\(url.lastPathComponent).\(UUID().uuidString).tmp"
         )
 
+        // Preserve errno so a full or disconnected drive cannot be
+        // mistaken for a read-only destination.
+        let descriptor = Darwin.open(temporaryURL.path, O_WRONLY | O_CREAT | O_EXCL, 0o666)
+        guard descriptor >= 0 else {
+            let error = NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            throw mapError(error, path: url.path)
+        }
+
         do {
-            guard fileManager.createFile(atPath: temporaryURL.path, contents: nil) else {
-                throw AtomicWriteError.destinationNotWritable(path: directory.path)
-            }
-            let handle = try FileHandle(forWritingTo: temporaryURL)
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
             do {
                 try handle.write(contentsOf: data)
                 // Without this the rename can land before the bytes do, and a
@@ -118,6 +120,9 @@ public enum AtomicFileWriter {
             default:
                 break
             }
+        }
+        if let cause = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return mapError(cause, path: path)
         }
         return AtomicWriteError.writeFailed(path: path, reason: nsError.localizedDescription)
     }

@@ -1321,17 +1321,10 @@ public final class LibraryViewModel: ObservableObject {
         guard let services, let library = selectedLibrary else { return }
 
         exportTask?.cancel()
-        let baseFilename = options.namingTemplate.render(ExportNamingTemplate.Context(
-            originalFilename: photo.baseFilename,
-            sequence: 1,
-            date: photo.metadata.captureDate,
-            // No per-photo "currently applied preset" is tracked yet, so
-            // `.presetNameAndOriginalFilename` falls back to the plain
-            // original filename here -- see `ExportNamingTemplate`'s own
-            // doc comment on that fallback.
-            presetName: nil,
-            virtualCopyName: photo.variantName
-        ))
+        let liveAdjustments = editor.photo?.id == photo.id ? editor.adjustments : nil
+        let request = exportRequest(photo, sequence: 1, library: library, directory: directory, options: options,
+                                    adjustments: liveAdjustments ?? .neutral)
+        let baseFilename = request.baseFilename
         exportState = ExportState(
             photoID: photo.id,
             filename: baseFilename,
@@ -1339,25 +1332,12 @@ public final class LibraryViewModel: ObservableObject {
             resultPath: nil
         )
 
-        let request = ExportRequest(
-            sourceURL: photo.url(inLibraryRootedAt: library.rootURL),
-            adjustments: editor.adjustments,
-            destinationDirectory: directory,
-            baseFilename: baseFilename,
-            format: options.format,
-            quality: options.quality,
-            bitDepth: options.bitDepth,
-            maximumWidth: options.maximumWidth,
-            maximumHeight: options.maximumHeight,
-            dpi: options.dpi,
-            exifRetentionPolicy: options.exifRetentionPolicy,
-            collisionPolicy: options.collisionPolicy,
-            watermark: options.watermark,
-            cameraProfileRequest: rawCameraProfileRequest(for: editor.adjustments)
-        )
-
         exportTask = Task { [weak self] in
             do {
+                let saved = try await services.loadAdjustments(photo)
+                var request = request
+                request.adjustments = liveAdjustments ?? saved
+                request.cameraProfileRequest = self?.rawCameraProfileRequest(for: request.adjustments)
                 let outcome = try await services.exporter.export(request)
                 guard !Task.isCancelled else { return }
                 self?.exportState = ExportState(
@@ -1445,38 +1425,36 @@ public final class LibraryViewModel: ObservableObject {
         // Seeded with `.neutral` placeholders so the sheet has something to
         // show (filenames, pending status) the instant the batch starts,
         // before any per-photo adjustments have actually loaded.
-        batchExportItems = targets.enumerated().map { index, target in
-            BatchExportItem(request: batchExportRequest(
+        let pendingItems = targets.enumerated().map { index, target in
+            BatchExportItem(request: exportRequest(
                 target, sequence: index + 1, library: library, directory: directory, options: options, adjustments: .neutral
             ))
         }
+        batchExportItems = pendingItems
 
-        let openPhotoID = selectedPhotoID
+        let openPhotoID = editor.photo?.id
         let liveAdjustments = editor.adjustments
         let loadAdjustments = services.loadAdjustments
 
         batchExportTask = Task { [weak self] in
             guard let self else { return }
-            var requests: [ExportRequest] = []
+            var items = pendingItems
             for (index, target) in targets.enumerated() {
-                let adjustments: PhotoAdjustments
-                if target.id == openPhotoID {
-                    adjustments = liveAdjustments
-                } else {
-                    adjustments = (try? await loadAdjustments(target)) ?? .neutral
+                if Task.isCancelled { break }
+                do {
+                    let saved = try await loadAdjustments(target)
+                    let adjustments = target.id == openPhotoID ? liveAdjustments : saved
+                    items[index].request = self.exportRequest(
+                        target, sequence: index + 1, library: library, directory: directory, options: options,
+                        adjustments: adjustments
+                    )
+                } catch {
+                    if Task.isCancelled { break }
+                    items[index].status = .failed(SafeErrorPresentation.message(for: error))
                 }
-                requests.append(self.batchExportRequest(
-                    target, sequence: index + 1, library: library, directory: directory, options: options, adjustments: adjustments
-                ))
             }
 
-            guard !Task.isCancelled else {
-                self.batchExportItems = requests.map { BatchExportItem(request: $0, status: .cancelled) }
-                self.isBatchExporting = false
-                return
-            }
-
-            _ = await self.batchExportQueue.run(requests) { [weak self] items in
+            _ = await self.batchExportQueue.run(items: items) { [weak self] items in
                 guard let self else { return }
                 await MainActor.run { self.batchExportItems = items }
             }
@@ -1502,7 +1480,7 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
 
-    private func batchExportRequest(
+    private func exportRequest(
         _ photo: PhotoAsset,
         sequence: Int,
         library: LibraryFolder,
@@ -1514,7 +1492,7 @@ public final class LibraryViewModel: ObservableObject {
             originalFilename: photo.baseFilename,
             sequence: sequence,
             date: photo.metadata.captureDate,
-            // See the matching comment in `export(photo:to:options:)`.
+            // The editor does not track an applied preset name per photo.
             presetName: nil,
             virtualCopyName: photo.variantName
         ))

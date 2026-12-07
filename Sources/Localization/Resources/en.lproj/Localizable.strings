@@ -914,3 +914,6 @@
 "Source Photo" = "Source Photo";
 "Paste" = "Paste";
 "Sync" = "Sync";
+
+"This source is read-only. Edits are saved on this iPad." = "This source is read-only. Edits are saved on this iPad.";
+"The saved edits do not match this photo." = "The saved edits do not match this photo.";

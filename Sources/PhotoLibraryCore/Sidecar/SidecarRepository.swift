@@ -9,9 +9,17 @@ public enum SidecarError: Error, Equatable, Sendable {
     /// `nil` when the move itself failed (read-only drive).
     case corruptSidecar(photoID: PhotoID, quarantinedAt: String?, reason: String)
     case corruptManifest(quarantinedAt: String?, reason: String)
+    case sourceMismatch
     case libraryUnavailable(path: String)
     case notWritable(path: String)
     case write(AtomicWriteError)
+
+    var isReadOnlyWrite: Bool {
+        switch self {
+        case .notWritable, .write(.destinationNotWritable): true
+        default: false
+        }
+    }
 }
 
 extension SidecarError: LocalizedError {
@@ -24,6 +32,8 @@ extension SidecarError: LocalizedError {
             return L10n.t("The saved edits for this photo are damaged.")
         case .corruptManifest:
             return L10n.t("This library's index file is damaged.")
+        case .sourceMismatch:
+            return L10n.t("The saved edits do not match this photo.")
         case .libraryUnavailable:
             return L10n.t("The drive holding this library isn't available.")
         case .notWritable(let path):
@@ -51,6 +61,8 @@ extension SidecarError: LocalizedError {
                 : L10n.t("The file was left in place. Fix or remove the damaged manifest file, or choose a different folder, then try again.")
         case .libraryUnavailable:
             return L10n.t("Reconnect the drive, then retry.")
+        case .sourceMismatch:
+            return nil
         case .notWritable:
             return L10n.t("Unlock the drive, or copy the library somewhere writable.")
         case .write(let error):
@@ -292,6 +304,14 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
                 reason: (error as NSError).localizedDescription
             )
         }
+    }
+
+    func loadSidecar(for photoID: PhotoID, matching fingerprint: FileFingerprint) throws -> PhotoSidecar? {
+        guard let sidecar = try loadSidecar(for: photoID) else { return nil }
+        guard sidecar.photoID == photoID, sidecar.sourceFingerprint == fingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+        return sidecar
     }
 
     public func write(sidecar: PhotoSidecar) throws {

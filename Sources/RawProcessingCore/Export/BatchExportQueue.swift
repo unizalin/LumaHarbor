@@ -112,10 +112,19 @@ public actor BatchExportQueue {
         _ requests: [ExportRequest],
         onUpdate: (@Sendable ([BatchExportItem]) async -> Void)? = nil
     ) async -> BatchExportReport {
-        var items = requests.map { BatchExportItem(request: $0) }
+        await run(items: requests.map { BatchExportItem(request: $0) }, onUpdate: onUpdate)
+    }
+
+    /// Keeps items that failed preflight in the report without exporting them.
+    @discardableResult
+    public func run(
+        items: [BatchExportItem],
+        onUpdate: (@Sendable ([BatchExportItem]) async -> Void)? = nil
+    ) async -> BatchExportReport {
+        var items = items
         await onUpdate?(items)
 
-        for index in items.indices {
+        for index in items.indices where !items[index].status.isFinished {
             if Task.isCancelled {
                 items[index].status = .cancelled
                 await onUpdate?(items)

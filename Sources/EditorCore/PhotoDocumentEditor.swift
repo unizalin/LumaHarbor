@@ -63,7 +63,7 @@ public struct PhotoDocumentEditorDependencies {
     /// used only to restore an `.inPlace` document after a relaunch.
     public let resolveScope: (Data) throws -> ResolvedSecurityScope
     public let makeBookmark: (URL) throws -> Data
-    public let resolveIndexedOriginal: (@Sendable (URL) async throws -> LibraryOpenAsset?)?
+    public let resolveIndexedAsset: (@Sendable (URL, PhotoID?) async throws -> LibraryOpenAsset?)?
     public let projectEditState: (@Sendable (PhotoID, PhotoAdjustments) async -> Void)?
     /// Optional batch-edit hooks forwarded to the single document editor's
     /// `EditorSession`. The app layer supplies these when it owns a
@@ -79,7 +79,7 @@ public struct PhotoDocumentEditorDependencies {
         makeScope: @escaping (URL) -> any SecurityScopedResource,
         resolveScope: @escaping (Data) throws -> ResolvedSecurityScope,
         makeBookmark: @escaping (URL) throws -> Data,
-        resolveIndexedOriginal: (@Sendable (URL) async throws -> LibraryOpenAsset?)? = nil,
+        resolveIndexedAsset: (@Sendable (URL, PhotoID?) async throws -> LibraryOpenAsset?)? = nil,
         projectEditState: (@Sendable (PhotoID, PhotoAdjustments) async -> Void)? = nil,
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil
@@ -91,7 +91,7 @@ public struct PhotoDocumentEditorDependencies {
         self.makeScope = makeScope
         self.resolveScope = resolveScope
         self.makeBookmark = makeBookmark
-        self.resolveIndexedOriginal = resolveIndexedOriginal
+        self.resolveIndexedAsset = resolveIndexedAsset
         self.projectEditState = projectEditState
         self.onBeginAdjustmentGesture = onBeginAdjustmentGesture
         self.onEndAdjustmentGesture = onEndAdjustmentGesture
@@ -1416,9 +1416,9 @@ public final class PhotoDocumentEditor: ObservableObject {
         var boundDocument = document
         if let (photo, root) = indexed {
             boundDocument = try await dependencies.store.bindDocument(document.id, to: photo, libraryRoot: root)
-        } else if document.storageMode == .inPlace, document.indexedPhotoID == nil,
-                  let resolve = dependencies.resolveIndexedOriginal,
-                  case .external(_, let root, _, let photo?) = try await resolve(workingURL) {
+        } else if document.storageMode == .inPlace,
+                  let resolve = dependencies.resolveIndexedAsset,
+                  case .external(_, let root, _, let photo?) = try await resolve(workingURL, document.indexedPhotoID) {
             boundDocument = try await dependencies.store.bindDocument(document.id, to: photo, libraryRoot: root)
         }
         let state = try await dependencies.store.loadEditState(documentID: document.id)

@@ -181,4 +181,29 @@ final class ExportOptionsWiringTests: AppViewModelTestCase {
             return XCTFail("expected B to still export despite A being skipped, got \(itemB.status)")
         }
     }
+
+    func testIndexedBatchExportReportsChangedRAWAndContinuesWithOtherPhotos() async throws {
+        let urls = try seedPhotos(["S1.ARW", "S2.ARW"])
+        let services = try makeServices(decoder: SucceedingRawDecoder())
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let changed = try XCTUnwrap(model.photos.first { $0.baseFilename == "S1" })
+        let unchanged = try XCTUnwrap(model.photos.first { $0.baseFilename == "S2" })
+        try await services.libraryService.saveAdjustments(PhotoAdjustments(exposure: 1), for: changed)
+        try await services.libraryService.saveAdjustments(PhotoAdjustments(exposure: 2), for: unchanged)
+        try Data(repeating: 0x53, count: 256).write(to: urls[0])
+        model.toggleMultiSelect(changed.id)
+        model.toggleMultiSelect(unchanged.id)
+        model.startBatchExport(to: try destinationDirectory(), options: .default)
+        await waitUntilAppCondition("the batch export to finish") { await !model.isBatchExporting }
+
+        let failed = try XCTUnwrap(model.batchExportItems.first { $0.request.baseFilename == "S1" })
+        let exported = try XCTUnwrap(model.batchExportItems.first { $0.request.baseFilename == "S2" })
+        XCTAssertEqual(failed.status, .failed(SidecarError.sourceMismatch.localizedDescription))
+        guard case .succeeded = exported.status else {
+            return XCTFail("Expected S2 to export")
+        }
+        XCTAssertEqual(exported.request.adjustments.exposure, 2)
+    }
 }

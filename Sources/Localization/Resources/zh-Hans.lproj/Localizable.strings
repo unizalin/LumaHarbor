@@ -914,3 +914,6 @@
 "Source Photo" = "源照片";
 "Paste" = "粘贴";
 "Sync" = "同步";
+
+"This source is read-only. Edits are saved on this iPad." = "此来源为只读。编辑已保存在此 iPad 上。";
+"The saved edits do not match this photo." = "已保存的编辑与这张照片不匹配。";
