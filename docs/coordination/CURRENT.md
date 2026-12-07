@@ -14,7 +14,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 遠端追蹤與本輪實機建置提交 `3d0a706`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。iPad 0.1.1（build 5）原位覆蓋與啟動 `PASS`。C1-16 中文重疊警告、子來源未新增及不相關來源新增／掃描均為實機 `PASS`。USB 離線確認 `NOT RUN`。預設面板的內建名稱及群組仍顯示英文，記為 C1-17。前輪 P-J-03 補跑 `PASS`，原 JPEG 組保留 `FAIL`。[第六輪實機補驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第六輪實機補驗) |
+| `codex/0.2.0-c1-wb-fixes` | 第七輪本機產品提交 `70e55cc5a142a36886f723e5f967e6ede8fb71fc`。遠端追蹤 `3d0a706`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。C1-17 接上兩端內建預設的名稱及群組翻譯。完整測試 2,816 項中 2,806 通過、10 跳過、0 失敗。Mac 與 iPad Release 建置、隱私掃描及繁中成品字串核對 `PASS`。本輪安裝、啟動、繁中面板及 VoiceOver 實機複驗 `NOT RUN`。C1-16 實機重疊警告及不相關來源新增／掃描為第六輪 `PASS`，USB 離線確認 `NOT RUN`。原 JPEG 組保留 `FAIL`。[第七輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第七輪-c1-修正) · [第六輪實機補驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第六輪實機補驗) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -51,4 +51,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Claude 唯讀審查第六輪實機補驗及 C1-17。USB 離線來源的「加入為新來源／取消」待有 iPad 可辨識的隨身碟後再驗。[第六輪實機補驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第六輪實機補驗)
+由 Claude 唯讀審查 PR #9 的第七輪 C1-17，核對兩端顯示接線、匯出與複製命名，以及自動驗證證據。[第七輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第七輪-c1-修正)
