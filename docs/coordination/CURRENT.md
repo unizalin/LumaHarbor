@@ -14,7 +14,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 第八輪本機產品提交 `2d47006366ac40d6d1780af820d2e6403c2fe2f3`。遠端追蹤 `4f288de`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 C1-18 修正 metallib 絕對建置路徑。聚焦測試 98 項通過，完整測試 2,816 項中 2,806 通過、10 跳過、0 失敗。S1–S4 無介面 RAW 探針 `PASS`。Mac 與 iPad 皆在工作樹內完成 Release 建置及隱私掃描，兩端 metallib 絕對路徑字串各 0 筆。安裝、啟動及 iPad 實機 kernel 渲染 `NOT RUN`。C1-17 繁中面板與 VoiceOver 複驗、C1-16 USB 離線確認仍為 `NOT RUN`。原 JPEG 組保留 `FAIL`。[第八輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-c1-修正) · [第七輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第七輪-c1-修正) · [第六輪實機補驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第六輪實機補驗) |
+| `codex/0.2.0-c1-wb-fixes` | 受驗候選及遠端追蹤 `dee093e`。產品提交 `2d47006`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 C1-18 修正 metallib 建置隱私問題。Claude 獨立執行完整測試，2,806 通過、10 跳過、0 失敗。簽章版 iPad Release 0.1.1（build 5）已原位安裝，啟動及隱私掃描 `PASS`。C1-18 的 S1–S4 實機矩陣、四件交件、C1-17 繁中預設及 C1-15／C1-16 回歸抽查均 `PASS`。原正式 JPEG 組保留 `FAIL`。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗) · [第八輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-c1-修正) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -51,4 +51,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Claude 唯讀審查 PR #9 的第八輪 C1-18，核對 Metal 的標準輸入編譯、metallib 位元組回歸測試與 Mac／iPad 工作樹內 Release 證據。[第八輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-c1-修正)
+由 Claude 唯讀核對 PR #9 的第八輪 iPad 實機複驗結果與證據限制。正式 JPEG 組的歷史失敗仍待另案處理。離線來源、指標懸停及 VoiceOver 等待對應設備或驗收條件。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
