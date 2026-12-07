@@ -8,13 +8,13 @@
 - 2026-12-05 將 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) squash 合併至 `origin/main`，B1 的整合提交為 `163e067aebe403ac79596f3177fc1ff0162548cc`。
 - B1 的 NaN 座標放開回歸測試已 squash 合併至 `origin/main`，整合提交為 `fc78f8fd8601f7ee1f83a99ed05f8593aa98e65c`。[PR #6](https://github.com/unizalin/LumaHarbor/pull/6)
 - 0.2.0 自用驗收範圍已更新為 Sony ARW，合入 `origin/main` 的提交 `fa36a8ac34f2590329aa69bfec7905fe80561b50` 為 PR #9 的基準。[PR #7](https://github.com/unizalin/LumaHarbor/pull/7)
+- 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。實體 iPad 從 `44ba843` 安裝為 `NOT RUN`，但第八輪已安裝同樹的 `dee093e` 產品程式。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/0.2.0-c1-wb-fixes` | 受驗候選及遠端追蹤 `dee093e`。產品提交 `2d47006`。 | Codex，Claude 唯讀審查 | 基準 `fa36a8a`。PR #9 C1-18 修正 metallib 建置隱私問題。Claude 獨立執行完整測試，2,806 通過、10 跳過、0 失敗。簽章版 iPad Release 0.1.1（build 5）已原位安裝，啟動及隱私掃描 `PASS`。C1-18 的 S1–S4 實機矩陣、四件交件、C1-17 繁中預設及 C1-15／C1-16 回歸抽查均 `PASS`。原正式 JPEG 組保留 `FAIL`。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗) · [第八輪 C1 修正](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-c1-修正) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 
 ## 尚未通過的 gate
@@ -51,4 +51,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Claude 唯讀核對 PR #9 的第八輪 iPad 實機複驗結果與證據限制。正式 JPEG 組的歷史失敗仍待另案處理。離線來源、指標懸停及 VoiceOver 等待對應設備或驗收條件。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
+由 Codex App 從 `44ba843` 建置簽章版 iPad Release，原位覆蓋安裝並做啟動冒煙測試。下列項目仍為已知未驗，不擋合併：USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀與母語審校。正式 JPEG 組的歷史 `FAIL` 另案處理。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
