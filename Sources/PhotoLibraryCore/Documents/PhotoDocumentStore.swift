@@ -186,17 +186,11 @@ public actor PhotoDocumentStore {
     /// the record that would be reused. If the external RAW changed in
     /// place, this returns `nil` and the caller can create a fresh document
     /// rather than applying stale adjustments to different bytes.
-    public func committedInPlaceDocument(matching sourceURL: URL) throws -> PhotoDocument? {
-        let (fingerprint, digest) = try fingerprintAndDigest(forFileAt: sourceURL)
-        let normalizedSourceURL = sourceURL.standardizedFileURL
-        let matches = try committedDocuments().documents.filter { document in
-            guard document.storageMode == .inPlace else { return false }
-            guard document.sourceURL.standardizedFileURL == normalizedSourceURL
-                    || document.workingURL.standardizedFileURL == normalizedSourceURL else { return false }
-            guard document.sourceFingerprint == fingerprint,
-                  document.workingFingerprint == fingerprint else { return false }
-            guard let expectedDigest = document.contentDigestSHA256 else { return true }
-            return expectedDigest == digest
+    public func committedInPlaceDocument(
+        matching sourceURL: URL, indexedPhotoID: PhotoID? = nil, includesUnbound: Bool = true
+    ) throws -> PhotoDocument? {
+        let matches = try matchingInPlaceDocuments(sourceURL).filter {
+            $0.indexedPhotoID.map { $0 == indexedPhotoID } ?? includesUnbound
         }
         guard !matches.isEmpty else { return nil }
 
@@ -229,6 +223,130 @@ public actor PhotoDocumentStore {
             }
             .first?
             .document
+    }
+
+    private func matchingInPlaceDocuments(_ sourceURL: URL) throws -> [PhotoDocument] {
+        let normalized = sourceURL.standardizedFileURL
+        let candidates = try committedDocuments().documents.filter {
+            $0.storageMode == .inPlace && ($0.sourceURL.standardizedFileURL == normalized
+                || $0.workingURL.standardizedFileURL == normalized)
+        }
+        guard !candidates.isEmpty else { return [] }
+        let (fingerprint, digest) = try fingerprintAndDigest(forFileAt: sourceURL)
+        return candidates.filter {
+            $0.sourceFingerprint == fingerprint && $0.workingFingerprint == fingerprint
+                && ($0.contentDigestSHA256 == nil || $0.contentDigestSHA256 == digest)
+        }
+    }
+
+    // Indexed external edits live locally under the scanned ID, including on
+    // read-only volumes. The document record still owns the RAW bookmark.
+    private var indexedEditsRepository: FileSidecarRepository {
+        FileSidecarRepository(
+            libraryRootURL: rootURL.appendingPathComponent("IndexedEdits", isDirectory: true),
+            fileManager: fileManager,
+            quarantinesCorruptSidecars: false
+        )
+    }
+
+    public func storedIndexedEdits(for photo: PhotoAsset) throws -> PhotoSidecar? {
+        try storedIndexedEdits(id: photo.id, fingerprint: photo.fingerprint)
+    }
+
+    private func storedIndexedEdits(id: PhotoID, fingerprint: FileFingerprint) throws -> PhotoSidecar? {
+        let repository = indexedEditsRepository
+        guard repository.isAvailable, let sidecar = try repository.loadSidecar(for: id) else { return nil }
+        guard sidecar.photoID == id, sidecar.sourceFingerprint == fingerprint else {
+            throw PhotoDocumentError.sourceModifiedDuringImport
+        }
+        return sidecar
+    }
+
+    public func prepareIndexedEdits(for photo: PhotoAsset, libraryRoot: URL) throws -> PhotoSidecar {
+        let url = photo.url(inLibraryRootedAt: libraryRoot)
+        guard try FingerprintCalculator.fingerprint(forFileAt: url) == photo.fingerprint else {
+            throw PhotoDocumentError.sourceModifiedDuringImport
+        }
+        if let saved = try storedIndexedEdits(for: photo) { return saved }
+
+        let portableRepository = FileSidecarRepository(
+            libraryRootURL: libraryRoot, fileManager: fileManager, quarantinesCorruptSidecars: false
+        )
+        let portable = try portableRepository.loadSidecar(for: photo.id)
+        if let portable, portable.sourceFingerprint != photo.fingerprint || portable.photoID != photo.id {
+            throw PhotoDocumentError.sourceModifiedDuringImport
+        }
+
+        let legacyDocuments = photo.variantOf == nil ? try matchingInPlaceDocuments(url) : []
+        var candidates: [(sidecar: PhotoSidecar, fileDate: Date)] = []
+        if let portable {
+            let date = try portableRepository.sidecarURL(for: photo.id)
+                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            candidates.append((portable, date ?? portable.modifiedAt))
+        }
+        for document in legacyDocuments where document.indexedPhotoID == nil {
+            let repository = try sidecarRepository(documentID: document.id, quarantinesCorruptSidecars: false)
+            let id = PhotoID(document.id)
+            guard let sidecar = try repository.loadSidecar(for: id) else { continue }
+            let date = try repository.sidecarURL(for: id)
+                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            candidates.append((sidecar, date ?? sidecar.modifiedAt))
+        }
+        // Sidecar v5 stores timestamps at second precision. Use file mtime
+        // to break ties, while keeping every original sidecar in place.
+        candidates.sort {
+            $0.sidecar.modifiedAt == $1.sidecar.modifiedAt
+                ? $0.fileDate > $1.fileDate
+                : $0.sidecar.modifiedAt > $1.sidecar.modifiedAt
+        }
+        let winner = candidates.first?.sidecar
+        var snapshotIDs: Set<UUID> = []
+        let snapshots = candidates.flatMap { $0.sidecar.snapshots }.filter { snapshotIDs.insert($0.id).inserted }
+        let policy = try portableRepository.loadManifest()?.record(for: photo.id)?.effectiveRawRenderingCompatibility
+            ?? Self.defaultRawRenderingCompatibility(for: url)
+        let migrated = PhotoSidecar(
+            photoID: photo.id,
+            sourceRelativePath: photo.relativePath,
+            sourceFingerprint: photo.fingerprint,
+            adjustments: winner?.adjustments ?? .neutral(using: policy),
+            snapshots: snapshots,
+            createdAt: winner?.createdAt ?? Date(),
+            modifiedAt: winner?.modifiedAt ?? .distantPast,
+            variantOf: photo.variantOf
+        )
+        try fileManager.createDirectory(at: indexedEditsRepository.libraryRootURL, withIntermediateDirectories: true)
+        try indexedEditsRepository.write(sidecar: migrated)
+        for document in legacyDocuments where document.indexedPhotoID == nil {
+            _ = try writeIndexedBinding(document.id, to: photo)
+        }
+        return migrated
+    }
+
+    public func bindDocument(_ documentID: UUID, to photo: PhotoAsset, libraryRoot: URL) throws -> PhotoDocument {
+        _ = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot)
+        return try writeIndexedBinding(documentID, to: photo)
+    }
+
+    private func writeIndexedBinding(_ documentID: UUID, to photo: PhotoAsset) throws -> PhotoDocument {
+        var record = try loadRecord(id: documentID)
+        guard record.storageMode == .inPlace,
+              record.workingFingerprint == photo.fingerprint,
+              record.indexedPhotoID == nil || record.indexedPhotoID == photo.id else {
+            throw PhotoDocumentError.sourceModifiedDuringImport
+        }
+        if record.indexedPhotoID != photo.id {
+            record.indexedPhotoID = photo.id
+            try writeRecordData(try SidecarCoding.encode(record), recordURL(for: documentID), fileManager)
+        }
+        return resolvedDocument(from: record)
+    }
+
+    public func saveIndexedAdjustments(
+        _ adjustments: PhotoAdjustments, for photo: PhotoAsset, libraryRoot: URL
+    ) throws -> PhotoSidecar {
+        let sidecar = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot).updating(adjustments: adjustments)
+        try indexedEditsRepository.write(sidecar: sidecar)
+        return sidecar
     }
 
     /// Copies `sourceURL` into App storage. See the type documentation for
@@ -722,6 +840,12 @@ public actor PhotoDocumentStore {
         documentID: UUID
     ) throws -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot]) {
         let record = try loadRecord(id: documentID)
+        if let id = record.indexedPhotoID {
+            guard let sidecar = try storedIndexedEdits(id: id, fingerprint: record.workingFingerprint) else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            return (sidecar.adjustments, sidecar.snapshots)
+        }
         let repository = try sidecarRepository(documentID: documentID)
         if let sidecar = try repository.loadSidecar(for: PhotoID(documentID)) {
             return (sidecar.adjustments, sidecar.snapshots)
@@ -759,6 +883,13 @@ public actor PhotoDocumentStore {
         updating: (PhotoSidecar) -> PhotoSidecar
     ) throws {
         let document = try loadDocument(id: documentID)
+        if let id = document.indexedPhotoID {
+            guard let saved = try storedIndexedEdits(id: id, fingerprint: document.workingFingerprint) else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            try indexedEditsRepository.write(sidecar: updating(saved))
+            return
+        }
         let photoID = PhotoID(documentID)
         // A partial caller cannot reconstruct what was in the damaged file.
         let repository = try sidecarRepository(
@@ -1319,7 +1450,8 @@ public actor PhotoDocumentStore {
             sourceBookmarkData: record.sourceBookmarkData,
             sourceFingerprint: record.sourceFingerprint,
             workingFingerprint: record.workingFingerprint,
-            contentDigestSHA256: record.contentDigestSHA256
+            contentDigestSHA256: record.contentDigestSHA256,
+            indexedPhotoID: record.indexedPhotoID
         )
     }
 
@@ -1756,6 +1888,7 @@ private struct PhotoDocumentRecord: Codable {
     /// It remains optional on disk so the read path can preserve the historic
     /// native policy until that record is rewritten.
     var rawRenderingCompatibility: RawRenderingCompatibility?
+    var indexedPhotoID: PhotoID?
 
     var effectiveLifecycleState: LifecycleState { lifecycleState ?? .committed }
     var effectiveRawRenderingCompatibility: RawRenderingCompatibility {

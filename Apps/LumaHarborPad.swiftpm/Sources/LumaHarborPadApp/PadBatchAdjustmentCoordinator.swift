@@ -55,11 +55,16 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         self.editor = editor
     }
 
+    var sourcePhotoID: PhotoID? {
+        guard let document = editor?.document else { return nil }
+        return document.indexedPhotoID ?? (document.storageMode == .appCopy ? PhotoID(document.id) : nil)
+    }
+
     /// Called by `EditorSession` when a slider drag begins. The target list
     /// is read once here, before any await, so changing the grid selection
     /// during a drag cannot retarget that drag.
     func beginGesture(baseline: PhotoAdjustments) async {
-        guard let sourcePhotoID = editor?.editor.photo?.id else { return }
+        guard let sourcePhotoID = sourcePhotoID else { return }
         let targets = library.selectedPhotoIDs
         guard targets.count > 1 else { return }
         await service.beginGesture(
@@ -74,13 +79,13 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         guard let transaction = await service.commitGesture(sourceAfter: after) else { return }
         guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
         lastTransaction = transaction
-        markSuccessfulTargets(in: transaction)
+        await refreshSuccessfulTargets(in: transaction)
     }
 
     /// Applies the clipboard's fields and opted-in spatial groups to every
     /// other selected photo through the shared batch service.
     func sync(_ clipboard: PadAdjustmentClipboard?, sourcePhotoID: PhotoID?) async -> BatchAdjustmentTransaction? {
-        guard let clipboard, let sourcePhotoID else { return nil }
+        guard let clipboard, let sourcePhotoID = self.sourcePhotoID ?? sourcePhotoID else { return nil }
         let targets = library.selectedPhotoIDs
         guard targets.count > 1 else { return nil }
         isSyncing = true
@@ -94,7 +99,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
             localAdjustments: clipboard.localAdjustments
         )
         lastTransaction = transaction
-        markSuccessfulTargets(in: transaction)
+        await refreshSuccessfulTargets(in: transaction)
         return transaction
     }
 
@@ -153,12 +158,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         if summary.failed == 0, lastTransaction?.id == transaction.id {
             lastTransaction = nil
         }
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            guard let asset = library.photos.first(where: { $0.id == targetID }),
-                  let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
-            else { continue }
-            library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
-        }
+        await refreshSuccessfulTargets(in: transaction)
         return summary
     }
 
@@ -179,9 +179,13 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return parts.isEmpty ? L10n.t("Nothing to undo.") : parts.joined(separator: ", ")
     }
 
-    private func markSuccessfulTargets(in transaction: BatchAdjustmentTransaction) {
+    private func refreshSuccessfulTargets(in transaction: BatchAdjustmentTransaction) async {
         for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            library.markPhotoHasEdits(targetID, hasEdits: true)
+            guard let asset = library.photos.first(where: { $0.id == targetID }),
+                  let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
+            else { continue }
+            await libraryService.projectDocumentEditState(adjustments, for: targetID)
+            library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
         }
     }
 

@@ -61,7 +61,12 @@ final class PadAppServices {
             decoder: decoder, pipeline: pipeline, renderService: renderService
         )
 
-        let libraryService = try PhotoLibraryService(locations: locations, decoder: decoder)
+        let documentStore = PhotoDocumentStore(
+            rootURL: applicationSupportURL.appendingPathComponent("PhotoDocuments", isDirectory: true)
+        )
+        let libraryService = try PhotoLibraryService(
+            locations: locations, decoder: decoder, indexedEditStore: documentStore
+        )
 
         // Honors a cache-budget preference persisted by an earlier launch
         // (Task 7's `PadLibrarySettingsView`) rather than always
@@ -74,15 +79,6 @@ final class PadAppServices {
         )
 
         let libraryModel = PadLibraryModel(dependencies: .live(service: libraryService))
-        // Deliberately not `PhotoDocumentEditorDependencies.live(applicationSupportURL:)`
-        // -- that convenience mints its *own* private `PhotoDocumentStore`,
-        // which would leave the library side (below) with no way to reach
-        // committed App-copy records for `refreshAppStorageProjection()`.
-        // Everything else here mirrors `.live` exactly; only `store` is
-        // injected instead of freshly constructed.
-        let documentStore = PhotoDocumentStore(
-            rootURL: applicationSupportURL.appendingPathComponent("PhotoDocuments", isDirectory: true)
-        )
         let batchCoordinator = PadBatchAdjustmentCoordinator(
             library: libraryModel,
             libraryService: libraryService,
@@ -99,6 +95,11 @@ final class PadAppServices {
                 return ResolvedSecurityScope(resource: access, isStale: access.isStale)
             },
             makeBookmark: { url in try SecurityScopedBookmark.makeBookmarkData(for: url) },
+            resolveIndexedOriginal: { url in try await libraryService.indexedOriginal(at: url) },
+            projectEditState: { id, adjustments in
+                await libraryService.projectDocumentEditState(adjustments, for: id)
+                await libraryModel.markPhotoHasEdits(id, hasEdits: !adjustments.isNeutral)
+            },
             onBeginAdjustmentGesture: { [weak batchCoordinator] baseline in
                 Task { @MainActor in
                     await batchCoordinator?.beginGesture(baseline: baseline)

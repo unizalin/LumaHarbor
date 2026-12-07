@@ -163,6 +163,7 @@ struct PadRootView: View {
             }
         }
         .task {
+            _ = try? await services.libraryService.restoreLibraries()
             editor.performStartupSequence()
             await services.refreshAppStorageProjection()
         }

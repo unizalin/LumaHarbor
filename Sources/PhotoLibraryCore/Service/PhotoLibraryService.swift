@@ -191,6 +191,7 @@ public actor PhotoLibraryService {
     private var index: PhotoIndexStore
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
+    private let indexedEditStore: PhotoDocumentStore?
 
     /// Held for the app's lifetime: dropping a `FolderAccessHandle` releases
     /// the security scope, so these must outlive every read of the folder.
@@ -240,7 +241,8 @@ public actor PhotoLibraryService {
         decoder: any RawDecoding = CoreImageRawDecoder(),
         scanner: FolderScanner = FolderScanner(),
         folderAccessResolver: any FolderAccessResolving = SystemFolderAccessResolver(),
-        resourceIdentityResolver: any ResourceIdentityResolving = SystemResourceIdentityResolver()
+        resourceIdentityResolver: any ResourceIdentityResolving = SystemResourceIdentityResolver(),
+        indexedEditStore: PhotoDocumentStore? = nil
     ) throws {
         try self.init(
             locations: locations,
@@ -250,7 +252,8 @@ public actor PhotoLibraryService {
             folderAccessResolver: folderAccessResolver,
             resourceIdentityResolver: resourceIdentityResolver,
             bookmarkDataCreator: SystemBookmarkDataCreator(),
-            registryTransactionStore: nil
+            registryTransactionStore: nil,
+            indexedEditStore: indexedEditStore
         )
     }
 
@@ -263,6 +266,7 @@ public actor PhotoLibraryService {
         resourceIdentityResolver: any ResourceIdentityResolving = SystemResourceIdentityResolver(),
         bookmarkDataCreator: any BookmarkDataCreating = SystemBookmarkDataCreator(),
         registryTransactionStore: (any RegistryTransactionStoring)?,
+        indexedEditStore: PhotoDocumentStore? = nil,
         providerTimeoutSleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         }
@@ -276,6 +280,7 @@ public actor PhotoLibraryService {
         self.index = try PhotoIndexStore(databaseURL: locations.databaseURL)
         self.decoder = decoder
         self.scanner = scanner
+        self.indexedEditStore = indexedEditStore
         self.folderAccessResolver = folderAccessResolver
         self.resourceIdentityResolver = resourceIdentityResolver
         self.bookmarkDataCreator = bookmarkDataCreator
@@ -1140,6 +1145,26 @@ public actor PhotoLibraryService {
         return photo.url(inLibraryRootedAt: folder.rootURL)
     }
 
+    /// Resolves an in-place Files open back to the indexed original.
+    public func indexedOriginal(at url: URL) throws -> LibraryOpenAsset? {
+        try recoverPendingRegistryTransaction()
+        let path = url.standardizedFileURL.pathComponents
+        for folder in libraries.values where folder.isOnline && folder.sourceKind != .appStorage {
+            let root = folder.rootURL.standardizedFileURL.pathComponents
+            guard path.count > root.count, path.starts(with: root) else { continue }
+            let relative = path.dropFirst(root.count).joined(separator: "/")
+            if let photo = try index.original(in: folder.id, relativePath: relative) {
+                return .external(url: url, scopeURL: folder.rootURL, sourceKind: folder.sourceKind, photo: photo)
+            }
+        }
+        return nil
+    }
+
+    public func projectDocumentEditState(_ adjustments: PhotoAdjustments, for id: PhotoID, at date: Date = Date()) {
+        try? index.setEditState(for: id, hasEdits: !adjustments.isNeutral,
+                                lastEditAt: adjustments.isNeutral ? nil : date)
+    }
+
     // MARK: - App-storage projection
 
     /// Projects every currently-committed App-copy `PhotoDocument` into the
@@ -1573,6 +1598,15 @@ public actor PhotoLibraryService {
                     if cancelled { break }
                 }
 
+                if let indexedEditStore {
+                    for offset in batch.indices {
+                        guard !Task.isCancelled else { break }
+                        if let sidecar = try? await indexedEditStore.storedIndexedEdits(for: batch[offset]) {
+                            batch[offset].hasEdits = !sidecar.adjustments.isNeutral
+                            batch[offset].lastEditAt = sidecar.adjustments.isNeutral ? nil : sidecar.modifiedAt
+                        }
+                    }
+                }
                 if !batch.isEmpty {
                     // Bounded-pipeline spec §3.4: a batch that wasn't inspected
                     // all the way through never reaches the index. `cancelled`
@@ -2216,13 +2250,18 @@ public actor PhotoLibraryService {
 
     /// Reads a photo's saved adjustments, or neutral when it has never been
     /// edited. Corrupt or newer-schema sidecars throw so the UI can explain.
-    public func adjustments(for photo: PhotoAsset) throws -> PhotoAdjustments {
+    public func adjustments(for photo: PhotoAsset) async throws -> PhotoAdjustments {
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
         }
         guard folder.isOnline else {
             throw LibraryError.offline(path: folder.lastKnownPath)
+        }
+        if let indexedEditStore, photo.libraryID != .appStorage {
+            let sidecar = try await indexedEditStore.prepareIndexedEdits(for: photo, libraryRoot: folder.rootURL)
+            projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
+            return sidecar.adjustments
         }
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
         do {
@@ -2245,13 +2284,20 @@ public actor PhotoLibraryService {
     public func saveAdjustments(
         _ adjustments: PhotoAdjustments,
         for photo: PhotoAsset
-    ) throws {
+    ) async throws {
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
         }
         guard folder.isOnline else {
             throw LibraryError.offline(path: folder.lastKnownPath)
+        }
+        if let indexedEditStore, photo.libraryID != .appStorage {
+            let sidecar = try await indexedEditStore.saveIndexedAdjustments(
+                adjustments, for: photo, libraryRoot: folder.rootURL
+            )
+            projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
+            return
         }
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
@@ -2449,7 +2495,7 @@ public actor PhotoLibraryService {
     public func createVirtualCopy(
         of photo: PhotoAsset,
         named name: String? = nil
-    ) throws -> PhotoAsset {
+    ) async throws -> PhotoAsset {
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
@@ -2473,16 +2519,12 @@ public actor PhotoLibraryService {
             variantName: name
         )
 
-        var sourceAdjustments = PhotoAdjustments.neutral
+        let sourceAdjustments = try await adjustments(for: photo)
+        try recoverPendingRegistryTransaction()
+        guard libraries[photo.libraryID]?.rootURL == folder.rootURL else {
+            throw LibraryError.notFound(photo.libraryID)
+        }
         do {
-            if let sourceSidecar = try repository.loadSidecar(for: photo.id) {
-                sourceAdjustments = sourceSidecar.adjustments
-            } else {
-                let policy = try repository.loadManifest()?
-                    .record(for: photo.id)?
-                    .effectiveRawRenderingCompatibility ?? .native
-                sourceAdjustments = .neutral(using: policy)
-            }
             let sidecar = PhotoSidecar(
                 photoID: copyID,
                 sourceRelativePath: photo.relativePath,
