@@ -266,6 +266,7 @@ public struct LocalAdjustmentsPanel: View {
             if isSelected {
                 VStack(spacing: 8) {
                     maskComponents(for: mask)
+                    localPresetMenu(for: mask.id)
 
                     AdjustmentSliderRow(
                         label: L10n.t("Opacity"),
@@ -358,11 +359,118 @@ public struct LocalAdjustmentsPanel: View {
                         },
                         onCommitPreview: { editor.commitContinuousEdit() }
                     )
+
+                    localEffectControls(for: mask)
                 }
             }
         }
         .padding(6)
         .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func localPresetMenu(for id: UUID) -> some View {
+        Menu {
+            ForEach(BuiltInLocalPreset.allCases) { preset in
+                Button(PresetDisplayText(preset).name) {
+                    updateLocalPatch(id) { $0 = preset.patch }
+                }
+            }
+        } label: {
+            Label(L10n.t("Presets"), systemImage: "slider.horizontal.3")
+        }
+        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func localEffectControls(for mask: LocalAdjustment) -> some View {
+        let patch = editor.displayedAdjustments.localAdjustments.selecting(mask.id)?.adjustments ?? mask.adjustments
+        return VStack(alignment: .leading, spacing: 8) {
+            colorSwatch(patch.colorOverlay, for: mask.id)
+            localEffectSlider(L10n.t("Clarity"), patch: patch, field: \.clarity, range: -100...100, id: mask.id)
+            localEffectSlider(L10n.t("Dehaze"), patch: patch, field: \.dehaze, range: -100...100, id: mask.id)
+            localEffectSlider(L10n.t("Sharpening"), patch: patch, field: \.sharpness, range: 0...150, id: mask.id)
+            localEffectSlider(L10n.t("Noise Reduction"), patch: patch, field: \.noiseReduction, range: 0...100, id: mask.id)
+        }
+    }
+
+    private func localEffectSlider(
+        _ label: String, patch: LocalAdjustmentPatch, field: WritableKeyPath<LocalAdjustmentPatch, Double?>,
+        range: ClosedRange<Double>, id: UUID
+    ) -> some View {
+        AdjustmentSliderRow(
+            label: label,
+            value: patch[keyPath: field] ?? 0,
+            range: range,
+            fractionDigits: 1,
+            onChange: { value in updateLocalPatch(id) { $0[keyPath: field] = value } },
+            onReset: { updateLocalPatch(id) { $0[keyPath: field] = nil } },
+            onPreview: { value in previewLocalAdjustment(id) { $0.adjustments[keyPath: field] = value } },
+            onCommitPreview: { editor.commitContinuousEdit() },
+            expandsSliderAtAccessibilitySize: true
+        )
+    }
+
+    private func colorSwatch(_ color: LocalColorOverlay?, for id: UUID) -> some View {
+        func setHue(_ hue: Double, in patch: inout LocalAdjustmentPatch) {
+            patch.colorOverlay = LocalColorOverlay(hue: hue, saturation: patch.colorOverlay?.saturation ?? 0.25)
+        }
+
+        func setSaturation(_ amount: Double, in patch: inout LocalAdjustmentPatch) {
+            patch.colorOverlay = LocalColorOverlay(hue: patch.colorOverlay?.hue ?? 0, saturation: amount / 100)
+        }
+
+        return DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                AdjustmentSliderRow(
+                    label: L10n.t("Hue"), value: color?.hue ?? 0,
+                    range: 0...360, fractionDigits: 0, step: 1,
+                    onChange: { hue in updateLocalPatch(id) { setHue(hue, in: &$0) } },
+                    onReset: {
+                        updateLocalPatch(id) {
+                            guard $0.colorOverlay != nil else { return }
+                            setHue(0, in: &$0)
+                        }
+                    },
+                    onPreview: { hue in previewLocalAdjustment(id) { setHue(hue, in: &$0.adjustments) } },
+                    onCommitPreview: { editor.commitContinuousEdit() },
+                    expandsSliderAtAccessibilitySize: true
+                )
+                AdjustmentSliderRow(
+                    label: L10n.t("Color Saturation"), value: (color?.saturation ?? 0) * 100,
+                    range: 0...100, fractionDigits: 0, step: 1,
+                    onChange: { amount in updateLocalPatch(id) { setSaturation(amount, in: &$0) } },
+                    onReset: { updateLocalPatch(id) { $0.colorOverlay = nil } },
+                    onPreview: { amount in previewLocalAdjustment(id) { setSaturation(amount, in: &$0.adjustments) } },
+                    onCommitPreview: { editor.commitContinuousEdit() },
+                    expandsSliderAtAccessibilitySize: true
+                )
+                Button(L10n.t("Clear Color")) { updateLocalPatch(id) { $0.colorOverlay = nil } }
+                    .disabled(color == nil)
+                    .frame(minHeight: 44)
+            }
+        } label: {
+            HStack {
+                Text(L10n.t("Color"))
+                Spacer(minLength: 8)
+                if let color {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(hue: color.hue / 360, saturation: color.saturation, brightness: 1))
+                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary) }
+                        .frame(width: 32, height: 20)
+                        .accessibilityHidden(true)
+                } else {
+                    Text(L10n.t("Off")).foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func updateLocalPatch(_ id: UUID, _ change: (inout LocalAdjustmentPatch) -> Void) {
+        editor.updateAdjustments { adjustments in
+            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
+            change(&adjustments.localAdjustments[index].adjustments)
+        }
     }
 
     private func maskSelectionButton(

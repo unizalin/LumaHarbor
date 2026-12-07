@@ -158,7 +158,9 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 stageIntervalObserver: { interval in stageCollector.record(interval) }
             )
             let withGeometry = GeometryRenderer.apply(request.adjustments.geometry, to: withBrushMasks)
-            let withLocalAdjustments = LocalAdjustmentRenderer.apply(request.adjustments.localAdjustments, to: withGeometry)
+            let withLocalAdjustments = LocalAdjustmentRenderer.apply(
+                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor
+            )
             let withPreviewOptions = ProfessionalPreviewRenderer.apply(request.previewOptions, to: withLocalAdjustments)
 
             try Task.checkCancellation()

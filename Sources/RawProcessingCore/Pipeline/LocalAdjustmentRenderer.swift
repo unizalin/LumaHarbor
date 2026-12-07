@@ -19,7 +19,7 @@ import Foundation
 /// mini-adjustment fields for spot heal the way §6.6 does for gradients;
 /// heal/clone is a content operation, not a tonal one.
 public enum LocalAdjustmentRenderer {
-    public static func apply(_ localAdjustments: [LocalAdjustment], to image: CIImage) -> CIImage {
+    public static func apply(_ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1) -> CIImage {
         var working = image
         for adjustment in localAdjustments where adjustment.isEnabled {
             if adjustment.kind == .spotHeal {
@@ -31,19 +31,21 @@ public enum LocalAdjustmentRenderer {
 
             if adjustment.components?.isEmpty == false {
                 guard let mask = combinedMask(for: adjustment, in: working) else { continue }
-                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, isCombined: true)
+                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, scaleFactor: scaleFactor, isCombined: true)
             } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
                 let mask = makeMask(kind, geometry: adjustment.geometry, in: working)
-                working = applyMaskedAdjustment(adjustment, mask: mask, to: working)
+                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, scaleFactor: scaleFactor)
             }
         }
         return working
     }
 
     private static func applyMaskedAdjustment(
-        _ adjustment: LocalAdjustment, mask: CIImage, to image: CIImage, isCombined: Bool = false
+        _ adjustment: LocalAdjustment, mask: CIImage, to image: CIImage, scaleFactor: Double, isCombined: Bool = false
     ) -> CIImage {
         let extent = image.extent
+        let adjustedImage = LocalAdjustmentPatchRenderer.apply(adjustment.adjustments, to: image, scaleFactor: scaleFactor)
+        guard adjustedImage !== image else { return image }
 
         var finalMask = mask.cropped(to: extent)
 
@@ -66,7 +68,6 @@ public enum LocalAdjustmentRenderer {
             finalMask = matrix.outputImage?.cropped(to: extent) ?? finalMask
         }
 
-        let adjustedImage = LocalAdjustmentPatchRenderer.apply(adjustment.adjustments, to: image)
         let blend = CIFilter.blendWithMask()
         blend.inputImage = adjustedImage
         blend.backgroundImage = image
@@ -455,54 +456,58 @@ public enum LocalAdjustmentRenderer {
     }
 }
 
-/// Applies one `LocalAdjustmentPatch`'s mini-adjustments to a *full copy* of
-/// an image -- the caller (`LocalAdjustmentRenderer`) is what confines the
-/// result to the gradient's masked region via `CIBlendWithMask`.
-///
-/// Reuses `AdjustmentPipeline` for the seven fields it already knows how to
-/// render (exposure/contrast/highlights/shadows/whites/blacks/saturation),
-/// by synthesizing a `PhotoAdjustments` with every *other* field left at
-/// its identity default -- `AdjustmentPipeline.apply(_:to:)` already skips
-/// every stage whose parameter is at identity, so this costs nothing extra
-/// for the fields a local adjustment never touches (vignette, grain, HSL,
-/// sharpening, ...), and there is no risk of a local edit accidentally
-/// carrying one of those along.
-///
-/// `temperature`/`tint` are the two fields `AdjustmentPipeline` does *not*
-/// render at all -- for the photo's *global* white balance those are baked
-/// into the RAW decode itself (`CoreImageRawDecoder`'s own doc comment:
-/// "`CITemperatureAndTint` after the fact would fight the decoder's own
-/// rendering"). That constraint is about not fighting a whole-frame
-/// decision with a second whole-frame one; it does not apply here, because
-/// there is no such thing as a per-region RAW decode -- a local warm/cool
-/// shift can only ever happen post-decode. `CITemperatureAndTint` is used
-/// directly for exactly those two fields, entirely independent of
-/// `AdjustmentPipeline`.
+/// Renders the patch on the full image so neighborhood filters can sample
+/// across the mask boundary. The caller blends the result through the mask.
 enum LocalAdjustmentPatchRenderer {
-    static func apply(_ patch: LocalAdjustmentPatch, to image: CIImage) -> CIImage {
+    private static let colorOverlayKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localColorOverlay", fromMetalLibraryData: library)
+    }()
+
+    static func apply(_ patch: LocalAdjustmentPatch, to image: CIImage, scaleFactor: Double) -> CIImage {
         var working = image
 
-        let basicAdjustments = PhotoAdjustments(
+        let noiseAmount = patch.noiseReduction ?? 0
+        let adjustments = PhotoAdjustments(
             exposure: patch.exposure ?? 0,
             contrast: patch.contrast ?? 0,
             highlights: patch.highlights ?? 0,
             shadows: patch.shadows ?? 0,
             whites: patch.whites ?? 0,
             blacks: patch.blacks ?? 0,
-            saturation: patch.saturation ?? 0
+            saturation: patch.saturation ?? 0,
+            sharpening: Sharpening(amount: patch.sharpness ?? 0),
+            noiseReduction: NoiseReduction(luminanceAmount: noiseAmount, colorAmount: noiseAmount),
+            presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0)
         )
-        if !basicAdjustments.isNeutral {
-            working = AdjustmentPipeline().apply(basicAdjustments, to: working)
+        if !adjustments.isNeutral {
+            working = AdjustmentPipeline().apply(adjustments, to: working, scaleFactor: scaleFactor)
         }
 
+        // Global white balance runs at RAW decode. Local white balance runs here.
         if let temperature = patch.temperature, temperature != 0 {
             working = applyTemperatureShift(temperature, to: working)
         }
         if let tint = patch.tint, tint != 0 {
             working = applyTintShift(tint, to: working)
         }
+        if let swatch = patch.colorOverlay, swatch.saturation > 0 {
+            working = applyColorOverlay(swatch, to: working)
+        }
 
         return working
+    }
+
+    private static func applyColorOverlay(_ swatch: LocalColorOverlay, to image: CIImage) -> CIImage {
+        // Match the swatch's sRGB primaries, including in wide-gamut contexts.
+        let linearSRGB = ImageRenderService.workingColorSpace
+        guard let colorOverlayKernel,
+              let linearImage = image.matchedFromWorkingSpace(to: linearSRGB),
+              let tinted = colorOverlayKernel.apply(
+                  extent: image.extent,
+                  arguments: [linearImage, Float(swatch.hue / 360), Float(swatch.saturation)]
+              ) else { return image }
+        return tinted.matchedToWorkingSpace(from: linearSRGB) ?? image
     }
 
     /// ±100 maps to the same ±4500K span `AdjustmentMapping

@@ -11,6 +11,30 @@ final class PresetDisplayLocalizationTests: XCTestCase {
         traditionalChinese.localizedString(forKey: key, value: nil, table: "Localizable")
     }
 
+    func testBuiltInLocalPresetsHaveLocalizedNamesInEveryLanguage() {
+        let presets = BuiltInLocalPreset.allCases
+        XCTAssertEqual(presets.map(\.rawValue), ["ND 1 stop", "ND 2 stops", "Warm sky", "Cool sky", "Sunset"])
+        XCTAssertEqual(BuiltInLocalPreset.ndOneStop.patch.exposure, -1)
+        XCTAssertEqual(BuiltInLocalPreset.ndTwoStops.patch.exposure, -2)
+        for preset in [BuiltInLocalPreset.warmSky, .coolSky, .sunset] {
+            XCTAssertGreaterThan(preset.patch.colorOverlay?.saturation ?? 0, 0)
+        }
+
+        XCTAssertEqual(L10n.availableLanguageCodes.count, 8)
+        for language in L10n.availableLanguageCodes {
+            let bundle = L10n.resolveBundle(preferences: [language])
+            for preset in presets {
+                let text = PresetDisplayText(preset) {
+                    bundle.localizedString(forKey: $0, value: "MISSING", table: "Localizable")
+                }
+                XCTAssertNotEqual(text.name, "MISSING", "\(language): \(preset.rawValue)")
+                if language != "en" {
+                    XCTAssertNotEqual(text.name, preset.rawValue, "\(language): \(preset.rawValue)")
+                }
+            }
+        }
+    }
+
     func testBuiltInNamesAndGroupAreLocalizedForDisplay() throws {
         let expected = ["High Contrast": "高對比", "Flat (Low Contrast)": "平淡（低對比）"]
         let presets = BuiltInPresetRepository.defaultPresets

@@ -892,3 +892,12 @@
 "White balance from this preset was adjusted to stay within the allowed range." = "已將此 Preset 的白平衡調整至允許範圍內。";
 "You can still export; this adjustment just won't round-trip back into Lightroom." = "仍可匯出，但將結果匯回 Lightroom 時，這項調整無法保留。";
 "You can still save it to keep the original data, but it won't change your photo." = "仍可儲存以保留原始資料，但相片不會改變。";
+
+/* Local adjustment swatch and built-in presets */
+"ND 1 stop" = "ND 減光一級";
+"ND 2 stops" = "ND 減光兩級";
+"Warm sky" = "暖色天空";
+"Cool sky" = "冷色天空";
+"Sunset" = "日落";
+"Color Saturation" = "色票飽和度";
+"Clear Color" = "清除色票";
