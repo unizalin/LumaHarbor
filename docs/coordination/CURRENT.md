@@ -17,10 +17,15 @@
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 | `codex/mask-combination` | `c3a57c17bca9c3041d3def79b6d9a5bfcfd732ed`（受驗產品提交） | Codex | 局部調整遮罩組合使用者任務。本機實作與自動驗證完成，待雙端互動複驗。[驗證報告](../testing/reports/2026-12-07-mask-combination.md) |
+| `codex/local-color-and-params` | `23ec67892c775aa8fda4036d747eadeffea296a7`（受驗產品提交） | Codex | 局部色票、細節滑桿與八語內建預設。本機實作與自動驗證完成，待 Mac 與實體 iPad 互動複驗。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md) |
 
 ## 局部調整遮罩組合
 
 以 `acac409e13194ffa3f120772eeb434a64c151f99` 為分支基準。完整 `swift test` 2,825 項，2,815 通過、10 跳過、0 失敗。Mac 與 iPad Release 建置及兩端隱私掃描為 `PASS`。Mac 24 MP 舊版三筆獨立調整中位數 36.53 ms，新版單筆三元件組合 27.28 ms。產品提交後工作樹乾淨。Mac 與實體 iPad 面板、Pencil、VoiceOver 與真實 RAW 的 Vision 遮罩對照維持 `NOT RUN`。下一步以 S1 複驗雙端的操作與重開後保存。[驗證報告](../testing/reports/2026-12-07-mask-combination.md)
+
+## 局部色票與細節參數
+
+使用既有 `codex/local-color-and-params` worktree，分支基底為 `codex/mask-combination` 的 `0816ba9b776c0cc8083fd6882262e521d3fa259a`，其上游整合基準為 `origin/main` 的 `acac409e13194ffa3f120772eeb434a64c151f99`。完整 `swift test` 共 2,833 項，2,823 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描均為 `PASS`。產品提交後工作樹乾淨。雙端互動、實體 iPad、與 Lightroom 的實拍視覺對照均為 `NOT RUN`。下一步以 S1 在 Mac 與實體 iPad 複驗漸層色票、預設切換、復原與重開後的結果。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md)
 
 ## 尚未通過的 gate
 
