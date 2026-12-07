@@ -22,37 +22,33 @@ public enum LocalAdjustmentRenderer {
     public static func apply(_ localAdjustments: [LocalAdjustment], to image: CIImage) -> CIImage {
         var working = image
         for adjustment in localAdjustments where adjustment.isEnabled {
-            switch adjustment.kind {
-            case .linearGradient:
-                working = applyLinearGradient(adjustment, to: working)
-            case .radialGradient:
-                working = applyRadialGradient(adjustment, to: working)
-            case .brush:
-                working = applyBrush(adjustment, to: working)
-            case .luminanceRange:
-                working = applyLuminanceRange(adjustment, to: working)
-            case .colorRange:
-                working = applyColorRange(adjustment, to: working)
-            case .subject:
-                working = applySubject(adjustment, to: working)
-            case .background:
-                working = applyBackground(adjustment, to: working)
-            case .spotHeal:
+            if adjustment.kind == .spotHeal {
                 working = applySpotHeal(adjustment, to: working)
+                continue
+            }
+            guard !adjustment.adjustments.isEmpty,
+                  working.extent.width > 0, working.extent.height > 0 else { continue }
+
+            if adjustment.components?.isEmpty == false {
+                guard let mask = combinedMask(for: adjustment, in: working) else { continue }
+                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, isCombined: true)
+            } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
+                let mask = makeMask(kind, geometry: adjustment.geometry, in: working)
+                working = applyMaskedAdjustment(adjustment, mask: mask, to: working)
             }
         }
         return working
     }
 
-    private static func applyMaskedAdjustment(_ adjustment: LocalAdjustment, mask: CIImage, to image: CIImage) -> CIImage {
+    private static func applyMaskedAdjustment(
+        _ adjustment: LocalAdjustment, mask: CIImage, to image: CIImage, isCombined: Bool = false
+    ) -> CIImage {
         let extent = image.extent
-        guard extent.width > 0, extent.height > 0 else { return image }
-        guard adjustment.adjustments.isEmpty == false else { return image }
 
         var finalMask = mask.cropped(to: extent)
 
         // Handle inversion
-        if adjustment.isInverted {
+        if !isCombined && adjustment.isInverted {
             let invert = CIFilter.colorInvert()
             invert.inputImage = finalMask
             finalMask = invert.outputImage?.cropped(to: extent) ?? finalMask
@@ -66,7 +62,7 @@ public enum LocalAdjustmentRenderer {
             matrix.rVector = CIVector(x: CGFloat(opacity), y: 0, z: 0, w: 0)
             matrix.gVector = CIVector(x: 0, y: CGFloat(opacity), z: 0, w: 0)
             matrix.bVector = CIVector(x: 0, y: 0, z: CGFloat(opacity), w: 0)
-            matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: CGFloat(opacity))
+            matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: isCombined ? 1 : CGFloat(opacity))
             finalMask = matrix.outputImage?.cropped(to: extent) ?? finalMask
         }
 
@@ -78,42 +74,69 @@ public enum LocalAdjustmentRenderer {
         return blend.outputImage?.cropped(to: extent) ?? image
     }
 
-    private static func applyLinearGradient(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = linearGradientMask(adjustment.geometry, extent: image.extent)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
+    private static let maskWeightKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localMaskWeight", fromMetalLibraryData: library)
+    }()
+
+    private static let combineKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "combineLocalMaskWeights", fromMetalLibraryData: library)
+    }()
+
+    static func combinedMask(for adjustment: LocalAdjustment, in image: CIImage) -> CIImage? {
+        guard let components = adjustment.components, let base = components.first else { return nil }
+        let extent = image.extent
+        var foreground: CIImage?
+
+        func weights(for component: LocalMaskComponent) -> CIImage? {
+            let mask: CIImage
+            switch component.kind {
+            case .subject, .background:
+                let subject = foreground ?? VisionSegmentationService.generateForegroundMask(for: image)
+                foreground = subject
+                mask = subject
+            default:
+                mask = makeMask(component.kind, geometry: component.geometry, in: image)
+            }
+            let inverted = component.isInverted != (component.kind == .background)
+            return maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
+        }
+
+        guard var result = weights(for: base) else { return nil }
+        for component in components.dropFirst() {
+            guard let next = weights(for: component),
+                  let combined = combine(result, next, using: component.operation, extent: extent) else { return nil }
+            result = combined
+        }
+        return result
     }
 
-    private static func applyRadialGradient(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = radialGradientMask(adjustment.geometry, extent: image.extent)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
+    static func combine(_ a: CIImage, _ b: CIImage, using operation: LocalMaskOperation, extent: CGRect) -> CIImage? {
+        let mode: Float
+        switch operation {
+        case .add: mode = 0
+        case .subtract: mode = 1
+        case .intersect: mode = 2
+        }
+        return combineKernel?.apply(extent: extent, arguments: [a, b, mode])
     }
 
-    private static func applyBrush(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = brushMask(adjustment.geometry, extent: image.extent)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
-    }
-
-    private static func applyLuminanceRange(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = luminanceRangeMask(adjustment.geometry, extent: image.extent, sourceImage: image)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
-    }
-
-    private static func applyColorRange(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = colorRangeMask(adjustment.geometry, extent: image.extent, sourceImage: image)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
-    }
-
-    private static func applySubject(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let mask = VisionSegmentationService.generateForegroundMask(for: image)
-        return applyMaskedAdjustment(adjustment, mask: mask, to: image)
-    }
-
-    private static func applyBackground(_ adjustment: LocalAdjustment, to image: CIImage) -> CIImage {
-        let fgMask = VisionSegmentationService.generateForegroundMask(for: image)
-        let invert = CIFilter.colorInvert()
-        invert.inputImage = fgMask
-        let bgMask = invert.outputImage?.cropped(to: image.extent) ?? fgMask
-        return applyMaskedAdjustment(adjustment, mask: bgMask, to: image)
+    private static func makeMask(_ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage) -> CIImage {
+        let extent = image.extent
+        switch kind {
+        case .linearGradient: return linearGradientMask(geometry, extent: extent)
+        case .radialGradient: return radialGradientMask(geometry, extent: extent)
+        case .brush: return brushMask(geometry, extent: extent)
+        case .luminanceRange: return luminanceRangeMask(geometry, extent: extent, sourceImage: image)
+        case .colorRange: return colorRangeMask(geometry, extent: extent, sourceImage: image)
+        case .subject: return VisionSegmentationService.generateForegroundMask(for: image)
+        case .background:
+            let foreground = VisionSegmentationService.generateForegroundMask(for: image)
+            let invert = CIFilter.colorInvert()
+            invert.inputImage = foreground
+            return invert.outputImage?.cropped(to: extent) ?? foreground
+        }
     }
 
     /// Builds a black-to-white `CILinearGradient` mask from

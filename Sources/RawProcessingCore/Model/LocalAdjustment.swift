@@ -1,26 +1,61 @@
 import Foundation
 
-/// One local (spatially-limited) edit — a linear gradient or a spot heal /
-/// clone point — layered on top of a photo's global `PhotoAdjustments`
-/// (design spec §6.6/§6.7, roadmap Phase 4 "Data model").
-///
-/// Phase 4 Task 4.1 is schema only: nothing here builds a Core Image mask,
-/// composites a render, or feeds any render pipeline — that is Task 4.2
-/// (linear gradient) and Task 4.4 (spot heal)'s job. The array lives on
-/// `PhotoAdjustments.localAdjustments` so it rides the same sidecar
-/// persistence, undo, and batch-sync exclusion every other adjustment
-/// already has (spec §6.9 explicitly keeps local retouching out of batch
-/// sync unless the user opts in — Task 3.3's own scope boundary, unchanged
-/// here).
+/// A spatial edit with one shared adjustment patch and an optional stack of masks.
 public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: UUID
-    public var kind: LocalAdjustmentKind
+    private var baseKind: LocalAdjustmentKind
+    private var baseGeometry: LocalAdjustmentGeometry
+    private var baseIsInverted: Bool
+
+    public var kind: LocalAdjustmentKind {
+        get { baseKind }
+        set {
+            guard let componentKind = LocalMaskKind(rawValue: newValue.rawValue) else {
+                components = nil
+                baseKind = newValue
+                return
+            }
+            baseKind = newValue
+            if components?.isEmpty == false { components?[0].kind = componentKind }
+        }
+    }
     public var isEnabled: Bool
     public var name: String
     public var opacity: Double
-    public var isInverted: Bool
-    public var geometry: LocalAdjustmentGeometry
+    public var isInverted: Bool {
+        get { baseIsInverted }
+        set {
+            baseIsInverted = newValue
+            if components?.isEmpty == false { components?[0].isInverted = newValue }
+        }
+    }
+    public var geometry: LocalAdjustmentGeometry {
+        get { baseGeometry }
+        set {
+            baseGeometry = newValue
+            if components?.isEmpty == false { components?[0].geometry = newValue }
+        }
+    }
     public var adjustments: LocalAdjustmentPatch
+
+    /// The first component is the base. Its operation is ignored.
+    /// A missing or empty list uses the legacy single mask.
+    public var components: [LocalMaskComponent]? {
+        didSet {
+            if baseKind == .spotHeal {
+                components = nil
+            } else {
+                syncBaseMask()
+            }
+        }
+    }
+
+    private mutating func syncBaseMask() {
+        guard let base = components?.first else { return }
+        baseKind = base.kind.adjustmentKind
+        baseGeometry = base.geometry
+        baseIsInverted = base.isInverted
+    }
 
     public init(
         id: UUID = UUID(),
@@ -30,16 +65,28 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         opacity: Double = 100,
         isInverted: Bool = false,
         geometry: LocalAdjustmentGeometry = .neutral,
-        adjustments: LocalAdjustmentPatch = LocalAdjustmentPatch()
+        adjustments: LocalAdjustmentPatch = LocalAdjustmentPatch(),
+        components: [LocalMaskComponent]? = nil
     ) {
         self.id = id
-        self.kind = kind
+        self.baseKind = kind
         self.isEnabled = isEnabled
         self.name = name
         self.opacity = Swift.min(Swift.max(opacity, 0), 100)
-        self.isInverted = isInverted
-        self.geometry = geometry
+        self.baseIsInverted = isInverted
+        self.baseGeometry = geometry
         self.adjustments = adjustments
+        self.components = kind == .spotHeal ? nil : components
+        syncBaseMask()
+    }
+
+    /// Keep the existing mask as the base when starting a combination.
+    public mutating func appendComponent(_ component: LocalMaskComponent) {
+        guard let kind = LocalMaskKind(rawValue: kind.rawValue) else { return }
+        if components?.isEmpty != false {
+            components = [LocalMaskComponent(kind: kind, geometry: geometry, isInverted: isInverted)]
+        }
+        components?.append(component)
     }
 
     /// Backwards-compatible initializer matching the 5-argument signature
@@ -65,19 +112,21 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, isEnabled, name, opacity, isInverted, geometry, adjustments
+        case id, kind, isEnabled, name, opacity, isInverted, geometry, adjustments, components
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(UUID.self, forKey: .id)
-        self.kind = try container.decode(LocalAdjustmentKind.self, forKey: .kind)
+        self.baseKind = try container.decode(LocalAdjustmentKind.self, forKey: .kind)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         self.opacity = try container.decodeIfPresent(Double.self, forKey: .opacity) ?? 100
-        self.isInverted = try container.decodeIfPresent(Bool.self, forKey: .isInverted) ?? false
-        self.geometry = try container.decodeIfPresent(LocalAdjustmentGeometry.self, forKey: .geometry) ?? .neutral
+        self.baseIsInverted = try container.decodeIfPresent(Bool.self, forKey: .isInverted) ?? false
+        self.baseGeometry = try container.decodeIfPresent(LocalAdjustmentGeometry.self, forKey: .geometry) ?? .neutral
         self.adjustments = try container.decodeIfPresent(LocalAdjustmentPatch.self, forKey: .adjustments) ?? LocalAdjustmentPatch()
+        self.components = baseKind == .spotHeal ? nil : try container.decodeIfPresent([LocalMaskComponent].self, forKey: .components)
+        syncBaseMask()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -96,6 +145,9 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         }
         try container.encode(geometry, forKey: .geometry)
         try container.encode(adjustments, forKey: .adjustments)
+        if kind != .spotHeal {
+            try container.encodeIfPresent(components, forKey: .components)
+        }
     }
 }
 
@@ -108,6 +160,63 @@ public enum LocalAdjustmentKind: String, Codable, Equatable, Hashable, Sendable 
     case subject
     case background
     case spotHeal
+}
+
+public enum LocalMaskKind: String, Codable, CaseIterable, Hashable, Sendable {
+    case linearGradient, radialGradient, brush, luminanceRange, colorRange, subject, background
+
+    public var adjustmentKind: LocalAdjustmentKind {
+        switch self {
+        case .linearGradient: return .linearGradient
+        case .radialGradient: return .radialGradient
+        case .brush: return .brush
+        case .luminanceRange: return .luminanceRange
+        case .colorRange: return .colorRange
+        case .subject: return .subject
+        case .background: return .background
+        }
+    }
+}
+
+public enum LocalMaskOperation: String, Codable, CaseIterable, Hashable, Sendable {
+    case add, subtract, intersect
+}
+
+public struct LocalMaskComponent: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var kind: LocalMaskKind
+    public var geometry: LocalAdjustmentGeometry
+    public var isInverted: Bool
+    public var operation: LocalMaskOperation
+
+    public init(
+        id: UUID = UUID(),
+        kind: LocalMaskKind,
+        geometry: LocalAdjustmentGeometry = .neutral,
+        isInverted: Bool = false,
+        operation: LocalMaskOperation = .add
+    ) {
+        self.id = id
+        self.kind = kind
+        self.geometry = geometry
+        self.isInverted = isInverted
+        self.operation = operation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, geometry, isInverted, operation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(UUID.self, forKey: .id),
+            kind: try container.decode(LocalMaskKind.self, forKey: .kind),
+            geometry: try container.decodeIfPresent(LocalAdjustmentGeometry.self, forKey: .geometry) ?? .neutral,
+            isInverted: try container.decodeIfPresent(Bool.self, forKey: .isInverted) ?? false,
+            operation: try container.decodeIfPresent(LocalMaskOperation.self, forKey: .operation) ?? .add
+        )
+    }
 }
 
 /// Copy/delete/select as list surgery on the plain array `PhotoAdjustments
@@ -128,6 +237,13 @@ extension Array where Element == LocalAdjustment {
         guard let index = firstIndex(where: { $0.id == id }) else { return self }
         var copy = self[index]
         copy.id = UUID()
+        if let components = copy.components {
+            copy.components = components.map { component in
+                var duplicate = component
+                duplicate.id = UUID()
+                return duplicate
+            }
+        }
         var result = self
         result.insert(copy, at: index + 1)
         return result
@@ -137,6 +253,20 @@ extension Array where Element == LocalAdjustment {
     public func removing(_ id: UUID) -> [LocalAdjustment] {
         var result = self
         result.removeAll { $0.id == id }
+        return result
+    }
+
+    /// Removing the base promotes the next component. Removing the last
+    /// component removes its adjustment.
+    public func removingMaskComponent(_ componentID: UUID, from adjustmentID: UUID) -> [LocalAdjustment] {
+        guard let index = firstIndex(where: { $0.id == adjustmentID }),
+              var components = self[index].components,
+              let componentIndex = components.firstIndex(where: { $0.id == componentID }) else { return self }
+        components.remove(at: componentIndex)
+        guard !components.isEmpty else { return removing(adjustmentID) }
+        if componentIndex == 0 { components[0].operation = .add }
+        var result = self
+        result[index].components = components
         return result
     }
 

@@ -31,6 +31,36 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertFalse(editor.canUndo)
     }
 
+    func testCanvasEditsSelectedMaskComponentAndUndoRestoresItsGeometry() throws {
+        let editor = makeOpenEditor()
+        let radial = LocalMaskComponent(kind: .radialGradient, operation: .subtract)
+        var adjustment = LocalAdjustment(kind: .linearGradient)
+        adjustment.appendComponent(radial)
+        let original = adjustment
+        editor.updateAdjustments { $0.localAdjustments = [original] }
+        editor.selectLocalMask(adjustmentID: adjustment.id, componentID: radial.id)
+
+        let target = try XCTUnwrap(editor.localMaskTargets(for: .radialGradient).first)
+        XCTAssertEqual(target.componentID, radial.id)
+        XCTAssertTrue(editor.localMaskTargets(for: .linearGradient).isEmpty)
+        editor.updateAdjustments { adjustments in
+            target.updateGeometry(in: &adjustments) { $0.radius = 0.3 }
+        }
+
+        let edited = try XCTUnwrap(editor.adjustments.localAdjustments.first)
+        XCTAssertEqual(edited.components?.last?.geometry.radius, 0.3)
+        XCTAssertEqual(edited.components?.first, original.components?.first)
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.localAdjustments.first, original)
+        XCTAssertEqual(editor.localMaskTargets(for: .radialGradient).first?.componentID, radial.id)
+
+        editor.undo()
+        editor.updateAdjustments { adjustments in
+            target.updateGeometry(in: &adjustments) { $0.radius = 0.8 }
+        }
+        XCTAssertTrue(editor.adjustments.localAdjustments.isEmpty)
+    }
+
     func testRawRenderRecipeProvenanceStartsClearedForANewPhoto() {
         let editor = makeOpenEditor()
 

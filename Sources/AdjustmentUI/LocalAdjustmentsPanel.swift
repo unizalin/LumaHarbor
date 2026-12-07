@@ -45,12 +45,7 @@ public struct LocalAdjustmentsPanel: View {
               let selectedMask = masks.first(where: { $0.id == selectedID }) else {
             return nil
         }
-        switch selectedMask.kind {
-        case .linearGradient: return .linearGradient
-        case .radialGradient: return .radialGradient
-        case .brush: return .brush
-        case .luminanceRange, .colorRange, .subject, .background, .spotHeal: return nil
-        }
+        return canvasToolMode(for: editor.activeLocalMask(in: selectedMask).kind)
     }
 
     // Kept as a named predicate for the linear-gradient affordance and for
@@ -101,6 +96,11 @@ public struct LocalAdjustmentsPanel: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
+        }
+        .onChange(of: selectedMaskToolMode) { _, mode in
+            if canvasToolMode(for: editor.toolMode) != nil {
+                editor.setToolMode(mode ?? .adjust)
+            }
         }
         .sheet(item: $brushMaskRename, onDismiss: restoreBrushMaskFocus) { request in
             BrushMaskRenameSheet(request: request)
@@ -230,19 +230,7 @@ public struct LocalAdjustmentsPanel: View {
 
     private func maskRow(for mask: LocalAdjustment) -> some View {
         let isSelected = editor.selectedLocalAdjustmentID == mask.id
-        let title: String = {
-            if !mask.name.isEmpty { return mask.name }
-            switch mask.kind {
-            case .linearGradient: return L10n.t("Linear Gradient")
-            case .radialGradient: return L10n.t("Radial Gradient")
-            case .brush: return L10n.t("Brush")
-            case .luminanceRange: return L10n.t("Luminance Range")
-            case .colorRange: return L10n.t("Color Range")
-            case .subject: return L10n.t("Subject")
-            case .background: return L10n.t("Background")
-            case .spotHeal: return L10n.t("Spot Heal")
-            }
-        }()
+        let title = mask.name.isEmpty ? maskKindTitle(mask.kind) : mask.name
 
         let symbol: String = {
             switch mask.kind {
@@ -277,24 +265,7 @@ public struct LocalAdjustmentsPanel: View {
 
             if isSelected {
                 VStack(spacing: 8) {
-                    HStack {
-                        Toggle(L10n.t("Invert Mask"), isOn: Binding(
-                            get: { mask.isInverted },
-                            set: { newValue in
-                                editor.updateAdjustments { adjustments in
-                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                    adjustments.localAdjustments[index].isInverted = newValue
-                                }
-                            }
-                        ))
-#if os(macOS)
-                        .toggleStyle(.checkbox)
-#endif
-
-                        Spacer()
-                    }
-
-                    maskGeometryControls(for: mask)
+                    maskComponents(for: mask)
 
                     AdjustmentSliderRow(
                         label: L10n.t("Opacity"),
@@ -401,14 +372,7 @@ public struct LocalAdjustmentsPanel: View {
         isSelected: Bool
     ) -> some View {
         Button {
-            editor.selectedLocalAdjustmentID = mask.id
-            if mask.kind == .linearGradient {
-                editor.setToolMode(.linearGradient)
-            } else if let mode = canvasToolMode(for: mask.kind) {
-                editor.setToolMode(mode)
-            } else if canvasToolMode(for: editor.toolMode) != nil {
-                editor.setToolMode(.adjust)
-            }
+            selectMask(LocalMaskEditTarget(mask, component: mask.components?.first))
         } label: {
             Label(
                 mask.isEnabled ? title : "\(title) (\(L10n.t("Off")))",
@@ -468,8 +432,152 @@ public struct LocalAdjustmentsPanel: View {
         }
     }
 
+    private func maskKindTitle(_ kind: LocalAdjustmentKind) -> String {
+        switch kind {
+        case .linearGradient: return L10n.t("Linear Gradient")
+        case .radialGradient: return L10n.t("Radial Gradient")
+        case .brush: return L10n.t("Brush")
+        case .luminanceRange: return L10n.t("Luminance Range")
+        case .colorRange: return L10n.t("Color Range")
+        case .subject: return L10n.t("Subject")
+        case .background: return L10n.t("Background")
+        case .spotHeal: return L10n.t("Spot Heal")
+        }
+    }
+
+    private func operationTitle(_ operation: LocalMaskOperation) -> String {
+        switch operation {
+        case .add: return L10n.t("Add")
+        case .subtract: return L10n.t("Subtract")
+        case .intersect: return L10n.t("Intersect")
+        }
+    }
+
+    private func selectMask(_ mask: LocalMaskEditTarget) {
+        editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
+        if mask.kind == .linearGradient {
+            editor.setToolMode(.linearGradient)
+        } else if let mode = canvasToolMode(for: mask.kind) {
+            editor.setToolMode(mode)
+        } else if canvasToolMode(for: editor.toolMode) != nil {
+            editor.setToolMode(.adjust)
+        }
+    }
+
+    private func maskComponents(for mask: LocalAdjustment) -> some View {
+        let active = editor.activeLocalMask(in: mask)
+        return VStack(alignment: .leading, spacing: 6) {
+            if let components = mask.components, let base = components.first {
+                Text(L10n.t("Mask Components"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(components) { component in
+                    componentRow(component, in: mask, isBase: component.id == base.id, selected: component.id == active.componentID)
+                }
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack { maskOperationMenus(for: mask) }
+                VStack(alignment: .leading) { maskOperationMenus(for: mask) }
+            }
+
+            if active.componentID == nil {
+                Toggle(L10n.t("Invert Mask"), isOn: Binding(
+                    get: { mask.isInverted },
+                    set: { setMaskInverted($0, target: active) }
+                ))
+#if os(macOS)
+                .toggleStyle(.checkbox)
+#endif
+            }
+
+            maskGeometryControls(for: active)
+        }
+    }
+
+    private func componentRow(
+        _ component: LocalMaskComponent, in mask: LocalAdjustment, isBase: Bool, selected: Bool
+    ) -> some View {
+        let target = LocalMaskEditTarget(mask, component: component)
+        let operation = isBase ? L10n.t("Base Mask") : operationTitle(component.operation)
+        let title = "\(operation) · \(maskKindTitle(target.kind))"
+        return HStack(spacing: 4) {
+            Button {
+                selectMask(target)
+            } label: {
+                Label(title, systemImage: selected ? "checkmark.circle.fill" : "circle")
+                    .fontWeight(selected ? .semibold : .regular)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+
+            Menu {
+                Toggle(L10n.t("Invert Mask"), isOn: Binding(
+                    get: { component.isInverted },
+                    set: { setMaskInverted($0, target: target) }
+                ))
+                Button(L10n.t("Remove Mask Component"), role: .destructive) {
+                    removeComponent(component.id, from: mask.id)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(component.isInverted ? L10n.t("Inverted") : ""))
+        }
+    }
+
+    private func maskOperationMenus(for mask: LocalAdjustment) -> some View {
+        ForEach(LocalMaskOperation.allCases, id: \.self) { operation in
+            Menu(operationTitle(operation)) {
+                ForEach(LocalMaskKind.allCases, id: \.self) { kind in
+                    Button(maskKindTitle(kind.adjustmentKind)) {
+                        let component = LocalMaskComponent(kind: kind, operation: operation)
+                        editor.updateAdjustments { adjustments in
+                            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                            adjustments.localAdjustments[index].appendComponent(component)
+                        }
+                        selectMask(LocalMaskEditTarget(mask, component: component))
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func setMaskInverted(_ inverted: Bool, target: LocalMaskEditTarget) {
+        editor.updateAdjustments { adjustments in
+            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == target.adjustmentID }) else { return }
+            if let id = target.componentID {
+                guard let componentIndex = adjustments.localAdjustments[index].components?.firstIndex(where: { $0.id == id }) else { return }
+                adjustments.localAdjustments[index].components?[componentIndex].isInverted = inverted
+            } else if adjustments.localAdjustments[index].components?.isEmpty != false {
+                adjustments.localAdjustments[index].isInverted = inverted
+            }
+        }
+    }
+
+    private func removeComponent(_ id: UUID, from adjustmentID: UUID) {
+        editor.updateAdjustments {
+            $0.localAdjustments = $0.localAdjustments.removingMaskComponent(id, from: adjustmentID)
+        }
+        guard editor.selectedLocalAdjustmentID == adjustmentID else { return }
+        if let adjustment = editor.adjustments.localAdjustments.selecting(adjustmentID) {
+            selectMask(editor.activeLocalMask(in: adjustment))
+        } else {
+            editor.selectedLocalAdjustmentID = nil
+            if canvasToolMode(for: editor.toolMode) != nil { editor.setToolMode(.adjust) }
+        }
+    }
+
     @ViewBuilder
-    private func maskGeometryControls(for mask: LocalAdjustment) -> some View {
+    private func maskGeometryControls(for mask: LocalMaskEditTarget) -> some View {
         switch mask.kind {
         case .linearGradient:
             maskPositionControls(for: mask)
@@ -480,13 +588,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: -180...180,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.angleDegrees = newValue }
+                    updateMaskGeometry(mask) { $0.angleDegrees = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.angleDegrees = LocalAdjustmentGeometry.neutral.angleDegrees }
+                    updateMaskGeometry(mask) { $0.angleDegrees = LocalAdjustmentGeometry.neutral.angleDegrees }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.angleDegrees = newValue }
+                    previewMaskGeometry(mask) { $0.angleDegrees = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -497,13 +605,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0.01...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.range = newValue }
+                    updateMaskGeometry(mask) { $0.range = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.range = LocalAdjustmentGeometry.neutral.range }
+                    updateMaskGeometry(mask) { $0.range = LocalAdjustmentGeometry.neutral.range }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.range = newValue }
+                    previewMaskGeometry(mask) { $0.range = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -519,13 +627,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0.01...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.radius = newValue }
+                    updateMaskGeometry(mask) { $0.radius = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.radius = LocalAdjustmentGeometry.neutral.radius }
+                    updateMaskGeometry(mask) { $0.radius = LocalAdjustmentGeometry.neutral.radius }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.radius = newValue }
+                    previewMaskGeometry(mask) { $0.radius = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -536,13 +644,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0.01...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.radialRadiusY = newValue }
+                    updateMaskGeometry(mask) { $0.radialRadiusY = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.radialRadiusY = nil }
+                    updateMaskGeometry(mask) { $0.radialRadiusY = nil }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.radialRadiusY = newValue }
+                    previewMaskGeometry(mask) { $0.radialRadiusY = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -557,13 +665,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0.01...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.radius = newValue }
+                    updateMaskGeometry(mask) { $0.radius = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.radius = LocalAdjustmentGeometry.neutral.radius }
+                    updateMaskGeometry(mask) { $0.radius = LocalAdjustmentGeometry.neutral.radius }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.radius = newValue }
+                    previewMaskGeometry(mask) { $0.radius = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -581,16 +689,16 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { geometry in
+                    updateMaskGeometry(mask) { geometry in
                         let maximum = geometry.luminanceMax ?? 1
                         geometry.luminanceMin = Swift.min(newValue, maximum)
                     }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.luminanceMin = nil }
+                    updateMaskGeometry(mask) { $0.luminanceMin = nil }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { geometry in
+                    previewMaskGeometry(mask) { geometry in
                         let maximum = geometry.luminanceMax ?? 1
                         geometry.luminanceMin = Swift.min(newValue, maximum)
                     }
@@ -604,16 +712,16 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { geometry in
+                    updateMaskGeometry(mask) { geometry in
                         let minimum = geometry.luminanceMin ?? 0
                         geometry.luminanceMax = Swift.max(newValue, minimum)
                     }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.luminanceMax = nil }
+                    updateMaskGeometry(mask) { $0.luminanceMax = nil }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { geometry in
+                    previewMaskGeometry(mask) { geometry in
                         let minimum = geometry.luminanceMin ?? 0
                         geometry.luminanceMax = Swift.max(newValue, minimum)
                     }
@@ -629,13 +737,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...360,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.colorTargetHue = newValue }
+                    updateMaskGeometry(mask) { $0.colorTargetHue = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.colorTargetHue = nil }
+                    updateMaskGeometry(mask) { $0.colorTargetHue = nil }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.colorTargetHue = newValue }
+                    previewMaskGeometry(mask) { $0.colorTargetHue = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -646,13 +754,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...180,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.colorHueTolerance = newValue }
+                    updateMaskGeometry(mask) { $0.colorHueTolerance = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.colorHueTolerance = nil }
+                    updateMaskGeometry(mask) { $0.colorHueTolerance = nil }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.colorHueTolerance = newValue }
+                    previewMaskGeometry(mask) { $0.colorHueTolerance = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -668,7 +776,7 @@ public struct LocalAdjustmentsPanel: View {
         }
     }
 
-    private func maskPositionControls(for mask: LocalAdjustment) -> some View {
+    private func maskPositionControls(for mask: LocalMaskEditTarget) -> some View {
         Group {
             AdjustmentSliderRow(
                 label: L10n.t("Horizontal"),
@@ -676,13 +784,13 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.x = newValue }
+                    updateMaskGeometry(mask) { $0.x = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.x = LocalAdjustmentGeometry.neutral.x }
+                    updateMaskGeometry(mask) { $0.x = LocalAdjustmentGeometry.neutral.x }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.x = newValue }
+                    previewMaskGeometry(mask) { $0.x = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
@@ -693,49 +801,47 @@ public struct LocalAdjustmentsPanel: View {
                 range: 0...1,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask.id) { $0.y = newValue }
+                    updateMaskGeometry(mask) { $0.y = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask.id) { $0.y = LocalAdjustmentGeometry.neutral.y }
+                    updateMaskGeometry(mask) { $0.y = LocalAdjustmentGeometry.neutral.y }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask.id) { $0.y = newValue }
+                    previewMaskGeometry(mask) { $0.y = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )
         }
     }
 
-    private func featherControl(for mask: LocalAdjustment) -> some View {
+    private func featherControl(for mask: LocalMaskEditTarget) -> some View {
         AdjustmentSliderRow(
             label: L10n.t("Feather"),
             value: mask.geometry.feather,
             range: LocalAdjustmentGeometry.featherRange,
             fractionDigits: 1,
             onChange: { newValue in
-                updateMaskGeometry(mask.id) { $0.feather = newValue }
+                updateMaskGeometry(mask) { $0.feather = newValue }
             },
             onReset: {
-                updateMaskGeometry(mask.id) { $0.feather = LocalAdjustmentGeometry.neutral.feather }
+                updateMaskGeometry(mask) { $0.feather = LocalAdjustmentGeometry.neutral.feather }
             },
             onPreview: { newValue in
-                previewMaskGeometry(mask.id) { $0.feather = newValue }
+                previewMaskGeometry(mask) { $0.feather = newValue }
             },
             onCommitPreview: { editor.commitContinuousEdit() }
         )
     }
 
-    private func updateMaskGeometry(_ id: UUID, _ change: (inout LocalAdjustmentGeometry) -> Void) {
+    private func updateMaskGeometry(_ target: LocalMaskEditTarget, _ change: (inout LocalAdjustmentGeometry) -> Void) {
         editor.updateAdjustments { adjustments in
-            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
-            change(&adjustments.localAdjustments[index].geometry)
+            target.updateGeometry(in: &adjustments, change)
         }
     }
 
-    private func previewMaskGeometry(_ id: UUID, _ change: (inout LocalAdjustmentGeometry) -> Void) {
+    private func previewMaskGeometry(_ target: LocalMaskEditTarget, _ change: (inout LocalAdjustmentGeometry) -> Void) {
         editor.previewContinuousEdit { adjustments in
-            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
-            change(&adjustments.localAdjustments[index].geometry)
+            target.updateGeometry(in: &adjustments, change)
         }
     }
 
@@ -818,7 +924,7 @@ public struct LocalAdjustmentsPanel: View {
                         }
                     },
                     onPreview: { newValue in
-                        previewMaskGeometry(heal.id) { $0.radius = newValue }
+                        previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.radius = newValue }
                     },
                     onCommitPreview: { editor.commitContinuousEdit() }
                 )
@@ -841,7 +947,7 @@ public struct LocalAdjustmentsPanel: View {
                         }
                     },
                     onPreview: { newValue in
-                        previewMaskGeometry(heal.id) { $0.feather = newValue }
+                        previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.feather = newValue }
                     },
                     onCommitPreview: { editor.commitContinuousEdit() }
                 )
@@ -865,7 +971,7 @@ public struct LocalAdjustmentsPanel: View {
                             }
                         },
                         onPreview: { newValue in
-                            previewMaskGeometry(heal.id) { $0.redEyePupilRadius = newValue }
+                            previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.redEyePupilRadius = newValue }
                         },
                         onCommitPreview: { editor.commitContinuousEdit() }
                     )

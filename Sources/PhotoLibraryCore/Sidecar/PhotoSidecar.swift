@@ -31,7 +31,8 @@ public struct PhotoSidecar: Codable, Equatable, Sendable {
     /// rejected rather than partially read (spec §12.1).
     ///
     /// v5 adds the independent `adjustments.brushMasks` contract while
-    /// retaining v3 curation and v4 snapshots.
+    /// retaining v3 curation and v4 snapshots. Optional local mask components
+    /// use the same version because the legacy base-mask fields remain readable.
     public static let currentSchemaVersion = 5
 
     public var schemaVersion: Int

@@ -44,8 +44,8 @@ struct LinearGradientOverlayView: View {
     private static let handleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 28
 
-    private var gradients: [LocalAdjustment] {
-        editor.adjustments.localAdjustments.filter { $0.kind == .linearGradient }
+    private var gradients: [LocalMaskEditTarget] {
+        editor.localMaskTargets(for: .linearGradient)
     }
 
     var body: some View {
@@ -56,10 +56,10 @@ struct LinearGradientOverlayView: View {
         }
     }
 
-    private func gradientHandles(for gradient: LocalAdjustment) -> some View {
+    private func gradientHandles(for gradient: LocalMaskEditTarget) -> some View {
         let anchor = anchorPoint(for: gradient.geometry)
         let directionHandle = directionPoint(for: gradient.geometry)
-        let isSelected = editor.selectedLocalAdjustmentID == gradient.id
+        let isSelected = editor.selectedLocalAdjustmentID == gradient.adjustmentID
 
         return ZStack {
             Path { path in
@@ -128,10 +128,10 @@ struct LinearGradientOverlayView: View {
 
     // MARK: - Gestures
 
-    private func positionDragGesture(for gradient: LocalAdjustment) -> some Gesture {
+    private func positionDragGesture(for gradient: LocalMaskEditTarget) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                editor.selectedLocalAdjustmentID = gradient.id
+                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
                 let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
                 if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
                 let updated = LinearGradientDragMath.updatedPosition(
@@ -139,15 +139,15 @@ struct LinearGradientOverlayView: View {
                     translation: value.translation,
                     imageFrameSize: imageFrame.size
                 )
-                setGeometry(updated, for: gradient.id)
+                setGeometry(updated, for: gradient)
             }
             .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
     }
 
-    private func directionDragGesture(for gradient: LocalAdjustment) -> some Gesture {
+    private func directionDragGesture(for gradient: LocalMaskEditTarget) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                editor.selectedLocalAdjustmentID = gradient.id
+                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
                 let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
                 if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
 
@@ -159,15 +159,14 @@ struct LinearGradientOverlayView: View {
                     anchorToTipTranslation: CGVector(dx: newHandle.x - anchor.x, dy: newHandle.y - anchor.y),
                     imageFrameSize: imageFrame.size
                 )
-                setGeometry(updated, for: gradient.id)
+                setGeometry(updated, for: gradient)
             }
             .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID) {
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget) {
         editor.updateAdjustments { adjustments in
-            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
-            adjustments.localAdjustments[index].geometry = geometry
+            target.updateGeometry(in: &adjustments) { $0 = geometry }
         }
     }
 }
