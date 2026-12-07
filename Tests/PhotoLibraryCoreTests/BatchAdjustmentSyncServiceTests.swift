@@ -600,6 +600,38 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
     /// The transaction `syncPatch` returns must be revertible through the
     /// exact same `undo(_:)` a gesture-produced transaction uses -- no
     /// second undo code path for the explicit-action case.
+    func testSpatialOnlySyncCanClearLocalAdjustmentsAndUndoSkipsASubsequentCropEdit() async throws {
+        let source = PhotoID()
+        let firstTarget = PhotoID()
+        let secondTarget = PhotoID()
+        var before = PhotoAdjustments.neutral
+        before.localAdjustments = [LocalAdjustment(kind: .spotHeal)]
+        let crop = GeometryAdjustments(crop: NormalizedCropRect(x: 0, y: 0, width: 0.5, height: 0.5))
+        let store = Store([firstTarget: before, secondTarget: before])
+        let service = makeService(store)
+
+        let transaction = await service.syncPatch(
+            AdjustmentPatch(), sourcePhotoID: source, targetPhotoIDs: [firstTarget, secondTarget],
+            geometry: crop, localAdjustments: []
+        )
+        XCTAssertEqual(transaction.results, [firstTarget: .success, secondTarget: .success])
+        let synced = await store.current(firstTarget)
+        XCTAssertEqual(synced.geometry, crop)
+        XCTAssertTrue(synced.localAdjustments.isEmpty)
+
+        var later = synced
+        later.geometry.flipHorizontal = true
+        try await store.save(later, secondTarget)
+        let summary = await service.undo(transaction)
+        XCTAssertEqual(summary.affected, 1)
+        XCTAssertEqual(summary.skipped, 1)
+        XCTAssertEqual(summary.failed, 0)
+        let firstRestored = await store.current(firstTarget)
+        let secondRestored = await store.current(secondTarget)
+        XCTAssertEqual(firstRestored, before)
+        XCTAssertEqual(secondRestored, later)
+    }
+
     func testSyncPatchTransactionIsUndoableTheSameWayAGestureCommitIs() async {
         let source = PhotoID()
         let target = PhotoID()

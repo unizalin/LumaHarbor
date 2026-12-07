@@ -18,6 +18,43 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         func get(_ id: PhotoID) -> PhotoAdjustments { values[id] ?? .neutral }
     }
 
+    func testBrushOnlyResetKeepsTheBatchTransactionUndoable() async throws {
+        try seedPhotos(["S1.arw", "S2.arw"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = try XCTUnwrap(model.photos.first)
+        let target = try XCTUnwrap(model.photos.last)
+        var targetBefore = PhotoAdjustments.neutral
+        targetBefore.brushMasks = [BrushMask(name: "S2")]
+        await store.set(target.id, targetBefore)
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        model.editor.updateAdjustments { $0.brushMasks = [BrushMask(name: "S1")] }
+        model.toggleMultiSelect(target.id)
+        model.editor.resetAll()
+        await waitUntilAppCondition("the target brush collection to clear") {
+            await store.get(target.id).brushMasks.isEmpty
+        }
+        await waitUntilAppCondition("the brush-only transaction to be available") {
+            await MainActor.run { model.lastBatchTransaction?.brushMasksChanged == true }
+        }
+        let summary = await model.undoLastBatchTransaction()
+        XCTAssertEqual(summary?.affected, 1)
+        let restored = await store.get(target.id)
+        XCTAssertEqual(restored, targetBefore)
+        XCTAssertTrue(model.editor.adjustments.brushMasks.isEmpty)
+        model.editor.undo()
+        XCTAssertEqual(model.editor.adjustments.brushMasks.map(\.name), ["S1"])
+    }
+
     func testDraggingASliderOnTheOpenPhotoSyncsOnlyTheChangedFieldToOtherSelectedPhotos() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"])
         let log = ServiceCallLog()

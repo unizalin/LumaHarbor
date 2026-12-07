@@ -222,6 +222,75 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
 
     // MARK: - Sync to Selected Photos: selection snapshot, partial failure, summary, compound undo
 
+    func testSyncOptedInCropAndCombinedLocalAdjustmentsAndUndoOnEveryTarget() async throws {
+        try seedPhotos(["S1.arw", "S2.arw", "S3.arw", "S4.jpg"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        XCTAssertEqual(model.photos.count, 3, "JPEG must be excluded by the RAW library scanner")
+        let source = try XCTUnwrap(model.photos.first)
+        let targets = Array(model.photos.dropFirst())
+        XCTAssertEqual(targets.count, 2)
+        var firstBefore = PhotoAdjustments.neutral
+        firstBefore.geometry.rotationDegrees = 90
+        firstBefore.localAdjustments = [LocalAdjustment(kind: .radialGradient)]
+        var secondBefore = PhotoAdjustments.neutral
+        secondBefore.geometry.flipHorizontal = true
+        secondBefore.brushMasks = [BrushMask(name: "S3")]
+        for (target, adjustments) in zip(targets, [firstBefore, secondBefore]) {
+            try await services.libraryService.saveAdjustments(adjustments, for: target)
+        }
+
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        let crop = GeometryAdjustments(
+            crop: NormalizedCropRect(x: 0.1, y: 0.2, width: 0.5, height: 0.5),
+            cropAspectRatio: .custom(width: 3, height: 2)
+        )
+        var combined = LocalAdjustment(
+            kind: .linearGradient,
+            adjustments: LocalAdjustmentPatch(
+                colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
+                clarity: 10, dehaze: 15, sharpness: 20, noiseReduction: 25
+            )
+        )
+        combined.appendComponent(LocalMaskComponent(kind: .radialGradient, operation: .subtract))
+        combined.appendComponent(LocalMaskComponent(kind: .luminanceRange, operation: .intersect))
+        let local = [combined, LocalAdjustment(kind: .spotHeal)]
+        let brushes = [BrushMask(name: "S1")]
+        model.editor.updateAdjustments {
+            $0.geometry = crop
+            $0.localAdjustments = local
+            $0.brushMasks = brushes
+        }
+        model.copyIncludesGeometry = true
+        model.copyIncludesLocalAdjustments = true
+        model.copyAdjustments()
+        for target in targets { model.toggleMultiSelect(target.id) }
+
+        let transaction = await model.syncAdjustmentsToSelectedPhotos()
+        for (target, size) in zip(targets, [CGSize(width: 6000, height: 4000), CGSize(width: 4000, height: 3000)]) {
+            XCTAssertEqual(transaction?.results[target.id], .success)
+            let saved = try await services.libraryService.adjustments(for: target)
+            XCTAssertEqual(saved.geometry, crop)
+            XCTAssertEqual(saved.localAdjustments, local)
+            XCTAssertEqual(saved.brushMasks, brushes)
+            XCTAssertEqual(GeometryRenderer.appliedPixelSize(of: size, geometry: saved.geometry),
+                           CGSize(width: size.width / 2, height: size.height / 2))
+        }
+
+        let summary = await model.undoLastBatchTransaction()
+        XCTAssertEqual(summary?.affected, 2)
+        for (target, before) in zip(targets, [firstBefore, secondBefore]) {
+            let restored = try await services.libraryService.adjustments(for: target)
+            XCTAssertEqual(restored, before)
+        }
+        XCTAssertEqual(model.editor.adjustments.geometry, crop, "Explicit sync never edits its source")
+    }
+
     func testSyncAdjustmentsToSelectedPhotosAppliesOnlyGlobalFieldsAndReportsASummary() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"])
         let store = AdjustmentStore()
