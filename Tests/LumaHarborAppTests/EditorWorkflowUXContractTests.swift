@@ -284,46 +284,16 @@ final class EditorWorkflowUXContractTests: XCTestCase {
 
     // MARK: - Phase 2.2: copy, paste, sync adjustments (spec §6.2)
 
-    func testInspectorOffersCopyPasteAndSyncAdjustmentsActions() throws {
-        let source = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
-
-        XCTAssertTrue(source.contains(#"Toggle(L10n.t("Include Geometry"), isOn: $model.copyIncludesGeometry)"#))
-        XCTAssertTrue(source.contains(#"Toggle(L10n.t("Include Local Adjustments"), isOn: $model.copyIncludesLocalAdjustments)"#))
-        XCTAssertTrue(source.contains("model.copyAdjustments()"))
-        XCTAssertTrue(source.contains("model.pasteAdjustments()"))
-        XCTAssertTrue(source.contains("model.syncAdjustmentsToSelectedPhotos()"))
-        XCTAssertTrue(
-            source.contains(".disabled(model.editor.photo == nil || model.adjustmentClipboard == nil)"),
-            "Paste must be disabled with nothing copied yet or no photo open"
-        )
-        XCTAssertTrue(
-            source.contains(".disabled(model.adjustmentClipboard == nil || model.selectedPhotoIDs.count <= 1)"),
-            "Sync to Selected Photos must be disabled with nothing copied or fewer than two photos selected"
-        )
-    }
-
-    func testCopyAdjustmentsCapturesOnlyModifiedFieldsAndOptInGeometryLocalAdjustments() throws {
-        let source = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
-
-        XCTAssertTrue(
-            source.contains("AdjustmentPatch.modifiedFields(in: current)"),
-            "copy must reuse the same diff-vs-neutral primitive the slider-drag batch sync already relies on, not a full 51-field snapshot"
-        )
-        XCTAssertTrue(source.contains("copyIncludesGeometry ? current.geometry : nil"))
-        XCTAssertTrue(source.contains("copyIncludesLocalAdjustments ? current.localAdjustments : nil"))
-    }
-
-    func testSyncAdjustmentsToSelectedPhotosFreezesTheSelectionBeforeAwaitingTheService() throws {
-        let source = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
-
-        XCTAssertTrue(
-            source.contains("let frozenSelection = selectedPhotoIDs"),
-            "the target set must be captured into a local value synchronously, before any `await`, so a selection change mid-sync cannot retarget it"
-        )
-        XCTAssertTrue(source.contains("batchSyncService.syncPatch("), "sync must call the batch service")
-        XCTAssertTrue(source.contains("sourcePhotoID: source"))
-        XCTAssertTrue(source.contains("targetPhotoIDs: targets"))
-        XCTAssertTrue(source.contains("brushMasks: clipboard.brushMasks"))
+    func testMacEditorAndGridPresentTheSharedAdjustmentSettingsSheet() throws {
+        let inspector = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
+        let grid = try Self.loadSource("Sources/LumaHarborApp/Views/LibraryGridView.swift")
+        let root = try Self.loadSource("Sources/LumaHarborApp/Views/RootView.swift")
+        XCTAssertTrue(inspector.contains("adjustmentTransferAction = .copy"))
+        XCTAssertTrue(inspector.contains("adjustmentTransferAction = .paste"))
+        XCTAssertTrue(inspector.contains("adjustmentTransferAction = .sync"))
+        XCTAssertTrue(grid.contains("adjustmentTransferAction = .sync"))
+        XCTAssertTrue(root.contains("AdjustmentSettingsSheet("))
+        XCTAssertTrue(root.contains("let capturedTargets = model.selectedPhotoIDs"))
     }
 
     func testSteppedScaleWalksTheFixedZoomLadderAndClampsAtTheEnds() {

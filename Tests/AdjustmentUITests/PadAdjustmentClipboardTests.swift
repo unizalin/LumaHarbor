@@ -4,6 +4,24 @@ import PresetCore
 import RawProcessingCore
 
 final class PadAdjustmentClipboardTests: XCTestCase {
+    func testEveryAdjustmentFieldBelongsToExactlyOneGroup() {
+        let mapped = AdjustmentSyncGroup.allCases.flatMap(\.fields)
+        XCTAssertEqual(mapped.count, AdjustmentFieldID.allCases.count)
+        XCTAssertEqual(Set(mapped), Set(AdjustmentFieldID.allCases))
+        XCTAssertEqual(AdjustmentSyncGroup.whiteBalance.fields, [.basicTemperature, .basicTint])
+        XCTAssertEqual(AdjustmentSyncGroup.all.subtracting(AdjustmentSyncGroup.defaults), [.geometry, .localAdjustments])
+    }
+
+    func testRememberedGroupsAreDeviceLocalAndReadOnNextOpen() throws {
+        let domain = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        XCTAssertEqual(AdjustmentSyncGroup.selection(in: defaults), AdjustmentSyncGroup.defaults)
+        AdjustmentSyncGroup.remember([.toneCurve, .geometry], in: defaults)
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: domain))
+        XCTAssertEqual(AdjustmentSyncGroup.selection(in: reopened), [.toneCurve, .geometry])
+    }
+
     func testCopyIncludesOnlySelectedAdjustmentFieldsAndOptionalSpatialEdits() {
         var adjustments = PhotoAdjustments.neutral
         adjustments.exposure = 1

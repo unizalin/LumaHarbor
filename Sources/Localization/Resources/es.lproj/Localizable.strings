@@ -901,3 +901,16 @@
 "Sunset" = "Atardecer";
 "Color Saturation" = "Saturación de la muestra";
 "Clear Color" = "Borrar color";
+
+/* Selective adjustment sync */
+"Sync Settings" = "Sincronizar ajustes";
+"Sync Settings…" = "Sincronizar ajustes…";
+"Check All" = "Marcar todo";
+"Check None" = "Desmarcar todo";
+"Basic Tone" = "Tono básico";
+"HSL/Color" = "HSL y color";
+"Lens Corrections" = "Correcciones de lente";
+"Crop/Geometry" = "Recorte/Geometría";
+"Source Photo" = "Foto de origen";
+"Paste" = "Pegar";
+"Sync" = "Sincronizar";

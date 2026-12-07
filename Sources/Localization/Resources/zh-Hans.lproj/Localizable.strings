@@ -901,3 +901,16 @@
 "Sunset" = "日落";
 "Color Saturation" = "色样饱和度";
 "Clear Color" = "清除色样";
+
+/* Selective adjustment sync */
+"Sync Settings" = "同步设置";
+"Sync Settings…" = "同步设置…";
+"Check All" = "全选";
+"Check None" = "取消全选";
+"Basic Tone" = "基本色调";
+"HSL/Color" = "HSL／色彩";
+"Lens Corrections" = "镜头校正";
+"Crop/Geometry" = "裁剪／几何";
+"Source Photo" = "源照片";
+"Paste" = "粘贴";
+"Sync" = "同步";

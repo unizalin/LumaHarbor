@@ -1,3 +1,4 @@
+import AdjustmentUI
 import Foundation
 import XCTest
 @testable import LumaHarborApp
@@ -52,8 +53,6 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         model.editor.updateAdjustments { $0.localAdjustments = [LocalAdjustment(kind: .spotHeal)] }
         model.editor.updateAdjustments { $0.brushMasks = [BrushMask(name: "private")] }
 
-        XCTAssertFalse(model.copyIncludesGeometry)
-        XCTAssertFalse(model.copyIncludesLocalAdjustments)
         model.copyAdjustments()
 
         let clipboard = try XCTUnwrap(model.adjustmentClipboard)
@@ -83,9 +82,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         let localAdjustments = [LocalAdjustment(kind: .linearGradient)]
         model.editor.updateAdjustments { $0.localAdjustments = localAdjustments }
 
-        model.copyIncludesGeometry = true
-        model.copyIncludesLocalAdjustments = true
-        model.copyAdjustments()
+        model.copyAdjustments(groups: AdjustmentSyncGroup.defaults.union([.geometry, .localAdjustments]))
 
         let clipboard = try XCTUnwrap(model.adjustmentClipboard)
         XCTAssertEqual(clipboard.geometry?.rotationDegrees, 90)
@@ -115,8 +112,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
             $0.localAdjustments = [LocalAdjustment(kind: .linearGradient)]
             $0.brushMasks = [sourceMask]
         }
-        model.copyIncludesLocalAdjustments = true
-        model.copyAdjustments()
+        model.copyAdjustments(groups: [.localAdjustments])
         let clipboard = try XCTUnwrap(model.adjustmentClipboard)
         XCTAssertEqual(clipboard.localAdjustments?.count, 1)
         XCTAssertEqual(clipboard.brushMasks, [sourceMask])
@@ -142,7 +138,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
             $0.localAdjustments = []
             $0.brushMasks = []
         }
-        model.copyAdjustments()
+        model.copyAdjustments(groups: [.localAdjustments])
         let emptyClipboard = try XCTUnwrap(model.adjustmentClipboard)
         XCTAssertEqual(emptyClipboard.localAdjustments, [])
         XCTAssertEqual(emptyClipboard.brushMasks, [])
@@ -187,15 +183,19 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
             await MainActor.run { model.editor.photo?.id == target.id }
         }
         model.editor.setAdjustment(.saturation, to: 40)
+        model.editor.updateAdjustments { $0.presence.texture = 25 }
         XCTAssertTrue(model.editor.canUndo)
+        model.editor.undo()
         model.editor.undo()
         XCTAssertFalse(model.editor.canUndo)
         model.editor.setAdjustment(.saturation, to: 40)
 
-        model.pasteAdjustments()
+        model.editor.updateAdjustments { $0.presence.texture = 25 }
+        model.pasteAdjustments(groups: [.basicTone])
 
         XCTAssertEqual(model.editor.adjustments.exposure, 1.5, "the copied field must land on the target")
-        XCTAssertEqual(model.editor.adjustments.saturation, 40, "the target's own pre-existing edit must survive the paste")
+        XCTAssertEqual(model.editor.adjustments.saturation, 0, "neutral values overwrite targets in checked groups")
+        XCTAssertEqual(model.editor.adjustments.presence.texture, 25)
 
         model.editor.undo()
         XCTAssertEqual(model.editor.adjustments.exposure, 0, "one paste, however many fields it touches, must be exactly one undo entry")
@@ -266,12 +266,11 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
             $0.localAdjustments = local
             $0.brushMasks = brushes
         }
-        model.copyIncludesGeometry = true
-        model.copyIncludesLocalAdjustments = true
-        model.copyAdjustments()
         for target in targets { model.toggleMultiSelect(target.id) }
 
-        let transaction = await model.syncAdjustmentsToSelectedPhotos()
+        let transaction = await model.syncSettings(
+            groups: [.geometry, .localAdjustments], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
         for (target, size) in zip(targets, [CGSize(width: 6000, height: 4000), CGSize(width: 4000, height: 3000)]) {
             XCTAssertEqual(transaction?.results[target.id], .success)
             let saved = try await services.libraryService.adjustments(for: target)
@@ -291,11 +290,12 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertEqual(model.editor.adjustments.geometry, crop, "Explicit sync never edits its source")
     }
 
-    func testSyncAdjustmentsToSelectedPhotosAppliesOnlyGlobalFieldsAndReportsASummary() async throws {
+    func testSyncSettingsOverwritesNeutralValuesOnlyInCheckedGroupsAndReportsASummary() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"])
         let store = AdjustmentStore()
         var targetAOwn = PhotoAdjustments.neutral
         targetAOwn.contrast = 20
+        targetAOwn.presence.texture = 25
         let services = try makeServices(
             loadAdjustments: { photo in try await store.load(photo.id) },
             saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
@@ -318,14 +318,17 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         model.toggleMultiSelect(targetB.id)
         XCTAssertEqual(model.selectedPhotoIDs, [source.id, targetA.id, targetB.id])
 
-        let transaction = await model.syncAdjustmentsToSelectedPhotos()
+        let transaction = await model.syncSettings(
+            groups: [.basicTone], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
 
         XCTAssertNotNil(transaction)
         XCTAssertEqual(Set(transaction?.targetPhotoIDs ?? []), [targetA.id, targetB.id], "the source photo must never be its own sync target")
         let savedA = await store.get(targetA.id)
         let savedB = await store.get(targetB.id)
         XCTAssertEqual(savedA.exposure, 1.5)
-        XCTAssertEqual(savedA.contrast, 20, "target A's own unrelated edit must survive the sync")
+        XCTAssertEqual(savedA.contrast, 0)
+        XCTAssertEqual(savedA.presence.texture, 25)
         XCTAssertEqual(savedB.exposure, 1.5)
         XCTAssertNotNil(model.alert, "a completed sync must surface a success/failure/skipped summary")
         XCTAssertNotNil(model.lastBatchTransaction, "the sync must be undoable through the existing compound batch undo")
@@ -355,7 +358,9 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         model.toggleMultiSelect(targetA.id)
         model.toggleMultiSelect(targetB.id)
 
-        let result = await model.syncAdjustmentsToSelectedPhotos()
+        let result = await model.syncSettings(
+            groups: [.basicTone], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
         let transaction = try XCTUnwrap(result)
 
         if case .failure = transaction.results[targetA.id] {} else {
@@ -388,29 +393,83 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         model.editor.setAdjustment(.exposure, to: 1.5)
         model.copyAdjustments()
 
-        let transaction = await model.syncAdjustmentsToSelectedPhotos()
+        let transaction = await model.syncSettings(
+            groups: [.basicTone], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
 
         XCTAssertNil(transaction, "with no other photo selected there is nothing to sync to")
         XCTAssertNil(model.lastBatchTransaction)
     }
 
-    func testSyncAdjustmentsToSelectedPhotosDoesNothingWithoutACopiedClipboard() async throws {
-        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+    func testLibrarySyncUsesSavedSourceWithoutOpeningAnEditorOrCopying() async throws {
+        try seedPhotos(["S1.ARW", "S2.ARW"])
         let services = try makeServices()
         let library = try await addLibrary(services)
         await runScan(services, libraryID: library.id)
         let model = await makeModel(services: services, libraryID: library.id)
         let source = model.photos[0]
         let target = model.photos[1]
+        try await services.libraryService.saveAdjustments(PhotoAdjustments(exposure: 2), for: source)
 
-        model.requestSelectPhoto(source.id)
-        await waitUntilAppCondition("the source photo to open") {
-            await MainActor.run { model.editor.photo?.id == source.id }
-        }
+        model.toggleMultiSelect(source.id)
         model.toggleMultiSelect(target.id)
+        XCTAssertNil(model.editor.photo)
+        XCTAssertNil(model.adjustmentClipboard)
+        let transaction = await model.syncSettings(
+            groups: [.basicTone], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
+        XCTAssertEqual(transaction?.results[target.id], .success)
+        let synced = try await services.libraryService.adjustments(for: target)
+        XCTAssertEqual(synced.exposure, 2)
+    }
 
-        let transaction = await model.syncAdjustmentsToSelectedPhotos()
+    func testBatchUndoKeepsTheOpenTargetsUnsavedEditToASyncedField() async throws {
+        try seedPhotos(["S1.ARW", "S2.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = model.photos[0]
+        let target = model.photos[1]
+        try await services.libraryService.saveAdjustments(PhotoAdjustments(exposure: 2), for: source)
+        let transaction = await model.syncSettings(groups: [.basicTone], sourceID: source.id, targetIDs: [target.id])
+        XCTAssertEqual(transaction?.results[target.id], .success)
 
-        XCTAssertNil(transaction)
+        model.requestSelectPhoto(target.id)
+        await waitUntilAppCondition("target to open") {
+            await MainActor.run { model.editor.photo?.id == target.id }
+        }
+        model.editor.setAdjustment(.exposure, to: 1.5)
+        let summary = await model.undoLastBatchTransaction()
+        XCTAssertEqual(summary?.skipped, 1)
+        let saved = try await services.libraryService.adjustments(for: target)
+        XCTAssertEqual(saved.exposure, 1.5)
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.5)
+    }
+
+    func testMacAndPadClipboardProduceTheSamePatchForTheSameGroups() async throws {
+        try seedPhotos(["S1.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let photo = try XCTUnwrap(model.photos.first)
+        model.requestSelectPhoto(photo.id)
+        await waitUntilAppCondition("the photo to open") {
+            await MainActor.run { model.editor.photo?.id == photo.id }
+        }
+        model.editor.setAdjustment(.exposure, to: 2)
+        model.editor.updateAdjustments {
+            $0.presence.texture = 30
+            $0.geometry.rotationDegrees = 90
+        }
+        let groups: Set<AdjustmentSyncGroup> = [.basicTone, .geometry, .localAdjustments]
+        model.copyAdjustments(groups: groups)
+        let pad = PadAdjustmentClipboard.copying(from: model.editor.adjustments, groups: groups)
+        XCTAssertEqual(model.adjustmentClipboard, pad)
+        XCTAssertEqual(pad.patch.scalarValue(for: .basicContrast), 0)
+        XCTAssertFalse(pad.patch.contains(.presenceTexture))
+        XCTAssertEqual(pad.geometry?.rotationDegrees, 90)
+        XCTAssertEqual(pad.brushMasks, [])
     }
 }

@@ -901,3 +901,16 @@
 "Sunset" = "Sunset";
 "Color Saturation" = "Color Saturation";
 "Clear Color" = "Clear Color";
+
+/* Selective adjustment sync */
+"Sync Settings" = "Sync Settings";
+"Sync Settings…" = "Sync Settings…";
+"Check All" = "Check All";
+"Check None" = "Check None";
+"Basic Tone" = "Basic Tone";
+"HSL/Color" = "HSL/Color";
+"Lens Corrections" = "Lens Corrections";
+"Crop/Geometry" = "Crop/Geometry";
+"Source Photo" = "Source Photo";
+"Paste" = "Paste";
+"Sync" = "Sync";

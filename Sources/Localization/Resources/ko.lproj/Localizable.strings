@@ -901,3 +901,16 @@
 "Sunset" = "일몰";
 "Color Saturation" = "색상 견본 채도";
 "Clear Color" = "색상 견본 지우기";
+
+/* Selective adjustment sync */
+"Sync Settings" = "설정 동기화";
+"Sync Settings…" = "설정 동기화…";
+"Check All" = "모두 선택";
+"Check None" = "모두 선택 해제";
+"Basic Tone" = "기본 톤";
+"HSL/Color" = "HSL/색상";
+"Lens Corrections" = "렌즈 보정";
+"Crop/Geometry" = "자르기/기하";
+"Source Photo" = "원본 사진";
+"Paste" = "붙여넣기";
+"Sync" = "동기화";

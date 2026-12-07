@@ -1145,6 +1145,16 @@ public actor PhotoLibraryService {
         return photo.url(inLibraryRootedAt: folder.rootURL)
     }
 
+    // The local edit files use indexed IDs. Keep a copy of the scan
+    // identities even if the source cannot persist a portable manifest.
+    private func localIdentityRepository(for libraryID: LibraryID) -> FileSidecarRepository? {
+        guard indexedEditStore != nil, libraryID != .appStorage else { return nil }
+        return FileSidecarRepository(
+            libraryRootURL: locations.baseURL.appendingPathComponent("IndexedLibraryIdentity", isDirectory: true)
+                .appendingPathComponent(libraryID.description, isDirectory: true)
+        )
+    }
+
     /// Resolves an in-place Files open back to the indexed original.
     public func indexedOriginal(at url: URL) throws -> LibraryOpenAsset? {
         try recoverPendingRegistryTransaction()
@@ -1460,16 +1470,27 @@ public actor PhotoLibraryService {
         guard await emit(.started(libraryID)) else { return }
         let scanStartedAt = Date()
 
+        let localIdentity = localIdentityRepository(for: libraryID)
+        let localManifest = localIdentity.flatMap { repository in
+            repository.isAvailable ? try? repository.loadManifest() : nil
+        }
         var manifest: LibraryManifest
         do {
-            manifest = try repository.loadManifest() ?? LibraryManifest(libraryID: libraryID)
+            manifest = try repository.loadManifest() ?? localManifest ?? LibraryManifest(libraryID: libraryID)
         } catch let error as SidecarError {
             // A damaged manifest has already been quarantined; rebuilding from
             // the sidecars still on disk is better than refusing to scan.
             guard await emit(.failed(.sidecar(error))) else { return }
-            manifest = LibraryManifest(libraryID: libraryID)
+            manifest = localManifest ?? LibraryManifest(libraryID: libraryID)
         } catch {
-            manifest = LibraryManifest(libraryID: libraryID)
+            manifest = localManifest ?? LibraryManifest(libraryID: libraryID)
+        }
+        if let localManifest {
+            let ids = Set(manifest.photos.map(\.photoID))
+            let paths = Set(manifest.photos.filter { $0.variantOf == nil }.map(\.relativePath))
+            manifest.photos += localManifest.photos.filter {
+                $0.variantOf == nil && !ids.contains($0.photoID) && !paths.contains($0.relativePath)
+            }
         }
         _ = manifest.migrateRawRenderingCompatibilityIfNeeded()
 
@@ -1736,6 +1757,16 @@ public actor PhotoLibraryService {
             manifestFailure = (error as? LocalizedError)?.errorDescription
                 ?? (error as NSError).localizedDescription
             manifestFailureRecoverySuggestion = (error as? LocalizedError)?.recoverySuggestion
+        }
+
+        if let localIdentity {
+            do {
+                try FileManager.default.createDirectory(at: localIdentity.libraryRootURL, withIntermediateDirectories: true)
+                try localIdentity.write(manifest: manifest)
+            } catch {
+                // The normal scan result already reports portable write
+                // failures. Keep the last known local copy if this one fails.
+            }
         }
 
         if var updated = libraries[libraryID] {

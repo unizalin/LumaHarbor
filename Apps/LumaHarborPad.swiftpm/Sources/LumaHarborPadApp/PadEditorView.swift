@@ -79,10 +79,8 @@ struct PadEditorView: View {
     @State private var isExporting = false
     @State private var isPresentingExportOptions = false
     @State private var exportOptions = PadExportOptions()
-    @State private var clipboardFields = Set(AdjustmentFieldID.allCases)
-    @State private var copyIncludesGeometry = false
-    @State private var copyIncludesLocalAdjustments = false
     @State private var isSavingToPhotos = false
+    @State private var adjustmentAction: AdjustmentTransferAction?
     @State private var batchMessage: String?
     /// Drives the explicit "Save to Files" `fileExporter` flow (spec
     /// §5.5.1), alongside the existing ShareLink/Photos destinations --
@@ -140,10 +138,8 @@ struct PadEditorView: View {
                 isPresentingExportOptions: $isPresentingExportOptions,
                 isPresentingFileExporter: $isPresentingFileExporter,
                 isSavingToPhotos: $isSavingToPhotos,
-                adjustmentClipboard: $adjustmentClipboard,
-                clipboardFields: $clipboardFields,
-                copyIncludesGeometry: $copyIncludesGeometry,
-                copyIncludesLocalAdjustments: $copyIncludesLocalAdjustments,
+                hasAdjustmentsClipboard: adjustmentClipboard != nil,
+                onAdjustmentAction: { adjustmentAction = $0 },
                 onClose: { Task { await model.closeCurrentDocument() } },
                 onPresentInspector: presentInspectorFromToolbar,
                 onSaveToPhotos: saveToPhotos,
@@ -182,6 +178,9 @@ struct PadEditorView: View {
                 )
             }
         }
+        .sheet(item: $adjustmentAction) { action in
+            adjustmentSettings(for: action)
+        }
         .sheet(isPresented: $isPresentingExportOptions) {
             PadExportOptionsSheet(options: $exportOptions) {
                 isPresentingExportOptions = false
@@ -211,6 +210,43 @@ struct PadEditorView: View {
         }
         .onChange(of: inspectorNavigation.activeSectionID) { _, newValue in
             applyInspectorNavigation(newValue)
+        }
+    }
+
+    private func adjustmentSettings(for action: AdjustmentTransferAction) -> some View {
+        let targets = library.selectedPhotoIDs
+        let indexedSource = batchCoordinator.sourcePhotoID
+        let indexedPhoto = library.photos.first { $0.id == indexedSource } ?? editor.photo.map { photo in
+            var source = photo
+            if let indexedSource { source.id = indexedSource }
+            return source
+        }
+        let openedDocument = model.document?.id
+        return AdjustmentSettingsSheet(
+            action: action,
+            available: action == .paste ? (adjustmentClipboard?.groups ?? []) : AdjustmentSyncGroup.all,
+            sources: action == .sync ? [indexedPhoto].compactMap { $0 } : [],
+            preferredSource: indexedSource,
+            defaults: services.userDefaults
+        ) { groups, _ in
+            guard model.document?.id == openedDocument else { return }
+            switch action {
+            case .copy:
+                adjustmentClipboard = .copying(from: editor.adjustments, groups: groups)
+            case .paste:
+                guard let clipboard = adjustmentClipboard?.restricted(to: groups) else { return }
+                editor.pasteAdjustments(patch: clipboard.patch, geometry: clipboard.geometry,
+                                        localAdjustments: clipboard.localAdjustments, brushMasks: clipboard.brushMasks)
+            case .sync:
+                guard let indexedSource else { return }
+                Task {
+                    if let transaction = await batchCoordinator.syncSettings(
+                        groups: groups, sourceID: indexedSource, targetIDs: targets
+                    ) {
+                        batchMessage = PadBatchAdjustmentCoordinator.summaryMessage(transaction)
+                    }
+                }
+            }
         }
     }
 
@@ -377,7 +413,7 @@ struct PadEditorView: View {
     }
 
     private var filmstripPhotos: [PhotoAsset] {
-        guard let currentID = editor.photo?.id else { return [] }
+        guard let currentID = batchCoordinator.sourcePhotoID else { return [] }
         guard let index = library.photos.firstIndex(where: { $0.id == currentID }) else {
             return []
         }
@@ -387,8 +423,9 @@ struct PadEditorView: View {
     }
 
     private func openFilmstripPhoto(_ photo: PhotoAsset) {
-        guard photo.id != editor.photo?.id else { return }
+        guard photo.id != batchCoordinator.sourcePhotoID, !batchCoordinator.isSyncing else { return }
         Task {
+            await batchCoordinator.waitForPendingAutomaticSync()
             guard let asset = await library.openAsset(for: photo) else { return }
             model.openLibraryAsset(asset)
         }

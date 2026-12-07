@@ -250,13 +250,13 @@ public actor PhotoDocumentStore {
     }
 
     public func storedIndexedEdits(for photo: PhotoAsset) throws -> PhotoSidecar? {
-        try storedIndexedEdits(id: photo.id, fingerprint: photo.fingerprint)
+        try storedIndexedEdits(id: photo.id)
     }
 
-    private func storedIndexedEdits(id: PhotoID, fingerprint: FileFingerprint) throws -> PhotoSidecar? {
+    private func storedIndexedEdits(id: PhotoID) throws -> PhotoSidecar? {
         let repository = indexedEditsRepository
         guard repository.isAvailable, let sidecar = try repository.loadSidecar(for: id) else { return nil }
-        guard sidecar.photoID == id, sidecar.sourceFingerprint == fingerprint else {
+        guard sidecar.photoID == id else {
             throw PhotoDocumentError.sourceModifiedDuringImport
         }
         return sidecar
@@ -273,7 +273,7 @@ public actor PhotoDocumentStore {
             libraryRootURL: libraryRoot, fileManager: fileManager, quarantinesCorruptSidecars: false
         )
         let portable = try portableRepository.loadSidecar(for: photo.id)
-        if let portable, portable.sourceFingerprint != photo.fingerprint || portable.photoID != photo.id {
+        if let portable, portable.photoID != photo.id {
             throw PhotoDocumentError.sourceModifiedDuringImport
         }
 
@@ -344,7 +344,9 @@ public actor PhotoDocumentStore {
     public func saveIndexedAdjustments(
         _ adjustments: PhotoAdjustments, for photo: PhotoAsset, libraryRoot: URL
     ) throws -> PhotoSidecar {
-        let sidecar = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot).updating(adjustments: adjustments)
+        var sidecar = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot).updating(adjustments: adjustments)
+        sidecar.sourceFingerprint = photo.fingerprint
+        sidecar.sourceRelativePath = photo.relativePath
         try indexedEditsRepository.write(sidecar: sidecar)
         return sidecar
     }
@@ -841,7 +843,7 @@ public actor PhotoDocumentStore {
     ) throws -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot]) {
         let record = try loadRecord(id: documentID)
         if let id = record.indexedPhotoID {
-            guard let sidecar = try storedIndexedEdits(id: id, fingerprint: record.workingFingerprint) else {
+            guard let sidecar = try storedIndexedEdits(id: id) else {
                 throw CocoaError(.fileReadNoSuchFile)
             }
             return (sidecar.adjustments, sidecar.snapshots)
@@ -884,7 +886,7 @@ public actor PhotoDocumentStore {
     ) throws {
         let document = try loadDocument(id: documentID)
         if let id = document.indexedPhotoID {
-            guard let saved = try storedIndexedEdits(id: id, fingerprint: document.workingFingerprint) else {
+            guard let saved = try storedIndexedEdits(id: id) else {
                 throw CocoaError(.fileReadNoSuchFile)
             }
             try indexedEditsRepository.write(sidecar: updating(saved))

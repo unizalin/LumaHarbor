@@ -870,6 +870,17 @@ public final class EditorSession: ObservableObject {
         performUndo(revertBatchTargets: false)
     }
 
+    /// Reflects a successful batch revert if this session still shows the
+    /// saved target state that was compared by the batch service.
+    public func receiveBatchRevert(
+        _ adjustments: PhotoAdjustments, for photoID: PhotoID, replacing previous: PhotoAdjustments
+    ) {
+        guard photo?.id == photoID, history.current == previous, lastSavedAdjustments == previous,
+              history.record(adjustments) else { return }
+        lastSavedAdjustments = adjustments
+        didChangeAdjustments()
+    }
+
     public func undo() {
         performUndo(revertBatchTargets: true)
     }
