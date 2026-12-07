@@ -49,6 +49,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 2026-12-06 第五輪。C1-14 補齊八語 112 鍵並加入原始碼覆蓋測試。C1-13 加上 Mac 十字游標、iPad 懸停十字標記和兩端選取樣式。Focused tests 199 項中 197 通過、2 跳過。完整 `swift test` 2,804 項中 2,781 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 隱私掃描為 `PASS`，兩端成品均讀回「儲存狀態」。[第五輪驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第五輪-c1-修正2026-12-06)
 
+2026-12-07。iPad JPEG 在 `44ba843` 重跑 `PASS`，10／10 成功，系統終止 0 次，有效 n=10，physical footprint 區間峰值最高 670.42 MiB。Mac TIFF、Mac JPEG、iPad TIFF 依使用者決定沿用既有結果。前次 iPad JPEG 組的 `FAIL` 保留。[C1 實機報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
+
 ## 下一步
 
-由 Claude 唯讀核對 `44ba843` 的實體 iPad 安裝與 S1 冒煙測試紀錄。USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀及母語審校維持 `NOT RUN`。正式 JPEG 組的歷史 `FAIL` 另案處理。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
+由 Claude 唯讀核對 `44ba843` 的 iPad JPEG 10 次試次、ImageIO 證據與另外三組的沿用依據。USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀及母語審校維持 `NOT RUN`。[C1 實機報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
