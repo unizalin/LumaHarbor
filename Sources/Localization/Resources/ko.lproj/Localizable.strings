@@ -110,6 +110,8 @@
 "Top Right" = "오른쪽 위";
 "Center" = "가운데";
 "Built-In" = "내장";
+"High Contrast" = "높은 대비";
+"Flat (Low Contrast)" = "플랫(낮은 대비)";
 "Camera" = "카메라";
 "Can't open this photo" = "이 사진을 열 수 없습니다";
 "Cancel" = "취소";

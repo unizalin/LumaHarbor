@@ -110,6 +110,8 @@
 "Top Right" = "Arriba a la derecha";
 "Center" = "Centro";
 "Built-In" = "Integrado";
+"High Contrast" = "Alto contraste";
+"Flat (Low Contrast)" = "Plano (bajo contraste)";
 "Camera" = "Cámara";
 "Can't open this photo" = "No se puede abrir esta foto";
 "Cancel" = "Cancelar";

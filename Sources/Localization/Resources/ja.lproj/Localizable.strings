@@ -110,6 +110,8 @@
 "Top Right" = "右上";
 "Center" = "中央";
 "Built-In" = "内蔵";
+"High Contrast" = "ハイコントラスト";
+"Flat (Low Contrast)" = "フラット（低コントラスト）";
 "Camera" = "カメラ";
 "Can't open this photo" = "この写真を開けません";
 "Cancel" = "キャンセル";

@@ -110,6 +110,8 @@
 "Top Right" = "右上";
 "Center" = "置中";
 "Built-In" = "內建";
+"High Contrast" = "高對比";
+"Flat (Low Contrast)" = "平淡（低對比）";
 "Camera" = "相機";
 "Can't open this photo" = "無法開啟這張照片";
 "Cancel" = "取消";

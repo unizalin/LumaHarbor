@@ -110,6 +110,8 @@
 "Top Right" = "Top Right";
 "Center" = "Center";
 "Built-In" = "Built-In";
+"High Contrast" = "High Contrast";
+"Flat (Low Contrast)" = "Flat (Low Contrast)";
 "Camera" = "Camera";
 "Can't open this photo" = "Can't open this photo";
 "Cancel" = "Cancel";

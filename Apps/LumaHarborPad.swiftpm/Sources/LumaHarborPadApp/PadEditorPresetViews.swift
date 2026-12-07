@@ -1,6 +1,7 @@
 import AdjustmentUI
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import PresetCore
 import RawProcessingCore
 import SwiftUI
@@ -268,9 +269,10 @@ struct PadPresetPanel: View {
 
     private func presetRow(_ preset: PresetDocument) -> some View {
         let isPreviewing = previewingPresetID == preset.id
+        let displayText = presetLibrary.displayText(for: preset)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
-                presetSummary(preset)
+                presetSummary(displayText, isBuiltIn: presetLibrary.isBuiltIn(preset))
                 Spacer(minLength: 8)
                 favoriteButton(for: preset)
             }
@@ -278,12 +280,12 @@ struct PadPresetPanel: View {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     Spacer(minLength: 0)
-                    presetApplyButton(preset, isPreviewing: isPreviewing)
+                    presetApplyButton(preset, displayName: displayText.name, isPreviewing: isPreviewing)
                     presetActionsMenu(for: preset)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    presetApplyButton(preset, isPreviewing: isPreviewing)
+                    presetApplyButton(preset, displayName: displayText.name, isPreviewing: isPreviewing)
                     presetActionsMenu(for: preset)
                 }
             }
@@ -308,28 +310,28 @@ struct PadPresetPanel: View {
                 editor.previewPreset(preset, mode: applicationMode)
             }
         }
-        .accessibilityLabel(Text(preset.name))
+        .accessibilityLabel(Text(displayText.name))
         .accessibilityHint(Text(isPreviewing
             ? L10n.t("Previewing. Tap again or use Apply button to commit.")
             : L10n.t("Tap to preview this preset.")))
         .accessibilityAddTraits(isPreviewing ? .isSelected : [])
     }
 
-    private func presetSummary(_ preset: PresetDocument) -> some View {
+    private func presetSummary(_ displayText: PresetDisplayText, isBuiltIn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(preset.name)
+            Text(displayText.name)
                 .font(.body)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
-            if !preset.groupPath.isEmpty {
-                Text(preset.groupPath.joined(separator: " › "))
+            if !displayText.groupPath.isEmpty {
+                Text(displayText.groupPath.joined(separator: " › "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if presetLibrary.isBuiltIn(preset) {
+            if isBuiltIn {
                 Text(L10n.t("Built-In"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -351,7 +353,7 @@ struct PadPresetPanel: View {
     }
 
     @ViewBuilder
-    private func presetApplyButton(_ preset: PresetDocument, isPreviewing: Bool) -> some View {
+    private func presetApplyButton(_ preset: PresetDocument, displayName: String, isPreviewing: Bool) -> some View {
         if isPreviewing {
             Button(L10n.t("Apply")) {
                 editor.commitPreset(preset, mode: applicationMode)
@@ -360,7 +362,7 @@ struct PadPresetPanel: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
             .frame(minHeight: 44)
-            .accessibilityLabel(Text(L10n.t("Apply") + " " + preset.name))
+            .accessibilityLabel(Text(L10n.t("Apply") + " " + displayName))
         }
     }
 
