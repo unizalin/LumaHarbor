@@ -1,7 +1,7 @@
 import AdjustmentUI
 import EditorCore
+import Foundation
 import Localization
-import PhotoLibraryCore
 import SwiftUI
 
 /// The adaptive multi-source library container (Task 6): a permanently
@@ -17,6 +17,7 @@ struct PadLibraryView: View {
     @ObservedObject var library: PadLibraryModel
     @ObservedObject var editor: PadEditorModel
     let services: PadAppServices
+    let onAddSource: (URL) async -> Void
     /// Scene-scoped, owned by `PadRootView` -- see that type's own comment
     /// on why this lives above the library/editor route switch instead of
     /// as `@State` here. Only `isSidebarVisible` has a wired effect so far:
@@ -27,8 +28,10 @@ struct PadLibraryView: View {
     @Binding var workspaceState: PadWorkspaceState
     @State private var isSidebarPresented = false
     @State private var isAddingSource = false
+    @State private var sourcePicker = FolderPickerHandoff()
 
     var body: some View {
+        let sourcePickerID = sourcePicker.id
         GeometryReader { proxy in
             workspace(forWidth: proxy.size.width)
         }
@@ -45,24 +48,16 @@ struct PadLibraryView: View {
             library.start()
             library.restoreGridPosition()
         }
-        .sheet(isPresented: $isAddingSource) {
+        .sheet(isPresented: $isAddingSource, onDismiss: {
+            handleSourcePickerEvent(.dismissed, id: sourcePickerID)
+        }) {
             FolderDocumentPicker(
                 onPick: { url in
-                    isAddingSource = false
-                    Task {
-                        await addSourceFromPickedFolder(at: url)
-                    }
+                    handleSourcePickerEvent(.picked(url), id: sourcePickerID)
                 },
                 onCancel: {
-                    isAddingSource = false
+                    handleSourcePickerEvent(.cancelled, id: sourcePickerID)
                 }
-            )
-        }
-        .alert(item: $library.alert) { alert in
-            Alert(
-                title: Text(alert.title),
-                message: Text(alertBody(alert)),
-                dismissButton: .default(Text(L10n.t("OK")))
             )
         }
     }
@@ -210,27 +205,15 @@ struct PadLibraryView: View {
 
     private func presentAddSourcePicker() {
         isSidebarPresented = false
+        sourcePicker = FolderPickerHandoff()
         isAddingSource = true
     }
 
-    /// Adds `url` as a new source, then -- if it actually landed in
-    /// `library.sources` (an error leaves it unchanged) -- kicks off one
-    /// scan for it, so the folder just picked doesn't sit permanently
-    /// empty until some later, unrelated trigger scans it.
-    private func addSourceFromPickedFolder(at url: URL) async {
-        let scope = ScopedFolderAccess(url: url, startAccessing: true)
-        defer { scope.stop() }
-        await addSource(at: url)
-    }
-
-    private func addSource(at url: URL) async {
-        let idsBefore = Set(library.sources.map(\.id))
-        await library.addSource(at: url, sourceKind: .externalFolder)
-        guard let newSource = library.sources.first(where: { !idsBefore.contains($0.id) }) else { return }
-        library.scanSource(newSource.id)
-    }
-
-    private func alertBody(_ alert: EditorAlert) -> String {
-        [alert.message, alert.nextStep].compactMap { $0 }.joined(separator: "\n\n")
+    private func handleSourcePickerEvent(_ event: FolderPickerHandoff.Event, id: UUID) {
+        guard sourcePicker.id == id else { return }
+        let url = sourcePicker.receive(event)
+        isAddingSource = false
+        guard let url else { return }
+        Task { await onAddSource(url) }
     }
 }

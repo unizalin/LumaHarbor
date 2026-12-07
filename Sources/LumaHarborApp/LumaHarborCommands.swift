@@ -22,16 +22,8 @@ struct LumaHarborCommands: Commands {
             .keyboardShortcut("o", modifiers: .command)
         }
 
-        // `.undoRedo` is deliberately left unreplaced: SwiftUI's own system
-        // Undo/Redo menu items carry the OS-standard ⌘Z/⌘⇧Z key equivalents
-        // and dispatch `undo:`/`redo:` through the real first-responder
-        // chain, which is what `LumaHarborAppDelegate` in
-        // `LumaHarborMainApp.swift` implements those selectors for. Two
-        // earlier attempts at a custom `CommandGroup(replacing: .undoRedo)`
-        // (with an explicit `.keyboardShortcut`, then backed by a local
-        // `NSEvent` key-down monitor instead) both failed real-hardware
-        // testing -- see the doc comment on `LumaHarborAppDelegate`.
-
+        // The native Edit menu keeps its shortcuts and localization.
+        // LumaHarborAppDelegate routes its Undo/Redo actions to the active history.
         CommandGroup(replacing: .saveItem) {
             Button(L10n.t("Save Adjustments")) {
                 Task { await model.editor.save() }

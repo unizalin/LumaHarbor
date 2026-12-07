@@ -55,8 +55,7 @@ final class PadPresetLibrary: ObservableObject {
             let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             if !q.isEmpty {
                 result = result.filter { preset in
-                    ([preset.name] + preset.groupPath).joined(separator: " ")
-                        .range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                    displayText(for: preset).matchesSearch(q, storedPreset: preset)
                 }
             }
         }
@@ -67,8 +66,11 @@ final class PadPresetLibrary: ObservableObject {
     }
 
     func isBuiltIn(_ preset: PresetDocument) -> Bool {
-        let builtInIDs = Set(BuiltInPresetRepository.defaultPresets.map(\.id))
-        return builtInIDs.contains(preset.id)
+        BuiltInPresetRepository.defaultPresets.contains { $0.id == preset.id }
+    }
+
+    func displayText(for preset: PresetDocument) -> PresetDisplayText {
+        PresetDisplayText(preset, isBuiltIn: isBuiltIn(preset))
     }
 
     /// Loads both repositories. Safe to call repeatedly; skips if already loading.

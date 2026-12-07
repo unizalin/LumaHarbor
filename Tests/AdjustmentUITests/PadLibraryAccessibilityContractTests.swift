@@ -210,7 +210,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         let source = try Self.loadSource("PadLibraryView.swift")
 
         XCTAssertTrue(
-            source.contains(".sheet(isPresented: $isAddingSource)"),
+            source.contains(".sheet(isPresented: $isAddingSource"),
             "PadLibraryView must present add-source through a sheet, not a detached fileImporter"
         )
         XCTAssertTrue(
@@ -245,16 +245,18 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
     /// iPad external-drive picks can appear to work at the source-list level
     /// but later fail opening the child `.ARW` with an access/permission alert.
     func testAddSourceKeepsPickedFolderSecurityScopeDuringAsyncRegistration() throws {
-        let source = try Self.loadSource("PadLibraryView.swift")
+        let source = try Self.loadSource("PadRootView.swift")
+        let start = try XCTUnwrap(source.range(of: "private func addSource(at url: URL"))
+        let end = try XCTUnwrap(source.range(of: "\n    private ", range: start.upperBound..<source.endIndex))
+        let registration = source[start.lowerBound..<end.lowerBound]
 
-        XCTAssertTrue(
-            source.contains("ScopedFolderAccess(url: url, startAccessing: true)"),
-            "PadLibraryView must explicitly start security-scoped access for the picked folder URL"
-        )
-        XCTAssertTrue(
-            source.contains("defer { scope.stop() }"),
-            "the picked folder scope must stay alive until async source registration and initial scan have been kicked off"
-        )
+        let access = try XCTUnwrap(registration.range(of: "ScopedFolderAccess(url: url, startAccessing: true)"))
+        let release = try XCTUnwrap(registration.range(of: "defer { scope.stop() }"))
+        let add = try XCTUnwrap(registration.range(of: "await library.addSource("))
+        let scan = try XCTUnwrap(registration.range(of: "library.scanSource("))
+        XCTAssertLessThan(access.lowerBound, release.lowerBound)
+        XCTAssertLessThan(release.lowerBound, add.lowerBound)
+        XCTAssertLessThan(add.lowerBound, scan.lowerBound)
     }
 
     /// Real-device UX follow-up: after the folder picker returns, source

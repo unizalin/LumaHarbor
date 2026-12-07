@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import RawProcessingCore
 
 final class MacReleasePackagingContractTests: XCTestCase {
     private static let repositoryRoot = URL(fileURLWithPath: #filePath)
@@ -45,15 +46,11 @@ final class MacReleasePackagingContractTests: XCTestCase {
         XCTAssertLessThan(stripRange.lowerBound, signingRange.lowerBound)
     }
 
-    func testMetalCompilerDoesNotEmbedPrivateSourcePaths() throws {
-        let plugin = try text("Plugins/CompileMetalKernels/CompileMetalKernels.swift")
+    func testCoreImageMetallibDoesNotEmbedPrivateBuildPaths() throws {
+        let metallib = try XCTUnwrap(Bundle.module.url(forResource: "CoreImageKernels", withExtension: "metallib"))
+        let scanner = url("Scripts/verify-release-privacy.sh")
 
-        XCTAssertTrue(plugin.contains("-fdebug-prefix-map"))
-        XCTAssertTrue(plugin.contains("-fdebug-compilation-dir=."))
-        XCTAssertTrue(plugin.contains("-frecord-sources=no"))
-        XCTAssertTrue(plugin.contains("source_copy="))
-        XCTAssertTrue(plugin.contains("cp \"$f\" \"$source_copy\""))
-        XCTAssertTrue(plugin.contains("cd \\(shellQuote(intermediatesDirectory.string))"))
+        XCTAssertEqual(try runScanner(scanner, target: metallib), 0)
     }
 
     func testReleasePackagerUsesNeutralScratchPathAndScansAppAndArchive() throws {
@@ -96,22 +93,26 @@ final class MacReleasePackagingContractTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: scanner.path))
 
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LumaHarborReleasePrivacyTests-(UUID().uuidString)")
+            .appendingPathComponent("LumaHarborReleasePrivacyTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
-        let cleanFile = root.appendingPathComponent("clean.txt")
-        try Data("/private/tmp/LumaHarborReleaseBuild/resource.bundle".utf8).write(to: cleanFile)
+        let file = root.appendingPathComponent("resource.bundle")
+        try Data("LumaHarborReleaseBuild/resource.bundle".utf8).write(to: file)
         XCTAssertEqual(try runScanner(scanner, target: root), 0)
 
         let forbiddenPaths = [
             "/Users/private-builder/Projects/LumaHarbor",
             "/Volumes/Private Drive/LumaHarbor",
             "/home/private-builder/LumaHarbor",
+            "/private/tmp/LumaHarborReleaseBuild/resource.bundle",
+            "/tmp/LumaHarborReleaseBuild/resource.bundle",
+            "/private/var/folders/example/LumaHarborReleaseBuild/resource.bundle",
+            "/var/folders/example/LumaHarborReleaseBuild/resource.bundle",
         ]
         for path in forbiddenPaths {
-            try Data(path.utf8).write(to: root.appendingPathComponent(UUID().uuidString))
-            XCTAssertNotEqual(try runScanner(scanner, target: root), 0, "scanner accepted \(path)")
+            try Data(path.utf8).write(to: file)
+            XCTAssertEqual(try runScanner(scanner, target: root), 1, "scanner accepted \(path)")
         }
     }
 

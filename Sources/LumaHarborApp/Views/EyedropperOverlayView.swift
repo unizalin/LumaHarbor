@@ -1,3 +1,5 @@
+import AdjustmentUI
+import AppKit
 import EditorCore
 import Localization
 import RawProcessingCore
@@ -8,7 +10,7 @@ import SwiftUI
 /// §6.4). A press-and-hold previews the sampled point live
 /// (`EditorSession.previewEyedropper(sample:)`, which never touches
 /// `history`/`saveState`); releasing commits it
-/// (`EditorSession.commitEyedropper()`) and returns to `.adjust`. The ring
+/// (`EditorSession.finishEyedropper(at:in:context:)`) and returns to `.adjust`. The ring
 /// marker is purely visual feedback for where the last sample was taken --
 /// it carries no state of its own that affects the actual white balance.
 struct EyedropperOverlayView: View {
@@ -27,6 +29,8 @@ struct EyedropperOverlayView: View {
     @State private var lastSampleLocation: CGPoint?
     @State private var samplingSnapshot: SamplingSnapshot?
     @State private var samplingAttempted = false
+    @State private var isPointerOverPhoto = false
+    private enum CanvasSpace: Hashable { case photo }
 
     private struct SamplingSnapshot {
         let image: CGImage
@@ -40,6 +44,15 @@ struct EyedropperOverlayView: View {
                 .fill(Color.clear)
                 .contentShape(Rectangle())
                 .frame(width: imageFrame.width, height: imageFrame.height)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active:
+                        isPointerOverPhoto = true
+                        NSCursor.crosshair.set()
+                    case .ended:
+                        restoreCursor()
+                    }
+                }
                 .position(x: imageFrame.midX, y: imageFrame.midY)
                 .gesture(sampleGesture)
 
@@ -52,20 +65,25 @@ struct EyedropperOverlayView: View {
                     .allowsHitTesting(false)
             }
             if let issue = editor.eyedropperIssue {
-                Text(issueMessage(for: issue))
-                    .font(.caption)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.72), in: Capsule())
-                    .allowsHitTesting(false)
+                WhiteBalanceEyedropperIssueLabel(issue: issue)
             }
         }
+        .coordinateSpace(.named(CanvasSpace.photo))
+        .onDisappear(perform: restoreCursor)
         .help(L10n.t("Click a point that should be neutral gray"))
     }
 
+    private func restoreCursor() {
+        guard isPointerOverPhoto else { return }
+        isPointerOverPhoto = false
+        // Leave a cursor already set by the view the pointer entered alone.
+        if NSCursor.current == .crosshair {
+            NSCursor.arrow.set()
+        }
+    }
+
     private var sampleGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.photo))
             .onChanged { value in
                 sample(at: value.location, commit: false)
             }
@@ -89,7 +107,6 @@ struct EyedropperOverlayView: View {
         guard let snapshot = samplingSnapshot else { return }
         guard snapshot.imageFrame.contains(location) else {
             editor.rejectEyedropperSample(.outOfRange, context: snapshot.context)
-            if commit { samplingSnapshot = nil }
             return
         }
         let pixel = AspectFitRect.imagePixel(
@@ -99,28 +116,13 @@ struct EyedropperOverlayView: View {
         )
         guard let rgb = PixelSampler.sample(at: pixel, in: snapshot.image) else {
             editor.rejectEyedropperSample(.outOfRange, context: snapshot.context)
-            if commit { samplingSnapshot = nil }
             return
         }
         lastSampleLocation = location
         editor.previewEyedropper(sample: WhiteBalanceEyedropper.Sample(red: rgb.red, green: rgb.green, blue: rgb.blue),
                                  context: snapshot.context)
         if commit {
-            if editor.commitEyedropper(context: snapshot.context) {
-                editor.setToolMode(.adjust)
-            }
-            samplingSnapshot = nil
-        }
-    }
-
-    private func issueMessage(for issue: WhiteBalanceEyedropper.SampleIssue) -> String {
-        switch issue {
-        case .nonFinite: return L10n.t("The sampled color is unavailable.")
-        case .outOfRange: return L10n.t("Choose a visible pixel inside the photo.")
-        case .tooDark: return L10n.t("Choose a brighter neutral area.")
-        case .clipped: return L10n.t("Choose a neutral area without clipped highlights.")
-        case .unavailableBaseline: return L10n.t("White balance is unavailable for this photo.")
-        case .staleFrame: return L10n.t("Wait for the current preview before sampling.")
+            editor.finishEyedropper(at: pixel, in: snapshot.image, context: snapshot.context)
         }
     }
 }

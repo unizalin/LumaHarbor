@@ -4,8 +4,8 @@ import Foundation
 public struct StoredBookmark: Codable, Equatable, Sendable {
     public var libraryID: LibraryID
     public var displayName: String
-    /// Only for showing the user which drive is missing. Never used to guess a
-    /// replacement path (spec §7).
+    /// Displays the missing location and checks for potential overlap with
+    /// a new source. Never used to guess a replacement path (spec §7).
     public var lastKnownPath: String
     public var bookmarkData: Data
     public var addedAt: Date

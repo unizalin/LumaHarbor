@@ -1,6 +1,7 @@
 import AdjustmentUI
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -110,13 +111,6 @@ struct PadRootView: View {
                 } message: {
                     Text(L10n.t("The RAW original is never modified."))
                 }
-                .alert(item: $editor.alert) { alert in
-                    Alert(
-                        title: Text(alert.title),
-                        message: Text(alertBody(alert)),
-                        dismissButton: .default(Text(L10n.t("OK")))
-                    )
-                }
                 // Separate from the normal `fileImporter` above: picking a
                 // file here goes through `beginRelinkSelection`, which
                 // verifies it against the existing document's fingerprint
@@ -144,12 +138,82 @@ struct PadRootView: View {
                     }
                 }
         }
+        .alert(item: presentedAlert) { item in
+            switch item {
+            case .editor(let alert), .library(let alert):
+                Alert(
+                    title: Text(alert.title),
+                    message: Text(alertBody(alert)),
+                    dismissButton: .default(Text(L10n.t("OK")))
+                )
+            case .sourceConfirmation(let confirmation):
+                Alert(
+                    title: Text(L10n.t("Add Folder")),
+                    message: Text(confirmation.message),
+                    primaryButton: .default(Text(L10n.t("Add as New Source"))) {
+                        Task {
+                            await addSource(
+                                at: confirmation.url,
+                                confirmAmbiguousSource: confirmation.ambiguousLibraryID
+                            )
+                        }
+                    },
+                    secondaryButton: .cancel(Text(L10n.t("Cancel")))
+                )
+            }
+        }
         .task {
             editor.performStartupSequence()
             await services.refreshAppStorageProjection()
         }
         .onChange(of: editor.document?.id) { _, _ in
             Task { await services.refreshAppStorageProjection() }
+        }
+    }
+
+    private enum PresentedAlert: Identifiable {
+        case editor(EditorAlert)
+        case library(EditorAlert)
+        case sourceConfirmation(LibrarySourceAddConfirmation)
+
+        var id: UUID {
+            switch self {
+            case .editor(let alert), .library(let alert): alert.id
+            case .sourceConfirmation(let confirmation): confirmation.id
+            }
+        }
+    }
+
+    // Keep one alert presenter across both routes so the editor's presenter
+    // cannot obscure a library result after the folder picker closes.
+    private var presentedAlert: Binding<PresentedAlert?> {
+        let alert = library.sourceAddConfirmation.map(PresentedAlert.sourceConfirmation)
+            ?? library.alert.map(PresentedAlert.library)
+            ?? editor.alert.map(PresentedAlert.editor)
+
+        return Binding(get: { alert }, set: { next in
+            guard next == nil, let alert else { return }
+            // Dismiss only the alert consumed by this presentation.
+            switch alert {
+            case .editor(let shown):
+                if editor.alert?.id == shown.id { editor.alert = nil }
+            case .library(let shown):
+                if library.alert?.id == shown.id { library.alert = nil }
+            case .sourceConfirmation(let shown):
+                if library.sourceAddConfirmation?.id == shown.id { library.sourceAddConfirmation = nil }
+            }
+        })
+    }
+
+    private func addSource(at url: URL, confirmAmbiguousSource: LibraryID? = nil) async {
+        let scope = ScopedFolderAccess(url: url, startAccessing: true)
+        defer { scope.stop() }
+
+        let idsBefore = Set(library.sources.map(\.id))
+        await library.addSource(at: url, sourceKind: .externalFolder,
+                                confirmAmbiguousSource: confirmAmbiguousSource)
+        if let newSource = library.sources.first(where: { !idsBefore.contains($0.id) }) {
+            library.scanSource(newSource.id)
         }
     }
 
@@ -192,7 +256,13 @@ struct PadRootView: View {
         } else if editor.isPreparingDocument {
             ProgressView(L10n.t("Opening photo…"))
         } else {
-            PadLibraryView(library: library, editor: editor, services: services, workspaceState: $workspaceState)
+            PadLibraryView(
+                library: library,
+                editor: editor,
+                services: services,
+                onAddSource: { await addSource(at: $0) },
+                workspaceState: $workspaceState
+            )
         }
     }
 

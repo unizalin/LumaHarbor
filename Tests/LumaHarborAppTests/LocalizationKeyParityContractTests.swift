@@ -50,6 +50,141 @@ final class LocalizationKeyParityContractTests: XCTestCase {
         }
     }
 
+    func testEveryLocalizationLiteralExistsInAllEightLanguages() throws {
+        let files = FileManager.default
+        let literalCall = try NSRegularExpression(pattern: ##"""
+        \bL10n\s*\.\s*t\s*\(\s*(?<hashes>\#*)(?<quotes>(?>"""|"))
+        (?<key>(?:\\\k<hashes>(?:u\{[0-9a-fA-F]+\}|[^\s(]|[ \t]*\r?\n)|(?!\k<quotes>\k<hashes>|\\\k<hashes>)[\s\S])*+)
+        \k<quotes>\k<hashes>\s*\)
+        """##, options: .allowCommentsAndWhitespace)
+        var locations: [String: String] = [:]
+
+        for directory in ["Sources", "Apps"] {
+            let root = Self.repositoryRootURL.appendingPathComponent(directory, isDirectory: true)
+            let entries = try files.contentsOfDirectory(atPath: root.path)
+            XCTAssertFalse(entries.isEmpty, "\(directory) must contain app sources")
+            var enumerationError: Error?
+            let enumerator = try XCTUnwrap(files.enumerator(
+                at: root, includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles],
+                errorHandler: { _, error in
+                    enumerationError = error
+                    return false
+                }
+            ))
+
+            var literalCount = 0
+            for case let file as URL in enumerator where file.pathExtension == "swift" {
+                let source = try String(contentsOf: file, encoding: .utf8)
+                let range = NSRange(source.startIndex..<source.endIndex, in: source)
+                for match in literalCall.matches(in: source, range: range) {
+                    let keyRange = try XCTUnwrap(Range(match.range(withName: "key"), in: source))
+                    let hashesRange = try XCTUnwrap(Range(match.range(withName: "hashes"), in: source))
+                    let key = try Self.decodeLiteral(
+                        source[keyRange], hashes: source[hashesRange],
+                        multiline: match.range(withName: "quotes").length == 3
+                    )
+                    locations[key] = String(file.path.dropFirst(Self.repositoryRootURL.path.count + 1))
+                    literalCount += 1
+                }
+            }
+            if let enumerationError { throw enumerationError }
+            XCTAssertGreaterThan(literalCount, 0, "\(directory) did not contribute any L10n.t literal keys")
+        }
+
+        for language in Self.languages {
+            let table = try Self.keys(for: language)
+            let missing = locations.keys.sorted().filter { table[$0] == nil }
+            let details = missing.map { "\($0) [\(locations[$0, default: ""])]" }
+            XCTAssertTrue(missing.isEmpty, "\(language).lproj is missing \(missing.count) source keys:\n\(details.joined(separator: "\n"))")
+        }
+    }
+
+    // Swift raw strings use the same hashes in their delimiters and escapes.
+    // Interpolated arguments are dynamic and are excluded by the call pattern.
+    private static func decodeLiteral(_ literal: Substring, hashes: Substring, multiline: Bool) throws -> String {
+        var body = String(literal)
+        if multiline {
+            let lines = literal.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let indent = lines.last?.count ?? 0
+            body = lines.dropFirst().dropLast().map { $0.dropFirst(indent) }.joined(separator: "\n")
+        }
+        guard body.contains("\\") else { return body }
+
+        let escapePrefix = NSRegularExpression.escapedPattern(for: "\\\(hashes)")
+        let escapes = try NSRegularExpression(pattern: escapePrefix + #"(u\{([0-9a-fA-F]+)\}|[ \t]*\r?\n|.)"#)
+        let key = NSMutableString(string: body)
+        let range = NSRange(body.startIndex..<body.endIndex, in: body)
+        for match in escapes.matches(in: body, range: range).reversed() {
+            let escapeRange = try XCTUnwrap(Range(match.range(at: 1), in: body))
+            let replacement: String
+            switch body[escapeRange] {
+            case "0": replacement = "\0"
+            case "n": replacement = "\n"
+            case "r": replacement = "\r"
+            case "t": replacement = "\t"
+            case "\"", "'", "\\": replacement = String(body[escapeRange])
+            case _ where body[escapeRange].last?.isNewline == true: replacement = ""
+            default:
+                let hexRange = try XCTUnwrap(Range(match.range(at: 2), in: body), "Invalid Swift literal escape")
+                let value = try XCTUnwrap(UInt32(body[hexRange], radix: 16))
+                replacement = String(try XCTUnwrap(Unicode.Scalar(value)))
+            }
+            key.replaceCharacters(in: match.range, with: replacement)
+        }
+        return key as String
+    }
+
+    func testSaveStateTitleUsesTraditionalChinese() throws {
+        XCTAssertEqual(try Self.keys(for: "zh-Hant")["Save State"], "儲存狀態")
+    }
+
+    func testMacAndIPadAppBundlesDeclareEveryResourceLanguage() throws {
+        let root = Self.repositoryRootURL
+        let resources = root.appendingPathComponent("Sources/Localization/Resources")
+        let languages = Set(try FileManager.default.contentsOfDirectory(
+            at: resources,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: .skipsHiddenFiles
+        ).filter {
+            $0.pathExtension == "lproj" && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.map { $0.deletingPathExtension().lastPathComponent })
+        XCTAssertFalse(languages.isEmpty)
+
+        let mac = try propertyList(at: root.appendingPathComponent("Resources/Info.plist"))
+        XCTAssertEqual(Set(mac["CFBundleLocalizations"] as? [String] ?? []), languages, "Mac App")
+
+        let apps = root.appendingPathComponent("Apps")
+        let project = try propertyList(at: apps.appendingPathComponent("LumaHarborPad.xcodeproj/project.pbxproj"))
+        let objects = try XCTUnwrap(project["objects"] as? [String: [String: Any]])
+        let projectID = try XCTUnwrap(project["rootObject"] as? String)
+        let projectSettings = try XCTUnwrap(objects[projectID])
+        let knownRegions = Set(projectSettings["knownRegions"] as? [String] ?? [])
+        XCTAssertTrue(languages.isSubset(of: knownRegions), "iPad project is missing knownRegions: \(languages.subtracting(knownRegions).sorted())")
+
+        let target = try XCTUnwrap(objects.values.first {
+            $0["isa"] as? String == "PBXNativeTarget" && $0["name"] as? String == "LumaHarborPad"
+        })
+        let configurationListID = try XCTUnwrap(target["buildConfigurationList"] as? String)
+        let configurationIDs = try XCTUnwrap(objects[configurationListID]?["buildConfigurations"] as? [String])
+        XCTAssertFalse(configurationIDs.isEmpty)
+        for id in configurationIDs {
+            let configuration = try XCTUnwrap(objects[id])
+            let name = try XCTUnwrap(configuration["name"] as? String)
+            guard let plistPath = (configuration["buildSettings"] as? [String: Any])?["INFOPLIST_FILE"] as? String else {
+                XCTFail("iPad \(name) target needs an Info.plist input declaring CFBundleLocalizations")
+                continue
+            }
+            let ipad = try propertyList(at: apps.appendingPathComponent(plistPath))
+            XCTAssertEqual(Set(ipad["CFBundleLocalizations"] as? [String] ?? []), languages, "iPad \(name) App")
+        }
+    }
+
+    private func propertyList(at url: URL) throws -> [String: Any] {
+        let parsed = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
+        return try XCTUnwrap(parsed as? [String: Any])
+    }
+
     func testNoLanguageHasAnEmptyValueForAnyKey() throws {
         for language in Self.languages {
             let table = try Self.keys(for: language)
@@ -71,8 +206,8 @@ final class LocalizationKeyParityContractTests: XCTestCase {
     private static let rawDiagnosticsKeys = [
         "Render Diagnostics", "Rendering Mode", "LumaHarbor Native",
         "Lightroom-compatible v1", "White Balance", "As Shot", "Adjusted",
-        "Requested Camera Profile", "Resolved Profile",
-        "Profile Preserved, Not Applied", "Approximate fallback", "Fallback",
+        "Requested Camera Profile", "Resolved Profile", "Decoder", "Metadata",
+        "Profile Preserved, Not Applied", "Approximate fallback", "Fallback", "None",
     ]
 
     func testRawRenderDiagnosticsKeysExistInEveryLanguage() throws {
@@ -84,7 +219,12 @@ final class LocalizationKeyParityContractTests: XCTestCase {
                     "\(language).lproj is missing RAW diagnostics key \"\(key)\""
                 )
             }
+            if language != "en" {
+                XCTAssertNotEqual(table["Decoder"], "Decoder", "\(language) must translate Decoder")
+            }
         }
+        XCTAssertEqual(try Self.keys(for: "zh-Hant")["Decoder"], "解碼器")
+        XCTAssertEqual(try Self.keys(for: "fr")["Decoder"], "Décodeur")
     }
 
     func testP2KeysExistInEveryLanguage() throws {

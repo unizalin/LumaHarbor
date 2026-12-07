@@ -29,6 +29,33 @@ final class EyedropperOverlayContractTests: XCTestCase {
         XCTAssertTrue(source.contains("EyedropperOverlayView("), "EditorView must actually mount the overlay, not just define the condition")
     }
 
+    func testWhiteBalanceToolModeControlsTheMacPhotoCursor() throws {
+        let editor = try Self.loadSource("Sources/LumaHarborApp/Views/EditorView.swift")
+        let overlay = try Self.loadSource("Sources/LumaHarborApp/Views/EyedropperOverlayView.swift")
+        XCTAssertTrue(editor.contains("if model.editor.toolMode == .whiteBalance {\n                                    EyedropperOverlayView("))
+        XCTAssertTrue(overlay.contains(".onContinuousHover"))
+        XCTAssertTrue(overlay.contains("NSCursor.crosshair.set()"))
+        XCTAssertTrue(overlay.contains("case .ended:\n                        restoreCursor()"))
+        XCTAssertTrue(overlay.contains(".onDisappear(perform: restoreCursor)"))
+        XCTAssertTrue(overlay.contains("NSCursor.arrow.set()"))
+    }
+
+    func testWhiteBalanceToolModeControlsTheSelectedMacButtonAppearance() throws {
+        let button = try Self.loadSource("Sources/LumaHarborApp/Views/WhiteBalanceEyedropperButton.swift")
+        XCTAssertTrue(button.contains("isActive: Bool { editor.toolMode == .whiteBalance }"))
+        XCTAssertTrue(button.contains("if isActive {\n                button.buttonStyle(.borderedProminent)"))
+        XCTAssertTrue(button.contains(".accessibilityAddTraits(isActive ? .isSelected : [])"))
+    }
+
+    func testIPadWhiteBalanceOverlayProvidesPointerFeedbackWithoutInterceptingTouches() throws {
+        let canvas = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+        let overlay = try Self.loadSource("Sources/AdjustmentUI/WhiteBalanceEyedropperOverlay.swift")
+        XCTAssertTrue(canvas.contains("if editor.toolMode == .whiteBalance {\n                WhiteBalanceEyedropperOverlay("))
+        XCTAssertTrue(overlay.contains(".onContinuousHover"))
+        XCTAssertTrue(overlay.contains("if let pointerLocation"))
+        XCTAssertTrue(overlay.contains(".position(pointerLocation)\n                    .allowsHitTesting(false)"))
+    }
+
     func testEditorViewComputesTheEyedropperOverlaysFrameFromTheSameFittedImageRect() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/EditorView.swift")
         // Both overlays must line up with the same rectangle the photo
@@ -44,7 +71,8 @@ final class EyedropperOverlayContractTests: XCTestCase {
         XCTAssertTrue(source.contains("editor.previewEyedropper("), "a drag in progress must only preview, never write to history")
         XCTAssertTrue(source.contains(".onChanged"))
         XCTAssertTrue(source.contains(".onEnded"))
-        XCTAssertTrue(source.contains("editor.commitEyedropper(context: snapshot.context)"), "release must be the one place that commits the captured frame context")
+        XCTAssertTrue(source.contains("editor.finishEyedropper(at: pixel, in: snapshot.image, context: snapshot.context)"),
+            "release must commit the sampled pixel in the captured frame context")
         XCTAssertTrue(source.contains("PixelSampler.sample("), "must sample the actually-displayed image, not a hardcoded/mocked colour")
         XCTAssertTrue(source.contains("AspectFitRect.imagePixel("), "must map the click location to a pixel coordinate through the shared, tested helper")
     }

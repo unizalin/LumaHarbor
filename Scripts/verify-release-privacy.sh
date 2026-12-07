@@ -10,7 +10,8 @@ fi
 
 # Scan file bytes, not only source diffs. SwiftPM-generated accessors and
 # compiler output can contain strings that never appear in tracked files.
-FORBIDDEN_PATH_PATTERN='/Users/|/Volumes/|/home/|[A-Za-z]:\\Users\\'
+FORBIDDEN_PATH_PATTERN='/Users/|/Volumes/|/home/|/private/tmp|/tmp/|/var/folders|[A-Za-z]:\\Users\\'
+CHECKOUT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 FILE_LIST="$(mktemp "${TMPDIR:-/private/tmp}/LumaHarborReleasePrivacyFiles.XXXXXX")"
 
 cleanup() {
@@ -27,6 +28,11 @@ while IFS= read -r -d '' file; do
     set +e
     LC_ALL=C grep -aEq "${FORBIDDEN_PATH_PATTERN}" "${file}" 2>/dev/null
     grep_status=$?
+    if [[ "${grep_status}" == 1 && "${file}" == *.metallib ]]; then
+        # The checkout can also live outside the standard private roots.
+        LC_ALL=C grep -aFq -- "${CHECKOUT_PATH}" "${file}" 2>/dev/null
+        grep_status=$?
+    fi
     set -e
 
     case "${grep_status}" in

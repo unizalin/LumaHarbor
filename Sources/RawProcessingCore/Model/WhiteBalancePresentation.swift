@@ -46,8 +46,8 @@ public enum WhiteBalancePresentation {
     public static let maximumKelvin = 50_000.0
     public static let defaultBaselineKelvin = 5_500.0
     public static let miredPerKelvin = 1_000_000.0
-    public static let eyedropperTemperatureSensitivityKelvin = 9_000.0
-    public static let eyedropperTintSensitivity = 200.0
+    // Linear-preview green residual to stored tint, in units per stop.
+    public static let eyedropperTintSensitivity = 45.0
 
     /// One stored temperature unit remains 45 K for compatibility with the
     /// existing decoder mapping. The wider range is only a persistence safety
@@ -129,12 +129,6 @@ public enum WhiteBalancePresentation {
         let minimumOffsetKelvin = allowed.lowerBound * kelvinPerStoredUnit
         let maximumOffsetKelvin = allowed.upperBound * kelvinPerStoredUnit
         return min(max(offsetKelvin, minimumOffsetKelvin), maximumOffsetKelvin)
-    }
-
-    public static func storedTemperatureOffset(forRedToBlueRatio ratio: Double) -> Double {
-        guard ratio.isFinite, ratio > 0 else { return 0 }
-        let kelvinDelta = -log2(ratio) * eyedropperTemperatureSensitivityKelvin
-        return clampedStoredOffset(kelvinDelta / kelvinPerStoredUnit)
     }
 
     public static func storedTintOffset(forGreenToNeutralRatio ratio: Double) -> Double {

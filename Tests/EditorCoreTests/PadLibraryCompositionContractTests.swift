@@ -137,6 +137,30 @@ final class PadLibraryCompositionContractTests: XCTestCase {
         )
     }
 
+    func testPadLibrarySourceAlertsShareTheRootAlertPresenter() throws {
+        let library = try String(contentsOf: Self.padAppSourceURL("PadLibraryView.swift"), encoding: .utf8)
+        let root = try String(contentsOf: Self.padAppSourceURL("PadRootView.swift"), encoding: .utf8)
+
+        XCTAssertFalse(library.contains(".alert("), "A second alert below the root presenter can hide the library result")
+        XCTAssertEqual(root.components(separatedBy: ".alert(").count - 1, 1)
+        XCTAssertTrue(root.contains(".alert(item: presentedAlert)"))
+        XCTAssertTrue(root.contains("library.sourceAddConfirmation"))
+        XCTAssertTrue(root.contains("library.alert"))
+        XCTAssertTrue(root.contains("editor.alert"))
+        XCTAssertTrue(root.contains("confirmAmbiguousSource: confirmation.ambiguousLibraryID"))
+        XCTAssertTrue(library.contains(".sheet(isPresented: $isAddingSource, onDismiss:"))
+    }
+
+    func testFolderPickerHandlesPickAndDismissInEitherOrder() throws {
+        let library = try String(contentsOf: Self.padAppSourceURL("PadLibraryView.swift"), encoding: .utf8)
+
+        XCTAssertTrue(library.contains("FolderPickerHandoff()"))
+        XCTAssertTrue(library.contains("handleSourcePickerEvent(.dismissed, id: sourcePickerID)"))
+        XCTAssertTrue(library.contains("handleSourcePickerEvent(.picked(url), id: sourcePickerID)"))
+        XCTAssertTrue(library.contains("handleSourcePickerEvent(.cancelled, id: sourcePickerID)"))
+        XCTAssertFalse(library.contains("guard let url = pickedSourceURL else { return }"))
+    }
+
     func testPadLibraryViewUsesWidthPolicyForSidebarPresentation() throws {
         let source = try String(contentsOf: Self.padAppSourceURL("PadLibraryView.swift"), encoding: .utf8)
 
@@ -186,7 +210,8 @@ final class PadLibraryCompositionContractTests: XCTestCase {
             "PadRootView must own the scene-scoped PadWorkspaceState above the library/editor route switch"
         )
         XCTAssertTrue(
-            source.contains("PadLibraryView(library: library, editor: editor, services: services, workspaceState: $workspaceState)"),
+            source.range(of: #"PadLibraryView\([\s\S]*?\bworkspaceState:\s*\$workspaceState\s*\)"#,
+                         options: .regularExpression) != nil,
             "PadRootView must pass its own workspaceState binding into PadLibraryView"
         )
     }

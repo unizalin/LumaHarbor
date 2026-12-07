@@ -458,13 +458,14 @@ private struct PresetRow: View {
     }
 
     var body: some View {
+        let displayText = item.displayText
         HStack {
             Button {
                 model.editor.commitPreset(item.document, mode: applicationMode)
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text(item.document.name)
+                        Text(displayText.name)
                             .font(.callout)
                         if let sourceBadge {
                             Text(sourceBadge)
@@ -475,15 +476,15 @@ private struct PresetRow: View {
                                 .background(Color.secondary.opacity(0.15), in: Capsule())
                         }
                     }
-                    if !item.document.groupPath.isEmpty {
-                        Text(item.document.groupPath.joined(separator: " / "))
+                    if !displayText.groupPath.isEmpty {
+                        Text(displayText.groupPath.joined(separator: " / "))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(L10n.t("Apply preset")) \(item.document.name)")
+            .accessibilityLabel("\(L10n.t("Apply preset")) \(displayText.name)")
             .accessibilityHint(L10n.t("Applies this preset using the current merge or replace mode"))
 
             Spacer()

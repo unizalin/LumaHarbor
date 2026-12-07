@@ -31,6 +31,7 @@ struct PresetListItem: Identifiable, Equatable {
     var document: PresetDocument
     var scope: PresetScopeKind
     var id: UUID { document.id }
+    var displayText: PresetDisplayText { PresetDisplayText(document, isBuiltIn: scope == .builtIn) }
 }
 
 /// One `.xmp` file queued for import, from preview through confirmation
@@ -152,8 +153,7 @@ final class PresetLibraryViewModel: ObservableObject {
                 case .favorites: guard item.document.isFavorite else { return false }
                 }
                 guard !searchText.isEmpty else { return true }
-                let haystack = ([item.document.name] + item.document.groupPath).joined(separator: " ")
-                return haystack.range(of: searchText, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                return item.displayText.matchesSearch(searchText, storedPreset: item.document)
             }
             .sorted { $0.document.name.localizedStandardCompare($1.document.name) == .orderedAscending }
     }

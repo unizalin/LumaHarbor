@@ -19,18 +19,13 @@ private final class RecordingMenuDelegate: NSObject, NSMenuDelegate {
     }
 }
 
-/// `LumaHarborAppDelegate` is the fix for ⌘Z/⌘⇧Z doing nothing (see its doc
-/// comment in `LumaHarborMainApp.swift`): it gives the app delegate real
-/// `undo(_:)`/`redo(_:)` methods so the *unreplaced* system `.undoRedo`
-/// CommandGroup -- with its OS-standard key equivalents and `nil`-target,
-/// first-responder-chain dispatch -- has somewhere to land. `NSEvent`
-/// delivery to a real window still isn't drivable from XCTest here, so this
-/// pins down the one part of the fix that is directly testable: that the
-/// delegate's `undo(_:)`/`redo(_:)`/`validateMenuItem(_:)` actually delegate
-/// to the model's editor, and specifically to guard against regressing back
-/// to a custom `CommandGroup(replacing: .undoRedo)` (which loses this
-/// delegate's `nil`-target dispatch target entirely) without anyone
-/// noticing.
+@MainActor
+private final class UndoableTextView: NSTextView {
+    private let textHistory = UndoManager()
+    override var undoManager: UndoManager? { textHistory }
+}
+
+/// Pin the native menu's validation and dispatch for both undo histories.
 @MainActor
 final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
     private func makeOpenModel() -> LibraryViewModel {
@@ -101,6 +96,96 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         model.editor.undo()
         XCTAssertFalse(delegate.validateMenuItem(undoItem))
         XCTAssertTrue(delegate.validateMenuItem(redoItem))
+    }
+
+    func testFocusedTextUsesItsOwnUndoAndRedoBeforePhotoHistory() throws {
+        let delegate = LumaHarborAppDelegate()
+        let model = makeOpenModel()
+        delegate.model = model
+        model.editor.setAdjustment(.exposure, to: 1.25)
+        let undoItem = menuItem(action: #selector(LumaHarborAppDelegate.undo(_:)))
+        let redoItem = menuItem(action: #selector(LumaHarborAppDelegate.redo(_:)))
+        let text = UndoableTextView()
+        let history = try XCTUnwrap(text.undoManager)
+        delegate.firstResponderProvider = { text }
+        XCTAssertFalse(delegate.validateMenuItem(undoItem))
+
+        text.string = "draft"
+        history.groupsByEvent = false
+        history.beginUndoGrouping()
+        history.registerUndo(withTarget: text) { text in
+            text.string = ""
+            text.undoManager?.registerUndo(withTarget: text) { $0.string = "draft" }
+        }
+        history.endUndoGrouping()
+
+        XCTAssertTrue(delegate.validateMenuItem(undoItem))
+        delegate.undo(nil)
+        XCTAssertEqual(text.string, "")
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
+        XCTAssertTrue(delegate.validateMenuItem(redoItem))
+        delegate.redo(nil)
+        XCTAssertEqual(text.string, "draft")
+
+        delegate.firstResponderProvider = { nil }
+        delegate.undo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+    }
+
+    func testSelectingAnAdjustmentSearchResultReleasesTheFieldEditorForPhotoUndo() throws {
+        _ = NSApplication.shared
+        let model = makeOpenModel()
+        model.editor.setAdjustment(.exposure, to: 1.25)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let search = NSSearchField()
+        window.contentView = search
+        let fieldEditor = try XCTUnwrap(window.fieldEditor(true, for: search) as? NSTextView)
+        XCTAssertTrue(window.makeFirstResponder(fieldEditor))
+        XCTAssertTrue(fieldEditor.isFieldEditor)
+        let delegate = LumaHarborAppDelegate()
+        delegate.model = model
+        delegate.firstResponderProvider = { window.firstResponder }
+
+        InspectorView.endSearchEditing(in: window)
+
+        XCTAssertFalse(window.firstResponder === fieldEditor)
+        delegate.undo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+    }
+
+    func testNativeMenuDispatchesCommandZAndShiftCommandZToPhotoHistory() throws {
+        _ = NSApplication.shared
+        let delegate = LumaHarborAppDelegate()
+        let model = makeOpenModel()
+        delegate.model = model
+        delegate.firstResponderProvider = { nil }
+        model.editor.setAdjustment(.exposure, to: 1.25)
+
+        let editMenu = NSMenu(title: "Edit")
+        let undo = NSMenuItem(title: "Undo", action: #selector(LumaHarborAppDelegate.undo(_:)), keyEquivalent: "z")
+        let redo = NSMenuItem(title: "Redo", action: #selector(LumaHarborAppDelegate.redo(_:)), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(undo)
+        editMenu.addItem(redo)
+        delegate.routeUndoRedoMenuItems(in: editMenu)
+
+        let undoKey = try keyEvent(flags: .maskCommand)
+        let redoKey = try keyEvent(flags: [.maskCommand, .maskShift])
+        editMenu.update()
+        XCTAssertTrue(editMenu.performKeyEquivalent(with: undoKey))
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        editMenu.update()
+        XCTAssertTrue(editMenu.performKeyEquivalent(with: redoKey))
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
+    }
+
+    private func keyEvent(flags: CGEventFlags) throws -> NSEvent {
+        let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 6, keyDown: true))
+        event.flags = flags
+        return try XCTUnwrap(NSEvent(cgEvent: event))
     }
 
     func testRoutingUndoRedoMenuItemsTargetsTheDelegateWithoutChangingOtherEditActions() {

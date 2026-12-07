@@ -71,6 +71,19 @@ struct RootView: View {
                         .frame(width: layout.inspectorWidth)
                 }
             }
+            .alert(item: $model.sourceAddConfirmation) { confirmation in
+                Alert(
+                    title: Text(L10n.t("Add Folder")),
+                    message: Text(confirmation.message),
+                    primaryButton: .default(Text(L10n.t("Add as New Source"))) {
+                        Task {
+                            await model.addLibrary(at: confirmation.url,
+                                                   confirmAmbiguousSource: confirmation.ambiguousLibraryID)
+                        }
+                    },
+                    secondaryButton: .cancel(Text(L10n.t("Cancel")))
+                )
+            }
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
