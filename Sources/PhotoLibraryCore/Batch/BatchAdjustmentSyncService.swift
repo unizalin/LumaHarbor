@@ -108,16 +108,22 @@ public actor BatchAdjustmentSyncService {
     public typealias Loader = @Sendable (PhotoID) async throws -> PhotoAdjustments
     public typealias Saver = @Sendable (PhotoAdjustments, PhotoID) async throws -> Void
 
-    private struct ActiveGesture {
-        var sourcePhotoID: PhotoID
-        var targetPhotoIDs: [PhotoID]
-        var sourceBaseline: PhotoAdjustments
+    public struct Gesture: Sendable {
+        public let sourcePhotoID: PhotoID
+        public let targetPhotoIDs: Set<PhotoID>
+        public let sourceBaseline: PhotoAdjustments
+
+        public init(sourcePhotoID: PhotoID, targetPhotoIDs: Set<PhotoID>, sourceBaseline: PhotoAdjustments) {
+            self.sourcePhotoID = sourcePhotoID
+            self.targetPhotoIDs = targetPhotoIDs.subtracting([sourcePhotoID])
+            self.sourceBaseline = sourceBaseline
+        }
     }
 
     private let loadAdjustments: Loader
     private let saveAdjustments: Saver
     private let applicator = PresetApplicator()
-    private var activeGesture: ActiveGesture?
+    private var activeGesture: Gesture?
     /// Independent review of Task 3.4: a target's own `load → merge → save`
     /// cycle (in either `commitGesture` or `undo`) spans several `await`
     /// points, so actor isolation alone doesn't make it atomic -- a second
@@ -138,7 +144,7 @@ public actor BatchAdjustmentSyncService {
     /// The target list frozen by the most recent `beginGesture`, if a
     /// gesture is currently active -- exposed for callers/tests to confirm
     /// the snapshot without waiting for a commit.
-    public var currentTargetPhotoIDs: [PhotoID] { activeGesture?.targetPhotoIDs ?? [] }
+    public var currentTargetPhotoIDs: [PhotoID] { activeGesture.map { Array($0.targetPhotoIDs) } ?? [] }
 
     /// Snapshots `targetPhotoIDs` (minus `sourcePhotoID` itself, which is
     /// never its own sync target even if the selection set happens to
@@ -148,8 +154,7 @@ public actor BatchAdjustmentSyncService {
     /// gesture is ever in flight (a new drag can't start until the SwiftUI
     /// slider that owns the previous one has already reported its own end).
     public func beginGesture(sourcePhotoID: PhotoID, targetPhotoIDs: Set<PhotoID>, sourceBaseline: PhotoAdjustments) {
-        let targets = targetPhotoIDs.subtracting([sourcePhotoID])
-        activeGesture = ActiveGesture(sourcePhotoID: sourcePhotoID, targetPhotoIDs: Array(targets), sourceBaseline: sourceBaseline)
+        activeGesture = Gesture(sourcePhotoID: sourcePhotoID, targetPhotoIDs: targetPhotoIDs, sourceBaseline: sourceBaseline)
     }
 
     /// Discards the active gesture without syncing anything -- e.g. the
@@ -174,60 +179,17 @@ public actor BatchAdjustmentSyncService {
         guard let gesture = activeGesture else { return nil }
         activeGesture = nil
 
+        return await commitGesture(gesture, sourceAfter: sourceAfter)
+    }
+
+    /// Commits a gesture whose baseline and selection were captured on the
+    /// main actor before the first slider tick.
+    public func commitGesture(_ gesture: Gesture, sourceAfter: PhotoAdjustments) async -> BatchAdjustmentTransaction {
         let modifiedFields = AdjustmentPatch.modifiedFields(in: sourceAfter, comparedTo: gesture.sourceBaseline)
-        let brushMasksChanged = sourceAfter.brushMasks != gesture.sourceBaseline.brushMasks
-        guard !modifiedFields.isEmpty || brushMasksChanged else {
-            return BatchAdjustmentTransaction(
-                sourcePhotoID: gesture.sourcePhotoID,
-                targetPhotoIDs: gesture.targetPhotoIDs,
-                modifiedFieldIDs: [],
-                before: [:],
-                after: [:],
-                results: [:]
-            )
-        }
-
-        let syncedPatch = AdjustmentPatch.extracting(modifiedFields, from: sourceAfter)
-        var before: [PhotoID: AdjustmentPatch] = [:]
-        var after: [PhotoID: AdjustmentPatch] = [:]
-        var brushMasksBefore: [PhotoID: [BrushMask]] = [:]
-        var brushMasksAfter: [PhotoID: [BrushMask]] = [:]
-        var results: [PhotoID: BatchWriteResult] = [:]
-
-        for targetID in gesture.targetPhotoIDs {
-            guard !targetsInFlight.contains(targetID) else {
-                results[targetID] = .failure(Self.conflictingOperationMessage)
-                continue
-            }
-            targetsInFlight.insert(targetID)
-            defer { targetsInFlight.remove(targetID) }
-            do {
-                let current = try await loadAdjustments(targetID)
-                before[targetID] = AdjustmentPatch.extracting(modifiedFields, from: current)
-                var merged = applicator.apply(syncedPatch, to: current, mode: .merge, context: .none).adjustments
-                if brushMasksChanged {
-                    brushMasksBefore[targetID] = current.brushMasks
-                    merged.brushMasks = sourceAfter.brushMasks
-                    brushMasksAfter[targetID] = merged.brushMasks
-                }
-                try await saveAdjustments(merged, targetID)
-                after[targetID] = AdjustmentPatch.extracting(modifiedFields, from: merged)
-                results[targetID] = .success
-            } catch {
-                results[targetID] = .failure(Self.safeDescription(for: error))
-            }
-        }
-
-        return BatchAdjustmentTransaction(
+        return await syncPatch(
+            .extracting(modifiedFields, from: sourceAfter),
             sourcePhotoID: gesture.sourcePhotoID,
-            targetPhotoIDs: gesture.targetPhotoIDs,
-            modifiedFieldIDs: Array(modifiedFields),
-            before: before,
-            after: after,
-            brushMasksChanged: brushMasksChanged,
-            brushMasksBefore: brushMasksBefore,
-            brushMasksAfter: brushMasksAfter,
-            results: results
+            targetPhotoIDs: gesture.targetPhotoIDs
         )
     }
 

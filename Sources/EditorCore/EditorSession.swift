@@ -338,6 +338,7 @@ public final class EditorSession: ObservableObject {
     public var onSaved: ((PhotoID, Bool) -> Void)?
 
     private var history = EditHistory<PhotoAdjustments>(initial: .neutral)
+    private var batchUndoActions: [UInt64: (id: UUID, action: () -> Void)] = [:]
     /// What's actually on disk for this photo right now — set on `open()`, kept
     /// in step by a successful `save()`. `didChangeAdjustments()` compares
     /// `history.current` against this rather than just reacting to "an edit
@@ -647,6 +648,7 @@ public final class EditorSession: ObservableObject {
         self.photo = photo
         self.sourceURL = sourceURL
         self.history = EditHistory(initial: adjustments)
+        batchUndoActions.removeAll()
         self.lastSavedAdjustments = adjustments
         self.isReadOnlyLibrary = isReadOnly
         self.snapshots = snapshots
@@ -717,6 +719,7 @@ public final class EditorSession: ObservableObject {
         previewOptions = .standard
         comparisonSnapshot = nil
         history = EditHistory(initial: .neutral)
+        batchUndoActions.removeAll()
         historyState.saveState = .unchanged
         advanceAdjustmentRevision()
         whiteBalanceBaseline = nil
@@ -852,7 +855,26 @@ public final class EditorSession: ObservableObject {
         }
     }
 
+    /// Registers the target-undo work on the exact edit that started it.
+    /// A later source edit gets its own history entry.
+    public func registerBatchUndo(id: UUID, action: @escaping () -> Void) {
+        guard history.canUndo else { return }
+        batchUndoActions = batchUndoActions.filter { history.containsEdit($0.key) }
+        batchUndoActions[history.currentEditID] = (id, action)
+    }
+
+    /// The explicit batch undo command may also consume the source's editor
+    /// step when it is still current. It executes the target undo itself.
+    public func undoBatchSource(id: UUID) {
+        guard batchUndoActions[history.currentEditID]?.id == id else { return }
+        performUndo(revertBatchTargets: false)
+    }
+
     public func undo() {
+        performUndo(revertBatchTargets: true)
+    }
+
+    private func performUndo(revertBatchTargets: Bool) {
         activeBrushMaskGesture = nil
         advanceAdjustmentRevision()
         editRevision &+= 1
@@ -861,8 +883,11 @@ public final class EditorSession: ObservableObject {
         previewedEyedropperAdjustments = nil
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
+        let editID = history.currentEditID
         guard history.undo() != nil else { return }
+        let batch = batchUndoActions.removeValue(forKey: editID)
         didChangeAdjustments()
+        if revertBatchTargets { batch?.action() }
     }
 
     /// Marks the start of a continuous slider drag (Phase 3 Task 3.3).

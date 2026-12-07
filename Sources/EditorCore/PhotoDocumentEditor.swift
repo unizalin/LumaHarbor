@@ -68,8 +68,8 @@ public struct PhotoDocumentEditorDependencies {
     /// Optional batch-edit hooks forwarded to the single document editor's
     /// `EditorSession`. The app layer supplies these when it owns a
     /// multi-selection; document-only callers keep the default `nil` values.
-    public let onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)?
-    public let onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)?
+    public let onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
+    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
 
     public init(
         store: PhotoDocumentStore,
@@ -81,8 +81,8 @@ public struct PhotoDocumentEditorDependencies {
         makeBookmark: @escaping (URL) throws -> Data,
         resolveIndexedOriginal: (@Sendable (URL) async throws -> LibraryOpenAsset?)? = nil,
         projectEditState: (@Sendable (PhotoID, PhotoAdjustments) async -> Void)? = nil,
-        onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil
+        onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil
     ) {
         self.store = store
         self.decoder = decoder

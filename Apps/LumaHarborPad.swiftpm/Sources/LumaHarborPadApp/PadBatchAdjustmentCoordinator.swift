@@ -3,6 +3,7 @@ import Combine
 import EditorCore
 import Localization
 import PhotoLibraryCore
+import PresetCore
 import RawProcessingCore
 
 /// Main-actor bridge between the iPad selection model and the shared batch
@@ -60,26 +61,49 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return document.indexedPhotoID ?? (document.storageMode == .appCopy ? PhotoID(document.id) : nil)
     }
 
-    /// Called by `EditorSession` when a slider drag begins. The target list
-    /// is read once here, before any await, so changing the grid selection
-    /// during a drag cannot retarget that drag.
-    func beginGesture(baseline: PhotoAdjustments) async {
-        guard let sourcePhotoID = sourcePhotoID else { return }
-        let targets = library.selectedPhotoIDs
-        guard targets.count > 1 else { return }
-        await service.beginGesture(
-            sourcePhotoID: sourcePhotoID,
-            targetPhotoIDs: targets,
-            sourceBaseline: baseline
+    private var gesture: BatchAdjustmentSyncService.Gesture?
+    private var pendingBatchOperation: Task<Void, Never>?
+
+    func beginGesture(baseline: PhotoAdjustments) {
+        gesture = nil
+        guard let sourcePhotoID, library.selectedPhotoIDs.count > 1 else { return }
+        gesture = .init(
+            sourcePhotoID: sourcePhotoID, targetPhotoIDs: library.selectedPhotoIDs, sourceBaseline: baseline
         )
     }
 
-    /// Commits the frozen gesture and updates only the visible target badges.
-    func endGesture(after: PhotoAdjustments) async {
-        guard let transaction = await service.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
-        lastTransaction = transaction
-        await refreshSuccessfulTargets(in: transaction)
+    func endGesture(after: PhotoAdjustments) {
+        guard let gesture else { return }
+        self.gesture = nil
+        guard let editor, sourcePhotoID == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
+              !AdjustmentPatch.modifiedFields(in: after, comparedTo: gesture.sourceBaseline).isEmpty else { return }
+
+        let id = UUID()
+        let previous = pendingBatchOperation
+        let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
+            await previous?.value
+            guard let self else { return nil }
+            var transaction = await service.commitGesture(gesture, sourceAfter: after)
+            transaction.id = id
+            lastTransaction = transaction
+            await refreshSuccessfulTargets(in: transaction)
+            return transaction
+        }
+        pendingBatchOperation = Task { _ = await commit.value }
+        editor.editor.registerBatchUndo(id: id) { [weak self] in
+            guard let self else { return }
+            let previous = pendingBatchOperation
+            pendingBatchOperation = Task { [weak self] in
+                await previous?.value
+                guard let self, let transaction = await commit.value else { return }
+                let summary = await revertBatch(transaction)
+                if summary.failed > 0 || summary.skipped > 0 {
+                    self.editor?.alert = EditorAlert(
+                        title: L10n.t("Undo Batch Sync"), message: Self.undoSummaryMessage(summary)
+                    )
+                }
+            }
+        }
     }
 
     /// Applies the clipboard's fields and opted-in spatial groups to every
@@ -154,6 +178,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         guard !isUndoing, let transaction = lastTransaction else { return nil }
         isUndoing = true
         defer { isUndoing = false }
+        editor?.editor.undoBatchSource(id: transaction.id)
+        return await revertBatch(transaction)
+    }
+
+    private func revertBatch(_ transaction: BatchAdjustmentTransaction) async -> BatchAdjustmentSyncService.BatchUndoSummary {
         let summary = await service.undo(transaction)
         if summary.failed == 0, lastTransaction?.id == transaction.id {
             lastTransaction = nil

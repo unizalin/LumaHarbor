@@ -101,12 +101,10 @@ final class PadAppServices {
                 await libraryModel.markPhotoHasEdits(id, hasEdits: !adjustments.isNeutral)
             },
             onBeginAdjustmentGesture: { [weak batchCoordinator] baseline in
-                Task { @MainActor in
-                    await batchCoordinator?.beginGesture(baseline: baseline)
-                }
+                batchCoordinator?.beginGesture(baseline: baseline)
             },
             onEndAdjustmentGesture: { [weak batchCoordinator] after in
-                Task { @MainActor in await batchCoordinator?.endGesture(after: after) }
+                batchCoordinator?.endGesture(after: after)
             }
         )
 

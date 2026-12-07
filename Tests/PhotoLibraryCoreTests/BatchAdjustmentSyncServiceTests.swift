@@ -172,7 +172,7 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         XCTAssertEqual(currentNames, ["newer"])
     }
 
-    func testCommitAndUndoSyncBrushMasksAsAnIndependentBatchField() async throws {
+    func testAutoSyncAndUndoKeepTheTargetsSpatialAdjustments() async throws {
         let source = PhotoID()
         let target = PhotoID()
         let sourceMask = BrushMask(name: "source")
@@ -184,13 +184,18 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         let service = makeService(store)
         var after = PhotoAdjustments.neutral
         after.brushMasks = [sourceMask]
+        after.exposure = 1.5
+        after.localAdjustments = [LocalAdjustment(kind: .radialGradient)]
+        after.geometry.rotationDegrees = 90
 
         await service.beginGesture(sourcePhotoID: source, targetPhotoIDs: [target], sourceBaseline: .neutral)
         let committed = await service.commitGesture(sourceAfter: after)
         let transaction = try XCTUnwrap(committed)
-        XCTAssertTrue(transaction.brushMasksChanged)
+        XCTAssertFalse(transaction.brushMasksChanged)
         let synced = await store.current(target)
-        XCTAssertEqual(synced.brushMasks, [sourceMask])
+        XCTAssertEqual(synced.brushMasks, [targetMask])
+        XCTAssertEqual(synced.geometry, targetOwn.geometry)
+        XCTAssertEqual(synced.exposure, 1.5)
         XCTAssertEqual(synced.localAdjustments, targetOwn.localAdjustments)
 
         let undo = await service.undo(transaction)

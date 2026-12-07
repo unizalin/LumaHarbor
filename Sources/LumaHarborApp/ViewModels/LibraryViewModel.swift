@@ -305,10 +305,10 @@ public final class LibraryViewModel: ObservableObject {
         batchExportQueue = BatchExportQueue(exporter: services.exporter)
         editor.attach(dependencies: services.editorDependencies.addingBatchGestureHooks(
             onBegin: { [weak self] baseline in
-                Task { @MainActor in await self?.beginBatchGesture(baseline: baseline) }
+                self?.beginBatchGesture(baseline: baseline)
             },
             onEnd: { [weak self] after in
-                Task { @MainActor in await self?.endBatchGesture(after: after) }
+                self?.endBatchGesture(after: after)
             }
         ))
         editor.onSaved = { [weak self] photoID, hasEdits in
@@ -533,28 +533,48 @@ public final class LibraryViewModel: ObservableObject {
         keywordFilter = nil
     }
 
-    /// `EditorDependencies.onBeginAdjustmentGesture`'s target -- snapshots
-    /// the batch's target list and the open photo's own baseline into
-    /// `batchSyncService`. A no-op unless at least one *other* photo is
-    /// actually selected: opening a single photo with nothing else
-    /// multi-selected must never spuriously start a batch.
-    private func beginBatchGesture(baseline: PhotoAdjustments) async {
-        guard let source = selectedPhotoID, selectedPhotoIDs.count > 1 else { return }
-        let targets = selectedPhotoIDs.subtracting([source])
-        guard !targets.isEmpty else { return }
-        await batchSyncService.beginGesture(sourcePhotoID: source, targetPhotoIDs: targets, sourceBaseline: baseline)
+    private var batchGesture: BatchAdjustmentSyncService.Gesture?
+    private var pendingBatchOperation: Task<Void, Never>?
+
+    private func beginBatchGesture(baseline: PhotoAdjustments) {
+        batchGesture = nil
+        guard let source = editor.photo?.id, selectedPhotoIDs.count > 1 else { return }
+        batchGesture = .init(
+            sourcePhotoID: source, targetPhotoIDs: selectedPhotoIDs, sourceBaseline: baseline
+        )
     }
 
-    /// `EditorDependencies.onEndAdjustmentGesture`'s target -- commits
-    /// whatever gesture `batchSyncService` has active (a no-op if
-    /// `beginBatchGesture` never started one) and refreshes the grid's own
-    /// "has edits" badge for every target that was actually written.
-    private func endBatchGesture(after: PhotoAdjustments) async {
-        guard let transaction = await batchSyncService.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
-        lastBatchTransaction = transaction
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            updateEditBadge(photoID: targetID, hasEdits: true)
+    private func endBatchGesture(after: PhotoAdjustments) {
+        guard let gesture = batchGesture else { return }
+        batchGesture = nil
+        guard editor.photo?.id == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
+              !AdjustmentPatch.modifiedFields(in: after, comparedTo: gesture.sourceBaseline).isEmpty else { return }
+
+        let id = UUID()
+        let previous = pendingBatchOperation
+        let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
+            await previous?.value
+            guard let self else { return nil }
+            var transaction = await batchSyncService.commitGesture(gesture, sourceAfter: after)
+            transaction.id = id
+            lastBatchTransaction = transaction
+            await refreshBatchEditBadges(for: transaction)
+            return transaction
+        }
+        pendingBatchOperation = Task { _ = await commit.value }
+        editor.registerBatchUndo(id: id) { [weak self] in
+            guard let self else { return }
+            let previous = pendingBatchOperation
+            pendingBatchOperation = Task { [weak self] in
+                await previous?.value
+                guard let self, let transaction = await commit.value else { return }
+                let summary = await revertBatch(transaction)
+                if summary.failed > 0 || summary.skipped > 0 {
+                    alert = UserAlert(
+                        title: L10n.t("Undo Batch Sync"), message: Self.batchUndoSummaryMessage(summary)
+                    )
+                }
+            }
         }
     }
 
@@ -598,17 +618,25 @@ public final class LibraryViewModel: ObservableObject {
         isUndoingLastBatchTransaction = true
         defer { isUndoingLastBatchTransaction = false }
 
+        editor.undoBatchSource(id: transaction.id)
+        return await revertBatch(transaction)
+    }
+
+    private func revertBatch(_ transaction: BatchAdjustmentTransaction) async -> BatchAdjustmentSyncService.BatchUndoSummary {
         let summary = await batchSyncService.undo(transaction)
         if summary.failed == 0, lastBatchTransaction?.id == transaction.id {
             lastBatchTransaction = nil
         }
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            guard let (services, asset) = batchSyncTarget(for: targetID) else { continue }
-            if let reverted = try? await services.loadAdjustments(asset) {
-                updateEditBadge(photoID: targetID, hasEdits: !reverted.isNeutral)
-            }
-        }
+        await refreshBatchEditBadges(for: transaction)
         return summary
+    }
+
+    private func refreshBatchEditBadges(for transaction: BatchAdjustmentTransaction) async {
+        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
+            guard let (services, asset) = batchSyncTarget(for: targetID),
+                  let saved = try? await services.loadAdjustments(asset) else { continue }
+            updateEditBadge(photoID: targetID, hasEdits: !saved.isNeutral)
+        }
     }
 
     /// Phase 3 Task 3.4: "affected N, failed M, skipped K" report copy,

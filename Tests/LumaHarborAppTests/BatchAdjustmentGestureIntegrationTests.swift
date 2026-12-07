@@ -18,7 +18,7 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         func get(_ id: PhotoID) -> PhotoAdjustments { values[id] ?? .neutral }
     }
 
-    func testBrushOnlyResetKeepsTheBatchTransactionUndoable() async throws {
+    func testBrushOnlyResetKeepsTargetMasksAndRemainsLocallyUndoable() async throws {
         try seedPhotos(["S1.arw", "S2.arw"])
         let store = AdjustmentStore()
         let services = try makeServices(
@@ -40,16 +40,9 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         model.editor.updateAdjustments { $0.brushMasks = [BrushMask(name: "S1")] }
         model.toggleMultiSelect(target.id)
         model.editor.resetAll()
-        await waitUntilAppCondition("the target brush collection to clear") {
-            await store.get(target.id).brushMasks.isEmpty
-        }
-        await waitUntilAppCondition("the brush-only transaction to be available") {
-            await MainActor.run { model.lastBatchTransaction?.brushMasksChanged == true }
-        }
-        let summary = await model.undoLastBatchTransaction()
-        XCTAssertEqual(summary?.affected, 1)
-        let restored = await store.get(target.id)
-        XCTAssertEqual(restored, targetBefore)
+        XCTAssertNil(model.lastBatchTransaction)
+        let unchanged = await store.get(target.id)
+        XCTAssertEqual(unchanged, targetBefore)
         XCTAssertTrue(model.editor.adjustments.brushMasks.isEmpty)
         model.editor.undo()
         XCTAssertEqual(model.editor.adjustments.brushMasks.map(\.name), ["S1"])
@@ -587,6 +580,72 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
             model.lastBatchTransaction?.id, t2ID,
             "T1's undo completing after T2 landed must not clobber T2 -- it must still be the thing 'Undo Batch Sync' would revert next"
         )
+    }
+
+    func testOneAutoSyncUndoRestoresTheSourceAndSuccessfulTargets() async throws {
+        try await checkOneAutoSyncUndo()
+    }
+
+    func testOneAutoSyncUndoRestoresSuccessfulTargetsAfterPartialSyncFailure() async throws {
+        try await checkOneAutoSyncUndo(failedTarget: true)
+    }
+
+    func testOneAutoSyncUndoPreservesLaterTargetEdits() async throws {
+        try await checkOneAutoSyncUndo(editAfterSync: true)
+    }
+
+    private func checkOneAutoSyncUndo(failedTarget: Bool = false, editAfterSync: Bool = false) async throws {
+        try seedPhotos(["S1.ARW", "S2.ARW", "S3.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in
+                if failedTarget && photo.relativePath == "S3.ARW" {
+                    throw CocoaError(.fileWriteNoPermission)
+                }
+                await store.set(photo.id, adjustments)
+            }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = try XCTUnwrap(model.photos.first { $0.relativePath == "S1.ARW" })
+        let target = try XCTUnwrap(model.photos.first { $0.relativePath == "S2.ARW" })
+        let other = try XCTUnwrap(model.photos.first { $0.relativePath == "S3.ARW" })
+        await store.set(target.id, PhotoAdjustments(exposure: 0.75, contrast: 10))
+        await store.set(other.id, PhotoAdjustments(exposure: -0.5))
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        model.toggleMultiSelect(target.id)
+        model.toggleMultiSelect(other.id)
+        model.editor.beginAdjustmentGesture()
+        model.editor.previewContinuousEdit { $0.exposure = 1.0 }
+        model.editor.previewContinuousEdit { $0.exposure = 1.5 }
+        model.editor.commitContinuousEdit()
+        model.editor.endAdjustmentGesture()
+        await waitUntilAppCondition("sync transaction to finish") {
+            await MainActor.run { model.lastBatchTransaction != nil }
+        }
+        if editAfterSync { await store.set(other.id, PhotoAdjustments(exposure: 2)) }
+
+        // This is the same action as Cmd-Z when the photo editor has focus.
+        let delegate = LumaHarborAppDelegate()
+        delegate.mainMenuProvider = { nil }
+        delegate.firstResponderProvider = { nil }
+        delegate.model = model
+        delegate.undo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        await waitUntilAppCondition("one undo to restore the successful target") {
+            let saved = await store.get(target.id)
+            return saved.exposure == 0.75 && saved.contrast == 10
+        }
+        await waitUntilAppCondition("the compound undo to finish") {
+            await MainActor.run { model.lastBatchTransaction == nil }
+        }
+        let otherResult = await store.get(other.id)
+        XCTAssertEqual(otherResult.exposure, editAfterSync ? 2 : -0.5)
     }
 
     func testUndoLastBatchTransactionWithNothingToUndoReturnsNil() async throws {
