@@ -919,6 +919,18 @@ public final class EditorSession: ObservableObject {
         services?.onEndAdjustmentGesture?(history.current)
     }
 
+    /// The slider row commits the preview before reporting the end.
+    public func adjustmentSliderEditingChanged(_ isEditing: Bool) {
+        if isEditing { beginAdjustmentGesture() }
+        else { endAdjustmentGesture() }
+    }
+
+    public func updateAdjustmentsWithAutoSync(_ transform: (inout PhotoAdjustments) -> Void) {
+        beginAdjustmentGesture()
+        updateAdjustments(transform)
+        endAdjustmentGesture()
+    }
+
     /// Switches the on-canvas interaction mode and clears the transient
     /// brush coverage when leaving the brush tool.
     public func setToolMode(_ mode: EditorToolMode) {

@@ -31,7 +31,8 @@ public struct PresenceAdjustmentPanel: View {
             range: -100...100,
             fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0[keyPath: keyPath] = newValue } },
-            onReset: { editor.updateAdjustments { $0[keyPath: keyPath] = defaultValue } },
+            onReset: { editor.updateAdjustmentsWithAutoSync { $0[keyPath: keyPath] = defaultValue } },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in editor.previewContinuousEdit { $0[keyPath: keyPath] = newValue } },
             onCommitPreview: { editor.commitContinuousEdit() }
         )
