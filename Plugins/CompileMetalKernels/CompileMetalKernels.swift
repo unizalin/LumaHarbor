@@ -23,7 +23,6 @@ struct CompileMetalKernelsPlugin: BuildToolPlugin {
         let workDirectory = context.pluginWorkDirectory
         let intermediatesDirectory = workDirectory.appending(subpath: "air")
         let metallibFile = workDirectory.appending(subpath: "CoreImageKernels.metallib")
-        let sourcePathMap = shellQuote("\(module.directory.string)=LumaHarborSources")
 
         // A single shell command rather than a compile-then-link pair of
         // build commands: the intermediate .air files only need to exist
@@ -32,10 +31,12 @@ struct CompileMetalKernelsPlugin: BuildToolPlugin {
         // bundle alongside CoreImageKernels.metallib (verified by inspecting the
         // built .bundle) -- keeping them out of `outputFiles` keeps the air
         // intermediates out of the shipped resource bundle.
+        // A named input emits an absolute path in `air.source_file_name`,
+        // even with debug info disabled or remapped. Stdin omits that metadata.
         let script = """
         set -e
         mkdir -p \(shellQuote(intermediatesDirectory.string))
-        AIR_FILES=""
+        set --
         METAL_SDK=""
         METAL_TARGET=""
         case "${PLATFORM_NAME:-}" in
@@ -49,28 +50,20 @@ struct CompileMetalKernelsPlugin: BuildToolPlugin {
                 ;;
         esac
         for f in \(metalFiles.map { shellQuote($0.string) }.joined(separator: " ")); do
-            base=$(basename "$f" .metal)
-            air=\(shellQuote(intermediatesDirectory.string))/"$base".air
-            source_copy=\(shellQuote(intermediatesDirectory.string))/"$base".metal
-            cp "$f" "$source_copy"
-            (
-                cd \(shellQuote(intermediatesDirectory.string))
-                if [ -n "$METAL_SDK" ]; then
-                    xcrun --sdk "$METAL_SDK" metal -target "$METAL_TARGET" -fcikernel \
-                        -fdebug-prefix-map=\(sourcePathMap) -fdebug-compilation-dir=. -frecord-sources=no \
-                        -c "$base".metal -o "$base".air
-                else
-                    xcrun metal -fcikernel \
-                        -fdebug-prefix-map=\(sourcePathMap) -fdebug-compilation-dir=. -frecord-sources=no \
-                        -c "$base".metal -o "$base".air
-                fi
-            )
-            AIR_FILES="$AIR_FILES $air"
+            air=\(shellQuote(intermediatesDirectory.string))/"$#".air
+            if [ -n "$METAL_SDK" ]; then
+                xcrun --sdk "$METAL_SDK" metal -target "$METAL_TARGET" -fcikernel \
+                    -fdebug-compilation-dir=. -frecord-sources=no -x metal -c - -o "$air" < "$f"
+            else
+                xcrun metal -fcikernel \
+                    -fdebug-compilation-dir=. -frecord-sources=no -x metal -c - -o "$air" < "$f"
+            fi
+            set -- "$@" "$air"
         done
         if [ -n "$METAL_SDK" ]; then
-            xcrun --sdk "$METAL_SDK" metallib -cikernel $AIR_FILES -o \(shellQuote(metallibFile.string))
+            xcrun --sdk "$METAL_SDK" metallib -cikernel "$@" -o \(shellQuote(metallibFile.string))
         else
-            xcrun metallib -cikernel $AIR_FILES -o \(shellQuote(metallibFile.string))
+            xcrun metallib -cikernel "$@" -o \(shellQuote(metallibFile.string))
         fi
         """
 
