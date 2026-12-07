@@ -8,7 +8,7 @@
 - 2026-12-05 將 [PR #5](https://github.com/unizalin/LumaHarbor/pull/5) squash 合併至 `origin/main`，B1 的整合提交為 `163e067aebe403ac79596f3177fc1ff0162548cc`。
 - B1 的 NaN 座標放開回歸測試已 squash 合併至 `origin/main`，整合提交為 `fc78f8fd8601f7ee1f83a99ed05f8593aa98e65c`。[PR #6](https://github.com/unizalin/LumaHarbor/pull/6)
 - 0.2.0 自用驗收範圍已更新為 Sony ARW，合入 `origin/main` 的提交 `fa36a8ac34f2590329aa69bfec7905fe80561b50` 為 PR #9 的基準。[PR #7](https://github.com/unizalin/LumaHarbor/pull/7)
-- 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。實體 iPad 從 `44ba843` 安裝為 `NOT RUN`，但第八輪已安裝同樹的 `dee093e` 產品程式。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
+- 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。Codex 從 `44ba843` 建置 iPad Release 0.1.1（build 5），嚴格簽章驗證、隱私掃描及原位覆蓋安裝均為 `PASS`。實體裝置回報相同版本與 build，啟動後進入圖庫並開啟 S1，預覽正常出圖，冒煙測試 `PASS`。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -51,4 +51,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Codex App 從 `44ba843` 建置簽章版 iPad Release，原位覆蓋安裝並做啟動冒煙測試。下列項目仍為已知未驗，不擋合併：USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀與母語審校。正式 JPEG 組的歷史 `FAIL` 另案處理。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
+由 Claude 唯讀核對 `44ba843` 的實體 iPad 安裝與 S1 冒煙測試紀錄。USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀及母語審校維持 `NOT RUN`。正式 JPEG 組的歷史 `FAIL` 另案處理。[第八輪 iPad 實機複驗](../testing/reports/2026-12-05-0.2.0-c1-fixes.md#第八輪-ipad-實機複驗)
