@@ -20,6 +20,7 @@
 | `codex/local-color-and-params` | `23ec67892c775aa8fda4036d747eadeffea296a7`（受驗產品提交） | Codex | 局部色票、細節滑桿與八語內建預設。本機實作與自動驗證完成，待 Mac 與實體 iPad 互動複驗。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md) |
 | `codex/batch-sync-audit` | `d1904ce6fe3f3abbe9379702cd70f7353bf3edbc`（受驗產品提交） | Codex | 既有工作樹，基底為 `codex/local-color-and-params` `ceb8d7c`。批次同步稽核與回歸修正已本機驗證，外接來源與實機複驗仍待處理。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md) |
 | `codex/selective-sync` | `bcbc537da8647d767e19195f1342cc635a1ad4e2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/batch-sync-audit` `d0bb6a74dd5dcca52e9da78b1d064b8da9d1ee8f`。選擇性同步已通過本機自動驗證，待雙端互動驗收。[驗證報告](../testing/reports/2026-12-07-selective-sync.md) |
+| `codex/external-sidecar-authority` | `7a6fc8f00ace67510a2d8219252f8b156bd5a8f2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/selective-sync` `8a4ee82e7796f90ad364657e1ef95183fa6e885f`。可攜 sidecar 與唯讀備援已通過本機驗證，待實體 iPad 與 Mac 換接同一顆 USB。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md) |
 
 ## 局部調整遮罩組合
 
@@ -37,10 +38,15 @@
 
 使用既有 `codex/selective-sync` 工作樹，直接基底為 `codex/batch-sync-audit` 的 `d0bb6a74dd5dcca52e9da78b1d064b8da9d1ee8f`，整合基準為 `origin/main` 的 `acac409e13194ffa3f120772eeb434a64c151f99`。iPad 外接來源以本機 v5 sidecar 保存掃描 ID 的調整，兩份舊 sidecar 保留。Mac Cmd-Z 與 iPad 編輯器 Undo 可一次復原自動同步來源和成功目標。兩端同步、複製及貼上共用十組設定。完整 `swift test` 共 2,846 項，2,836 通過、10 跳過、0 失敗。Mac 和未簽章 iPad Release 建置及雙端隱私掃描均為 `PASS`。受驗產品與驗證文件提交後工作樹乾淨。雙端人工操作與實體 iPad 為 `NOT RUN`。下一步以 S1、S2 驗證自動同步復原、選擇群組後重開及匯出。[驗證報告](../testing/reports/2026-12-07-selective-sync.md)
 
+## 外接來源的可攜編輯
+
+可寫來源的編輯與快照保存於共用 v5 sidecar。iPad 寫入因權限被拒時暫存到 `IndexedEdits`；恢復可寫後，在載入時回寫較新的本機副本並保留備份。完整 `swift test` 共 2,854 項，2,844 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置、兩端隱私掃描及八語字串檢查皆為 `PASS`。本機提交後工作樹乾淨。下一步以 S1、S2 在實體 iPad 和 Mac 換接同一顆 USB，核對照片 ID、編輯、快照與批次復原。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md)
+
 ## 尚未通過的 gate
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
+| `NOT RUN` | iPad 與 Mac 換接同一顆 USB，核對照片 ID、編輯、快照和批次復原 | [外接來源驗證](../testing/reports/2026-12-07-external-sidecar-authority.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
