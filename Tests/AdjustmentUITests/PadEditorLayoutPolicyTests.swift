@@ -540,7 +540,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
 
     func testStateResetsToInitialWhenTheOpenDocumentChanges() {
         let dirty = PadDocumentScopedWorkspaceState(
-            canvasScale: 3.5,
+            canvasViewport: PadCanvasViewport(scale: 3.5, offset: CGSize(width: 80, height: -25)),
             floatingPanelOffset: CGSize(width: 120, height: -40)
         )
         let idA = UUID()
@@ -557,14 +557,20 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
     }
 
     func testStateIsUntouchedWhenClosingToNoDocument() {
-        let dirty = PadDocumentScopedWorkspaceState(canvasScale: 2, floatingPanelOffset: CGSize(width: 10, height: 10))
+        let dirty = PadDocumentScopedWorkspaceState(
+            canvasViewport: PadCanvasViewport(scale: 2, offset: CGSize(width: 20, height: -15)),
+            floatingPanelOffset: CGSize(width: 10, height: 10)
+        )
         let id = UUID()
         let result = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(dirty, previousDocumentID: id, currentDocumentID: nil)
         XCTAssertEqual(result, dirty, "closing tears the view down on its own -- this policy must not also reset state that's about to be discarded anyway")
     }
 
     func testStateIsUntouchedWhenTheDocumentIDIsUnchanged() {
-        let dirty = PadDocumentScopedWorkspaceState(canvasScale: 2.2, floatingPanelOffset: CGSize(width: 5, height: 5))
+        let dirty = PadDocumentScopedWorkspaceState(
+            canvasViewport: PadCanvasViewport(scale: 2.2, offset: CGSize(width: 30, height: 15)),
+            floatingPanelOffset: CGSize(width: 5, height: 5)
+        )
         let id = UUID()
         let result = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(dirty, previousDocumentID: id, currentDocumentID: id)
         XCTAssertEqual(result, dirty)

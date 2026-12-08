@@ -379,17 +379,15 @@ public enum PadFloatingPanelLayout {
 /// (adjustments, undo/redo, autosave) lives in `EditorSession` and is
 /// untouched by anything here.
 public struct PadDocumentScopedWorkspaceState: Equatable, Sendable {
-    public var canvasScale: CGFloat
+    public var canvasViewport: PadCanvasViewport
     public var floatingPanelOffset: CGSize
 
-    public init(canvasScale: CGFloat, floatingPanelOffset: CGSize) {
-        self.canvasScale = canvasScale
+    public init(canvasViewport: PadCanvasViewport, floatingPanelOffset: CGSize) {
+        self.canvasViewport = canvasViewport
         self.floatingPanelOffset = floatingPanelOffset
     }
 
-    /// What every one of these three should be for a document that was
-    /// just opened, or that this state is being reset for.
-    public static let initial = PadDocumentScopedWorkspaceState(canvasScale: 1, floatingPanelOffset: .zero)
+    public static let initial = PadDocumentScopedWorkspaceState(canvasViewport: .fit, floatingPanelOffset: .zero)
 }
 
 /// Decides whether `PadDocumentScopedWorkspaceState` must reset to

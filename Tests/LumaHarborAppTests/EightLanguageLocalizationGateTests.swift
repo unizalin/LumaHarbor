@@ -50,8 +50,7 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     /// against how Adobe's own localized Lightroom/Photoshop UIs render
     /// each in the corresponding language.
     static let intentionalEnglishMatchAllowlist: [String: Set<String>] = [
-        // The established zh-Hant UI uses “Preset” for both singular and plural.
-        "zh-Hant": ["1 GB", "10 GB", "16-bit", "2 GB", "5 GB", "512 MB", "8-bit", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "Preset", "RGB", "TIFF", "sRGB"],
+        "zh-Hant": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "ja": ["1 GB", "10 GB", "16-bit", "2 GB", "5 GB", "512 MB", "8-bit", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "OK", "PNG", "RGB", "TIFF", "sRGB"],
         "ko": ["Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "zh-Hans": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
@@ -191,10 +190,8 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     // MARK: - Silent English fallback is not allowed outside the allowlist
 
     /// A value identical to the English baseline is only acceptable when
-    /// the key is in `intentionalEnglishMatchAllowlist` -- anything else
-    /// equal to English is either an untranslated gap or a genuine
-    /// coincidence that still needs a human decision, not something this
-    /// gate lets through quietly.
+    /// the key is in `intentionalEnglishMatchAllowlist`. Also check zh-Hant
+    /// against the lookup key itself when the English display text differs.
     func testUntranslatedKeysOutsideTheAllowlistDoNotSilentlyMatchEnglish() throws {
         let english = try Self.stringsDictionary(for: "en")
         for code in Self.requiredLanguageCodes where code != "en" {
@@ -202,8 +199,10 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
             let allowed = Self.intentionalEnglishMatchAllowlist[code] ?? []
             for (key, englishValue) in english {
                 guard let localizedValue = table[key] else { continue } // covered by the key-coverage test
-                if localizedValue == englishValue, !allowed.contains(key) {
-                    XCTFail("\(code) key \"\(key)\" silently matches the English value (\"\(englishValue)\") and is not in intentionalEnglishMatchAllowlist[\"\(code)\"]")
+                let matchesEnglish = localizedValue == englishValue
+                    || (code == "zh-Hant" && localizedValue == key)
+                if matchesEnglish, !allowed.contains(key) {
+                    XCTFail("\(code) key \"\(key)\" silently matches English (\"\(localizedValue)\") and is not in intentionalEnglishMatchAllowlist[\"\(code)\"]")
                 }
             }
         }
@@ -224,12 +223,18 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     /// `intentionalEnglishMatchAllowlist` for exactly how.
     func testAllowlistIsScopedPerLanguageRatherThanGlobal() {
         XCTAssertEqual(Self.intentionalEnglishMatchAllowlist["ja"]?.contains("8-bit"), true, "Japanese is the one language that keeps \"8-bit\" as-is")
-        for code in ["ko", "zh-Hans", "de", "fr", "es"] {
+        for code in ["ko", "zh-Hant", "zh-Hans", "de", "fr", "es"] {
             XCTAssertNotEqual(
                 Self.intentionalEnglishMatchAllowlist[code]?.contains("8-bit"), true,
                 "\(code) properly translates \"8-bit\" (e.g. \"8 Bit\"/\"8 bits\"/\"8비트\"/\"8 位\"); it must not be allowlisted to silently match English there"
             )
         }
+    }
+
+    func testTraditionalChinesePresetLabelsUseTheSameTranslatedTerm() throws {
+        let traditionalChinese = try Self.stringsDictionary(for: "zh-Hant")
+        XCTAssertEqual(traditionalChinese["Preset"], "預設")
+        XCTAssertEqual(traditionalChinese["Presets"], "預設")
     }
 
     // MARK: - Phase 5.1/5.2/5.3 strings specifically, in every language

@@ -44,8 +44,8 @@
 "Delete Control Point" = "刪除控制點";
 "Add Control Point" = "新增控制點";
 "Control point %d of %d" = "第 %d 個控制點，共 %d 個";
-"8-bit" = "8-bit";
-"16-bit" = "16-bit";
+"8-bit" = "8 位元";
+"16-bit" = "16 位元";
 "Bit Depth" = "位元深度";
 "Choose a different export format." = "請選擇其他匯出格式。";
 "Default" = "預設";
@@ -316,7 +316,7 @@
 "Preserved: kept but not applied" = "保留：僅保存，不套用";
 "Preset group" = "Preset 群組";
 "Preset name" = "Preset 名稱";
-"Presets" = "Preset";
+"Presets" = "預設";
 "Previous Photo" = "上一張照片";
 "Purple" = "紫";
 "Scanning this folder so photos can appear as they are indexed." = "正在掃描這個資料夾，照片會隨著索引陸續出現。";
@@ -837,7 +837,7 @@
 "Nothing was restored. Choose a different file, then try again." = "未還原任何項目。請選擇其他檔案後再試一次。";
 "Photo not yet loaded." = "相片尚未載入。";
 "Position" = "位置";
-"Preset" = "Preset";
+"Preset" = "預設";
 "Preset actions" = "Preset 操作";
 "Preset details" = "Preset 詳細資訊";
 "Preset scope" = "Preset 範圍";
