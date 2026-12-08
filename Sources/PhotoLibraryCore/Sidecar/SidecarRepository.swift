@@ -165,6 +165,10 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
     // MARK: - Manifest
 
     public func loadManifest() throws -> LibraryManifest? {
+        try loadManifest(quarantinesCorruption: true)
+    }
+
+    func loadManifest(quarantinesCorruption: Bool) throws -> LibraryManifest? {
         guard isAvailable else {
             throw SidecarError.libraryUnavailable(path: libraryRootURL.path)
         }
@@ -189,7 +193,7 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         } catch let error as SidecarError {
             throw error
         } catch {
-            let quarantined = quarantine(manifestURL, label: "library")
+            let quarantined = quarantinesCorruption ? quarantine(manifestURL, label: "library") : nil
             throw SidecarError.corruptManifest(
                 quarantinedAt: quarantined?.path,
                 reason: (error as NSError).localizedDescription

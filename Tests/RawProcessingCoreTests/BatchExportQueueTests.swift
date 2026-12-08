@@ -167,6 +167,49 @@ final class BatchExportQueueTests: XCTestCase {
 
     // MARK: - Collision policy (Phase 5 Task 5.2)
 
+    func testIncrementPreservesExistingFilesAndUsesTheNextSuffixAcrossTheBatch() async throws {
+        let existing = directory.appendingPathComponent("same.png")
+        let original = Data("existing output".utf8)
+        try original.write(to: existing)
+        let queue = BatchExportQueue(exporter: PhotoExporter(decoder: SyntheticRawDecoder()))
+
+        let report = await queue.run(sourceURLs.map { makeRequest($0, baseFilename: "same") })
+
+        XCTAssertEqual(report.succeededCount, 3)
+        let names = report.files.compactMap { file -> String? in
+            guard case .succeeded(let outcome) = file.status else { return nil }
+            return outcome.url.lastPathComponent
+        }
+        XCTAssertEqual(names, ["same-1.png", "same-2.png", "same-3.png"])
+        XCTAssertEqual(try Data(contentsOf: existing), original)
+    }
+
+    func testIncrementFindsAnotherNameWhenDestinationAppearsDuringDecode() async throws {
+        let gate = DecodeGate()
+        let queue = BatchExportQueue(exporter: PhotoExporter(decoder: SyntheticRawDecoder(gate: gate)))
+        let request = makeRequest(sourceURLs[0], baseFilename: "same")
+        let task = Task { await queue.run([request]) }
+        await waitUntil("the first item's decode to start") { gate.started > 0 }
+        let existing = directory.appendingPathComponent("same.png")
+        let original = Data("concurrent output".utf8)
+        do {
+            try original.write(to: existing)
+        } catch {
+            gate.release()
+            throw error
+        }
+        gate.release()
+
+        let report = await task.value
+
+        XCTAssertEqual(try Data(contentsOf: existing), original)
+        XCTAssertEqual(try leftoverTemporaryFiles(), [])
+        guard case .succeeded(let outcome) = report.files[0].status else {
+            return XCTFail("The export should use a suffix and succeed")
+        }
+        XCTAssertEqual(outcome.url.lastPathComponent, "same-1.png")
+    }
+
     /// A `.skip`-policy collision on one file must show up as its own
     /// distinct terminal state, never disguised as `.succeeded` (design
     /// spec §8.3: "failed / skipped / not run 不得偽裝成成功") and never
@@ -261,6 +304,39 @@ final class BatchExportQueueTests: XCTestCase {
     }
 
     // MARK: - Cancel cleanup
+
+    func testLazyQueueKeepsCompletedOutputAndDoesNotStartMoreSourcesAfterCancellation() async throws {
+        let recorder = DecodeRequestRecorder()
+        let queue = BatchExportQueue(exporter: PhotoExporter(decoder: SyntheticRawDecoder(recorder: recorder)))
+        let requests = zip(sourceURLs, ["a", "b", "c"]).map { makeRequest($0, baseFilename: $1) }
+        let (updates, continuation) = AsyncStream<BatchExportProgress>.makeStream()
+        let task = Task {
+            defer { continuation.finish() }
+            return await queue.run(sources: requests, export: { request, exporter in
+                try await exporter.export(request)
+            }, onProgress: { progress in
+                continuation.yield(progress)
+                if progress.succeededCount == 1 && progress.completedCount == 1 {
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            })
+        }
+
+        var observedCounts: [Int] = []
+        for await progress in updates {
+            observedCounts.append(progress.completedCount)
+            if progress.succeededCount == 1 { task.cancel() }
+        }
+        let result = await task.value
+
+        XCTAssertEqual(observedCounts, [0, 1, 2, 3])
+        XCTAssertEqual(result.succeededCount, 1)
+        XCTAssertEqual(result.cancelledCount, 2)
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertEqual(recorder.requests.map(\.url), [sourceURLs[0]])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("a.png").path))
+        XCTAssertEqual(try leftoverTemporaryFiles(), [])
+    }
 
     func testCancellingMidQueueLeavesNoTemporaryFilesForAnyFile() async throws {
         let gate = DecodeGate()

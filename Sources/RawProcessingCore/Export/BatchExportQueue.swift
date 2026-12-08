@@ -77,6 +77,36 @@ public struct BatchExportReport: Sendable, Equatable {
     }
 }
 
+/// Counts terminal outcomes without retaining per-photo requests or images.
+public struct BatchExportProgress: Sendable, Equatable {
+    public let totalCount: Int
+    public private(set) var succeededCount = 0
+    public private(set) var failedCount = 0
+    public private(set) var cancelledCount = 0
+    public private(set) var skippedCount = 0
+    public private(set) var firstFailure: String?
+
+    public init(totalCount: Int) {
+        self.totalCount = totalCount
+    }
+
+    public var completedCount: Int {
+        succeededCount + failedCount + cancelledCount + skippedCount
+    }
+
+    fileprivate mutating func record(_ status: BatchExportItemStatus) {
+        switch status {
+        case .succeeded: succeededCount += 1
+        case .failed(let message):
+            failedCount += 1
+            firstFailure = firstFailure ?? message
+        case .cancelled: cancelledCount += 1
+        case .skipped: skippedCount += 1
+        case .pending, .running: break
+        }
+    }
+}
+
 /// Drives a sequential batch export (roadmap Phase 5 Task 5.1), reusing the
 /// same `PhotoExporter` a single-photo export already goes through so every
 /// per-file guarantee it makes -- full-resolution re-decode, no silent
@@ -134,20 +164,39 @@ public actor BatchExportQueue {
             items[index].status = .running
             await onUpdate?(items)
 
-            do {
-                let outcome = try await exporter.export(items[index].request)
-                items[index].status = .succeeded(outcome)
-            } catch ExportError.skippedExistingFile {
-                // The user's own `.skip` collision policy doing exactly
-                // what it says -- never counted as `.failed`.
-                items[index].status = .skipped
-            } catch {
-                items[index].status = Task.isCancelled ? .cancelled : .failed(Self.safeDescription(for: error))
-            }
+            let request = items[index].request
+            items[index].status = await exportStatus { try await exporter.export(request) }
             await onUpdate?(items)
         }
 
         return BatchExportReport(items: items)
+    }
+
+    /// Resolves and exports one source at a time, with a count-only report.
+    /// The caller can hold per-file security scopes across its entire operation.
+    public func run<Source: Sendable>(
+        sources: [Source],
+        export: @Sendable (Source, PhotoExporter) async throws -> ExportOutcome,
+        onProgress: (@Sendable (BatchExportProgress) async -> Void)? = nil
+    ) async -> BatchExportProgress {
+        var progress = BatchExportProgress(totalCount: sources.count)
+        await onProgress?(progress)
+        for source in sources {
+            progress.record(await exportStatus { try await export(source, exporter) })
+            await onProgress?(progress)
+        }
+        return progress
+    }
+
+    private func exportStatus(_ operation: () async throws -> ExportOutcome) async -> BatchExportItemStatus {
+        guard !Task.isCancelled else { return .cancelled }
+        do {
+            return .succeeded(try await operation())
+        } catch ExportError.skippedExistingFile {
+            return .skipped
+        } catch {
+            return Task.isCancelled ? .cancelled : .failed(Self.safeDescription(for: error))
+        }
     }
 
     /// Never forwards an unrecognized error's own `errorDescription`/

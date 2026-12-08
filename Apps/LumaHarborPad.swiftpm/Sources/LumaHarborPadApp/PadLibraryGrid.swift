@@ -57,6 +57,8 @@ struct PadLibraryGrid: View {
     @State private var isShowingFilters = false
     @State private var isShowingBatchKeywords = false
     @State private var isShowingSyncSettings = false
+    @State private var isShowingBatchExport = false
+    @State private var batchExportSelection: [PhotoID] = []
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
 
@@ -112,6 +114,15 @@ struct PadLibraryGrid: View {
             }
             .sheet(isPresented: $isShowingSyncSettings) {
                 syncSettingsSheet
+            }
+            .sheet(isPresented: $isShowingBatchExport) {
+                PadBatchExportSheet(
+                    photoIDs: batchExportSelection,
+                    exporter: PadBatchExporter(
+                        exporter: services.exporter, library: services.libraryService, documents: services.documentStore
+                    ),
+                    batchCoordinator: batchCoordinator
+                )
             }
             .sheet(isPresented: $isShowingBatchKeywords) {
                 NavigationStack {
@@ -546,6 +557,11 @@ struct PadLibraryGrid: View {
 
     private var batchActionsMenu: some View {
         Menu {
+            Button(action: presentBatchExport) {
+                Label(L10n.t("Export…"), systemImage: "square.and.arrow.up")
+            }
+            .disabled(library.selectedPhotoIDs.isEmpty)
+
             if library.selectedPhotoIDs.count > 1 {
                 Button {
                     isShowingSyncSettings = true
@@ -611,6 +627,15 @@ struct PadLibraryGrid: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Batch actions")))
+    }
+
+    private func presentBatchExport() {
+        let selected = library.selectedPhotoIDs
+        guard !selected.isEmpty else { return }
+        let visible = library.photos.map(\.id).filter { selected.contains($0) }
+        let outsideWindow = selected.subtracting(visible).sorted { $0.description < $1.description }
+        batchExportSelection = visible + outsideWindow
+        isShowingBatchExport = true
     }
 
     private var syncSettingsSheet: some View {

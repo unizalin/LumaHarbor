@@ -222,26 +222,8 @@ public actor PhotoExporter {
             throw ExportError.destinationNotWritable(path: directory.path)
         }
 
-        let finalURL: URL
-        switch UniqueFilenameResolver.resolve(
-            baseName: request.baseFilename,
-            fileExtension: request.format.fileExtension,
-            in: directory,
-            policy: request.collisionPolicy,
-            fileManager: fileManager
-        ) {
-        case .proceed(let url):
-            finalURL = url
-        case .skip:
-            // Caught before the temp file is even created, let alone the
-            // decoder invoked -- a skip must never pay for a decode/render
-            // it then throws away.
-            throw ExportError.skippedExistingFile
-        case .incrementExhausted:
-            throw ExportError.couldNotFindUniqueName(baseName: request.baseFilename)
-        case .unsupportedAsk:
-            throw ExportError.collisionPolicyNotSupported
-        }
+        // Resolve before decoding so a skip can return without rendering.
+        let initialURL = try resolveDestination(for: request)
 
         // Write to a hidden sibling first: same volume, so the final move is a
         // rename, and a cancelled export never leaves a half-written output
@@ -273,9 +255,7 @@ public actor PhotoExporter {
             // finished-looking output file for an export the user already
             // stopped. The rename is the only irreversible step, so it is the
             // one that must lose the race.
-            try checkCancellation(cleaningUp: temporaryURL)
-
-            try fileManager.moveItem(at: temporaryURL, to: finalURL)
+            let finalURL = try publish(temporaryURL, to: initialURL, for: request)
             return ExportOutcome(
                 url: finalURL,
                 pixelSize: pixelSize,
@@ -289,6 +269,38 @@ public actor PhotoExporter {
     }
 
     // MARK: - Private
+
+    private func resolveDestination(for request: ExportRequest, excluding: Set<URL> = []) throws -> URL {
+        switch UniqueFilenameResolver.resolve(
+            baseName: request.baseFilename,
+            fileExtension: request.format.fileExtension,
+            in: request.destinationDirectory,
+            policy: request.collisionPolicy,
+            exists: { excluding.contains($0) || fileManager.fileExists(atPath: $0.path) }
+        ) {
+        case .proceed(let url): return url
+        case .skip: throw ExportError.skippedExistingFile
+        case .incrementExhausted: throw ExportError.couldNotFindUniqueName(baseName: request.baseFilename)
+        case .unsupportedAsk: throw ExportError.collisionPolicyNotSupported
+        }
+    }
+
+    private func publish(_ temporaryURL: URL, to initialURL: URL, for request: ExportRequest) throws -> URL {
+        var destination = initialURL
+        var collisions: Set<URL> = []
+        while true {
+            try checkCancellation(cleaningUp: temporaryURL)
+            do {
+                try fileManager.moveItem(at: temporaryURL, to: destination)
+                return destination
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                // Another writer took the name during rendering. Keep the
+                // rendered file and retry with the next available suffix.
+                collisions.insert(destination)
+                destination = try resolveDestination(for: request, excluding: collisions)
+            }
+        }
+    }
 
     private func renderToDisk(
         _ request: ExportRequest,

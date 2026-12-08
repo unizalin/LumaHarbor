@@ -337,14 +337,26 @@ public actor PhotoDocumentStore {
         return try resolveIndexedEdits(for: source, copies: readIndexedSidecars(for: source))
     }
 
+    /// Uses the same edit precedence as opening the photo, without writing
+    /// back sidecars, migrating bindings, or quarantining source metadata.
+    public func readIndexedAdjustments(for photo: PhotoAsset, libraryRoot: URL) throws -> PhotoAdjustments {
+        let source = IndexedSource(photo: photo, root: libraryRoot)
+        try source.validateRAW()
+        return try resolveIndexedEdits(
+            for: source, copies: readIndexedSidecars(for: source), allowsWriteback: false
+        ).adjustments
+    }
+
     private func resolveIndexedEdits(
-        for source: IndexedSource, copies: IndexedSidecars, migrateDocuments: Bool = true
+        for source: IndexedSource, copies: IndexedSidecars, migrateDocuments: Bool = true,
+        allowsWriteback: Bool = true
     ) throws -> PhotoSidecar {
         if let local = copies.local {
             if let portable = copies.portable,
                try !isNewer(local, in: indexedEditsRepository, than: portable, in: copies.repository) {
                 return portable
             }
+            guard allowsWriteback else { return local }
             let promoted = portableEdits(from: local, for: source, portable: copies.portable)
             do {
                 try writePortable(promoted, for: source, copies: copies, backingUp: true)
@@ -359,11 +371,14 @@ public actor PhotoDocumentStore {
         if migrateDocuments, source.binding.variantOf == nil {
             let documents = try matchingInPlaceDocuments(source.url, unboundOnly: true)
             if !documents.isEmpty {
-                return try migrateDocumentEdits(documents, for: source, copies: copies)
+                return try resolveLegacyDocumentEdits(
+                    documents, for: source, copies: copies, allowsWriteback: allowsWriteback
+                )
             }
         }
         if let portable = copies.portable { return portable }
-        let policy = try copies.repository.loadManifest()?.record(for: source.id)?.effectiveRawRenderingCompatibility
+        let manifest = try copies.repository.loadManifest(quarantinesCorruption: allowsWriteback)
+        let policy = manifest?.record(for: source.id)?.effectiveRawRenderingCompatibility
             ?? Self.defaultRawRenderingCompatibility(for: source.url)
         return PhotoSidecar(
             photoID: source.id, sourceRelativePath: source.binding.relativePath, sourceFingerprint: source.fingerprint,
@@ -371,8 +386,8 @@ public actor PhotoDocumentStore {
         )
     }
 
-    private func migrateDocumentEdits(
-        _ documents: [PhotoDocument], for source: IndexedSource, copies: IndexedSidecars
+    private func resolveLegacyDocumentEdits(
+        _ documents: [PhotoDocument], for source: IndexedSource, copies: IndexedSidecars, allowsWriteback: Bool
     ) throws -> PhotoSidecar {
         var candidates: [(sidecar: PhotoSidecar, date: Date)] = []
         if let portable = copies.portable {
@@ -389,8 +404,11 @@ public actor PhotoDocumentStore {
                 ? $0.date > $1.date : $0.sidecar.modifiedAt > $1.sidecar.modifiedAt
         }
         guard let winner = candidates.first?.sidecar else {
-            return try resolveIndexedEdits(for: source, copies: copies, migrateDocuments: false)
+            return try resolveIndexedEdits(
+                for: source, copies: copies, migrateDocuments: false, allowsWriteback: allowsWriteback
+            )
         }
+        guard allowsWriteback else { return winner }
         var ids: Set<UUID> = []
         var sidecar = portableEdits(from: winner, for: source, portable: copies.portable)
         sidecar.snapshots = candidates.flatMap { $0.sidecar.snapshots }.filter { ids.insert($0.id).inserted }

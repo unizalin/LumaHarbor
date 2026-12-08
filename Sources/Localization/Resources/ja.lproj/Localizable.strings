@@ -917,3 +917,11 @@
 
 "This source is read-only. Edits are saved on this iPad." = "このソースは読み取り専用です。編集内容はこのiPadに保存されます。";
 "The saved edits do not match this photo." = "保存された編集内容はこの写真と一致しません。";
+
+/* iPad batch export */
+"Choose Folder…" = "フォルダを選択…";
+"Cancelling Export…" = "書き出しをキャンセル中…";
+"Export Results" = "書き出し結果";
+"Succeeded" = "成功";
+"Failed" = "失敗";
+"Check source access and the export folder, then try again." = "写真の場所にアクセスでき、書き出し先のフォルダに書き込めることを確認してから、もう一度お試しください。";

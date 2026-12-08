@@ -917,3 +917,11 @@
 
 "This source is read-only. Edits are saved on this iPad." = "이 소스는 읽기 전용입니다. 편집 내용은 이 iPad에 저장됩니다.";
 "The saved edits do not match this photo." = "저장된 편집 내용이 이 사진과 일치하지 않습니다.";
+
+/* iPad batch export */
+"Choose Folder…" = "폴더 선택…";
+"Cancelling Export…" = "내보내기 취소 중…";
+"Export Results" = "내보내기 결과";
+"Succeeded" = "성공";
+"Failed" = "실패";
+"Check source access and the export folder, then try again." = "사진 원본에 접근할 수 있고 내보낼 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.";
