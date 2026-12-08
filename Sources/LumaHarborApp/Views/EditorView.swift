@@ -274,6 +274,9 @@ struct EditorView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
+            .simultaneousGesture(TapGesture().onEnded {
+                NSApp.keyWindow?.endFieldEditing()
+            })
             // Decode at the size actually on screen, not at native resolution
             // (spec §9).
             .onChange(of: geometry.size) { _, newSize in

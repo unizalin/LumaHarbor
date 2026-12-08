@@ -29,15 +29,24 @@ public struct LumaHarborMainApp: App {
     }
 }
 
-/// Routes the native Edit menu and its key equivalents to the focused text
-/// editor's undo manager when it has a pending action, or the photo history.
+/// Routes the native Edit menu and its key equivalents to uncommitted text
+/// edits or to the photo history.
 @MainActor
 final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var modelObservation: AnyCancellable?
     private var historyObservation: AnyCancellable?
     private var menuDelegateProxies: [ObjectIdentifier: UndoRedoMenuDelegateProxy] = [:]
+    private let fieldStartingText = NSMapTable<NSTextView, NSString>.weakToStrongObjects()
     var mainMenuProvider: () -> NSMenu? = { NSApplication.shared.mainMenu }
     var firstResponderProvider: () -> NSResponder? = { NSApplication.shared.keyWindow?.firstResponder }
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(fieldDidBeginEditing(_:)),
+            name: NSControl.textDidBeginEditingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fieldDidEndEditing(_:)),
+            name: NSControl.textDidEndEditingNotification, object: nil)
+    }
 
     weak var model: LibraryViewModel? {
         didSet {
@@ -66,7 +75,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     @objc func undo(_ sender: Any?) {
-        if let history = focusedEditableTextView?.undoManager, history.canUndo {
+        if let history = focusedTextHistory, history.canUndo {
             history.undo()
         } else {
             model?.editor.undo()
@@ -74,7 +83,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     @objc func redo(_ sender: Any?) {
-        if let history = focusedEditableTextView?.undoManager, history.canRedo {
+        if let history = focusedTextHistory, history.canRedo {
             history.redo()
         } else {
             model?.editor.redo()
@@ -88,9 +97,9 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(undo(_:)):
-            return focusedEditableTextView?.undoManager?.canUndo == true || model?.editor.canUndo == true
+            return focusedTextHistory?.canUndo == true || model?.editor.canUndo == true
         case #selector(redo(_:)):
-            return focusedEditableTextView?.undoManager?.canRedo == true || model?.editor.canRedo == true
+            return focusedTextHistory?.canRedo == true || model?.editor.canRedo == true
         default: return true
         }
     }
@@ -135,10 +144,36 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
         }
     }
 
-    private var focusedEditableTextView: NSTextView? {
+    @objc private func fieldDidBeginEditing(_ notification: Notification) {
+        guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView,
+              fieldStartingText.object(forKey: editor) == nil,
+              let startingText = (editor.string as NSString).copy() as? NSString else { return }
+        // Capture a snapshot of AppKit's mutable buffer before the first change.
+        fieldStartingText.setObject(startingText, forKey: editor)
+    }
+
+    @objc private func fieldDidEndEditing(_ notification: Notification) {
+        guard let editor = notification.userInfo?["NSFieldEditor"] as? NSTextView else { return }
+        // AppKit clears its native history on blur. Forget the baseline too
+        // because the window can reuse this editor for a different field.
+        fieldStartingText.removeObject(forKey: editor)
+    }
+
+    private var focusedTextHistory: UndoManager? {
         guard let textView = firstResponderProvider() as? NSTextView,
               textView.isEditable else { return nil }
-        return textView
+        if textView.isFieldEditor {
+            guard let startingText = fieldStartingText.object(forKey: textView),
+                  textView.string != startingText as String || textView.hasMarkedText() else { return nil }
+        }
+        return textView.undoManager
+    }
+}
+
+extension NSWindow {
+    func endFieldEditing() {
+        guard (firstResponder as? NSTextView)?.isFieldEditor == true else { return }
+        makeFirstResponder(nil)
     }
 }
 

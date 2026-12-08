@@ -115,6 +115,7 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)):
                 controller.submit()
+                clearTypingHistory(in: textView)
                 if controller.state.error == nil, control.window?.firstResponder === textView {
                     // End the field-editor session so Edit > Undo reaches the
                     // photo adjustment that was just committed.
@@ -123,10 +124,18 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
                 controller.cancel()
+                clearTypingHistory(in: textView)
                 return true
             default:
                 return false
             }
+        }
+
+        private func clearTypingHistory(in editor: NSTextView) {
+            guard let history = editor.undoManager, history !== editor.window?.undoManager else { return }
+            // Submitting or cancelling can replace the entire draft in place.
+            // The field's typing actions still refer to the old text ranges.
+            history.removeAllActions()
         }
     }
 }
