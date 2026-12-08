@@ -171,10 +171,7 @@ final class LocalAdjustmentPatchTests: XCTestCase {
         XCTAssertTrue(decoded.isEmpty)
     }
 
-    func testCoversExactlyTheNineFieldsTheDesignSpecLists() throws {
-        // Design spec §6.6: 曝光、對比、高光、陰影、白色、黑色、飽和度、色溫、色調
-        // -- deliberately no `vibrance`, unlike `AdjustmentCatalog`'s ten basic
-        // sliders.
+    func testPatchEncodesAllSupportedFields() throws {
         var patch = LocalAdjustmentPatch()
         patch.exposure = 1
         patch.contrast = 1
@@ -185,12 +182,25 @@ final class LocalAdjustmentPatchTests: XCTestCase {
         patch.saturation = 1
         patch.temperature = 1
         patch.tint = 1
+        patch.colorOverlay = LocalColorOverlay(hue: 180, saturation: 0.5)
+        patch.clarity = 1
+        patch.dehaze = 1
+        patch.sharpness = 1
+        patch.noiseReduction = 1
         let data = try JSONEncoder().encode(patch)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(
             Set(object.keys),
-            ["exposure", "contrast", "highlights", "shadows", "whites", "blacks", "saturation", "temperature", "tint"]
+            ["exposure", "contrast", "highlights", "shadows", "whites", "blacks", "saturation", "temperature", "tint",
+             "colorOverlay", "clarity", "dehaze", "sharpness", "noiseReduction"]
         )
+    }
+
+    func testColorOverlayClampsOutOfRangeValuesAtConstructionAndDecode() throws {
+        XCTAssertEqual(LocalColorOverlay(hue: -1, saturation: -0.1), LocalColorOverlay(hue: 0, saturation: 0))
+        let bytes = Data(#"{"hue":400,"saturation":1.2}"#.utf8)
+        let overlay = try JSONDecoder().decode(LocalColorOverlay.self, from: bytes)
+        XCTAssertEqual(overlay, LocalColorOverlay(hue: 360, saturation: 1))
     }
 }
 

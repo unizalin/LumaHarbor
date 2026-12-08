@@ -494,14 +494,29 @@ public struct LocalAdjustmentGeometry: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// The mini adjustments a local edit can apply on top of the photo's global
-/// adjustments (design spec §6.6: "曝光、對比、高光、陰影、白色、黑色、飽和度、
-/// 色溫、色調" — deliberately nine fields, no `vibrance`, unlike
-/// `AdjustmentCatalog`'s ten basic sliders). Sparse like `PresetCore`'s
-/// `AdjustmentPatch` — a `nil` leaf means "this local adjustment doesn't
-/// touch this field" — but redeclared here rather than reused because
-/// `RawProcessingCore` cannot depend on `PresetCore`; the dependency already
-/// runs the other way (`PresetCore` imports `RawProcessingCore`).
+/// A local color swatch. Hue is in degrees and saturation is the blend strength.
+public struct LocalColorOverlay: Codable, Equatable, Hashable, Sendable {
+    public let hue: Double
+    public let saturation: Double
+
+    public init(hue: Double, saturation: Double) {
+        self.hue = hue.isFinite ? Swift.min(Swift.max(hue, 0), 360) : 0
+        self.saturation = saturation.isFinite ? Swift.min(Swift.max(saturation, 0), 1) : 0
+    }
+
+    private enum CodingKeys: String, CodingKey { case hue, saturation }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            hue: try container.decode(Double.self, forKey: .hue),
+            saturation: try container.decode(Double.self, forKey: .saturation)
+        )
+    }
+}
+
+/// Adjustments shared by the components of one local mask.
+/// Unset fields decode as `nil` and leave the corresponding adjustment at identity.
 public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
     public var exposure: Double?
     public var contrast: Double?
@@ -512,6 +527,11 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
     public var saturation: Double?
     public var temperature: Double?
     public var tint: Double?
+    public var colorOverlay: LocalColorOverlay?
+    public var clarity: Double?
+    public var dehaze: Double?
+    public var sharpness: Double?
+    public var noiseReduction: Double?
 
     public init(
         exposure: Double? = nil,
@@ -522,7 +542,12 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
         blacks: Double? = nil,
         saturation: Double? = nil,
         temperature: Double? = nil,
-        tint: Double? = nil
+        tint: Double? = nil,
+        colorOverlay: LocalColorOverlay? = nil,
+        clarity: Double? = nil,
+        dehaze: Double? = nil,
+        sharpness: Double? = nil,
+        noiseReduction: Double? = nil
     ) {
         self.exposure = exposure
         self.contrast = contrast
@@ -533,43 +558,18 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
         self.saturation = saturation
         self.temperature = temperature
         self.tint = tint
+        self.colorOverlay = colorOverlay
+        self.clarity = clarity
+        self.dehaze = dehaze
+        self.sharpness = sharpness
+        self.noiseReduction = noiseReduction
     }
 
     public var isEmpty: Bool {
         exposure == nil && contrast == nil && highlights == nil && shadows == nil
             && whites == nil && blacks == nil && saturation == nil
             && temperature == nil && tint == nil
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case exposure, contrast, highlights, shadows, whites, blacks, saturation, temperature, tint
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(
-            exposure: try container.decodeIfPresent(Double.self, forKey: .exposure),
-            contrast: try container.decodeIfPresent(Double.self, forKey: .contrast),
-            highlights: try container.decodeIfPresent(Double.self, forKey: .highlights),
-            shadows: try container.decodeIfPresent(Double.self, forKey: .shadows),
-            whites: try container.decodeIfPresent(Double.self, forKey: .whites),
-            blacks: try container.decodeIfPresent(Double.self, forKey: .blacks),
-            saturation: try container.decodeIfPresent(Double.self, forKey: .saturation),
-            temperature: try container.decodeIfPresent(Double.self, forKey: .temperature),
-            tint: try container.decodeIfPresent(Double.self, forKey: .tint)
-        )
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(exposure, forKey: .exposure)
-        try container.encodeIfPresent(contrast, forKey: .contrast)
-        try container.encodeIfPresent(highlights, forKey: .highlights)
-        try container.encodeIfPresent(shadows, forKey: .shadows)
-        try container.encodeIfPresent(whites, forKey: .whites)
-        try container.encodeIfPresent(blacks, forKey: .blacks)
-        try container.encodeIfPresent(saturation, forKey: .saturation)
-        try container.encodeIfPresent(temperature, forKey: .temperature)
-        try container.encodeIfPresent(tint, forKey: .tint)
+            && colorOverlay == nil && clarity == nil && dehaze == nil
+            && sharpness == nil && noiseReduction == nil
     }
 }

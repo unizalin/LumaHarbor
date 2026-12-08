@@ -46,6 +46,28 @@ namespace {
 extern "C" {
 namespace coreimage {
 
+/// Blends toward the selected hue at the source pixel's linear sRGB luminance.
+float4 localColorOverlay(sample_t pixel, float hue, float strength) {
+    if (pixel.a <= 0.0) { return pixel; }
+
+    const float3 luminanceWeights = float3(0.2126, 0.7152, 0.0722);
+    float luminance = dot(pixel.rgb, luminanceWeights) / pixel.a;
+    if (luminance <= 0.0) { return pixel; }
+
+    // Convert the saturated HSV swatch from display sRGB to linear RGB.
+    float3 phase = fract(hue + float3(0.0, 2.0 / 3.0, 1.0 / 3.0));
+    float3 swatch = clamp(abs(phase * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    float3 linearSwatch = select(swatch / 12.92, pow((swatch + 0.055) / 1.055, 2.4), swatch > 0.04045);
+    float swatchLuminance = dot(linearSwatch, luminanceWeights);
+
+    // Scale chroma uniformly to fit the channel bounds without shifting luminance.
+    // Allow additional headroom for pixels whose luminance is already above SDR white.
+    float upperBound = 1.0 + 2.0 * max(luminance - 1.0, 0.0);
+    float chromaScale = min(luminance / swatchLuminance, (upperBound - luminance) / (1.0 - swatchLuminance));
+    float3 target = luminance + chromaScale * (linearSwatch - swatchLuminance);
+    return float4(mix(pixel.rgb, target * pixel.a, strength), pixel.a);
+}
+
 /// Per-pixel 1D LUT lookup. `lut` packs three independently-composed tables
 /// into one RGBA8 texture (R = Composite∘Red, G = Composite∘Green,
 /// B = Composite∘Blue -- see `AdvancedToneCurveLUT.buildCombined` and

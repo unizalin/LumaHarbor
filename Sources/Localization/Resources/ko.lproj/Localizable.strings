@@ -892,3 +892,12 @@
 "White balance from this preset was adjusted to stay within the allowed range." = "이 프리셋의 화이트 밸런스를 허용 범위 안으로 조정했습니다.";
 "You can still export; this adjustment just won't round-trip back into Lightroom." = "내보낼 수 있지만 Lightroom으로 다시 가져올 때 이 조정은 유지되지 않습니다.";
 "You can still save it to keep the original data, but it won't change your photo." = "저장하여 원본 데이터를 보관할 수 있지만 사진에는 변경 사항이 적용되지 않습니다.";
+
+/* Local adjustment swatch and built-in presets */
+"ND 1 stop" = "ND 1스톱";
+"ND 2 stops" = "ND 2스톱";
+"Warm sky" = "따뜻한 하늘";
+"Cool sky" = "차가운 하늘";
+"Sunset" = "일몰";
+"Color Saturation" = "색상 견본 채도";
+"Clear Color" = "색상 견본 지우기";

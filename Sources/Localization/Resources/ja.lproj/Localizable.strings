@@ -892,3 +892,12 @@
 "White balance from this preset was adjusted to stay within the allowed range." = "このプリセットのホワイトバランスを許容範囲内に調整しました。";
 "You can still export; this adjustment just won't round-trip back into Lightroom." = "書き出しはできますが、Lightroom に再度読み込むとこの調整は引き継がれません。";
 "You can still save it to keep the original data, but it won't change your photo." = "保存して元のデータを保持できますが、写真には反映されません。";
+
+/* Local adjustment swatch and built-in presets */
+"ND 1 stop" = "ND 1 段";
+"ND 2 stops" = "ND 2 段";
+"Warm sky" = "暖色の空";
+"Cool sky" = "寒色の空";
+"Sunset" = "夕焼け";
+"Color Saturation" = "色見本の彩度";
+"Clear Color" = "色見本をクリア";

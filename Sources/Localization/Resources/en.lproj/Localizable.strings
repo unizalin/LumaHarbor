@@ -892,3 +892,12 @@
 "White balance from this preset was adjusted to stay within the allowed range." = "White balance from this preset was adjusted to stay within the allowed range.";
 "You can still export; this adjustment just won't round-trip back into Lightroom." = "You can still export; this adjustment just won't round-trip back into Lightroom.";
 "You can still save it to keep the original data, but it won't change your photo." = "You can still save it to keep the original data, but it won't change your photo.";
+
+/* Local adjustment swatch and built-in presets */
+"ND 1 stop" = "ND 1 stop";
+"ND 2 stops" = "ND 2 stops";
+"Warm sky" = "Warm sky";
+"Cool sky" = "Cool sky";
+"Sunset" = "Sunset";
+"Color Saturation" = "Color Saturation";
+"Clear Color" = "Clear Color";

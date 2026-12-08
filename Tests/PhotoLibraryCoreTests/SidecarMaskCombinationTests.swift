@@ -35,6 +35,25 @@ final class SidecarMaskCombinationTests: XCTestCase {
         XCTAssertEqual(mask.geometry.angleDegrees, 45)
         XCTAssertTrue(mask.isInverted)
         XCTAssertEqual(mask.adjustments.exposure, 0.5)
+        XCTAssertNil(mask.adjustments.colorOverlay)
+        XCTAssertNil(mask.adjustments.clarity)
+        XCTAssertNil(mask.adjustments.dehaze)
+        XCTAssertNil(mask.adjustments.sharpness)
+        XCTAssertNil(mask.adjustments.noiseReduction)
+    }
+
+    func testV5RoundTripsLocalColorAndDetail() throws {
+        var sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(legacyJSON.utf8))
+        let patch = LocalAdjustmentPatch(
+            exposure: 0.5, colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
+            clarity: -10, dehaze: 15, sharpness: 40, noiseReduction: 20
+        )
+        sidecar.adjustments.localAdjustments[0].adjustments = patch
+
+        let bytes = try SidecarCoding.encode(sidecar)
+        let restored = try SidecarCoding.decode(PhotoSidecar.self, from: bytes)
+        XCTAssertEqual(restored.schemaVersion, 5)
+        XCTAssertEqual(restored.adjustments.localAdjustments.first?.adjustments, patch)
     }
 
     func testComponentWithOnlyIdentityAndKindDecodesWithDefaults() throws {

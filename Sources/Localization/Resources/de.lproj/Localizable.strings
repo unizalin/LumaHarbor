@@ -892,3 +892,12 @@
 "White balance from this preset was adjusted to stay within the allowed range." = "Der Weißabgleich dieser Vorgabe wurde an den zulässigen Bereich angepasst.";
 "You can still export; this adjustment just won't round-trip back into Lightroom." = "Ein Export ist weiterhin möglich. Beim erneuten Import in Lightroom bleibt diese Anpassung nicht erhalten.";
 "You can still save it to keep the original data, but it won't change your photo." = "Du kannst weiterhin speichern, um die Originaldaten zu behalten. Das Foto bleibt dabei unverändert.";
+
+/* Local adjustment swatch and built-in presets */
+"ND 1 stop" = "ND 1 Blendenstufe";
+"ND 2 stops" = "ND 2 Blendenstufen";
+"Warm sky" = "Warmer Himmel";
+"Cool sky" = "Kühler Himmel";
+"Sunset" = "Sonnenuntergang";
+"Color Saturation" = "Farbfeldsättigung";
+"Clear Color" = "Farbfeld zurücksetzen";

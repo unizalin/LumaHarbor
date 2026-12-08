@@ -22,6 +22,11 @@ public struct PresetDisplayText {
         groupPath = builtIn.groupPath.map(localize)
     }
 
+    public init(_ preset: BuiltInLocalPreset, localize: (String) -> String = L10n.t) {
+        name = localize(preset.rawValue)
+        groupPath = []
+    }
+
     /// Search accepts the displayed text and the original names used by existing workflows.
     public func matchesSearch(_ query: String, storedPreset: PresetDocument) -> Bool {
         let displayed = ([name] + groupPath).joined(separator: " ")

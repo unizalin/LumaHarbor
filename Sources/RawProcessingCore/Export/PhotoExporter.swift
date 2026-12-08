@@ -370,7 +370,9 @@ public actor PhotoExporter {
             // what makes "export renders from full-resolution source and
             // applies local edits" true rather than the export silently
             // reverting to a geometry-only render.
-            let withLocalAdjustments = LocalAdjustmentRenderer.apply(request.adjustments.localAdjustments, to: withGeometry)
+            let withLocalAdjustments = LocalAdjustmentRenderer.apply(
+                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor
+            )
             let resizeTransform = ExportResizing.fittingTransform(
                 // The *geometry-adjusted* extent, not `decoded.nativePixelSize`:
                 // a crop/rotate changes what "native size" means for the
