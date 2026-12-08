@@ -1,4 +1,6 @@
+import AdjustmentUI
 import AppKit
+import SwiftUI
 import XCTest
 @testable import EditorCore
 @testable import LumaHarborApp
@@ -141,28 +143,29 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         XCTAssertEqual(model.editor.adjustments.exposure, 0)
     }
 
-    func testSelectingAnAdjustmentSearchResultReleasesTheFieldEditorForPhotoUndo() throws {
-        _ = NSApplication.shared
+    func testEndingSearchEditingReleasesTheFieldEditorForPhotoUndoAndRedo() throws {
         let model = makeOpenModel()
         model.editor.setAdjustment(.exposure, to: 1.25)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 80),
-            styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = makeFieldWindow()
         defer { window.close() }
         let search = NSSearchField()
         window.contentView = search
-        let fieldEditor = try XCTUnwrap(window.fieldEditor(true, for: search) as? NSTextView)
-        XCTAssertTrue(window.makeFirstResponder(fieldEditor))
-        XCTAssertTrue(fieldEditor.isFieldEditor)
         let delegate = LumaHarborAppDelegate()
-        delegate.model = model
-        delegate.firstResponderProvider = { window.firstResponder }
+        let menu = makeEditMenu(delegate: delegate, model: model, window: window)
+        let (editor, history) = try beginTyping(in: search, window: window)
+        type(in: editor, history: history) {
+            editor.insertText("exposure", replacementRange: editor.selectedRange())
+        }
+        XCTAssertTrue(history.canUndo)
 
-        InspectorView.endSearchEditing(in: window)
+        window.endFieldEditing()
 
-        XCTAssertFalse(window.firstResponder === fieldEditor)
-        delegate.undo(nil)
+        XCTAssertFalse(window.firstResponder === editor)
+        XCTAssertFalse(history.canUndo)
+        try sendMenuItem(menu, at: 0)
         XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        try sendMenuItem(menu, at: 1)
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
     }
 
     func testNativeMenuDispatchesCommandZAndShiftCommandZWithAnEmptyFocusedTextHistory() throws {
@@ -190,6 +193,156 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         editMenu.update()
         XCTAssertTrue(editMenu.performKeyEquivalent(with: redoKey))
         XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
+    }
+
+    func testSearchTypingAndDeletingToEmptyRoutesEditMenuUndoToExposure() throws {
+        let model = makeOpenModel()
+        model.editor.setAdjustment(.exposure, to: 1)
+        let window = makeFieldWindow()
+        defer { window.close() }
+        var query = ""
+        let host = NSHostingView(rootView: EditorTextField(
+            "Search Adjustments", text: Binding(get: { query }, set: { query = $0 }),
+            systemImage: "magnifyingglass"
+        ))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let field = try XCTUnwrap(firstTextField(in: host))
+        let delegate = LumaHarborAppDelegate()
+        let menu = makeEditMenu(delegate: delegate, model: model, window: window)
+        let (editor, history) = try beginTyping(in: field, window: window)
+
+        type(in: editor, history: history) {
+            editor.insertText("a", replacementRange: editor.selectedRange())
+        }
+        type(in: editor, history: history) {
+            editor.insertText("bc", replacementRange: editor.selectedRange())
+        }
+        XCTAssertTrue(menu.performKeyEquivalent(with: try keyEvent(flags: .maskCommand)))
+        XCTAssertEqual(editor.string, "a")
+        XCTAssertEqual(model.editor.adjustments.exposure, 1)
+        XCTAssertTrue(menu.performKeyEquivalent(with: try keyEvent(flags: [.maskCommand, .maskShift])))
+        XCTAssertEqual(editor.string, "abc")
+
+        type(in: editor, history: history) {
+            for _ in 0..<3 {
+                editor.deleteBackward(nil)
+            }
+        }
+        XCTAssertEqual(editor.string, "")
+        XCTAssertEqual(query, "")
+        XCTAssertTrue(history.canUndo, "Backspace must leave a real typing action")
+
+        try sendMenuItem(menu, at: 0)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        XCTAssertEqual(editor.string, "")
+        menu.update()
+        XCTAssertFalse(menu.items[0].isEnabled)
+        XCTAssertTrue(menu.items[1].isEnabled)
+        try sendMenuItem(menu, at: 1)
+        XCTAssertEqual(model.editor.adjustments.exposure, 1)
+        XCTAssertEqual(editor.string, "")
+        menu.update()
+        XCTAssertFalse(menu.items[1].isEnabled)
+    }
+
+    func testExposureTypingAndReturnRoutesEditMenuUndoAndRedoToExposure() throws {
+        let model = makeOpenModel()
+        let window = makeFieldWindow()
+        defer { window.close() }
+        let host = NSHostingView(rootView: BasicAdjustmentPanel(editor: model.editor, kinds: [.exposure]))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let field = try XCTUnwrap(firstTextField(in: host))
+        let delegate = LumaHarborAppDelegate()
+        let menu = makeEditMenu(delegate: delegate, model: model, window: window)
+        let (editor, history) = try beginTyping(in: field, window: window)
+        type(in: editor, history: history) {
+            editor.selectAll(nil)
+            editor.insertText("0.5", replacementRange: editor.selectedRange())
+        }
+        XCTAssertTrue(history.canUndo, "Typing must register a native undo action")
+        let returnKey = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        editor.keyDown(with: returnKey)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0.5)
+        XCTAssertFalse(history.canUndo)
+
+        XCTAssertTrue(menu.performKeyEquivalent(with: try keyEvent(flags: .maskCommand)))
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        XCTAssertTrue(menu.performKeyEquivalent(with: try keyEvent(flags: [.maskCommand, .maskShift])))
+        XCTAssertEqual(model.editor.adjustments.exposure, 0.5)
+
+        // A rejected submission restores the committed number and keeps focus.
+        host.layoutSubtreeIfNeeded()
+        let (focusedEditor, focusedHistory) = try beginTyping(in: field, window: window)
+        type(in: focusedEditor, history: focusedHistory) {
+            focusedEditor.selectAll(nil)
+            focusedEditor.insertText("invalid", replacementRange: focusedEditor.selectedRange())
+        }
+        XCTAssertTrue(focusedHistory.canUndo)
+        focusedEditor.keyDown(with: returnKey)
+        XCTAssertTrue(window.firstResponder === focusedEditor)
+        XCTAssertEqual(focusedEditor.string, "0.5")
+        XCTAssertEqual(model.editor.adjustments.exposure, 0.5)
+        XCTAssertFalse(focusedHistory.canUndo)
+
+        try sendMenuItem(menu, at: 0)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        try sendMenuItem(menu, at: 1)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0.5)
+    }
+
+    private func makeFieldWindow() -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func firstTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField { return field }
+        return view.subviews.lazy.compactMap { self.firstTextField(in: $0) }.first
+    }
+
+    private func beginTyping(in field: NSTextField, window: NSWindow) throws -> (NSTextView, UndoManager) {
+        XCTAssertTrue(window.makeFirstResponder(field))
+        field.selectText(nil)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(window.firstResponder === editor)
+        let history = try XCTUnwrap(editor.undoManager)
+        history.groupsByEvent = false
+        return (editor, history)
+    }
+
+    private func type(in editor: NSTextView, history: UndoManager, _ edit: () -> Void) {
+        history.beginUndoGrouping()
+        edit()
+        editor.breakUndoCoalescing()
+        history.endUndoGrouping()
+    }
+
+    private func makeEditMenu(delegate: LumaHarborAppDelegate, model: LibraryViewModel, window: NSWindow) -> NSMenu {
+        delegate.model = model
+        delegate.firstResponderProvider = { window.firstResponder }
+        let menu = NSMenu(title: "Edit")
+        menu.addItem(withTitle: "Undo", action: #selector(LumaHarborAppDelegate.undo(_:)), keyEquivalent: "z")
+        let redo = menu.addItem(withTitle: "Redo", action: #selector(LumaHarborAppDelegate.redo(_:)), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        delegate.routeUndoRedoMenuItems(in: menu)
+        return menu
+    }
+
+    private func sendMenuItem(_ menu: NSMenu, at index: Int, file: StaticString = #filePath, line: UInt = #line) throws {
+        menu.update()
+        let item = try XCTUnwrap(menu.item(at: index), file: file, line: line)
+        let action = try XCTUnwrap(item.action, file: file, line: line)
+        XCTAssertTrue(item.isEnabled, file: file, line: line)
+        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item), file: file, line: line)
     }
 
     private func keyEvent(flags: CGEventFlags) throws -> NSEvent {
