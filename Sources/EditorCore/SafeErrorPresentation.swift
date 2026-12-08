@@ -156,6 +156,8 @@ public enum SafeErrorPresentation {
             return L10n.t("The saved edits for this photo are damaged.")
         case .corruptManifest:
             return L10n.t("This library's index file is damaged.")
+        case .sourceMismatch:
+            return L10n.t("The saved edits do not match this photo.")
         case .libraryUnavailable:
             return L10n.t("The drive holding this library isn't available.")
         case .notWritable:

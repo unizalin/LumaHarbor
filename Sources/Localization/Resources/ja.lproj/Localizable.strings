@@ -914,3 +914,6 @@
 "Source Photo" = "同期元の写真";
 "Paste" = "貼り付け";
 "Sync" = "同期";
+
+"This source is read-only. Edits are saved on this iPad." = "このソースは読み取り専用です。編集内容はこのiPadに保存されます。";
+"The saved edits do not match this photo." = "保存された編集内容はこの写真と一致しません。";

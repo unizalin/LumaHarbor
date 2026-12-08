@@ -225,9 +225,10 @@ public actor PhotoDocumentStore {
             .document
     }
 
-    private func matchingInPlaceDocuments(_ sourceURL: URL) throws -> [PhotoDocument] {
+    private func matchingInPlaceDocuments(_ sourceURL: URL, unboundOnly: Bool = false) throws -> [PhotoDocument] {
         let normalized = sourceURL.standardizedFileURL
         let candidates = try committedDocuments().documents.filter {
+            (!unboundOnly || $0.indexedPhotoID == nil) &&
             $0.storageMode == .inPlace && ($0.sourceURL.standardizedFileURL == normalized
                 || $0.workingURL.standardizedFileURL == normalized)
         }
@@ -239,8 +240,9 @@ public actor PhotoDocumentStore {
         }
     }
 
-    // Indexed external edits live locally under the scanned ID, including on
-    // read-only volumes. The document record still owns the RAW bookmark.
+    // Unindexed documents keep their local sidecars. Indexed documents use
+    // the same portable repository as the library, with IndexedEdits as a
+    // fallback when a portable write is denied.
     private var indexedEditsRepository: FileSidecarRepository {
         FileSidecarRepository(
             libraryRootURL: rootURL.appendingPathComponent("IndexedEdits", isDirectory: true),
@@ -249,106 +251,315 @@ public actor PhotoDocumentStore {
         )
     }
 
-    public func storedIndexedEdits(for photo: PhotoAsset) throws -> PhotoSidecar? {
-        try storedIndexedEdits(id: photo.id)
+    private struct IndexedSource {
+        let id: PhotoID
+        let fingerprint: FileFingerprint
+        let binding: IndexedSourceBinding
+        let root: URL
+
+        init(photo: PhotoAsset, root: URL) {
+            id = photo.id
+            fingerprint = photo.fingerprint
+            binding = IndexedSourceBinding(relativePath: photo.relativePath, libraryID: photo.libraryID,
+                                           variantOf: photo.variantOf)
+            self.root = root
+        }
+
+        init(record: PhotoDocumentRecord, id: PhotoID, binding: IndexedSourceBinding) throws {
+            // Recover the root from the resolved RAW URL so a moved mount
+            // point does not give a bound document a second sidecar.
+            let components = binding.relativePath.split(separator: "/").map(String.init)
+            let url = record.workingURL.standardizedFileURL
+            guard !components.isEmpty, url.pathComponents.suffix(components.count).elementsEqual(components) else {
+                throw SidecarError.sourceMismatch
+            }
+            self.id = id
+            fingerprint = record.workingFingerprint
+            self.binding = binding
+            root = components.reduce(url) { parent, _ in parent.deletingLastPathComponent() }
+        }
+
+        var url: URL { root.appendingPathComponent(binding.relativePath) }
+
+        func validateRAW() throws {
+            guard try FingerprintCalculator.fingerprint(forFileAt: url) == fingerprint else {
+                throw SidecarError.sourceMismatch
+            }
+        }
     }
 
-    private func storedIndexedEdits(id: PhotoID) throws -> PhotoSidecar? {
-        let repository = indexedEditsRepository
-        guard repository.isAvailable, let sidecar = try repository.loadSidecar(for: id) else { return nil }
-        guard sidecar.photoID == id else {
-            throw PhotoDocumentError.sourceModifiedDuringImport
+    fileprivate struct IndexedSourceBinding: Codable, Equatable {
+        let relativePath: String
+        let libraryID: LibraryID?
+        let variantOf: PhotoID?
+    }
+
+    private struct IndexedSidecars {
+        let repository: FileSidecarRepository
+        let portable: PhotoSidecar?
+        let local: PhotoSidecar?
+    }
+
+    private enum ReadOnlySourceKey: Hashable {
+        case library(LibraryID)
+        case legacyRoot(URL)
+    }
+
+    private let readOnlyNotices = AsyncStream<URL>.makeStream()
+    private var reportedReadOnlySources: Set<ReadOnlySourceKey> = []
+
+    /// Emits once per source per app session, after a successful local save.
+    public nonisolated var indexedReadOnlySaveNotices: AsyncStream<URL> { readOnlyNotices.stream }
+
+    private func readIndexedSidecars(for source: IndexedSource) throws -> IndexedSidecars {
+        let portable = FileSidecarRepository(
+            libraryRootURL: source.root, fileManager: fileManager, quarantinesCorruptSidecars: false
+        )
+        let local = indexedEditsRepository
+        return IndexedSidecars(
+            repository: portable,
+            portable: try portable.loadSidecar(for: source.id, matching: source.fingerprint),
+            local: local.isAvailable ? try local.loadSidecar(for: source.id, matching: source.fingerprint) : nil
+        )
+    }
+
+    func indexedFallbackEditState(for photo: PhotoAsset, libraryRoot: URL) throws -> PhotoSidecar? {
+        // The scanner just fingerprinted the RAW. With no local file it can
+        // project the portable sidecar directly.
+        guard fileManager.fileExists(atPath: indexedEditsRepository.sidecarURL(for: photo.id).path) else { return nil }
+        let source = IndexedSource(photo: photo, root: libraryRoot)
+        return try resolveIndexedEdits(for: source, copies: readIndexedSidecars(for: source), migrateDocuments: false)
+    }
+
+    func prepareIndexedEdits(for photo: PhotoAsset, libraryRoot: URL) throws -> PhotoSidecar {
+        let source = IndexedSource(photo: photo, root: libraryRoot)
+        try source.validateRAW()
+        return try resolveIndexedEdits(for: source, copies: readIndexedSidecars(for: source))
+    }
+
+    private func resolveIndexedEdits(
+        for source: IndexedSource, copies: IndexedSidecars, migrateDocuments: Bool = true
+    ) throws -> PhotoSidecar {
+        if let local = copies.local {
+            if let portable = copies.portable,
+               try !isNewer(local, in: indexedEditsRepository, than: portable, in: copies.repository) {
+                return portable
+            }
+            let promoted = portableEdits(from: local, for: source, portable: copies.portable)
+            do {
+                try writePortable(promoted, for: source, copies: copies, backingUp: true)
+            } catch let error as SidecarError where error.isReadOnlyWrite {
+                return local
+            }
+            let localURL = indexedEditsRepository.sidecarURL(for: source.id)
+            try fileManager.moveItem(at: localURL, to: backupURL(for: localURL))
+            return promoted
+        }
+
+        if migrateDocuments, source.binding.variantOf == nil {
+            let documents = try matchingInPlaceDocuments(source.url, unboundOnly: true)
+            if !documents.isEmpty {
+                return try migrateDocumentEdits(documents, for: source, copies: copies)
+            }
+        }
+        if let portable = copies.portable { return portable }
+        let policy = try copies.repository.loadManifest()?.record(for: source.id)?.effectiveRawRenderingCompatibility
+            ?? Self.defaultRawRenderingCompatibility(for: source.url)
+        return PhotoSidecar(
+            photoID: source.id, sourceRelativePath: source.binding.relativePath, sourceFingerprint: source.fingerprint,
+            adjustments: .neutral(using: policy), modifiedAt: .distantPast, variantOf: source.binding.variantOf
+        )
+    }
+
+    private func migrateDocumentEdits(
+        _ documents: [PhotoDocument], for source: IndexedSource, copies: IndexedSidecars
+    ) throws -> PhotoSidecar {
+        var candidates: [(sidecar: PhotoSidecar, date: Date)] = []
+        if let portable = copies.portable {
+            candidates.append((portable, try modificationDate(of: portable, in: copies.repository)))
+        }
+        for document in documents {
+            let repository = try sidecarRepository(documentID: document.id, quarantinesCorruptSidecars: false)
+            guard let sidecar = try repository.loadSidecar(for: PhotoID(document.id), matching: source.fingerprint)
+            else { continue }
+            candidates.append((sidecar, try modificationDate(of: sidecar, in: repository)))
+        }
+        candidates.sort {
+            $0.sidecar.modifiedAt == $1.sidecar.modifiedAt
+                ? $0.date > $1.date : $0.sidecar.modifiedAt > $1.sidecar.modifiedAt
+        }
+        guard let winner = candidates.first?.sidecar else {
+            return try resolveIndexedEdits(for: source, copies: copies, migrateDocuments: false)
+        }
+        var ids: Set<UUID> = []
+        var sidecar = portableEdits(from: winner, for: source, portable: copies.portable)
+        sidecar.snapshots = candidates.flatMap { $0.sidecar.snapshots }.filter { ids.insert($0.id).inserted }
+        if sidecar != copies.portable {
+            try persistIndexedEdits(sidecar, for: source, copies: copies, backingUp: true)
+        }
+        for document in documents {
+            _ = try writeIndexedBinding(document.id, to: source)
         }
         return sidecar
     }
 
-    public func prepareIndexedEdits(for photo: PhotoAsset, libraryRoot: URL) throws -> PhotoSidecar {
-        let url = photo.url(inLibraryRootedAt: libraryRoot)
-        guard try FingerprintCalculator.fingerprint(forFileAt: url) == photo.fingerprint else {
-            throw PhotoDocumentError.sourceModifiedDuringImport
-        }
-        if let saved = try storedIndexedEdits(for: photo) { return saved }
+    private func modificationDate(of sidecar: PhotoSidecar, in repository: FileSidecarRepository) throws -> Date {
+        let attributes = try fileManager.attributesOfItem(atPath: repository.sidecarURL(for: sidecar.photoID).path)
+        return attributes[.modificationDate] as? Date ?? sidecar.modifiedAt
+    }
 
-        let portableRepository = FileSidecarRepository(
-            libraryRootURL: libraryRoot, fileManager: fileManager, quarantinesCorruptSidecars: false
-        )
-        let portable = try portableRepository.loadSidecar(for: photo.id)
-        if let portable, portable.photoID != photo.id {
-            throw PhotoDocumentError.sourceModifiedDuringImport
-        }
+    private func isNewer(
+        _ local: PhotoSidecar, in localRepository: FileSidecarRepository,
+        than portable: PhotoSidecar, in portableRepository: FileSidecarRepository
+    ) throws -> Bool {
+        if local.modifiedAt != portable.modifiedAt { return local.modifiedAt > portable.modifiedAt }
+        return try modificationDate(of: local, in: localRepository) > modificationDate(of: portable, in: portableRepository)
+    }
 
-        let legacyDocuments = photo.variantOf == nil ? try matchingInPlaceDocuments(url) : []
-        var candidates: [(sidecar: PhotoSidecar, fileDate: Date)] = []
-        if let portable {
-            let date = try portableRepository.sidecarURL(for: photo.id)
-                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            candidates.append((portable, date ?? portable.modifiedAt))
+    private func portableEdits(from sidecar: PhotoSidecar, for source: IndexedSource, portable: PhotoSidecar?) -> PhotoSidecar {
+        var updated = sidecar
+        updated.photoID = source.id
+        updated.sourceRelativePath = source.binding.relativePath
+        updated.variantOf = source.binding.variantOf
+        // Curation has its own write path and always lives on the source.
+        if let portable { updated.curation = portable.curation }
+        return updated
+    }
+
+    private func backupURL(for url: URL) -> URL {
+        url.appendingPathExtension(UUID().uuidString).appendingPathExtension("backup")
+    }
+
+    private func writePortable(
+        _ sidecar: PhotoSidecar, for source: IndexedSource, copies: IndexedSidecars, backingUp: Bool
+    ) throws {
+        let repository = copies.repository
+        if copies.portable == nil || backingUp {
+            // A first scan may have been read-only. Publish its identity
+            // before the edit so a fresh Mac scan can discover that edit.
+            let existing = try repository.loadManifest()
+            if let libraryID = source.binding.libraryID, let existing, existing.libraryID != libraryID {
+                throw SidecarError.sourceMismatch
+            }
+            if existing?.record(for: source.id) == nil {
+                if source.binding.variantOf == nil, existing?.record(atRelativePath: source.binding.relativePath) != nil {
+                    throw SidecarError.sourceMismatch
+                }
+                var manifest = existing ?? LibraryManifest(libraryID: source.binding.libraryID ?? LibraryID())
+                manifest.upsert(PhotoRecord(
+                    photoID: source.id, relativePath: source.binding.relativePath, fingerprint: source.fingerprint,
+                    variantOf: source.binding.variantOf,
+                    rawRenderingCompatibility: Self.defaultRawRenderingCompatibility(for: source.url)
+                ))
+                try repository.write(manifest: manifest)
+            }
         }
-        for document in legacyDocuments where document.indexedPhotoID == nil {
-            let repository = try sidecarRepository(documentID: document.id, quarantinesCorruptSidecars: false)
-            let id = PhotoID(document.id)
-            guard let sidecar = try repository.loadSidecar(for: id) else { continue }
-            let date = try repository.sidecarURL(for: id)
-                .resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            candidates.append((sidecar, date ?? sidecar.modifiedAt))
+        if backingUp, copies.portable != nil {
+            let url = repository.sidecarURL(for: source.id)
+            do {
+                try AtomicFileWriter.write(try Data(contentsOf: url), to: backupURL(for: url), fileManager: fileManager)
+            } catch let error as AtomicWriteError {
+                throw SidecarError.write(error)
+            }
         }
-        // Sidecar v5 stores timestamps at second precision. Use file mtime
-        // to break ties, while keeping every original sidecar in place.
-        candidates.sort {
-            $0.sidecar.modifiedAt == $1.sidecar.modifiedAt
-                ? $0.fileDate > $1.fileDate
-                : $0.sidecar.modifiedAt > $1.sidecar.modifiedAt
+        try repository.write(sidecar: sidecar)
+    }
+
+    private func persistIndexedEdits(
+        _ sidecar: PhotoSidecar, for source: IndexedSource, copies: IndexedSidecars,
+        backingUp: Bool = false, keepPreviousFallback: Bool = false
+    ) throws {
+        do {
+            try writePortable(sidecar, for: source, copies: copies, backingUp: backingUp)
+        } catch let error as SidecarError where error.isReadOnlyWrite {
+            let local = indexedEditsRepository
+            try fileManager.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
+            if keepPreviousFallback {
+                let url = local.sidecarURL(for: source.id)
+                try AtomicFileWriter.write(try Data(contentsOf: url), to: backupURL(for: url), fileManager: fileManager)
+            }
+            try local.write(sidecar: sidecar)
+            let root = source.root.standardizedFileURL
+            let key = source.binding.libraryID.map(ReadOnlySourceKey.library) ?? .legacyRoot(root)
+            if reportedReadOnlySources.insert(key).inserted { readOnlyNotices.continuation.yield(root) }
         }
-        let winner = candidates.first?.sidecar
-        var snapshotIDs: Set<UUID> = []
-        let snapshots = candidates.flatMap { $0.sidecar.snapshots }.filter { snapshotIDs.insert($0.id).inserted }
-        let policy = try portableRepository.loadManifest()?.record(for: photo.id)?.effectiveRawRenderingCompatibility
-            ?? Self.defaultRawRenderingCompatibility(for: url)
-        let migrated = PhotoSidecar(
-            photoID: photo.id,
-            sourceRelativePath: photo.relativePath,
-            sourceFingerprint: photo.fingerprint,
-            adjustments: winner?.adjustments ?? .neutral(using: policy),
-            snapshots: snapshots,
-            createdAt: winner?.createdAt ?? Date(),
-            modifiedAt: winner?.modifiedAt ?? .distantPast,
-            variantOf: photo.variantOf
-        )
-        try fileManager.createDirectory(at: indexedEditsRepository.libraryRootURL, withIntermediateDirectories: true)
-        try indexedEditsRepository.write(sidecar: migrated)
-        for document in legacyDocuments where document.indexedPhotoID == nil {
-            _ = try writeIndexedBinding(document.id, to: photo)
-        }
-        return migrated
     }
 
     public func bindDocument(_ documentID: UUID, to photo: PhotoAsset, libraryRoot: URL) throws -> PhotoDocument {
-        _ = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot)
-        return try writeIndexedBinding(documentID, to: photo)
+        try writeIndexedBinding(documentID, to: IndexedSource(photo: photo, root: libraryRoot), migrateEdits: true)
     }
 
-    private func writeIndexedBinding(_ documentID: UUID, to photo: PhotoAsset) throws -> PhotoDocument {
+    private func writeIndexedBinding(
+        _ documentID: UUID, to source: IndexedSource, migrateEdits: Bool = false
+    ) throws -> PhotoDocument {
         var record = try loadRecord(id: documentID)
         guard record.storageMode == .inPlace,
-              record.workingFingerprint == photo.fingerprint,
-              record.indexedPhotoID == nil || record.indexedPhotoID == photo.id else {
-            throw PhotoDocumentError.sourceModifiedDuringImport
+              record.workingURL.standardizedFileURL.path == source.url.standardizedFileURL.path,
+              record.workingFingerprint == source.fingerprint,
+              record.indexedPhotoID == nil || record.indexedPhotoID == source.id else {
+            throw SidecarError.sourceMismatch
         }
-        if record.indexedPhotoID != photo.id {
-            record.indexedPhotoID = photo.id
+        if migrateEdits, record.indexedPhotoID == nil {
+            try source.validateRAW()
+            _ = try resolveIndexedEdits(for: source, copies: readIndexedSidecars(for: source))
+        }
+        if record.indexedPhotoID != source.id || record.indexedSourceBinding != source.binding {
+            record.indexedPhotoID = source.id
+            record.indexedSourceBinding = source.binding
             try writeRecordData(try SidecarCoding.encode(record), recordURL(for: documentID), fileManager)
         }
         return resolvedDocument(from: record)
     }
 
-    public func saveIndexedAdjustments(
+    private func indexedSource(for record: PhotoDocumentRecord, id: PhotoID) throws -> IndexedSource {
+        if let binding = record.indexedSourceBinding {
+            return try IndexedSource(record: record, id: id, binding: binding)
+        }
+        // Earlier builds persisted only the indexed ID. Its IndexedEdits
+        // sidecar supplies the relative path until the document is rebound.
+        guard indexedEditsRepository.isAvailable,
+              let legacy = try indexedEditsRepository.loadSidecar(for: id, matching: record.workingFingerprint) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        let binding = IndexedSourceBinding(relativePath: legacy.sourceRelativePath, libraryID: nil, variantOf: legacy.variantOf)
+        let source = try IndexedSource(record: record, id: id, binding: binding)
+        // Keep the recovered binding readable after promotion archives the
+        // IndexedEdits file. Saving this record does not change either sidecar.
+        var upgraded = record
+        upgraded.indexedSourceBinding = binding
+        try writeRecordData(try SidecarCoding.encode(upgraded), recordURL(for: record.id), fileManager)
+        return source
+    }
+
+    func saveIndexedAdjustments(
         _ adjustments: PhotoAdjustments, for photo: PhotoAsset, libraryRoot: URL
     ) throws -> PhotoSidecar {
-        var sidecar = try prepareIndexedEdits(for: photo, libraryRoot: libraryRoot).updating(adjustments: adjustments)
-        sidecar.sourceFingerprint = photo.fingerprint
-        sidecar.sourceRelativePath = photo.relativePath
-        try indexedEditsRepository.write(sidecar: sidecar)
-        return sidecar
+        try updateIndexedEdits(for: IndexedSource(photo: photo, root: libraryRoot)) {
+            $0.updating(adjustments: adjustments)
+        }
+    }
+
+    func saveIndexedSnapshots(
+        _ snapshots: [EditSnapshot], for photo: PhotoAsset, libraryRoot: URL
+    ) throws -> PhotoSidecar {
+        try updateIndexedEdits(for: IndexedSource(photo: photo, root: libraryRoot)) {
+            $0.updating(snapshots: snapshots, modifiedAt: Date())
+        }
+    }
+
+    private func updateIndexedEdits(
+        for source: IndexedSource, migrateDocuments: Bool = true, updating: (PhotoSidecar) -> PhotoSidecar
+    ) throws -> PhotoSidecar {
+        try source.validateRAW()
+        let current = try resolveIndexedEdits(
+            for: source, copies: readIndexedSidecars(for: source), migrateDocuments: migrateDocuments
+        )
+        let copies = try readIndexedSidecars(for: source)
+        let updated = portableEdits(from: updating(current), for: source, portable: copies.portable)
+        try persistIndexedEdits(
+            updated, for: source, copies: copies, keepPreviousFallback: copies.local.map { $0 != current } ?? false
+        )
+        return updated
     }
 
     /// Copies `sourceURL` into App storage. See the type documentation for
@@ -843,9 +1054,11 @@ public actor PhotoDocumentStore {
     ) throws -> (adjustments: PhotoAdjustments, snapshots: [EditSnapshot]) {
         let record = try loadRecord(id: documentID)
         if let id = record.indexedPhotoID {
-            guard let sidecar = try storedIndexedEdits(id: id) else {
-                throw CocoaError(.fileReadNoSuchFile)
-            }
+            let source = try indexedSource(for: record, id: id)
+            try source.validateRAW()
+            let sidecar = try resolveIndexedEdits(
+                for: source, copies: readIndexedSidecars(for: source), migrateDocuments: false
+            )
             return (sidecar.adjustments, sidecar.snapshots)
         }
         let repository = try sidecarRepository(documentID: documentID)
@@ -886,10 +1099,12 @@ public actor PhotoDocumentStore {
     ) throws {
         let document = try loadDocument(id: documentID)
         if let id = document.indexedPhotoID {
-            guard let saved = try storedIndexedEdits(id: id) else {
-                throw CocoaError(.fileReadNoSuchFile)
+            let source = try indexedSource(for: loadRecord(id: documentID), id: id)
+            _ = try updateIndexedEdits(for: source, migrateDocuments: false) { saved in
+                var sidecar = updating(saved)
+                sidecar.modifiedAt = Date()
+                return sidecar
             }
-            try indexedEditsRepository.write(sidecar: updating(saved))
             return
         }
         let photoID = PhotoID(documentID)
@@ -1891,6 +2106,7 @@ private struct PhotoDocumentRecord: Codable {
     /// native policy until that record is rewritten.
     var rawRenderingCompatibility: RawRenderingCompatibility?
     var indexedPhotoID: PhotoID?
+    var indexedSourceBinding: PhotoDocumentStore.IndexedSourceBinding?
 
     var effectiveLifecycleState: LifecycleState { lifecycleState ?? .committed }
     var effectiveRawRenderingCompatibility: RawRenderingCompatibility {

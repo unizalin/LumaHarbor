@@ -914,3 +914,6 @@
 "Source Photo" = "원본 사진";
 "Paste" = "붙여넣기";
 "Sync" = "동기화";
+
+"This source is read-only. Edits are saved on this iPad." = "이 소스는 읽기 전용입니다. 편집 내용은 이 iPad에 저장됩니다.";
+"The saved edits do not match this photo." = "저장된 편집 내용이 이 사진과 일치하지 않습니다.";

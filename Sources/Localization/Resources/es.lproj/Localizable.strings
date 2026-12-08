@@ -914,3 +914,6 @@
 "Source Photo" = "Foto de origen";
 "Paste" = "Pegar";
 "Sync" = "Sincronizar";
+
+"This source is read-only. Edits are saved on this iPad." = "Esta fuente es de solo lectura. Los ajustes se guardan en este iPad.";
+"The saved edits do not match this photo." = "Los ajustes guardados no corresponden a esta foto.";

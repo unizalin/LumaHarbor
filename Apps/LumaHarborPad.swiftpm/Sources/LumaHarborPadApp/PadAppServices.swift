@@ -95,7 +95,7 @@ final class PadAppServices {
                 return ResolvedSecurityScope(resource: access, isStale: access.isStale)
             },
             makeBookmark: { url in try SecurityScopedBookmark.makeBookmarkData(for: url) },
-            resolveIndexedOriginal: { url in try await libraryService.indexedOriginal(at: url) },
+            resolveIndexedAsset: { url, id in try await libraryService.indexedAsset(at: url, boundTo: id) },
             projectEditState: { id, adjustments in
                 await libraryService.projectDocumentEditState(adjustments, for: id)
                 await libraryModel.markPhotoHasEdits(id, hasEdits: !adjustments.isNeutral)

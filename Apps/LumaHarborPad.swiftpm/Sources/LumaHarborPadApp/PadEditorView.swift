@@ -452,10 +452,14 @@ struct PadEditorView: View {
 
     private func exportFullResolution() {
         guard let document = model.document else { return }
+        let adjustments = editor.adjustments
         isExporting = true
 
         Task {
             do {
+                if document.indexedPhotoID != nil {
+                    _ = try await services.documentStore.loadEditState(documentID: document.id)
+                }
                 let directory = FileManager.default.temporaryDirectory
                     .appendingPathComponent("LumaHarbor-Exports", isDirectory: true)
                 try FileManager.default.createDirectory(
@@ -464,18 +468,14 @@ struct PadEditorView: View {
                 )
                 let request = exportOptions.request(
                     sourceURL: document.workingURL,
-                    adjustments: editor.adjustments,
+                    adjustments: adjustments,
                     destinationDirectory: directory,
                     baseFilename: document.workingURL.deletingPathExtension().lastPathComponent
                 )
                 let outcome = try await exporter.export(request)
                 exportedURL = outcome.url
             } catch {
-                model.alert = EditorAlert(
-                    title: L10n.t("Export failed"),
-                    message: error.localizedDescription,
-                    nextStep: L10n.t("Try again.")
-                )
+                model.alert = SafeErrorPresentation.alert(title: L10n.t("Export failed"), for: error)
             }
             isExporting = false
         }

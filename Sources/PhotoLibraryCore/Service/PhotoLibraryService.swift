@@ -1155,15 +1155,21 @@ public actor PhotoLibraryService {
         )
     }
 
-    /// Resolves an in-place Files open back to the indexed original.
-    public func indexedOriginal(at url: URL) throws -> LibraryOpenAsset? {
+    /// Resolves a Files open or restores an already bound original or copy.
+    public func indexedAsset(at url: URL, boundTo id: PhotoID?) throws -> LibraryOpenAsset? {
         try recoverPendingRegistryTransaction()
         let path = url.standardizedFileURL.pathComponents
         for folder in libraries.values where folder.isOnline && folder.sourceKind != .appStorage {
             let root = folder.rootURL.standardizedFileURL.pathComponents
             guard path.count > root.count, path.starts(with: root) else { continue }
             let relative = path.dropFirst(root.count).joined(separator: "/")
-            if let photo = try index.original(in: folder.id, relativePath: relative) {
+            let photo: PhotoAsset?
+            if let id {
+                photo = try index.photo(id: id)
+            } else {
+                photo = try index.original(in: folder.id, relativePath: relative)
+            }
+            if let photo, photo.libraryID == folder.id, photo.relativePath == relative {
                 return .external(url: url, scopeURL: folder.rootURL, sourceKind: folder.sourceKind, photo: photo)
             }
         }
@@ -1587,15 +1593,9 @@ public actor PhotoLibraryService {
                     case .failure(let reason):
                         failed += 1
                         await emit(.photoFailed(relativePath: file.relativePath, reason: reason))
-                    case .success(var asset, let record, let decision):
+                    case .success(let asset, let record, let decision):
                         if case .ambiguous = decision { ambiguous += 1 }
                         if case .moved = decision { moved += 1 }
-                        Self.hydrateCurationAndEditState(
-                            asset: &asset,
-                            existingSQLiteCuration: curationSnapshot[asset.id],
-                            repository: repository,
-                            decoder: decoderDescriptor
-                        )
                         manifest.upsert(record)
                         batch.append(asset)
                         indexed += 1
@@ -1609,9 +1609,7 @@ public actor PhotoLibraryService {
                             status: asset.status,
                             libraryID: libraryID,
                             recordsByOriginal: variantRecordsByOriginal,
-                            repository: repository,
-                            curationSnapshot: curationSnapshot,
-                            decoder: decoderDescriptor
+                            repository: repository
                         )
                         batch.append(contentsOf: copies)
                     }
@@ -1619,16 +1617,29 @@ public actor PhotoLibraryService {
                     if cancelled { break }
                 }
 
-                if let indexedEditStore {
-                    for offset in batch.indices {
-                        guard !Task.isCancelled else { break }
-                        if let sidecar = try? await indexedEditStore.storedIndexedEdits(for: batch[offset]) {
-                            batch[offset].hasEdits = !sidecar.adjustments.isNeutral
-                            batch[offset].lastEditAt = sidecar.adjustments.isNeutral ? nil : sidecar.modifiedAt
-                        }
-                    }
-                }
                 if !batch.isEmpty {
+                    for offset in batch.indices {
+                        guard !Task.isCancelled,
+                              isCurrentScan(libraryID: libraryID, generation: generation) else { break }
+                        let asset = batch[offset]
+                        let resolved: Result<PhotoSidecar?, Error>
+                        do {
+                            resolved = .success(try await indexedEditStore?.indexedFallbackEditState(
+                                for: asset, libraryRoot: folder.rootURL
+                            ))
+                        } catch {
+                            resolved = .failure(error)
+                        }
+                        guard !Task.isCancelled,
+                              isCurrentScan(libraryID: libraryID, generation: generation) else { break }
+                        Self.hydrateCurationAndEditState(
+                            asset: &batch[offset],
+                            existingSQLiteCuration: curationSnapshot[asset.id],
+                            repository: repository,
+                            decoder: decoderDescriptor,
+                            indexedFallback: resolved
+                        )
+                    }
                     // Bounded-pipeline spec §3.4: a batch that wasn't inspected
                     // all the way through never reaches the index. `cancelled`
                     // is set the moment an inspection is abandoned, so it is
@@ -2141,11 +2152,15 @@ public actor PhotoLibraryService {
         asset: inout PhotoAsset,
         existingSQLiteCuration: PhotoCuration?,
         repository: FileSidecarRepository,
-        decoder: DecoderDescriptor
+        decoder: DecoderDescriptor,
+        indexedFallback: Result<PhotoSidecar?, Error>
     ) {
         let existingSidecar: PhotoSidecar?
+        let editSidecar: PhotoSidecar?
         do {
-            existingSidecar = try repository.loadSidecar(for: asset.id)
+            let fallback = try indexedFallback.get()
+            existingSidecar = try repository.loadSidecar(for: asset.id, matching: asset.fingerprint)
+            editSidecar = fallback ?? existingSidecar
         } catch {
             // A newer-schema sidecar must remain byte-for-byte untouched, and
             // a corrupt/unavailable one must not be treated as absent. Keep the
@@ -2159,9 +2174,9 @@ public actor PhotoLibraryService {
             asset.curationMigrationPending = true
             return
         }
-        let hasEdits = existingSidecar.map { !$0.adjustments.isNeutral } ?? false
+        let hasEdits = editSidecar.map { !$0.adjustments.isNeutral } ?? false
         asset.hasEdits = hasEdits
-        asset.lastEditAt = hasEdits ? existingSidecar?.modifiedAt : nil
+        asset.lastEditAt = hasEdits ? editSidecar?.modifiedAt : nil
 
         let decision = CurationMigration.decide(
             existingSidecar: existingSidecar,
@@ -2229,9 +2244,7 @@ public actor PhotoLibraryService {
         status: PhotoStatus,
         libraryID: LibraryID,
         recordsByOriginal: [PhotoID: [PhotoRecord]],
-        repository: FileSidecarRepository,
-        curationSnapshot: [PhotoID: PhotoCuration],
-        decoder: DecoderDescriptor
+        repository: FileSidecarRepository
     ) -> [PhotoAsset] {
         guard let records = recordsByOriginal[originalID] else { return [] }
         var result: [PhotoAsset] = []
@@ -2245,7 +2258,7 @@ public actor PhotoLibraryService {
             // stops a copy that failed exactly that manifest cleanup from
             // being silently resurrected into the index by a later rescan.
             guard (try? repository.loadSidecar(for: record.photoID)) != nil else { continue }
-            var copyAsset = PhotoAsset(
+            let copyAsset = PhotoAsset(
                 id: record.photoID,
                 libraryID: libraryID,
                 relativePath: record.relativePath,
@@ -2256,12 +2269,6 @@ public actor PhotoLibraryService {
                 variantOf: record.variantOf,
                 variantName: record.variantName
             )
-            Self.hydrateCurationAndEditState(
-                asset: &copyAsset,
-                existingSQLiteCuration: curationSnapshot[record.photoID],
-                repository: repository,
-                decoder: decoder
-            )
             result.append(copyAsset)
             result.append(contentsOf: Self.virtualCopyAssets(
                 for: record.photoID,
@@ -2269,15 +2276,21 @@ public actor PhotoLibraryService {
                 status: status,
                 libraryID: libraryID,
                 recordsByOriginal: recordsByOriginal,
-                repository: repository,
-                curationSnapshot: curationSnapshot,
-                decoder: decoder
+                repository: repository
             ))
         }
         return result
     }
 
     // MARK: - Edits
+
+    private func verifyIndexedRAW(_ photo: PhotoAsset, in folder: LibraryFolder) throws {
+        guard photo.libraryID != .appStorage else { return }
+        let url = photo.url(inLibraryRootedAt: folder.rootURL)
+        guard try FingerprintCalculator.fingerprint(forFileAt: url) == photo.fingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+    }
 
     /// Reads a photo's saved adjustments, or neutral when it has never been
     /// edited. Corrupt or newer-schema sidecars throw so the UI can explain.
@@ -2294,9 +2307,10 @@ public actor PhotoLibraryService {
             projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
             return sidecar.adjustments
         }
+        try verifyIndexedRAW(photo, in: folder)
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
         do {
-            if let sidecar = try repository.loadSidecar(for: photo.id) {
+            if let sidecar = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint) {
                 return sidecar.adjustments
             }
             let policy = try repository.loadManifest()?
@@ -2308,10 +2322,8 @@ public actor PhotoLibraryService {
         }
     }
 
-    /// Persists adjustments to the portable sidecar.
-    ///
-    /// Throws on a read-only or missing drive so the caller can leave the UI's
-    /// "saved" state false — spec §8.2 forbids showing a save that didn't happen.
+    /// Persists adjustments to the portable sidecar. An iPad document store
+    /// provides a device-local fallback for denied writes.
     public func saveAdjustments(
         _ adjustments: PhotoAdjustments,
         for photo: PhotoAsset
@@ -2330,13 +2342,13 @@ public actor PhotoLibraryService {
             projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
             return
         }
+        try verifyIndexedRAW(photo, in: folder)
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
-
         do {
             // Only a confirmed missing sidecar may start from neutral. Read
             // errors, corruption, and newer schemas must propagate so this
             // older build cannot replace edits it does not understand.
-            let existing = try repository.loadSidecar(for: photo.id)
+            let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,
@@ -2408,10 +2420,11 @@ public actor PhotoLibraryService {
         guard folder.isOnline else {
             throw LibraryError.offline(path: folder.lastKnownPath)
         }
+        try verifyIndexedRAW(photo, in: folder)
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
         do {
-            let existing = try repository.loadSidecar(for: photo.id)
+            let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
             var curation = existing?.curation ?? .neutral
             transform(&curation)
             let now = Date()
@@ -2440,7 +2453,7 @@ public actor PhotoLibraryService {
     // MARK: - Snapshots
 
     /// Reads a photo's snapshots from its sidecar (spec §6.6).
-    public func snapshots(for photo: PhotoAsset) throws -> [EditSnapshot] {
+    public func snapshots(for photo: PhotoAsset) async throws -> [EditSnapshot] {
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
@@ -2448,16 +2461,22 @@ public actor PhotoLibraryService {
         guard folder.isOnline else {
             throw LibraryError.offline(path: folder.lastKnownPath)
         }
+        if let indexedEditStore, photo.libraryID != .appStorage {
+            let sidecar = try await indexedEditStore.prepareIndexedEdits(for: photo, libraryRoot: folder.rootURL)
+            projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
+            return sidecar.snapshots
+        }
+        try verifyIndexedRAW(photo, in: folder)
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
         do {
-            return try repository.loadSidecar(for: photo.id)?.snapshots ?? []
+            return try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)?.snapshots ?? []
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
     }
 
     /// Persists snapshots to the sidecar while preserving existing adjustments and curation.
-    public func saveSnapshots(_ snapshots: [EditSnapshot], for photo: PhotoAsset) throws {
+    public func saveSnapshots(_ snapshots: [EditSnapshot], for photo: PhotoAsset) async throws {
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
@@ -2465,10 +2484,18 @@ public actor PhotoLibraryService {
         guard folder.isOnline else {
             throw LibraryError.offline(path: folder.lastKnownPath)
         }
+        if let indexedEditStore, photo.libraryID != .appStorage {
+            let sidecar = try await indexedEditStore.saveIndexedSnapshots(
+                snapshots, for: photo, libraryRoot: folder.rootURL
+            )
+            projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
+            return
+        }
+        try verifyIndexedRAW(photo, in: folder)
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
         do {
-            let existing = try repository.loadSidecar(for: photo.id)
+            let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,

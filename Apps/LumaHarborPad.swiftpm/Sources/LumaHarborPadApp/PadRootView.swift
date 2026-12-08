@@ -12,6 +12,7 @@ struct PadRootView: View {
     @State private var isImporting = false
     @State private var isRelinking = false
     @State private var isShowingSettings = false
+    @State private var showsReadOnlySaveNotice = false
 
     /// Scene-scoped presentation preferences (sidebar visibility and
     /// filmstrip) -- never an adjustment, undo entry, or
@@ -137,6 +138,22 @@ struct PadRootView: View {
                         }
                     }
                 }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsReadOnlySaveNotice {
+                Text(L10n.t("This source is read-only. Edits are saved on this iPad."))
+                    .font(.footnote)
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(.regularMaterial)
+            }
+        }
+        .task {
+            for await _ in services.documentStore.indexedReadOnlySaveNotices {
+                showsReadOnlySaveNotice = true
+                try? await Task.sleep(for: .seconds(6))
+                showsReadOnlySaveNotice = false
+            }
         }
         .alert(item: presentedAlert) { item in
             switch item {
