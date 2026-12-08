@@ -1,0 +1,41 @@
+import CoreGraphics
+
+/// The iPad canvas transform, in multiples of fit and offsets in viewport points.
+public struct PadCanvasViewport: Equatable, Sendable {
+    public let scale: CGFloat
+    public let offset: CGSize
+
+    public static let fit = PadCanvasViewport(scale: 1, offset: .zero)
+    private static let maximumScale: CGFloat = 5
+
+    public func applying(
+        magnification: CGFloat? = nil,
+        translation: CGSize = .zero,
+        fittedContentSize: CGSize,
+        viewportSize: CGSize
+    ) -> Self {
+        let nextScale = min(max(scale * (magnification ?? 1), Self.fit.scale), Self.maximumScale)
+        guard nextScale > Self.fit.scale else { return .fit }
+
+        func clampedOffset(_ proposed: CGSize, scale: CGFloat) -> CGSize {
+            let limitX = max(0, (fittedContentSize.width * scale - viewportSize.width) / 2)
+            let limitY = max(0, (fittedContentSize.height * scale - viewportSize.height) / 2)
+            return CGSize(
+                width: min(max(proposed.width, -limitX), limitX),
+                height: min(max(proposed.height, -limitY), limitY)
+            )
+        }
+
+        // A resize can make the stored offset larger than the visible offset.
+        let start = clampedOffset(offset, scale: scale)
+        let proposed: CGSize
+        if magnification != nil {
+            // Keep the content under the viewport center when pinching.
+            let ratio = nextScale / scale
+            proposed = CGSize(width: start.width * ratio, height: start.height * ratio)
+        } else {
+            proposed = CGSize(width: start.width + translation.width, height: start.height + translation.height)
+        }
+        return Self(scale: nextScale, offset: clampedOffset(proposed, scale: nextScale))
+    }
+}
