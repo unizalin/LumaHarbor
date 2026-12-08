@@ -233,8 +233,12 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
 
     func testTraditionalChinesePresetLabelsUseTheSameTranslatedTerm() throws {
         let traditionalChinese = try Self.stringsDictionary(for: "zh-Hant")
-        XCTAssertEqual(traditionalChinese["Preset"], "預設")
-        XCTAssertEqual(traditionalChinese["Presets"], "預設")
+        XCTAssertEqual(traditionalChinese["Preset"], "預設集")
+        XCTAssertEqual(traditionalChinese["Presets"], "預設集")
+        // "預設" alone means Default; a preset must never share that label.
+        XCTAssertEqual(traditionalChinese["Default"], "預設")
+        let untranslated = traditionalChinese.filter { $0.value.contains("Preset") }.keys.sorted()
+        XCTAssertEqual(untranslated, [], "zh-Hant values must say 預設集, not Preset")
     }
 
     // MARK: - Phase 5.1/5.2/5.3 strings specifically, in every language
