@@ -9,7 +9,7 @@
 - B1 的 NaN 座標放開回歸測試已 squash 合併至 `origin/main`，整合提交為 `fc78f8fd8601f7ee1f83a99ed05f8593aa98e65c`。[PR #6](https://github.com/unizalin/LumaHarbor/pull/6)
 - 0.2.0 自用驗收範圍已更新為 Sony ARW，合入 `origin/main` 的提交 `fa36a8ac34f2590329aa69bfec7905fe80561b50` 為 PR #9 的基準。[PR #7](https://github.com/unizalin/LumaHarbor/pull/7)
 - 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。Codex 從 `44ba843` 建置 iPad Release 0.1.1（build 5），嚴格簽章驗證、隱私掃描及原位覆蓋安裝均為 `PASS`。實體裝置回報相同版本與 build，啟動後進入圖庫並開啟 S1，預覽正常出圖，冒煙測試 `PASS`。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
-- 2026-12-08 依序以 merge commit 合併 [PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16)：遮罩組合、局部色票與參數、批次同步稽核、選擇性同步、外接來源可攜 sidecar、遮罩預覽修正、F5 還原焦點修正。`origin/main` 為 `5797883dc7ec0e2c2a4658f5f5d9baece16dcf9c`，樹與 `codex/undo-focus-fix` `76373cd` 相同。各分支保留未刪除。Claude 在每個分支獨立重跑完整 `swift test`，均為 0 失敗。Mac Release 實機驗收 18 項 `PASS`、0 `FAIL`；F1、F2、F4（部分）、F5 修正複驗 `PASS`，F5 實體鍵盤 ⌘Z 由使用者確認 `PASS`。Claude 從 `5797883` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`。舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，啟動後進入圖庫，冒煙測試 `PASS`。實體 iPad 未從 `5797883` 重新安裝，為 `NOT RUN`。
+- 2026-12-08 依序以 merge commit 合併 [PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16)：遮罩組合、局部色票與參數、批次同步稽核、選擇性同步、外接來源可攜 sidecar、遮罩預覽修正、F5 還原焦點修正。`origin/main` 為 `5797883dc7ec0e2c2a4658f5f5d9baece16dcf9c`，樹與 `codex/undo-focus-fix` `76373cd` 相同。各分支保留未刪除。Claude 在每個分支獨立重跑完整 `swift test`，均為 0 失敗。Mac Release 實機驗收 18 項 `PASS`、0 `FAIL`；F1、F2、F4（部分）、F5 修正複驗 `PASS`，F5 實體鍵盤 ⌘Z 由使用者確認 `PASS`。Claude 從 `5797883` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`。舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，啟動後進入圖庫，冒煙測試 `PASS`。使用者從 `5797883`（`main` `0763105`）以 Xcode 27.2 建置簽章 iPad Release 0.1.1（build 5），覆蓋安裝到 11 吋 iPad Pro（第 3 代，iPadOS 27.3），讀回版本相符，建置、簽章驗證、安裝與冷啟出碼均為 `0`。實體 iPad 驗收 41 項：38 `PASS`、3 `FAIL`、2 `NOT RUN`。[iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -50,9 +50,12 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `NOT RUN` | 遮罩組合、局部色票、同步設定與遮罩修正在實體 iPad 的互動驗收（驗收清單第 1–3、5 節） | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
-| `NOT RUN` | 局部遮罩與局部色票的匯出與預覽比對、局部細節滑桿、複製貼上群組、F3 同步提示用字、F4 實體注音組字 | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
-| `NOT RUN` | iPad 與 Mac 換接同一顆 USB，核對照片 ID、編輯、快照和批次復原 | [外接來源驗證](../testing/reports/2026-12-07-external-sidecar-authority.md) |
+| `FAIL` | IPAD-F1：繁中局部預設按鈕顯示 `Preset`（iPad 2.4） | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md#ipad-f1-局部預設按鈕未在地化) |
+| `FAIL` | IPAD-F2：iPad 多選後「批次操作」沒有匯出入口（iPad 4.9） | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md#ipad-f2-ipad-多選沒有批次匯出) |
+| `FAIL` | IPAD-F3：「幾何調整」放大後拖曳不平移，且無倍率顯示（iPad 5.5） | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md#ipad-f3-幾何調整放大後無法平移) |
+| `NOT RUN` | iPad 實體鍵盤：局部數值輸入（2.5）、同步後 Return 與 ⌘Z（3.9） | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md) |
+| `NOT RUN` | 確認誤選外接卡根目錄時，App 未在根目錄留下管理檔 | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md#未執行項與附註) |
+| `NOT RUN` | Mac 端：複製貼上群組、F3 同步提示用字複驗、F4 實體注音組字 | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
@@ -85,4 +88,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-從 `5797883` 建置簽章的 iPad Release，覆蓋安裝到實體 iPad 並做啟動冒煙測試，再以 S1–S4 進行遮罩組合、局部色票、同步設定與外接 USB 換接驗收。
+從最新 `origin/main` 開新任務分支修正 IPAD-F1（繁中 `Preset` 字串）與 IPAD-F3（幾何調整放大後平移）；IPAD-F2（iPad 批次匯出）先確認是入口遺漏或功能缺口再定範圍。修正後在實體 iPad 複驗 2.4、4.9、5.5。
