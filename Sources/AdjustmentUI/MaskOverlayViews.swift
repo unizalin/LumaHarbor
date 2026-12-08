@@ -82,8 +82,8 @@ public struct RadialMaskOverlayView: View {
         self.imageFrame = imageFrame
     }
 
-    private var masks: [LocalAdjustment] {
-        editor.adjustments.localAdjustments.filter { $0.kind == .radialGradient }
+    private var masks: [LocalMaskEditTarget] {
+        editor.localMaskTargets(for: .radialGradient)
     }
 
     public var body: some View {
@@ -94,7 +94,7 @@ public struct RadialMaskOverlayView: View {
         }
     }
 
-    private func controls(for mask: LocalAdjustment) -> some View {
+    private func controls(for mask: LocalMaskEditTarget) -> some View {
         let center = point(for: mask.geometry)
         let radiusY = mask.geometry.radialRadiusY ?? mask.geometry.radius
         let shorterSide = min(imageFrame.width, imageFrame.height)
@@ -102,7 +102,7 @@ public struct RadialMaskOverlayView: View {
         let radiusYPoints = CGFloat(radiusY) * shorterSide
         let horizontal = CGPoint(x: center.x + radiusXPoints, y: center.y)
         let vertical = CGPoint(x: center.x, y: center.y + radiusYPoints)
-        let selected = editor.selectedLocalAdjustmentID == mask.id
+        let selected = editor.selectedLocalAdjustmentID == mask.adjustmentID
 
         return ZStack {
             Ellipse()
@@ -162,10 +162,10 @@ public struct RadialMaskOverlayView: View {
         )
     }
 
-    private func positionDrag(for mask: LocalAdjustment) -> some Gesture {
+    private func positionDrag(for mask: LocalMaskEditTarget) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                editor.selectedLocalAdjustmentID = mask.id
+                editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
                 let base = dragBaseGeometry[mask.id] ?? mask.geometry
                 if dragBaseGeometry[mask.id] == nil { dragBaseGeometry[mask.id] = base }
                 setGeometry(
@@ -174,16 +174,16 @@ public struct RadialMaskOverlayView: View {
                         translation: value.translation,
                         imageFrameSize: imageFrame.size
                     ),
-                    for: mask.id
+                    for: mask
                 )
             }
             .onEnded { _ in dragBaseGeometry[mask.id] = nil }
     }
 
-    private func radiusDrag(for mask: LocalAdjustment, axis: RadialMaskDragMath.Axis) -> some Gesture {
+    private func radiusDrag(for mask: LocalMaskEditTarget, axis: RadialMaskDragMath.Axis) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                editor.selectedLocalAdjustmentID = mask.id
+                editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
                 let base = dragBaseGeometry[mask.id] ?? mask.geometry
                 if dragBaseGeometry[mask.id] == nil { dragBaseGeometry[mask.id] = base }
                 setGeometry(
@@ -193,16 +193,15 @@ public struct RadialMaskOverlayView: View {
                         axis: axis,
                         imageFrameSize: imageFrame.size
                     ),
-                    for: mask.id
+                    for: mask
                 )
             }
             .onEnded { _ in dragBaseGeometry[mask.id] = nil }
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID) {
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget) {
         editor.updateAdjustments { adjustments in
-            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
-            adjustments.localAdjustments[index].geometry = geometry
+            target.updateGeometry(in: &adjustments) { $0 = geometry }
         }
     }
 }
@@ -220,13 +219,13 @@ public struct LegacyBrushMaskOverlayView: View {
         self.imageFrame = imageFrame
     }
 
-    private var masks: [LocalAdjustment] {
-        editor.adjustments.localAdjustments.filter { $0.kind == .brush }
+    private var masks: [LocalMaskEditTarget] {
+        editor.localMaskTargets(for: .brush)
     }
 
-    private var selectedMask: LocalAdjustment? {
+    private var selectedMask: LocalMaskEditTarget? {
         if let id = editor.selectedLocalAdjustmentID {
-            return masks.first(where: { $0.id == id })
+            return masks.first(where: { $0.adjustmentID == id })
         }
         return masks.first
     }
@@ -250,8 +249,8 @@ public struct LegacyBrushMaskOverlayView: View {
     }
 
     @ViewBuilder
-    private func strokeViews(for mask: LocalAdjustment) -> some View {
-        let selected = editor.selectedLocalAdjustmentID == mask.id
+    private func strokeViews(for mask: LocalMaskEditTarget) -> some View {
+        let selected = editor.selectedLocalAdjustmentID == mask.adjustmentID
         ForEach(mask.geometry.brushStrokes) { stroke in
             strokeView(stroke, selected: selected)
         }
@@ -299,26 +298,22 @@ public struct LegacyBrushMaskOverlayView: View {
 
     private func append(point: BrushPoint) {
         guard let mask = selectedMask else { return }
-        editor.selectedLocalAdjustmentID = mask.id
+        editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
 
         if let activeStrokeID {
             editor.updateAdjustments { adjustments in
-                guard let maskIndex = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }),
-                      let strokeIndex = adjustments.localAdjustments[maskIndex].geometry.brushStrokes.firstIndex(where: { $0.id == activeStrokeID }) else { return }
-                let points = adjustments.localAdjustments[maskIndex].geometry.brushStrokes[strokeIndex].points
-                if let last = points.last, abs(last.x - point.x) + abs(last.y - point.y) < 0.001 { return }
-                adjustments.localAdjustments[maskIndex].geometry.brushStrokes[strokeIndex].points.append(point)
+                mask.updateGeometry(in: &adjustments) { geometry in
+                    guard let index = geometry.brushStrokes.firstIndex(where: { $0.id == activeStrokeID }) else { return }
+                    if let last = geometry.brushStrokes[index].points.last,
+                       abs(last.x - point.x) + abs(last.y - point.y) < 0.001 { return }
+                    geometry.brushStrokes[index].points.append(point)
+                }
             }
         } else {
-            let stroke = BrushStroke(
-                points: [point],
-                radius: mask.geometry.radius,
-                feather: mask.geometry.feather
-            )
+            let stroke = BrushStroke(points: [point], radius: mask.geometry.radius, feather: mask.geometry.feather)
             activeStrokeID = stroke.id
             editor.updateAdjustments { adjustments in
-                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                adjustments.localAdjustments[index].geometry.brushStrokes.append(stroke)
+                mask.updateGeometry(in: &adjustments) { $0.brushStrokes.append(stroke) }
             }
         }
     }

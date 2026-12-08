@@ -686,6 +686,13 @@
 "Duplicate Mask" = "复制蒙版";
 "Delete Mask" = "删除蒙版";
 "Invert Mask" = "反相蒙版";
+"Mask Components" = "蒙版组件";
+"Base Mask" = "基础蒙版";
+"Add" = "添加";
+"Subtract" = "减去";
+"Intersect" = "交集";
+"Remove Mask Component" = "移除蒙版组件";
+"Inverted" = "已反转";
 "Opacity" = "不透明度";
 "Red-Eye" = "红眼消除";
 "Pupil Radius" = "瞳孔半径";

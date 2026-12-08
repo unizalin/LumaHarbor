@@ -281,6 +281,7 @@ public final class EditorSession: ObservableObject {
     @Published public var selectedLocalAdjustmentID: UUID? {
         didSet {
             guard selectedLocalAdjustmentID != oldValue else { return }
+            selectedLocalMaskComponentID = nil
             if let id = selectedLocalAdjustmentID {
                 selectedAdjustmentIdentity = .localAdjustment(id)
                 selectedBrushMaskID = nil
@@ -289,6 +290,8 @@ public final class EditorSession: ObservableObject {
             }
         }
     }
+
+    @Published private var selectedLocalMaskComponentID: UUID?
 
     /// Typed selection for the two independent local-edit collections.  The
     /// legacy UUID property above remains source-compatible with existing UI;
@@ -911,6 +914,22 @@ public final class EditorSession: ObservableObject {
     /// a UUID collision from routing an edit to the independent brush array.
     public func selectLocalAdjustment(id: UUID?) {
         selectedLocalAdjustmentID = id
+    }
+
+    public func selectLocalMask(adjustmentID: UUID, componentID: UUID?) {
+        if selectedLocalAdjustmentID != adjustmentID { selectedLocalAdjustmentID = adjustmentID }
+        if selectedLocalMaskComponentID != componentID { selectedLocalMaskComponentID = componentID }
+    }
+
+    public func activeLocalMask(in adjustment: LocalAdjustment) -> LocalMaskEditTarget {
+        let selectedComponent = adjustment.id == selectedLocalAdjustmentID
+            ? adjustment.components?.first { $0.id == selectedLocalMaskComponentID }
+            : nil
+        return LocalMaskEditTarget(adjustment, component: selectedComponent ?? adjustment.components?.first)
+    }
+
+    public func localMaskTargets(for kind: LocalAdjustmentKind) -> [LocalMaskEditTarget] {
+        adjustments.localAdjustments.map { activeLocalMask(in: $0) }.filter { $0.kind == kind }
     }
 
     /// Selects one independent adjustment brush.  Selection alone is UI state

@@ -492,7 +492,7 @@ public struct AdjustmentPipeline: Sendable {
         #endif
     }()
 
-    private static let kernelLibrary: Data? = {
+    static let kernelLibrary: Data? = {
         guard let url = resourceBundle?.url(forResource: "CoreImageKernels", withExtension: "metallib") else { return nil }
         return try? Data(contentsOf: url)
     }()

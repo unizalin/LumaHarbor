@@ -686,6 +686,13 @@
 "Duplicate Mask" = "마스크 복제";
 "Delete Mask" = "마스크 삭제";
 "Invert Mask" = "마스크 반전";
+"Mask Components" = "마스크 구성 요소";
+"Base Mask" = "기본 마스크";
+"Add" = "추가";
+"Subtract" = "빼기";
+"Intersect" = "교차";
+"Remove Mask Component" = "마스크 구성 요소 제거";
+"Inverted" = "반전됨";
 "Opacity" = "불투명도";
 "Red-Eye" = "적목 현상 보정";
 "Pupil Radius" = "동공 반경";

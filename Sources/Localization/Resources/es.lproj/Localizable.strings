@@ -686,6 +686,13 @@
 "Duplicate Mask" = "Duplicar máscara";
 "Delete Mask" = "Eliminar máscara";
 "Invert Mask" = "Invertir máscara";
+"Mask Components" = "Componentes de máscara";
+"Base Mask" = "Máscara base";
+"Add" = "Añadir";
+"Subtract" = "Restar";
+"Intersect" = "Intersectar";
+"Remove Mask Component" = "Quitar componente de máscara";
+"Inverted" = "Invertido";
 "Opacity" = "Opacidad";
 "Red-Eye" = "Ojos rojos";
 "Pupil Radius" = "Radio de la pupila";

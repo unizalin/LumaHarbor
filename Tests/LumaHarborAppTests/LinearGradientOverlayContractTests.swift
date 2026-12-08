@@ -68,7 +68,7 @@ final class LinearGradientOverlayContractTests: XCTestCase {
     /// controls (exposure slider, delete) know which one they're editing.
     func testOverlaySetsTheSelectedLocalAdjustmentIDOnTap() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/LinearGradientOverlayView.swift")
-        XCTAssertTrue(source.contains("editor.selectedLocalAdjustmentID"))
+        XCTAssertTrue(source.contains("editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)"))
     }
 
     /// Matches `CropOverlayView`'s own hit-area convention -- a visually

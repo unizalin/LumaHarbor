@@ -252,5 +252,25 @@ float4 professionalPreviewOverlay(
     return pixel;
 }
 
+// Mask generators can emit opaque gray or premultiplied white with coverage
+// in alpha. In both cases the premultiplied red channel carries coverage.
+float4 localMaskWeight(sample_t mask, float inverted) {
+    const float coverage = clamp(mask.r, 0.0f, 1.0f);
+    const float weight = inverted > 0.5f ? 1.0f - coverage : coverage;
+    return float4(weight, weight, weight, 1.0f);
+}
+
+float4 combineLocalMaskWeights(sample_t left, sample_t right, float operation) {
+    const float a = clamp(left.r, 0.0f, 1.0f);
+    const float b = clamp(right.r, 0.0f, 1.0f);
+    float weight = max(a, b);
+    if (operation == 1.0f) {
+        weight = a * (1.0f - b);
+    } else if (operation == 2.0f) {
+        weight = a * b;
+    }
+    return float4(weight, weight, weight, 1.0f);
+}
+
 } // namespace coreimage
 } // extern "C"
