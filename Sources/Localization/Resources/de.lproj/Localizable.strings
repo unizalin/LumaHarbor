@@ -917,3 +917,11 @@
 
 "This source is read-only. Edits are saved on this iPad." = "Diese Quelle ist schreibgeschützt. Änderungen werden auf diesem iPad gespeichert.";
 "The saved edits do not match this photo." = "Die gespeicherten Änderungen passen nicht zu diesem Foto.";
+
+/* iPad batch export */
+"Choose Folder…" = "Ordner auswählen…";
+"Cancelling Export…" = "Export wird abgebrochen…";
+"Export Results" = "Exportergebnisse";
+"Succeeded" = "Erfolgreich";
+"Failed" = "Fehlgeschlagen";
+"Check source access and the export folder, then try again." = "Prüfe, ob die Fotoquelle zugänglich und der Exportordner beschreibbar ist. Versuche es dann erneut.";

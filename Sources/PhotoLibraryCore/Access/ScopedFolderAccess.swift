@@ -104,6 +104,48 @@ public struct SystemFolderAccessResolver: FolderAccessResolving {
 
 /// `NSFileCoordinator` wrappers for external-volume I/O (spec §7.3).
 public enum FileCoordination {
+    /// Holds the provider's read and write grants until async work finishes.
+    public static func withAccess<T: Sendable>(
+        reading source: URL?, writing destination: URL,
+        _ body: (URL?, URL) async throws -> T
+    ) async throws -> T {
+        let read = source.map { NSFileAccessIntent.readingIntent(with: $0, options: .withoutChanges) }
+        let write = NSFileAccessIntent.writingIntent(with: destination)
+        let intents = read.map { [$0, write] } ?? [write]
+        let coordinator = AsyncAccessCoordinator()
+        let (ready, grant) = AsyncThrowingStream<Void, Error>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            defer { release.signal() }
+            coordinator.value.coordinate(with: intents, queue: OperationQueue()) { error in
+                if let error {
+                    grant.finish(throwing: error)
+                    return
+                }
+                grant.yield(())
+                grant.finish()
+                // The accessor runs on the operation queue. Keep it open
+                // while the calling Swift task performs the actual I/O.
+                release.wait()
+            }
+
+            var iterator = ready.makeAsyncIterator()
+            guard try await iterator.next() != nil else { throw CancellationError() }
+            try Task.checkCancellation()
+            return try await body(read?.url, write.url)
+        } onCancel: {
+            coordinator.value.cancel()
+        }
+    }
+
+    /// Each coordinator is started once. Foundation permits cancellation
+    /// from another thread while that operation is waiting for access.
+    private struct AsyncAccessCoordinator: @unchecked Sendable {
+        let value = NSFileCoordinator()
+    }
+
     public static func read<T>(
         _ url: URL,
         options: NSFileCoordinator.ReadingOptions = [],

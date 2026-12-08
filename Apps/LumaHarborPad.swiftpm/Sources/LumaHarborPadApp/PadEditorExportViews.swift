@@ -1,6 +1,8 @@
 import Foundation
 import AdjustmentUI
+import EditorCore
 import Localization
+import PhotoLibraryCore
 import RawProcessingCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -8,12 +10,14 @@ import UniformTypeIdentifiers
 struct PadExportOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var options: PadExportOptions
+    let isBatch: Bool
     let onExport: () -> Void
     @State private var maximumDimensionText: String
     @State private var dpiText: String
 
-    init(options: Binding<PadExportOptions>, onExport: @escaping () -> Void) {
+    init(options: Binding<PadExportOptions>, isBatch: Bool = false, onExport: @escaping () -> Void) {
         self._options = options
+        self.isBatch = isBatch
         self.onExport = onExport
         self._maximumDimensionText = State(initialValue: options.wrappedValue.maximumDimension.map(String.init) ?? "")
         let dpiText = options.wrappedValue.dpi.flatMap { value -> String? in
@@ -86,21 +90,23 @@ struct PadExportOptionsSheet: View {
                     }
                 }
 
-                Section(L10n.t("Collision")) {
-                    Picker(L10n.t("Collision"), selection: $options.collisionPolicy) {
-                        ForEach(ExportCollisionPolicy.allCases, id: \.self) { policy in
-                            Text(policy.displayName).tag(policy)
+                if !isBatch {
+                    Section(L10n.t("Collision")) {
+                        Picker(L10n.t("Collision"), selection: $options.collisionPolicy) {
+                            ForEach(ExportCollisionPolicy.allCases, id: \.self) { policy in
+                                Text(policy.displayName).tag(policy)
+                            }
                         }
                     }
                 }
             }
-            .navigationTitle(L10n.t("Export"))
+            .navigationTitle(isBatch ? L10n.t("Export Photos") : L10n.t("Export"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.t("Cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("Export")) {
+                    Button(isBatch ? L10n.t("Choose Folder…") : L10n.t("Export")) {
                         commitOptionalFields()
                         onExport()
                     }
@@ -114,6 +120,108 @@ struct PadExportOptionsSheet: View {
         let dimension = Int(maximumDimensionText.trimmingCharacters(in: .whitespacesAndNewlines))
         options.setMaximumDimension(dimension)
         options.setDPI(PadAdjustmentPolicy.parseDecimal(dpiText))
+    }
+}
+
+@MainActor
+struct PadBatchExportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let photoIDs: [PhotoID]
+    let exporter: PadBatchExporter
+    let batchCoordinator: PadBatchAdjustmentCoordinator
+
+    @State private var options = PadExportOptions()
+    @State private var isPickingFolder = false
+    @State private var folderPicker = FolderPickerHandoff()
+    @State private var progress: BatchExportProgress?
+    @State private var exportTask: Task<Void, Never>?
+    @State private var isCancelling = false
+
+    var body: some View {
+        let pickerID = folderPicker.id
+        ZStack {
+            if let progress {
+                exportStatus(progress)
+            } else {
+                PadExportOptionsSheet(options: $options, isBatch: true) {
+                    folderPicker = FolderPickerHandoff()
+                    isPickingFolder = true
+                }
+            }
+        }
+        .sheet(isPresented: $isPickingFolder, onDismiss: {
+            handleFolderPicker(.dismissed, id: pickerID)
+        }) {
+            FolderDocumentPicker(
+                onPick: { handleFolderPicker(.picked($0), id: pickerID) },
+                onCancel: { handleFolderPicker(.cancelled, id: pickerID) }
+            )
+        }
+        .interactiveDismissDisabled(exportTask != nil)
+        .onDisappear { exportTask?.cancel() }
+    }
+
+    private func handleFolderPicker(_ event: FolderPickerHandoff.Event, id: UUID) {
+        guard folderPicker.id == id else { return }
+        let directory = folderPicker.receive(event)
+        isPickingFolder = false
+        guard let directory else { return }
+
+        progress = BatchExportProgress(totalCount: photoIDs.count)
+        let chosenOptions = options
+        exportTask = Task {
+            await batchCoordinator.waitForPendingAutomaticSync()
+            progress = await exporter.run(photoIDs: photoIDs, to: directory, options: chosenOptions) { update in
+                await MainActor.run { progress = update }
+            }
+            exportTask = nil
+        }
+    }
+
+    private func exportStatus(_ progress: BatchExportProgress) -> some View {
+        NavigationStack {
+            Form {
+                if exportTask != nil {
+                    ProgressView(value: Double(progress.completedCount), total: Double(progress.totalCount)) {
+                        Text(isCancelling ? L10n.t("Cancelling Export…") : L10n.t("Exporting"))
+                    } currentValueLabel: {
+                        Text("\(progress.completedCount.formatted()) / \(progress.totalCount.formatted())")
+                            .monospacedDigit()
+                    }
+                } else {
+                    Section(L10n.t("Export Results")) {
+                        LabeledContent(L10n.t("Succeeded"), value: progress.succeededCount.formatted())
+                        LabeledContent(L10n.t("Failed"), value: progress.failedCount.formatted())
+                        if progress.cancelledCount > 0 {
+                            LabeledContent(L10n.t("Cancelled"), value: progress.cancelledCount.formatted())
+                        }
+                    }
+                    if let failure = progress.firstFailure {
+                        Section {
+                            Text(failure)
+                            Text(L10n.t("Check source access and the export folder, then try again."))
+                                .editorSupportingText()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L10n.t("Export Photos"))
+            .toolbar {
+                if exportTask != nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.t("Cancel")) {
+                            isCancelling = true
+                            exportTask?.cancel()
+                        }
+                        .disabled(isCancelling)
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.t("Done")) { dismiss() }
+                    }
+                }
+            }
+        }
     }
 }
 

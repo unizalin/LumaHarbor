@@ -917,3 +917,11 @@
 
 "This source is read-only. Edits are saved on this iPad." = "此来源为只读。编辑已保存在此 iPad 上。";
 "The saved edits do not match this photo." = "已保存的编辑与这张照片不匹配。";
+
+/* iPad batch export */
+"Choose Folder…" = "选择文件夹…";
+"Cancelling Export…" = "正在取消导出…";
+"Export Results" = "导出结果";
+"Succeeded" = "成功";
+"Failed" = "失败";
+"Check source access and the export folder, then try again." = "请确认可以访问照片来源，并且导出文件夹可写入，然后重试。";
