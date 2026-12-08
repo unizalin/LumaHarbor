@@ -9,6 +9,7 @@
 - B1 的 NaN 座標放開回歸測試已 squash 合併至 `origin/main`，整合提交為 `fc78f8fd8601f7ee1f83a99ed05f8593aa98e65c`。[PR #6](https://github.com/unizalin/LumaHarbor/pull/6)
 - 0.2.0 自用驗收範圍已更新為 Sony ARW，合入 `origin/main` 的提交 `fa36a8ac34f2590329aa69bfec7905fe80561b50` 為 PR #9 的基準。[PR #7](https://github.com/unizalin/LumaHarbor/pull/7)
 - 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。Codex 從 `44ba843` 建置 iPad Release 0.1.1（build 5），嚴格簽章驗證、隱私掃描及原位覆蓋安裝均為 `PASS`。實體裝置回報相同版本與 build，啟動後進入圖庫並開啟 S1，預覽正常出圖，冒煙測試 `PASS`。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
+- 2026-12-08 依序以 merge commit 合併 [PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16)：遮罩組合、局部色票與參數、批次同步稽核、選擇性同步、外接來源可攜 sidecar、遮罩預覽修正、F5 還原焦點修正。`origin/main` 為 `5797883dc7ec0e2c2a4658f5f5d9baece16dcf9c`，樹與 `codex/undo-focus-fix` `76373cd` 相同。各分支保留未刪除。Claude 在每個分支獨立重跑完整 `swift test`，均為 0 失敗。Mac Release 實機驗收 18 項 `PASS`、0 `FAIL`；F1、F2、F4（部分）、F5 修正複驗 `PASS`，F5 實體鍵盤 ⌘Z 由使用者確認 `PASS`。Claude 從 `5797883` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`。舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，啟動後進入圖庫，冒煙測試 `PASS`。實體 iPad 未從 `5797883` 重新安裝，為 `NOT RUN`。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -16,13 +17,6 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
-| `codex/mask-combination` | `c3a57c17bca9c3041d3def79b6d9a5bfcfd732ed`（受驗產品提交） | Codex | 局部調整遮罩組合使用者任務。本機實作與自動驗證完成，待雙端互動複驗。[驗證報告](../testing/reports/2026-12-07-mask-combination.md) |
-| `codex/local-color-and-params` | `23ec67892c775aa8fda4036d747eadeffea296a7`（受驗產品提交） | Codex | 局部色票、細節滑桿與八語內建預設。本機實作與自動驗證完成，待 Mac 與實體 iPad 互動複驗。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md) |
-| `codex/batch-sync-audit` | `d1904ce6fe3f3abbe9379702cd70f7353bf3edbc`（受驗產品提交） | Codex | 既有工作樹，基底為 `codex/local-color-and-params` `ceb8d7c`。批次同步稽核與回歸修正已本機驗證，外接來源與實機複驗仍待處理。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md) |
-| `codex/selective-sync` | `bcbc537da8647d767e19195f1342cc635a1ad4e2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/batch-sync-audit` `d0bb6a74dd5dcca52e9da78b1d064b8da9d1ee8f`。選擇性同步已通過本機自動驗證，待雙端互動驗收。[驗證報告](../testing/reports/2026-12-07-selective-sync.md) |
-| `codex/external-sidecar-authority` | `7a6fc8f00ace67510a2d8219252f8b156bd5a8f2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/selective-sync` `8a4ee82e7796f90ad364657e1ef95183fa6e885f`。可攜 sidecar 與唯讀備援已通過本機驗證，待實體 iPad 與 Mac 換接同一顆 USB。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md) |
-| `codex/mask-preview-fixes` | `79fc72d5d355535a20bdb88eafa60448b9f0a6e7`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/external-sidecar-authority` `83fd41ef9c3b96461d46b8ca73f32b6741b79050`。Mac Release 複驗 F1、F2、F4 為 `PASS`，F5 為 `FAIL`，由 `codex/undo-focus-fix` 接續。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md) |
-| `codex/undo-focus-fix` | `97a96959a13ee921d95cc7dd98ab6a506e0e9eab`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/mask-preview-fixes` `556fdecf935106f6a695f96dcafebb42158782a3`。F5 AppKit 自動驗證通過，待 Mac Release 人工複驗。[F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up) |
 
 ## 局部調整遮罩組合
 
@@ -50,11 +44,14 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 
 `codex/undo-focus-fix` 的 F5 回歸測試以原生欄位編輯器重現搜尋清空後的歷史攔截，並涵蓋曝光 Return、選單和快捷鍵。完整 `swift test` 2,863 項，2,853 通過、10 跳過、0 失敗。Mac Release 建置、簽章與隱私掃描均為 `PASS`。本機提交後工作樹乾淨。修正後的 Mac Release 鍵盤、輸入法及預覽點擊為 `NOT RUN`。下一步以 S1 在 Mac Release 重演搜尋清空、預覽點擊和曝光 Return。[F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up)
 
+2026-12-08 Claude 在 `76373cd` 的 Mac Release 以 S1 複驗：搜尋框清空後仍有焦點、數值欄 Esc 取消後，「編輯 › 還原／重做」都作用到照片編輯，點預覽會結束搜尋框編輯，皆為 `PASS`。自動化工具無法送出 ⌘ 組合鍵；使用者以實體鍵盤確認數值欄 Return 後與搜尋框清空後的 ⌘Z 均為 `PASS`。
+
 ## 尚未通過的 gate
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `NOT RUN` | F5 修正後的 Mac Release 預覽點擊、實體鍵盤及輸入法複驗 | [F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up) |
+| `NOT RUN` | 遮罩組合、局部色票、同步設定與遮罩修正在實體 iPad 的互動驗收（驗收清單第 1–3、5 節） | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
+| `NOT RUN` | 局部遮罩與局部色票的匯出與預覽比對、局部細節滑桿、複製貼上群組、F3 同步提示用字、F4 實體注音組字 | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
 | `NOT RUN` | iPad 與 Mac 換接同一顆 USB，核對照片 ID、編輯、快照和批次復原 | [外接來源驗證](../testing/reports/2026-12-07-external-sidecar-authority.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
@@ -88,4 +85,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-由 Claude 唯讀核對 `44ba843` 的 iPad JPEG 10 次試次、ImageIO 證據與另外三組的沿用依據。USB 離線來源確認框、軌跡板懸停、VoiceOver 朗讀及母語審校維持 `NOT RUN`。[C1 實機報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
+從 `5797883` 建置簽章的 iPad Release，覆蓋安裝到實體 iPad 並做啟動冒煙測試，再以 S1–S4 進行遮罩組合、局部色票、同步設定與外接 USB 換接驗收。
