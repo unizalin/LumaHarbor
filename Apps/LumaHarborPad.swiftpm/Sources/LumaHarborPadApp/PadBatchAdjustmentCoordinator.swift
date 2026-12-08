@@ -16,15 +16,17 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
 
     private let library: PadLibraryModel
     private let libraryService: PhotoLibraryService
+    private let documentStore: PhotoDocumentStore
     private let service: BatchAdjustmentSyncService
     private weak var editor: PadEditorModel?
     private var isUndoing = false
 
     private struct TargetUnavailable: Error {}
 
-    init(library: PadLibraryModel, libraryService: PhotoLibraryService) {
+    init(library: PadLibraryModel, libraryService: PhotoLibraryService, documentStore: PhotoDocumentStore) {
         self.library = library
         self.libraryService = libraryService
+        self.documentStore = documentStore
         self.service = BatchAdjustmentSyncService(
             loadAdjustments: { id in
                 guard let asset = await MainActor.run(body: {
@@ -32,7 +34,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 }) else {
                     throw TargetUnavailable()
                 }
-                return try await libraryService.adjustments(for: asset)
+                return try await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
             },
             saveAdjustments: { adjustments, id in
                 guard let asset = await MainActor.run(body: {
@@ -40,7 +42,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 }) else {
                     throw TargetUnavailable()
                 }
-                try await libraryService.saveAdjustments(adjustments, for: asset)
+                if asset.libraryID == .appStorage {
+                    try await documentStore.saveAdjustments(adjustments, documentID: asset.id.rawValue)
+                } else {
+                    try await libraryService.saveAdjustments(adjustments, for: asset)
+                }
             }
         )
     }
@@ -66,14 +72,13 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     /// Commits the frozen gesture and updates only the visible target badges.
     func endGesture(after: PhotoAdjustments) async {
         guard let transaction = await service.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty else { return }
+        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
         lastTransaction = transaction
         markSuccessfulTargets(in: transaction)
     }
 
-    /// Applies an explicit copy/paste patch to every other selected photo.
-    /// Geometry and local adjustments stay on the current editor only; the
-    /// shared batch service intentionally handles stable field-level patches.
+    /// Applies the clipboard's fields and opted-in spatial groups to every
+    /// other selected photo through the shared batch service.
     func sync(_ clipboard: PadAdjustmentClipboard?, sourcePhotoID: PhotoID?) async -> BatchAdjustmentTransaction? {
         guard let clipboard, let sourcePhotoID else { return nil }
         let targets = library.selectedPhotoIDs
@@ -84,7 +89,9 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
             clipboard.patch,
             sourcePhotoID: sourcePhotoID,
             targetPhotoIDs: targets,
-            brushMasks: clipboard.brushMasks
+            brushMasks: clipboard.brushMasks,
+            geometry: clipboard.geometry,
+            localAdjustments: clipboard.localAdjustments
         )
         lastTransaction = transaction
         markSuccessfulTargets(in: transaction)
@@ -148,7 +155,8 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         }
         for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
             guard let asset = library.photos.first(where: { $0.id == targetID }),
-                  let adjustments = try? await load(asset) else { continue }
+                  let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
+            else { continue }
             library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
         }
         return summary
@@ -177,7 +185,14 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         }
     }
 
-    private func load(_ asset: PhotoAsset) async throws -> PhotoAdjustments {
-        try await libraryService.adjustments(for: asset)
+    private nonisolated static func load(
+        _ asset: PhotoAsset,
+        libraryService: PhotoLibraryService,
+        documentStore: PhotoDocumentStore
+    ) async throws -> PhotoAdjustments {
+        if asset.libraryID == .appStorage {
+            return try await documentStore.loadAdjustments(documentID: asset.id.rawValue)
+        }
+        return try await libraryService.adjustments(for: asset)
     }
 }

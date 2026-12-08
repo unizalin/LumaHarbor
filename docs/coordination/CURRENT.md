@@ -18,6 +18,7 @@
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
 | `codex/mask-combination` | `c3a57c17bca9c3041d3def79b6d9a5bfcfd732ed`（受驗產品提交） | Codex | 局部調整遮罩組合使用者任務。本機實作與自動驗證完成，待雙端互動複驗。[驗證報告](../testing/reports/2026-12-07-mask-combination.md) |
 | `codex/local-color-and-params` | `23ec67892c775aa8fda4036d747eadeffea296a7`（受驗產品提交） | Codex | 局部色票、細節滑桿與八語內建預設。本機實作與自動驗證完成，待 Mac 與實體 iPad 互動複驗。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md) |
+| `codex/batch-sync-audit` | `d1904ce6fe3f3abbe9379702cd70f7353bf3edbc`（受驗產品提交） | Codex | 既有工作樹，基底為 `codex/local-color-and-params` `ceb8d7c`。批次同步稽核與回歸修正已本機驗證，外接來源與實機複驗仍待處理。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md) |
 
 ## 局部調整遮罩組合
 
@@ -26,6 +27,10 @@
 ## 局部色票與細節參數
 
 使用既有 `codex/local-color-and-params` worktree，分支基底為 `codex/mask-combination` 的 `0816ba9b776c0cc8083fd6882262e521d3fa259a`，其上游整合基準為 `origin/main` 的 `acac409e13194ffa3f120772eeb434a64c151f99`。完整 `swift test` 共 2,833 項，2,823 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描均為 `PASS`。產品提交後工作樹乾淨。雙端互動、實體 iPad、與 Lightroom 的實拍視覺對照均為 `NOT RUN`。下一步以 S1 在 Mac 與實體 iPad 複驗漸層色票、預設切換、復原與重開後的結果。[驗證報告](../testing/reports/2026-12-07-local-color-and-params.md)
+
+## 批次同步稽核
+
+直接基底為 `codex/local-color-and-params` 的 `ceb8d7c906e5e7817b189e7e8fdcdfdf74f84c5e`，疊在 `codex/mask-combination` 的 `0816ba9` 及本機 `origin/main` 的 `acac409` 上。完整 `swift test` 共 2,838 項，2,828 通過、10 跳過、0 失敗。兩端 Release 建置與隱私掃描為 `PASS`。Mac 明確同步的所有成功目標可一次復原，包含裁切、遮罩元件與局部新欄位。iPad App Copies 已接到文件儲存層。自動同步的一次復原仍只涵蓋目標，iPad 外接來源仍使用兩套 ID 與 sidecar，皆為 `FAIL`。雙端互動與實拍視覺對照為 `NOT RUN`。工作樹只含本機提交且乾淨。批次同步下一步以 S1、S2 釐清 iPad 外接來源的 sidecar 權威，驗證同步、重開與復原。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md)
 
 ## 尚未通過的 gate
 

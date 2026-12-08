@@ -74,11 +74,6 @@ final class PadAppServices {
         )
 
         let libraryModel = PadLibraryModel(dependencies: .live(service: libraryService))
-        let batchCoordinator = PadBatchAdjustmentCoordinator(
-            library: libraryModel,
-            libraryService: libraryService
-        )
-
         // Deliberately not `PhotoDocumentEditorDependencies.live(applicationSupportURL:)`
         // -- that convenience mints its *own* private `PhotoDocumentStore`,
         // which would leave the library side (below) with no way to reach
@@ -87,6 +82,11 @@ final class PadAppServices {
         // injected instead of freshly constructed.
         let documentStore = PhotoDocumentStore(
             rootURL: applicationSupportURL.appendingPathComponent("PhotoDocuments", isDirectory: true)
+        )
+        let batchCoordinator = PadBatchAdjustmentCoordinator(
+            library: libraryModel,
+            libraryService: libraryService,
+            documentStore: documentStore
         )
         let editorDependencies = PhotoDocumentEditorDependencies(
             store: documentStore,

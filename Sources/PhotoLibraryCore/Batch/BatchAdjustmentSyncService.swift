@@ -14,6 +14,26 @@ public enum BatchWriteResult: Sendable, Equatable {
     case failure(String)
 }
 
+/// Spatial groups are explicitly opted in and stay outside preset patches.
+fileprivate struct BatchSpatialPatch: Sendable, Equatable {
+    var geometry: GeometryAdjustments?
+    var localAdjustments: [LocalAdjustment]?
+
+    var isEmpty: Bool { geometry == nil && localAdjustments == nil }
+
+    func values(from adjustments: PhotoAdjustments) -> Self {
+        Self(
+            geometry: geometry == nil ? nil : adjustments.geometry,
+            localAdjustments: localAdjustments == nil ? nil : adjustments.localAdjustments
+        )
+    }
+
+    func apply(to adjustments: inout PhotoAdjustments) {
+        if let geometry { adjustments.geometry = geometry }
+        if let localAdjustments { adjustments.localAdjustments = localAdjustments }
+    }
+}
+
 /// One completed (or attempted) batch sync -- a slider drag on the source
 /// photo, replayed onto every other selected photo. `before`/`after` are
 /// each target's *own* values for exactly `modifiedFieldIDs`, not the
@@ -36,6 +56,8 @@ public struct BatchAdjustmentTransaction: Sendable, Equatable {
     public var brushMasksBefore: [PhotoID: [BrushMask]]
     public var brushMasksAfter: [PhotoID: [BrushMask]]
     public var results: [PhotoID: BatchWriteResult]
+    fileprivate var syncedSpatial = BatchSpatialPatch()
+    fileprivate var priorSpatial: [PhotoID: BatchSpatialPatch] = [:]
 
     public init(
         id: UUID = UUID(),
@@ -260,7 +282,9 @@ public actor BatchAdjustmentSyncService {
     /// nothing safe to conclude yet, and `failed` is what invites a retry.
     public func undo(_ transaction: BatchAdjustmentTransaction) async -> BatchUndoSummary {
         var summary = BatchUndoSummary()
-        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return summary }
+        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged || !transaction.syncedSpatial.isEmpty else {
+            return summary
+        }
         let modifiedFields = Set(transaction.modifiedFieldIDs)
 
         for targetID in transaction.targetPhotoIDs {
@@ -280,11 +304,13 @@ public actor BatchAdjustmentSyncService {
             do {
                 let current = try await loadAdjustments(targetID)
                 guard AdjustmentPatch.extracting(modifiedFields, from: current) == syncedPatch,
+                      transaction.syncedSpatial.values(from: current) == transaction.syncedSpatial,
                       (!transaction.brushMasksChanged || transaction.brushMasksAfter[targetID] == current.brushMasks) else {
                     summary.skipped += 1
                     continue
                 }
                 var reverted = applicator.apply(priorPatch, to: current, mode: .merge, context: .none).adjustments
+                transaction.priorSpatial[targetID]?.apply(to: &reverted)
                 if transaction.brushMasksChanged, let priorBrushMasks = transaction.brushMasksBefore[targetID] {
                     reverted.brushMasks = priorBrushMasks
                 }
@@ -316,12 +342,15 @@ public actor BatchAdjustmentSyncService {
         _ patch: AdjustmentPatch,
         sourcePhotoID: PhotoID,
         targetPhotoIDs: Set<PhotoID>,
-        brushMasks: [BrushMask]? = nil
+        brushMasks: [BrushMask]? = nil,
+        geometry: GeometryAdjustments? = nil,
+        localAdjustments: [LocalAdjustment]? = nil
     ) async -> BatchAdjustmentTransaction {
         let fields = Set(AdjustmentFieldID.allCases.filter(patch.contains))
         let brushMasksChanged = brushMasks != nil
+        let spatial = BatchSpatialPatch(geometry: geometry, localAdjustments: localAdjustments)
         let targets = Array(targetPhotoIDs.subtracting([sourcePhotoID]))
-        guard (!fields.isEmpty || brushMasksChanged), !targets.isEmpty else {
+        guard (!fields.isEmpty || brushMasksChanged || !spatial.isEmpty), !targets.isEmpty else {
             return BatchAdjustmentTransaction(
                 sourcePhotoID: sourcePhotoID,
                 targetPhotoIDs: targets,
@@ -336,6 +365,7 @@ public actor BatchAdjustmentSyncService {
         var after: [PhotoID: AdjustmentPatch] = [:]
         var brushMasksBefore: [PhotoID: [BrushMask]] = [:]
         var brushMasksAfter: [PhotoID: [BrushMask]] = [:]
+        var priorSpatial: [PhotoID: BatchSpatialPatch] = [:]
         var results: [PhotoID: BatchWriteResult] = [:]
 
         for targetID in targets {
@@ -349,12 +379,14 @@ public actor BatchAdjustmentSyncService {
                 let current = try await loadAdjustments(targetID)
                 before[targetID] = AdjustmentPatch.extracting(fields, from: current)
                 var merged = applicator.apply(patch, to: current, mode: .merge, context: .none).adjustments
+                spatial.apply(to: &merged)
                 if let brushMasks {
                     brushMasksBefore[targetID] = current.brushMasks
                     merged.brushMasks = brushMasks
                     brushMasksAfter[targetID] = merged.brushMasks
                 }
                 try await saveAdjustments(merged, targetID)
+                if !spatial.isEmpty { priorSpatial[targetID] = spatial.values(from: current) }
                 after[targetID] = AdjustmentPatch.extracting(fields, from: merged)
                 results[targetID] = .success
             } catch {
@@ -362,7 +394,7 @@ public actor BatchAdjustmentSyncService {
             }
         }
 
-        return BatchAdjustmentTransaction(
+        var transaction = BatchAdjustmentTransaction(
             sourcePhotoID: sourcePhotoID,
             targetPhotoIDs: targets,
             modifiedFieldIDs: Array(fields),
@@ -373,6 +405,9 @@ public actor BatchAdjustmentSyncService {
             brushMasksAfter: brushMasksAfter,
             results: results
         )
+        transaction.syncedSpatial = spatial
+        transaction.priorSpatial = priorSpatial
+        return transaction
     }
 
     private static let conflictingOperationMessage = "a conflicting batch operation is already in progress for this photo"

@@ -52,6 +52,23 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertFalse(source.contains("contentType: .jpeg"))
     }
 
+    func testBatchCoordinatorForwardsOptedInSpatialGroupsAndRetainsBrushOnlyTransactions() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
+        XCTAssertTrue(source.contains("geometry: clipboard.geometry"))
+        XCTAssertTrue(source.contains("localAdjustments: clipboard.localAdjustments"))
+        XCTAssertTrue(source.contains("brushMasks: clipboard.brushMasks"))
+        XCTAssertTrue(source.contains("|| transaction.brushMasksChanged"))
+    }
+
+    func testAppCopyBatchReadsAndWritesUseTheEditorsDocumentStore() throws {
+        let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("asset.libraryID == .appStorage"))
+        XCTAssertTrue(coordinator.contains("documentStore.loadAdjustments(documentID: asset.id.rawValue)"))
+        XCTAssertTrue(coordinator.contains("documentStore.saveAdjustments(adjustments, documentID: asset.id.rawValue)"))
+        let services = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift")
+        XCTAssertTrue(services.contains("libraryService: libraryService,\n            documentStore: documentStore"))
+    }
+
     func testInfoDomainExposesDurableCurationControls() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
         XCTAssertTrue(source.contains("setRating"))

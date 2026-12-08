@@ -551,7 +551,7 @@ public final class LibraryViewModel: ObservableObject {
     /// "has edits" badge for every target that was actually written.
     private func endBatchGesture(after: PhotoAdjustments) async {
         guard let transaction = await batchSyncService.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty else { return }
+        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
         lastBatchTransaction = transaction
         for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
             updateEditBadge(photoID: targetID, hasEdits: true)
@@ -666,14 +666,9 @@ public final class LibraryViewModel: ObservableObject {
         )
     }
 
-    /// "Sync to Selected Photos": pushes `adjustmentClipboard`'s global
-    /// fields onto every other currently-selected photo, reusing
-    /// `BatchAdjustmentSyncService`'s existing per-target snapshot/merge/
-    /// fault-tolerance machinery via `syncPatch(_:sourcePhotoID:targetPhotoIDs:)`
-    /// -- the explicit-action sibling of the slider-drag gesture's
-    /// `commitGesture`. Geometry remains opt-in local UI state; both legacy
-    /// local adjustments and independent brush masks are carried when the
-    /// clipboard explicitly includes local adjustments.
+    /// "Sync to Selected Photos" applies the clipboard's global fields and
+    /// any opted-in spatial groups to each other selected photo. The service
+    /// records each target's prior values for compound undo.
     ///
     /// The target set is frozen synchronously -- `selectedPhotoIDs` is read
     /// into a local `let` before the `await` below, the same guarantee
@@ -694,7 +689,9 @@ public final class LibraryViewModel: ObservableObject {
             clipboard.patch,
             sourcePhotoID: source,
             targetPhotoIDs: targets,
-            brushMasks: clipboard.brushMasks
+            brushMasks: clipboard.brushMasks,
+            geometry: clipboard.geometry,
+            localAdjustments: clipboard.localAdjustments
         )
         lastBatchTransaction = transaction
         for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
