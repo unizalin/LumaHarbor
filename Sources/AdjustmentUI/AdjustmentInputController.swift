@@ -11,6 +11,7 @@ final class AdjustmentInputController: ObservableObject {
 
     @Published private(set) var presentation = Presentation()
     private var pendingPresentation = Presentation()
+    private var hasMarkedDraft = false
     private(set) var state: AdjustmentInputState
     private var binding: Binding<Double>
     private var unit: String
@@ -41,22 +42,30 @@ final class AdjustmentInputController: ObservableObject {
     }
 
     func focus() {
+        hasMarkedDraft = false
         synchronize()
         state.focus()
         redraw()
     }
 
-    func edit(_ text: String) {
+    func edit(_ text: String, isComposing: Bool = false) {
+        hasMarkedDraft = isComposing
+        guard !isComposing else { return }
         state.edit(text)
         redraw()
     }
 
     func submit() {
+        if hasMarkedDraft {
+            cancel()
+            return
+        }
         synchronize()
         commit(state.submit())
     }
 
     func cancel() {
+        hasMarkedDraft = false
         synchronize()
         state.cancel()
         redraw()

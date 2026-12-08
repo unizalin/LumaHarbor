@@ -20,6 +20,51 @@ final class PreviewExportRecipeParityTests: XCTestCase {
         return bytes
     }
 
+    func testHorizontalGradientPreviewMatchesLosslessExport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("S1.ARW")
+        try Data(repeating: 0x44, count: 64).write(to: source)
+
+        let size = CGSize(width: 2048, height: 1024)
+        let extent = CGRect(origin: .zero, size: size)
+        let right = extent.divided(atDistance: extent.width * 0.75, from: .minXEdge).remainder
+        let base = CIImage(color: CIColor(red: 0.3, green: 0.3, blue: 0.3)).cropped(to: extent)
+        let highlight = CIImage(color: CIColor(red: 0.85, green: 0.85, blue: 0.85)).cropped(to: right)
+        let decoder = SyntheticRawDecoder(pixelSize: size, contentImage: highlight.composited(over: base))
+        let renderer = CoreImagePreviewRenderer(decoder: decoder)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.localAdjustments = [LocalAdjustment(kind: .linearGradient, adjustments: .init(exposure: -2))]
+
+        let preview = try await renderer.render(
+            PreviewRequest(subject: PreviewSubject(UUID()), url: source, adjustments: adjustments,
+                           targetPixelDimension: Int(size.width), quality: .full)
+        )
+        let outcome = try await PhotoExporter(decoder: decoder).export(
+            ExportRequest(sourceURL: source, adjustments: adjustments,
+                          destinationDirectory: root, baseFilename: "S2", format: .png)
+        )
+        let exported = try ImageRenderService().makeCGImage(XCTUnwrap(CIImage(contentsOf: outcome.url)))
+        XCTAssertEqual(preview.pixelSize, outcome.pixelSize)
+
+        var maximumChannelDifference = 0
+        for y in [128, 512, 896] {
+            for x in [127, 1023, 1535, 1536, 1920] {
+                let previewPixel = pixel(preview.cgImage, x: x, y: y)
+                let exportPixel = pixel(exported, x: x, y: y)
+                let difference = zip(previewPixel, exportPixel).map { abs(Int($0) - Int($1)) }.max()!
+                maximumChannelDifference = max(maximumChannelDifference, difference)
+            }
+        }
+        print("F2 preview/PNG maximum channel difference=\(maximumChannelDifference)")
+        XCTAssertLessThanOrEqual(maximumChannelDifference, 1)
+        for x in [127, 1920] {
+            XCTAssertGreaterThan(Int(pixel(preview.cgImage, x: x, y: 896)[0]),
+                                 Int(pixel(preview.cgImage, x: x, y: 128)[0]) + 20)
+        }
+    }
+
     func testPreviewAndExportReceiveTheSameFullQualityRecipe() async throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("RecipeParity-\(UUID().uuidString)", isDirectory: true)

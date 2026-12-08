@@ -1,5 +1,6 @@
 import AdjustmentUI
 import Foundation
+import Localization
 import XCTest
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -401,7 +402,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertNil(model.lastBatchTransaction)
     }
 
-    func testLibrarySyncUsesSavedSourceWithoutOpeningAnEditorOrCopying() async throws {
+    func testLibrarySyncUsesSavedSourceAndReportsOnlyTargets() async throws {
         try seedPhotos(["S1.ARW", "S2.ARW"])
         let services = try makeServices()
         let library = try await addLibrary(services)
@@ -421,6 +422,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertEqual(transaction?.results[target.id], .success)
         let synced = try await services.libraryService.adjustments(for: target)
         XCTAssertEqual(synced.exposure, 2)
+        XCTAssertEqual(model.alert?.message, "1 \(L10n.t("synced"))")
     }
 
     func testBatchUndoKeepsTheOpenTargetsUnsavedEditToASyncedField() async throws {

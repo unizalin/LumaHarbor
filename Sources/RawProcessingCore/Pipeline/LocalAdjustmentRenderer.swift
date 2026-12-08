@@ -257,46 +257,17 @@ public enum LocalAdjustmentRenderer {
         return accumulatedMask
     }
 
+    private static let luminanceRangeKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localLuminanceRange", fromMetalLibraryData: library)
+    }()
+
     private static func luminanceRangeMask(_ geometry: LocalAdjustmentGeometry, extent: CGRect, sourceImage: CIImage) -> CIImage {
-        let minLum = CGFloat(geometry.luminanceMin ?? 0.0)
-        let maxLum = CGFloat(geometry.luminanceMax ?? 1.0)
-        let feather = CGFloat(geometry.feather) / 100.0 * 0.2
-
-        let grayscaleFilter = CIFilter.colorMatrix()
-        grayscaleFilter.inputImage = sourceImage
-        grayscaleFilter.rVector = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
-        grayscaleFilter.gVector = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
-        grayscaleFilter.bVector = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
-        grayscaleFilter.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
-        guard let gray = grayscaleFilter.outputImage?.cropped(to: extent) else {
-            return CIImage(color: .white).cropped(to: extent)
-        }
-
-        return rangeLUTMask(gray: gray, minVal: minLum, maxVal: maxLum, feather: feather, extent: extent)
-    }
-
-    private static func rangeLUTMask(gray: CIImage, minVal: CGFloat, maxVal: CGFloat, feather: CGFloat, extent: CGRect) -> CIImage {
-        var table = [UInt8](repeating: 0, count: 256)
-        let f = max(feather, 0.001)
-        for i in 0..<256 {
-            let v = CGFloat(i) / 255.0
-            var weight: CGFloat = 0
-            if v >= minVal && v <= maxVal {
-                let distToEdge = min(v - minVal, maxVal - v)
-                weight = min(distToEdge / f, 1.0)
-            } else if v < minVal && minVal - v <= f {
-                weight = max(1.0 - (minVal - v) / f, 0)
-            } else if v > maxVal && v - maxVal <= f {
-                weight = max(1.0 - (v - maxVal) / f, 0)
-            }
-            table[i] = UInt8(round(weight * 255.0))
-        }
-        let data = Data(table)
-        let colorTable = CIFilter.colorMap()
-        colorTable.inputImage = gray
-        let lutImage = CIImage(bitmapData: data, bytesPerRow: 256, size: CGSize(width: 256, height: 1), format: .L8, colorSpace: CGColorSpaceCreateDeviceGray())
-        colorTable.gradientImage = lutImage
-        return colorTable.outputImage?.cropped(to: extent) ?? gray
+        let lower = Float(geometry.luminanceMin ?? 0)
+        let upper = Float(geometry.luminanceMax ?? 1)
+        let feather = Float(geometry.feather / 100 * 0.2)
+        return luminanceRangeKernel?.apply(extent: extent, arguments: [sourceImage, lower, upper, feather])
+            ?? CIImage(color: .white).cropped(to: extent)
     }
 
     private static func colorRangeMask(_ geometry: LocalAdjustmentGeometry, extent: CGRect, sourceImage: CIImage) -> CIImage {

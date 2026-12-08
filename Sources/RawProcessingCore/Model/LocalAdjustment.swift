@@ -64,7 +64,7 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         name: String = "",
         opacity: Double = 100,
         isInverted: Bool = false,
-        geometry: LocalAdjustmentGeometry = .neutral,
+        geometry: LocalAdjustmentGeometry? = nil,
         adjustments: LocalAdjustmentPatch = LocalAdjustmentPatch(),
         components: [LocalMaskComponent]? = nil
     ) {
@@ -74,7 +74,7 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         self.name = name
         self.opacity = Swift.min(Swift.max(opacity, 0), 100)
         self.baseIsInverted = isInverted
-        self.baseGeometry = geometry
+        self.baseGeometry = geometry ?? (kind == .linearGradient ? .defaultLinearGradient : .neutral)
         self.adjustments = adjustments
         self.components = kind == .spotHeal ? nil : components
         syncBaseMask()
@@ -94,7 +94,7 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         id: UUID = UUID(),
         kind: LocalAdjustmentKind,
         isEnabled: Bool = true,
-        geometry: LocalAdjustmentGeometry = .neutral,
+        geometry: LocalAdjustmentGeometry? = nil,
         adjustments: LocalAdjustmentPatch = LocalAdjustmentPatch()
     ) {
         self.init(
@@ -192,13 +192,13 @@ public struct LocalMaskComponent: Codable, Hashable, Sendable, Identifiable {
     public init(
         id: UUID = UUID(),
         kind: LocalMaskKind,
-        geometry: LocalAdjustmentGeometry = .neutral,
+        geometry: LocalAdjustmentGeometry? = nil,
         isInverted: Bool = false,
         operation: LocalMaskOperation = .add
     ) {
         self.id = id
         self.kind = kind
-        self.geometry = geometry
+        self.geometry = geometry ?? (kind == .linearGradient ? .defaultLinearGradient : .neutral)
         self.isInverted = isInverted
         self.operation = operation
     }
@@ -417,6 +417,21 @@ public struct LocalAdjustmentGeometry: Codable, Equatable, Hashable, Sendable {
     }
 
     public static let neutral = LocalAdjustmentGeometry()
+    public static let defaultLinearGradient = LocalAdjustmentGeometry(angleDegrees: -90)
+
+    /// Clockwise angle of the gradient boundary shown in the inspector.
+    /// The stored angle points toward full effect, perpendicular to this line.
+    public var linearGradientLineAngle: Double {
+        get { Self.normalizedAngle(angleDegrees + 90) }
+        set { angleDegrees = Self.normalizedAngle(newValue - 90) }
+    }
+
+    private static func normalizedAngle(_ angle: Double) -> Double {
+        let wrapped = angle.truncatingRemainder(dividingBy: 360)
+        if wrapped > 180 { return wrapped - 360 }
+        if wrapped < -180 { return wrapped + 360 }
+        return wrapped
+    }
 
     private static func clampToUnit(_ value: Double) -> Double {
         clamp(value, to: unitRange)

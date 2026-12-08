@@ -730,23 +730,16 @@ public final class LibraryViewModel: ObservableObject {
         let failed = transaction.results.count - succeeded
         alert = UserAlert(
             title: L10n.t("Sync Settings"),
-            message: Self.batchSyncSummaryMessage(succeeded: succeeded, failed: failed,
-                                                  skipped: targetIDs.count - targets.count)
+            message: Self.batchSyncSummaryMessage(succeeded: succeeded, failed: failed)
         )
         return transaction
     }
 
-    /// "Succeeded N, failed M, skipped K" report copy for
-    /// `syncSettings(groups:sourceID:targetIDs:)`, following the same
-    /// additive-parts convention `batchUndoSummaryMessage` already
-    /// established. `skipped` here counts the source photo itself -- it's
-    /// always part of the frozen selection snapshot but never its own sync
-    /// target.
-    nonisolated static func batchSyncSummaryMessage(succeeded: Int, failed: Int, skipped: Int) -> String {
+    /// Summarizes the writes attempted on the selected sync targets.
+    nonisolated static func batchSyncSummaryMessage(succeeded: Int, failed: Int) -> String {
         var parts: [String] = []
         if succeeded > 0 { parts.append("\(succeeded) \(L10n.t("synced"))") }
         if failed > 0 { parts.append("\(failed) \(L10n.t("failed to sync"))") }
-        if skipped > 0 { parts.append("\(skipped) \(L10n.t("skipped"))") }
         return parts.isEmpty ? L10n.t("Nothing to sync.") : parts.joined(separator: ", ")
     }
 

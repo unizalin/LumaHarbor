@@ -4,6 +4,11 @@ import XCTest
 @testable import AdjustmentUI
 
 @MainActor
+private final class ComposingAdjustmentTextView: NSTextView {
+    override func hasMarkedText() -> Bool { true }
+}
+
+@MainActor
 final class AdjustmentValueInputNativeTests: XCTestCase {
     func testMacNativeInputKeepsVisiblePointerNudgeButtons() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -81,6 +86,53 @@ final class AdjustmentValueInputNativeTests: XCTestCase {
 
         XCTAssertEqual(value, 3_500)
         XCTAssertFalse(window.firstResponder === textView)
+    }
+
+    func testReturnDuringIMECompositionLeavesTheNumericDraftUnsubmitted() {
+        var value = 0.0
+        let controller = AdjustmentInputController(
+            value: Binding(get: { value }, set: { value = $0 }),
+            range: 0...1, fractionDigits: 1, identity: "luminance-minimum", revision: 0, unit: ""
+        )
+        let coordinator = AdjustmentNativeTextField.Coordinator(controller)
+        controller.focus()
+        controller.edit("0.5")
+
+        let handled = coordinator.control(
+            NSTextField(), textView: ComposingAdjustmentTextView(),
+            doCommandBy: #selector(NSResponder.insertNewline(_:))
+        )
+
+        XCTAssertFalse(handled)
+        XCTAssertEqual(value, 0)
+        XCTAssertTrue(controller.state.isEditing)
+        XCTAssertNil(controller.state.error)
+    }
+
+    func testLuminanceMinimumAcceptsIMEWidthAndDecimalVariantsAndClearsValidation() async {
+        for draft in ["0.5", "0,5", "０．５", "０，５", "٠٫٥"] {
+            var value = 0.0
+            var writes: [Double] = []
+            let controller = AdjustmentInputController(
+                value: Binding(get: { value }, set: { value = $0; writes.append($0) }),
+                range: 0...1, fractionDigits: 1, identity: "luminance-minimum", revision: 0, unit: ""
+            )
+            controller.focus()
+            controller.edit("not a number")
+            controller.submit()
+            XCTAssertEqual(controller.state.error, .invalidNumber)
+
+            controller.focus()
+            controller.edit(draft)
+            controller.submit()
+            controller.submit()
+            await Task.yield()
+
+            XCTAssertEqual(value, 0.5, draft)
+            XCTAssertEqual(writes, [0.5], draft)
+            XCTAssertNil(controller.state.error, draft)
+            XCTAssertNil(controller.presentation.message, draft)
+        }
     }
 
     func testControllerRejectsOutOfRangeAndRendersNativeTextAndHelp() {
