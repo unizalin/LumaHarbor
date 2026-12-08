@@ -7,13 +7,21 @@ import RawProcessingCore
 /// memory cost is nil and every transition is trivially correct — which matters
 /// because spec §13.4 requires undo, redo and reset to be covered by tests.
 public struct EditHistory<Value: Equatable>: Equatable {
-    public private(set) var current: Value
-    private var undoStack: [Value] = []
-    private var redoStack: [Value] = []
+    private struct Entry: Equatable {
+        var value: Value
+        var id: UInt64
+    }
+
+    private var entry: Entry
+    private var nextID: UInt64 = 1
+    private var undoStack: [Entry] = []
+    private var redoStack: [Entry] = []
+    public var current: Value { entry.value }
+    public var currentEditID: UInt64 { entry.id }
     public let limit: Int
 
     public init(initial: Value, limit: Int = 100) {
-        self.current = initial
+        self.entry = Entry(value: initial, id: 0)
         self.limit = max(1, limit)
     }
 
@@ -22,34 +30,39 @@ public struct EditHistory<Value: Equatable>: Equatable {
     public var undoCount: Int { undoStack.count }
     public var redoCount: Int { redoStack.count }
 
+    public func containsEdit(_ id: UInt64) -> Bool {
+        entry.id == id || undoStack.contains { $0.id == id } || redoStack.contains { $0.id == id }
+    }
+
     /// Pushes a new value. A no-op when nothing changed, so holding a slider
     /// still at its current value doesn't fill the stack with duplicates.
     @discardableResult
     public mutating func record(_ newValue: Value) -> Bool {
         guard newValue != current else { return false }
-        undoStack.append(current)
+        undoStack.append(entry)
         if undoStack.count > limit {
             undoStack.removeFirst(undoStack.count - limit)
         }
         // Any new edit invalidates the redo branch.
         redoStack.removeAll()
-        current = newValue
+        entry = Entry(value: newValue, id: nextID)
+        nextID += 1
         return true
     }
 
     @discardableResult
     public mutating func undo() -> Value? {
         guard let previous = undoStack.popLast() else { return nil }
-        redoStack.append(current)
-        current = previous
+        redoStack.append(entry)
+        entry = previous
         return current
     }
 
     @discardableResult
     public mutating func redo() -> Value? {
         guard let next = redoStack.popLast() else { return nil }
-        undoStack.append(current)
-        current = next
+        undoStack.append(entry)
+        entry = next
         return current
     }
 
@@ -58,7 +71,8 @@ public struct EditHistory<Value: Equatable>: Equatable {
     public mutating func reset(to value: Value) {
         undoStack.removeAll()
         redoStack.removeAll()
-        current = value
+        entry = Entry(value: value, id: nextID)
+        nextID += 1
     }
 }
 

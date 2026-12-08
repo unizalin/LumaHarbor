@@ -1,3 +1,4 @@
+import AdjustmentUI
 import AppKit
 import Localization
 import Combine
@@ -151,14 +152,8 @@ public final class LibraryViewModel: ObservableObject {
     /// `nil` if nothing has been copied yet this session. UI-only -- never
     /// written to any photo's sidecar.
     @Published private(set) var adjustmentClipboard: AdjustmentClipboard?
-    /// Whether the *next* "Copy Adjustments" also captures the open photo's
-    /// committed crop/rotate geometry. Off by default (spec §6.2: "Geometry
-    /// 與 Local Adjustments 必須由使用者明確勾選").
-    @Published var copyIncludesGeometry = false
-    /// Whether the *next* "Copy Adjustments" also captures the open photo's
-    /// local adjustment brushes. Off by default, same reasoning as
-    /// `copyIncludesGeometry`.
-    @Published var copyIncludesLocalAdjustments = false
+    @Published var adjustmentTransferAction: AdjustmentTransferAction?
+    @Published private(set) var isSyncingSettings = false
     @Published private(set) var scanProgress: ScanProgress?
     @Published private(set) var exportState: ExportState?
     /// Phase 5 Task 5.1: live per-file status for the batch export currently
@@ -261,8 +256,11 @@ public final class LibraryViewModel: ObservableObject {
         photos.first { $0.id == id }
     }
 
-    private func batchSyncTarget(for id: PhotoID) -> (AppServices, PhotoAsset)? {
-        guard let services, let asset = photo(for: id) else { return nil }
+    private func batchSyncTarget(for id: PhotoID) async -> (AppServices, PhotoAsset)? {
+        guard let services else { return nil }
+        if let asset = photo(for: id) { return (services, asset) }
+        let index = await services.libraryService.indexStore
+        guard let asset = try? index.photo(id: id) else { return nil }
         return (services, asset)
     }
 
@@ -305,10 +303,10 @@ public final class LibraryViewModel: ObservableObject {
         batchExportQueue = BatchExportQueue(exporter: services.exporter)
         editor.attach(dependencies: services.editorDependencies.addingBatchGestureHooks(
             onBegin: { [weak self] baseline in
-                Task { @MainActor in await self?.beginBatchGesture(baseline: baseline) }
+                self?.beginBatchGesture(baseline: baseline)
             },
             onEnd: { [weak self] after in
-                Task { @MainActor in await self?.endBatchGesture(after: after) }
+                self?.endBatchGesture(after: after)
             }
         ))
         editor.onSaved = { [weak self] photoID, hasEdits in
@@ -533,28 +531,48 @@ public final class LibraryViewModel: ObservableObject {
         keywordFilter = nil
     }
 
-    /// `EditorDependencies.onBeginAdjustmentGesture`'s target -- snapshots
-    /// the batch's target list and the open photo's own baseline into
-    /// `batchSyncService`. A no-op unless at least one *other* photo is
-    /// actually selected: opening a single photo with nothing else
-    /// multi-selected must never spuriously start a batch.
-    private func beginBatchGesture(baseline: PhotoAdjustments) async {
-        guard let source = selectedPhotoID, selectedPhotoIDs.count > 1 else { return }
-        let targets = selectedPhotoIDs.subtracting([source])
-        guard !targets.isEmpty else { return }
-        await batchSyncService.beginGesture(sourcePhotoID: source, targetPhotoIDs: targets, sourceBaseline: baseline)
+    private var batchGesture: BatchAdjustmentSyncService.Gesture?
+    private var pendingBatchOperation: Task<Void, Never>?
+
+    private func beginBatchGesture(baseline: PhotoAdjustments) {
+        batchGesture = nil
+        guard !isSyncingSettings, let source = editor.photo?.id, selectedPhotoIDs.count > 1 else { return }
+        batchGesture = .init(
+            sourcePhotoID: source, targetPhotoIDs: selectedPhotoIDs, sourceBaseline: baseline
+        )
     }
 
-    /// `EditorDependencies.onEndAdjustmentGesture`'s target -- commits
-    /// whatever gesture `batchSyncService` has active (a no-op if
-    /// `beginBatchGesture` never started one) and refreshes the grid's own
-    /// "has edits" badge for every target that was actually written.
-    private func endBatchGesture(after: PhotoAdjustments) async {
-        guard let transaction = await batchSyncService.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
-        lastBatchTransaction = transaction
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            updateEditBadge(photoID: targetID, hasEdits: true)
+    private func endBatchGesture(after: PhotoAdjustments) {
+        guard let gesture = batchGesture else { return }
+        batchGesture = nil
+        guard editor.photo?.id == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
+              !AdjustmentPatch.modifiedFields(in: after, comparedTo: gesture.sourceBaseline).isEmpty else { return }
+
+        let id = UUID()
+        let previous = pendingBatchOperation
+        let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
+            await previous?.value
+            guard let self else { return nil }
+            var transaction = await batchSyncService.commitGesture(gesture, sourceAfter: after)
+            transaction.id = id
+            lastBatchTransaction = transaction
+            await refreshBatchEditBadges(for: transaction)
+            return transaction
+        }
+        pendingBatchOperation = Task { _ = await commit.value }
+        editor.registerBatchUndo(id: id) { [weak self] in
+            guard let self else { return }
+            let previous = pendingBatchOperation
+            pendingBatchOperation = Task { [weak self] in
+                await previous?.value
+                guard let self, let transaction = await commit.value else { return }
+                let summary = await revertBatch(transaction)
+                if summary.failed > 0 || summary.skipped > 0 {
+                    alert = UserAlert(
+                        title: L10n.t("Undo Batch Sync"), message: Self.batchUndoSummaryMessage(summary)
+                    )
+                }
+            }
         }
     }
 
@@ -594,21 +612,39 @@ public final class LibraryViewModel: ObservableObject {
     /// touch.
     @discardableResult
     func undoLastBatchTransaction() async -> BatchAdjustmentSyncService.BatchUndoSummary? {
-        guard !isUndoingLastBatchTransaction, let transaction = lastBatchTransaction else { return nil }
+        guard !isSyncingSettings, !isUndoingLastBatchTransaction, let transaction = lastBatchTransaction else { return nil }
         isUndoingLastBatchTransaction = true
         defer { isUndoingLastBatchTransaction = false }
 
+        let openTarget = (editor.photo?.id).flatMap { id in
+            transaction.results[id] == .success ? id : nil
+        }
+        if openTarget != nil, !(await editor.flushPendingEdits()) { return nil }
+        let previous = editor.adjustments
+        editor.undoBatchSource(id: transaction.id)
+        let summary = await revertBatch(transaction)
+        if let openTarget, let (services, asset) = await batchSyncTarget(for: openTarget),
+           let saved = try? await services.loadAdjustments(asset) {
+            editor.receiveBatchRevert(saved, for: openTarget, replacing: previous)
+        }
+        return summary
+    }
+
+    private func revertBatch(_ transaction: BatchAdjustmentTransaction) async -> BatchAdjustmentSyncService.BatchUndoSummary {
         let summary = await batchSyncService.undo(transaction)
         if summary.failed == 0, lastBatchTransaction?.id == transaction.id {
             lastBatchTransaction = nil
         }
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            guard let (services, asset) = batchSyncTarget(for: targetID) else { continue }
-            if let reverted = try? await services.loadAdjustments(asset) {
-                updateEditBadge(photoID: targetID, hasEdits: !reverted.isNeutral)
-            }
-        }
+        await refreshBatchEditBadges(for: transaction)
         return summary
+    }
+
+    private func refreshBatchEditBadges(for transaction: BatchAdjustmentTransaction) async {
+        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
+            guard let (services, asset) = await batchSyncTarget(for: targetID),
+                  let saved = try? await services.loadAdjustments(asset) else { continue }
+            updateEditBadge(photoID: targetID, hasEdits: !saved.isNeutral)
+        }
     }
 
     /// Phase 3 Task 3.4: "affected N, failed M, skipped K" report copy,
@@ -628,36 +664,21 @@ public final class LibraryViewModel: ObservableObject {
         return parts.isEmpty ? L10n.t("Nothing to undo.") : parts.joined(separator: ", ")
     }
 
-    // MARK: - Phase 2.2: copy, paste, sync adjustments (spec §6.2)
+    // MARK: - Copy, paste and explicit sync
 
-    /// Snapshots the currently-open photo's own current adjustments into
-    /// `adjustmentClipboard` -- UI-only in-memory state, never written to
-    /// any photo's sidecar. Global adjustments are captured as exactly the
-    /// fields that differ from neutral (`AdjustmentPatch.modifiedFields(in:)`
-    /// -- the same "only what was actually changed" diff the slider-drag
-    /// batch sync already uses), not a blind snapshot of every
-    /// `AdjustmentFieldID`: a target photo's own deliberate edit on a field
-    /// the source never touched must survive a later paste/sync, the same
-    /// way it already survives a drag-triggered sync. Geometry and Local
-    /// Adjustments are captured only when
-    /// `copyIncludesGeometry`/`copyIncludesLocalAdjustments` are on.
-    func copyAdjustments() {
-        guard editor.photo != nil else { return }
-        let current = editor.adjustments
-        let modifiedFields = AdjustmentPatch.modifiedFields(in: current)
-        adjustmentClipboard = AdjustmentClipboard(
-            patch: AdjustmentPatch.extracting(modifiedFields, from: current),
-            geometry: copyIncludesGeometry ? current.geometry : nil,
-            localAdjustments: copyIncludesLocalAdjustments ? current.localAdjustments : nil,
-            brushMasks: copyIncludesLocalAdjustments ? current.brushMasks : nil
-        )
+    var syncSettingsSources: [PhotoAsset] {
+        if let source = editor.photo { return [source] }
+        return photos.filter { selectedPhotoIDs.contains($0.id) }
     }
 
-    /// Applies `adjustmentClipboard` to the currently-open photo as one
-    /// undoable step (`EditorSession.pasteAdjustments` records history
-    /// exactly once). A no-op with nothing copied yet, or no photo open.
-    func pasteAdjustments() {
-        guard let clipboard = adjustmentClipboard else { return }
+    func copyAdjustments(groups: Set<AdjustmentSyncGroup> = AdjustmentSyncGroup.defaults) {
+        guard editor.photo != nil, !groups.isEmpty else { return }
+        adjustmentClipboard = .copying(from: editor.adjustments, groups: groups)
+    }
+
+    func pasteAdjustments(groups: Set<AdjustmentSyncGroup> = AdjustmentSyncGroup.all) {
+        guard let clipboard = adjustmentClipboard?.restricted(to: groups),
+              !clipboard.groups.isEmpty else { return }
         editor.pasteAdjustments(
             patch: clipboard.patch,
             geometry: clipboard.geometry,
@@ -666,48 +687,57 @@ public final class LibraryViewModel: ObservableObject {
         )
     }
 
-    /// "Sync to Selected Photos" applies the clipboard's global fields and
-    /// any opted-in spatial groups to each other selected photo. The service
-    /// records each target's prior values for compound undo.
-    ///
-    /// The target set is frozen synchronously -- `selectedPhotoIDs` is read
-    /// into a local `let` before the `await` below, the same guarantee
-    /// `beginBatchGesture` already gives the drag path, so a selection
-    /// change while this runs cannot retarget it. The source photo itself
-    /// (always a member of `selectedPhotoIDs` while it's open) is never its
-    /// own sync target -- reported as `skipped` in the summary alert rather
-    /// than silently dropped.
     @discardableResult
-    func syncAdjustmentsToSelectedPhotos() async -> BatchAdjustmentTransaction? {
-        guard let clipboard = adjustmentClipboard, let source = selectedPhotoID else { return nil }
-        let frozenSelection = selectedPhotoIDs
-        let targets = frozenSelection.subtracting([source])
-        guard !targets.isEmpty else { return nil }
-        let skipped = frozenSelection.count - targets.count
+    func syncSettings(
+        groups: Set<AdjustmentSyncGroup>,
+        sourceID: PhotoID,
+        targetIDs: Set<PhotoID>
+    ) async -> BatchAdjustmentTransaction? {
+        let targets = targetIDs.subtracting([sourceID])
+        guard !groups.isEmpty, !targets.isEmpty, !isSyncingSettings else { return nil }
+        isSyncingSettings = true
+        defer { isSyncingSettings = false }
+        let editorValues = editor.photo?.id == sourceID ? editor.adjustments : nil
+        await pendingBatchOperation?.value
 
+        let adjustments: PhotoAdjustments
+        if let editorValues {
+            adjustments = editorValues
+        } else {
+            do {
+                guard let (services, source) = await batchSyncTarget(for: sourceID) else {
+                    throw BatchSyncPhotoUnavailable()
+                }
+                adjustments = try await services.loadAdjustments(source)
+            } catch {
+                alert = UserAlert(title: L10n.t("Sync Settings"), message: L10n.t("Couldn't open this photo"))
+                return nil
+            }
+        }
+        let clipboard = AdjustmentClipboard.copying(from: adjustments, groups: groups)
         let transaction = await batchSyncService.syncPatch(
             clipboard.patch,
-            sourcePhotoID: source,
+            sourcePhotoID: sourceID,
             targetPhotoIDs: targets,
             brushMasks: clipboard.brushMasks,
             geometry: clipboard.geometry,
             localAdjustments: clipboard.localAdjustments
         )
-        lastBatchTransaction = transaction
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            updateEditBadge(photoID: targetID, hasEdits: true)
-        }
+        if transaction.results.values.contains(.success) { lastBatchTransaction = transaction }
+        await refreshBatchEditBadges(for: transaction)
+
         let succeeded = transaction.results.values.filter { $0 == .success }.count
         let failed = transaction.results.count - succeeded
         alert = UserAlert(
-            title: L10n.t("Sync to Selected Photos"),
-            message: Self.batchSyncSummaryMessage(succeeded: succeeded, failed: failed, skipped: skipped)
+            title: L10n.t("Sync Settings"),
+            message: Self.batchSyncSummaryMessage(succeeded: succeeded, failed: failed,
+                                                  skipped: targetIDs.count - targets.count)
         )
         return transaction
     }
 
     /// "Succeeded N, failed M, skipped K" report copy for
-    /// `syncAdjustmentsToSelectedPhotos()`, following the same
+    /// `syncSettings(groups:sourceID:targetIDs:)`, following the same
     /// additive-parts convention `batchUndoSummaryMessage` already
     /// established. `skipped` here counts the source photo itself -- it's
     /// always part of the frozen selection snapshot but never its own sync
@@ -1209,6 +1239,8 @@ public final class LibraryViewModel: ObservableObject {
 
             let loaded: Result<(adjustments: PhotoAdjustments, snapshots: [EditSnapshot]), Error>
             do {
+                await pendingBatchOperation?.value
+                try Task.checkCancellation()
                 let adjustments = try await services.loadAdjustments(photo)
                 let snapshots = try await services.loadSnapshots(photo)
                 loaded = .success((adjustments, snapshots))

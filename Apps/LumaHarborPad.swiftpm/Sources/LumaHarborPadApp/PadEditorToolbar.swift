@@ -1,7 +1,6 @@
 import AdjustmentUI
 import EditorCore
 import Localization
-import PresetCore
 import SwiftUI
 
 /// The document toolbar is kept separate from the editor root so toolbar
@@ -16,10 +15,8 @@ struct PadEditorToolbar: ToolbarContent {
     @Binding var isPresentingExportOptions: Bool
     @Binding var isPresentingFileExporter: Bool
     @Binding var isSavingToPhotos: Bool
-    @Binding var adjustmentClipboard: PadAdjustmentClipboard?
-    @Binding var clipboardFields: Set<AdjustmentFieldID>
-    @Binding var copyIncludesGeometry: Bool
-    @Binding var copyIncludesLocalAdjustments: Bool
+    let hasAdjustmentsClipboard: Bool
+    let onAdjustmentAction: (AdjustmentTransferAction) -> Void
     let onClose: () -> Void
     let onPresentInspector: () -> Void
     let onSaveToPhotos: (URL) -> Void
@@ -148,52 +145,28 @@ struct PadEditorToolbar: ToolbarContent {
 
     private var adjustmentClipboardMenu: some View {
         Menu {
-            Toggle(L10n.t("Include Geometry"), isOn: $copyIncludesGeometry)
-            Toggle(L10n.t("Include Local Adjustments"), isOn: $copyIncludesLocalAdjustments)
-
-            Divider()
-
             Button {
-                adjustmentClipboard = PadAdjustmentClipboard.copying(
-                    from: editor.adjustments,
-                    fields: clipboardFields,
-                    includeGeometry: copyIncludesGeometry,
-                    includeLocalAdjustments: copyIncludesLocalAdjustments
-                )
+                onAdjustmentAction(.copy)
             } label: {
                 Label(L10n.t("Copy Adjustments"), systemImage: "doc.on.doc")
             }
-            .disabled(editor.photo == nil || clipboardFields.isEmpty)
+            .disabled(editor.photo == nil)
 
             Button {
-                guard let adjustmentClipboard else { return }
-                editor.pasteAdjustments(
-                    patch: adjustmentClipboard.patch,
-                    geometry: adjustmentClipboard.geometry,
-                    localAdjustments: adjustmentClipboard.localAdjustments,
-                    brushMasks: adjustmentClipboard.brushMasks
-                )
+                onAdjustmentAction(.paste)
             } label: {
                 Label(L10n.t("Paste Adjustments"), systemImage: "doc.on.clipboard")
             }
-            .disabled(editor.photo == nil || adjustmentClipboard == nil)
+            .disabled(editor.photo == nil || !hasAdjustmentsClipboard)
 
-            Button {
-                Task {
-                    let transaction = await batchCoordinator.sync(
-                        adjustmentClipboard,
-                        sourcePhotoID: editor.photo?.id
-                    )
-                    guard let transaction else {
-                        onBatchMessage(L10n.t("Nothing to sync."))
-                        return
-                    }
-                    onBatchMessage(PadBatchAdjustmentCoordinator.summaryMessage(transaction))
+            if selectedPhotoCount > 1 {
+                Button {
+                    onAdjustmentAction(.sync)
+                } label: {
+                    Label(L10n.t("Sync Settings…"), systemImage: "arrow.triangle.2.circlepath")
                 }
-            } label: {
-                Label(L10n.t("Sync to Selected Photos"), systemImage: "arrow.triangle.2.circlepath")
+                .disabled(batchCoordinator.sourcePhotoID == nil || batchCoordinator.isSyncing)
             }
-            .disabled(editor.photo == nil || adjustmentClipboard == nil || selectedPhotoCount < 2)
 
             Button {
                 Task {

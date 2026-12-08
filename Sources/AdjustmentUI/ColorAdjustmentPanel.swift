@@ -86,10 +86,11 @@ public struct ColorAdjustmentPanel: View {
                 }
             },
             onReset: {
-                editor.updateAdjustments { adjustments in
+                editor.updateAdjustmentsWithAutoSync { adjustments in
                     Self.set(fieldKey, on: &adjustments.hsl[keyPath: keyPath], to: 0)
                 }
             },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in
                 editor.previewContinuousEdit { adjustments in
                     Self.set(fieldKey, on: &adjustments.hsl[keyPath: keyPath], to: newValue)
@@ -108,7 +109,8 @@ public struct ColorAdjustmentPanel: View {
             onChange: { newValue in
                 editor.updateAdjustments { $0.monochrome[keyPath: keyPath] = newValue }
             },
-            onReset: { editor.updateAdjustments { $0.monochrome[keyPath: keyPath] = 0 } },
+            onReset: { editor.updateAdjustmentsWithAutoSync { $0.monochrome[keyPath: keyPath] = 0 } },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in
                 editor.previewContinuousEdit { $0.monochrome[keyPath: keyPath] = newValue }
             },

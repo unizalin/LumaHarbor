@@ -105,7 +105,9 @@ final class PadEditorExportContractTests: XCTestCase {
         let source = try Self.loadSource("PadEditorToolbar.swift")
 
         XCTAssertTrue(source.contains("editor.setComparisonSnapshot("))
-        XCTAssertTrue(source.contains("brushMasks: adjustmentClipboard.brushMasks"))
+        let editor = try Self.loadSource("PadEditorView.swift")
+        XCTAssertTrue(source.contains("onAdjustmentAction(.paste)"))
+        XCTAssertTrue(editor.contains("brushMasks: clipboard.brushMasks"))
         XCTAssertFalse(source.contains("editor.comparisonSnapshot = nil"))
         XCTAssertFalse(source.contains("editor.comparisonSnapshot = snap"))
     }

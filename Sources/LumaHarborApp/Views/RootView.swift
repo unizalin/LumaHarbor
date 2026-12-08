@@ -1,3 +1,4 @@
+import AdjustmentUI
 import AppKit
 import SwiftUI
 import Localization
@@ -113,6 +114,10 @@ struct RootView: View {
                 .environmentObject(model)
                 .preferredColorScheme(theme.colorScheme)
         }
+        .sheet(item: $model.adjustmentTransferAction) { action in
+            adjustmentSettings(for: action)
+                .preferredColorScheme(theme.colorScheme)
+        }
         .onReceive(
             NotificationCenter.default.publisher(
                 for: NSApplication.didBecomeActiveNotification
@@ -120,6 +125,27 @@ struct RootView: View {
         ) { _ in
             // Cheapest reliable way to notice the SSD came back or went away.
             Task { await model.refreshAvailability() }
+        }
+    }
+
+    private func adjustmentSettings(for action: AdjustmentTransferAction) -> some View {
+        let capturedTargets = model.selectedPhotoIDs
+        let openedPhotoID = model.editor.photo?.id
+        return AdjustmentSettingsSheet(
+            action: action,
+            available: action == .paste ? (model.adjustmentClipboard?.groups ?? []) : AdjustmentSyncGroup.all,
+            sources: action == .sync ? model.syncSettingsSources : [],
+            preferredSource: openedPhotoID ?? model.selectionAnchor
+        ) { groups, source in
+            switch action {
+            case .copy:
+                if model.editor.photo?.id == openedPhotoID { model.copyAdjustments(groups: groups) }
+            case .paste:
+                if model.editor.photo?.id == openedPhotoID { model.pasteAdjustments(groups: groups) }
+            case .sync:
+                guard let source else { return }
+                Task { await model.syncSettings(groups: groups, sourceID: source, targetIDs: capturedTargets) }
+            }
         }
     }
 

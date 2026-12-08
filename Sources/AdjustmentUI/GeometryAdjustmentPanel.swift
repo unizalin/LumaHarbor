@@ -149,26 +149,29 @@ public struct GeometryAdjustmentPanel: View {
                     if editor.adjustments.lensCorrection.mode == .manual
                         || editor.adjustments.lensCorrection.mode == .bundledProfile {
                         AdjustmentSliderRow(
-                            label: L10n.t("Distortion"), value: editor.adjustments.lensCorrection.distortionAmount,
+                            label: L10n.t("Distortion"), value: editor.displayedAdjustments.lensCorrection.distortionAmount,
                             range: -100...100, fractionDigits: 1,
                             onChange: { newValue in editor.updateAdjustments { $0.lensCorrection.distortionAmount = newValue } },
-                            onReset: { editor.updateAdjustments { $0.lensCorrection.distortionAmount = 0 } },
+                            onReset: { editor.updateAdjustmentsWithAutoSync { $0.lensCorrection.distortionAmount = 0 } },
+                            onEditingChanged: editor.adjustmentSliderEditingChanged,
                             onPreview: { newValue in editor.previewContinuousEdit { $0.lensCorrection.distortionAmount = newValue } },
                             onCommitPreview: { editor.commitContinuousEdit() }
                         )
                         AdjustmentSliderRow(
-                            label: L10n.t("Vignetting"), value: editor.adjustments.lensCorrection.vignettingAmount,
+                            label: L10n.t("Vignetting"), value: editor.displayedAdjustments.lensCorrection.vignettingAmount,
                             range: -100...100, fractionDigits: 1,
                             onChange: { newValue in editor.updateAdjustments { $0.lensCorrection.vignettingAmount = newValue } },
-                            onReset: { editor.updateAdjustments { $0.lensCorrection.vignettingAmount = 0 } },
+                            onReset: { editor.updateAdjustmentsWithAutoSync { $0.lensCorrection.vignettingAmount = 0 } },
+                            onEditingChanged: editor.adjustmentSliderEditingChanged,
                             onPreview: { newValue in editor.previewContinuousEdit { $0.lensCorrection.vignettingAmount = newValue } },
                             onCommitPreview: { editor.commitContinuousEdit() }
                         )
                         AdjustmentSliderRow(
-                            label: L10n.t("Chromatic Aberration"), value: editor.adjustments.lensCorrection.tcaAmount,
+                            label: L10n.t("Chromatic Aberration"), value: editor.displayedAdjustments.lensCorrection.tcaAmount,
                             range: -100...100, fractionDigits: 1,
                             onChange: { newValue in editor.updateAdjustments { $0.lensCorrection.tcaAmount = newValue } },
-                            onReset: { editor.updateAdjustments { $0.lensCorrection.tcaAmount = 0 } },
+                            onReset: { editor.updateAdjustmentsWithAutoSync { $0.lensCorrection.tcaAmount = 0 } },
+                            onEditingChanged: editor.adjustmentSliderEditingChanged,
                             onPreview: { newValue in editor.previewContinuousEdit { $0.lensCorrection.tcaAmount = newValue } },
                             onCommitPreview: { editor.commitContinuousEdit() }
                         )
@@ -198,7 +201,7 @@ public struct GeometryAdjustmentPanel: View {
     private var lensCorrectionModeBinding: Binding<LensCorrectionMode> {
         Binding(
             get: { editor.adjustments.lensCorrection.mode },
-            set: { newValue in editor.updateAdjustments { $0.lensCorrection.mode = newValue } }
+            set: { newValue in editor.updateAdjustmentsWithAutoSync { $0.lensCorrection.mode = newValue } }
         )
     }
 

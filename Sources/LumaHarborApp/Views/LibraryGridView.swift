@@ -120,6 +120,13 @@ struct LibraryGridView: View {
             }
 
             ToolbarItem(placement: .automatic) {
+                if model.selectedPhotoIDs.count > 1 {
+                    Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
+                        .disabled(model.isSyncingSettings)
+                }
+            }
+
+            ToolbarItem(placement: .automatic) {
                 Menu {
                     Picker(L10n.t("Sort"), selection: $model.sort) {
                         Text(L10n.t("Newest First")).tag(PhotoSort.captureDateDescending)

@@ -52,12 +52,12 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertFalse(source.contains("contentType: .jpeg"))
     }
 
-    func testBatchCoordinatorForwardsOptedInSpatialGroupsAndRetainsBrushOnlyTransactions() throws {
+    func testBatchCoordinatorForwardsOptedInSpatialGroupsForExplicitSync() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(source.contains("geometry: clipboard.geometry"))
         XCTAssertTrue(source.contains("localAdjustments: clipboard.localAdjustments"))
         XCTAssertTrue(source.contains("brushMasks: clipboard.brushMasks"))
-        XCTAssertTrue(source.contains("|| transaction.brushMasksChanged"))
+        XCTAssertTrue(source.contains("registerBatchUndo"))
     }
 
     func testAppCopyBatchReadsAndWritesUseTheEditorsDocumentStore() throws {

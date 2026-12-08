@@ -152,7 +152,10 @@ struct PadLibraryView: View {
     }
 
     private var content: some View {
-        PadLibraryGrid(library: library, editor: editor, services: services, onAddSource: presentAddSourcePicker)
+        PadLibraryGrid(
+            library: library, editor: editor, services: services, onAddSource: presentAddSourcePicker,
+            batchCoordinator: services.batchCoordinator
+        )
     }
 
     private var hasActiveSourceScan: Bool {

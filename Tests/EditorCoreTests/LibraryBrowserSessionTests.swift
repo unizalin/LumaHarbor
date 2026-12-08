@@ -853,7 +853,7 @@ final class LibraryBrowserSessionTests: XCTestCase {
         try await waitUntil { session.loadState == .loaded }
 
         let result = await session.openAsset(for: photo)
-        guard case .external(let url, _, let sourceKind) = result else {
+        guard case .external(let url, _, let sourceKind, _) = result else {
             return XCTFail("expected .external, got \(String(describing: result))")
         }
         XCTAssertEqual(url, resolvedURL)

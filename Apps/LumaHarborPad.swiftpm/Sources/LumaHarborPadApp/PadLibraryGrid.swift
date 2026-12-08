@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import PhotoLibraryCore
@@ -48,12 +49,14 @@ struct PadLibraryGrid: View {
     let editor: PadEditorModel
     let services: PadAppServices
     let onAddSource: () -> Void
+    @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
 
     @AppStorage("PadLibraryGridDensity") private var densityRawValue = PadLibraryGridDensity.medium.rawValue
     @State private var openingPhotoID: PhotoID?
     @State private var isSelectMode = false
     @State private var isShowingFilters = false
     @State private var isShowingBatchKeywords = false
+    @State private var isShowingSyncSettings = false
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
 
@@ -106,6 +109,9 @@ struct PadLibraryGrid: View {
             .animation(.easeInOut(duration: 0.2), value: openingPhotoID)
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
+            }
+            .sheet(isPresented: $isShowingSyncSettings) {
+                syncSettingsSheet
             }
             .sheet(isPresented: $isShowingBatchKeywords) {
                 NavigationStack {
@@ -335,7 +341,9 @@ struct PadLibraryGrid: View {
     /// result to `editor` -- this is what actually drives `PadRootView`'s
     /// route switch to `PadEditorView`.
     private func open(_ photo: PhotoAsset) async {
+        guard !batchCoordinator.isSyncing else { return }
         openingPhotoID = photo.id
+        await batchCoordinator.waitForPendingAutomaticSync()
         async let minimumVisibleDelay: Void = sleepForMinimumOpeningProgressDuration()
         let asset = await library.openAsset(for: photo)
         await minimumVisibleDelay
@@ -538,6 +546,25 @@ struct PadLibraryGrid: View {
 
     private var batchActionsMenu: some View {
         Menu {
+            if library.selectedPhotoIDs.count > 1 {
+                Button {
+                    isShowingSyncSettings = true
+                } label: {
+                    Label(L10n.t("Sync Settings…"), systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(batchCoordinator.isSyncing)
+            }
+
+            Button {
+                Task {
+                    guard let summary = await batchCoordinator.undoLastTransaction() else { return }
+                    batchMessage = PadBatchAdjustmentCoordinator.undoSummaryMessage(summary)
+                }
+            } label: {
+                Label(L10n.t("Undo Batch Sync"), systemImage: "arrow.uturn.backward")
+            }
+            .disabled(batchCoordinator.isSyncing || batchCoordinator.lastTransaction == nil)
+
             Menu {
                 ForEach(0...5, id: \.self) { rating in
                     Button {
@@ -584,6 +611,21 @@ struct PadLibraryGrid: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Batch actions")))
+    }
+
+    private var syncSettingsSheet: some View {
+        let targets = library.selectedPhotoIDs
+        let sources = library.photos.filter { targets.contains($0.id) }
+        return AdjustmentSettingsSheet(action: .sync, sources: sources, defaults: services.userDefaults) { groups, source in
+            guard let source else { return }
+            Task {
+                if let transaction = await batchCoordinator.syncSettings(
+                    groups: groups, sourceID: source, targetIDs: targets
+                ) {
+                    batchMessage = PadBatchAdjustmentCoordinator.summaryMessage(transaction)
+                }
+            }
+        }
     }
 
     private func createVirtualCopies() {

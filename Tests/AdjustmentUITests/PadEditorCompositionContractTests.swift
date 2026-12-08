@@ -57,7 +57,8 @@ final class PadEditorCompositionContractTests: XCTestCase {
         XCTAssertFalse(editor.contains("@State private var adjustmentClipboard"))
         XCTAssertTrue(editor.contains("@Binding private var adjustmentClipboard: PadAdjustmentClipboard?"))
         XCTAssertTrue(editor.contains("self._adjustmentClipboard = adjustmentClipboard"))
-        XCTAssertTrue(editor.contains("adjustmentClipboard: $adjustmentClipboard"))
+        XCTAssertTrue(editor.contains("adjustmentClipboard = .copying(from: editor.adjustments, groups: groups)"))
+        XCTAssertTrue(editor.contains("AdjustmentSettingsSheet("))
 
         let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
         XCTAssertTrue(toolbar.contains(#"Label(L10n.t("Adjustments Actions"), systemImage:"#))

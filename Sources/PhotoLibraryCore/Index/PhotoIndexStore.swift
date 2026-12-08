@@ -587,6 +587,16 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    func original(in libraryID: LibraryID, relativePath: String) throws -> PhotoAsset? {
+        try withLock {
+            try attachKeywords(to: database.query(
+                "SELECT \(Self.photoColumns) FROM photo WHERE library_id = ? AND relative_path = ? AND variant_of IS NULL;",
+                [.text(libraryID.description), .text(relativePath)],
+                transform: Self.photoAsset(from:)
+            )).first
+        }
+    }
+
     public func photoCount(inLibrary libraryID: LibraryID) throws -> Int {
         try withLock {
             let rows = try database.query(

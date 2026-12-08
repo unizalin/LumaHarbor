@@ -901,3 +901,16 @@
 "Sunset" = "夕焼け";
 "Color Saturation" = "色見本の彩度";
 "Clear Color" = "色見本をクリア";
+
+/* Selective adjustment sync */
+"Sync Settings" = "設定を同期";
+"Sync Settings…" = "設定を同期…";
+"Check All" = "すべて選択";
+"Check None" = "すべての選択を解除";
+"Basic Tone" = "基本トーン";
+"HSL/Color" = "HSL／カラー";
+"Lens Corrections" = "レンズ補正";
+"Crop/Geometry" = "切り抜き／ジオメトリ";
+"Source Photo" = "同期元の写真";
+"Paste" = "貼り付け";
+"Sync" = "同期";

@@ -23,10 +23,10 @@ public struct EditorDependencies: Sendable {
     /// moment. `EditorSession` itself has no concept of "the library" or
     /// "other selected photos"; it only fires this hook, if one was given.
     /// `nil` (the default) everywhere that doesn't support batch sync.
-    public let onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)?
+    public let onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     /// Fires with `history.current` the instant `EditorSession.endAdjustmentGesture()`
     /// is called -- the counterpart to `onBeginAdjustmentGesture` above.
-    public let onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)?
+    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     public let loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])?
     public let saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)?
 
@@ -38,8 +38,8 @@ public struct EditorDependencies: Sendable {
         computeHistogram: @escaping @Sendable (CGImage) async -> HistogramData? = { image in
             (try? await runOffActor(priority: .utility) { HistogramComputer.histogram(for: image) }) ?? nil
         },
-        onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
+        onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil
     ) {
@@ -60,8 +60,8 @@ public struct EditorDependencies: Sendable {
     /// were otherwise built without any knowledge of "the library" or
     /// "other selected photos" (`AppServices.editorDependencies`).
     public func addingBatchGestureHooks(
-        onBegin: @escaping @Sendable (PhotoAdjustments) -> Void,
-        onEnd: @escaping @Sendable (PhotoAdjustments) -> Void
+        onBegin: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void,
+        onEnd: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void
     ) -> EditorDependencies {
         EditorDependencies(
             previewScheduler: previewScheduler,

@@ -39,6 +39,7 @@ public struct PhotoDocument: Codable, Equatable, Sendable, Identifiable {
     /// identity for a large RAW. `nil` only for a document created before
     /// this field existed; see `RelinkError` for how relink handles that.
     public let contentDigestSHA256: String?
+    public let indexedPhotoID: PhotoID?
 
     public init(
         id: UUID = UUID(),
@@ -48,7 +49,8 @@ public struct PhotoDocument: Codable, Equatable, Sendable, Identifiable {
         sourceBookmarkData: Data?,
         sourceFingerprint: FileFingerprint,
         workingFingerprint: FileFingerprint,
-        contentDigestSHA256: String? = nil
+        contentDigestSHA256: String? = nil,
+        indexedPhotoID: PhotoID? = nil
     ) {
         self.id = id
         self.storageMode = storageMode
@@ -58,6 +60,7 @@ public struct PhotoDocument: Codable, Equatable, Sendable, Identifiable {
         self.sourceFingerprint = sourceFingerprint
         self.workingFingerprint = workingFingerprint
         self.contentDigestSHA256 = contentDigestSHA256
+        self.indexedPhotoID = indexedPhotoID
     }
 }
 
@@ -235,7 +238,7 @@ public enum LibraryOpenAsset: Sendable, Equatable {
     /// must be held while reading it. Both are runtime-only -- resolved from
     /// the library's own security scope at the moment of opening, never
     /// persisted or logged by this type.
-    case external(url: URL, scopeURL: URL, sourceKind: LibrarySourceKind)
+    case external(url: URL, scopeURL: URL, sourceKind: LibrarySourceKind, photo: PhotoAsset? = nil)
     /// An existing, already-`.committed` App-copy document in
     /// `PhotoDocumentStore` (typically one `committedDocuments()` reported).
     /// Opens that record directly; must never call `importCopy` again.

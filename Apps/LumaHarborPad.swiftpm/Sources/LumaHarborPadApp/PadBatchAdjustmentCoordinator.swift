@@ -1,8 +1,10 @@
 import AdjustmentUI
 import Combine
 import EditorCore
+import Foundation
 import Localization
 import PhotoLibraryCore
+import PresetCore
 import RawProcessingCore
 
 /// Main-actor bridge between the iPad selection model and the shared batch
@@ -29,19 +31,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         self.documentStore = documentStore
         self.service = BatchAdjustmentSyncService(
             loadAdjustments: { id in
-                guard let asset = await MainActor.run(body: {
-                    library.photos.first(where: { $0.id == id })
-                }) else {
-                    throw TargetUnavailable()
-                }
+                let asset = try await Self.indexedPhoto(id, libraryService: libraryService)
                 return try await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
             },
             saveAdjustments: { adjustments, id in
-                guard let asset = await MainActor.run(body: {
-                    library.photos.first(where: { $0.id == id })
-                }) else {
-                    throw TargetUnavailable()
-                }
+                let asset = try await Self.indexedPhoto(id, libraryService: libraryService)
                 if asset.libraryID == .appStorage {
                     try await documentStore.saveAdjustments(adjustments, documentID: asset.id.rawValue)
                 } else {
@@ -55,46 +49,97 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         self.editor = editor
     }
 
-    /// Called by `EditorSession` when a slider drag begins. The target list
-    /// is read once here, before any await, so changing the grid selection
-    /// during a drag cannot retarget that drag.
-    func beginGesture(baseline: PhotoAdjustments) async {
-        guard let sourcePhotoID = editor?.editor.photo?.id else { return }
-        let targets = library.selectedPhotoIDs
-        guard targets.count > 1 else { return }
-        await service.beginGesture(
-            sourcePhotoID: sourcePhotoID,
-            targetPhotoIDs: targets,
-            sourceBaseline: baseline
+    var sourcePhotoID: PhotoID? {
+        guard let document = editor?.document else { return nil }
+        return document.indexedPhotoID ?? (document.storageMode == .appCopy ? PhotoID(document.id) : nil)
+    }
+
+    private var gesture: BatchAdjustmentSyncService.Gesture?
+    private var pendingBatchOperation: Task<Void, Never>?
+
+    func beginGesture(baseline: PhotoAdjustments) {
+        gesture = nil
+        guard !isSyncing, let sourcePhotoID, library.selectedPhotoIDs.count > 1 else { return }
+        gesture = .init(
+            sourcePhotoID: sourcePhotoID, targetPhotoIDs: library.selectedPhotoIDs, sourceBaseline: baseline
         )
     }
 
-    /// Commits the frozen gesture and updates only the visible target badges.
-    func endGesture(after: PhotoAdjustments) async {
-        guard let transaction = await service.commitGesture(sourceAfter: after) else { return }
-        guard !transaction.modifiedFieldIDs.isEmpty || transaction.brushMasksChanged else { return }
-        lastTransaction = transaction
-        markSuccessfulTargets(in: transaction)
+    func endGesture(after: PhotoAdjustments) {
+        guard let gesture else { return }
+        self.gesture = nil
+        guard let editor, sourcePhotoID == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
+              !AdjustmentPatch.modifiedFields(in: after, comparedTo: gesture.sourceBaseline).isEmpty else { return }
+
+        let id = UUID()
+        let previous = pendingBatchOperation
+        let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
+            await previous?.value
+            guard let self else { return nil }
+            var transaction = await service.commitGesture(gesture, sourceAfter: after)
+            transaction.id = id
+            lastTransaction = transaction
+            await refreshSuccessfulTargets(in: transaction)
+            return transaction
+        }
+        pendingBatchOperation = Task { _ = await commit.value }
+        editor.editor.registerBatchUndo(id: id) { [weak self] in
+            guard let self else { return }
+            let previous = pendingBatchOperation
+            pendingBatchOperation = Task { [weak self] in
+                await previous?.value
+                guard let self, let transaction = await commit.value else { return }
+                let summary = await revertBatch(transaction)
+                if summary.failed > 0 || summary.skipped > 0 {
+                    self.editor?.alert = EditorAlert(
+                        title: L10n.t("Undo Batch Sync"), message: Self.undoSummaryMessage(summary)
+                    )
+                }
+            }
+        }
     }
 
-    /// Applies the clipboard's fields and opted-in spatial groups to every
-    /// other selected photo through the shared batch service.
-    func sync(_ clipboard: PadAdjustmentClipboard?, sourcePhotoID: PhotoID?) async -> BatchAdjustmentTransaction? {
-        guard let clipboard, let sourcePhotoID else { return nil }
-        let targets = library.selectedPhotoIDs
-        guard targets.count > 1 else { return nil }
+    func waitForPendingAutomaticSync() async {
+        await pendingBatchOperation?.value
+    }
+
+    func syncSettings(
+        groups: Set<AdjustmentSyncGroup>,
+        sourceID: PhotoID,
+        targetIDs: Set<PhotoID>
+    ) async -> BatchAdjustmentTransaction? {
+        let targets = targetIDs.subtracting([sourceID])
+        guard !groups.isEmpty, !targets.isEmpty, !isSyncing else { return nil }
         isSyncing = true
         defer { isSyncing = false }
+        let editorValues = sourcePhotoID == sourceID ? editor?.editor.adjustments : nil
+        await waitForPendingAutomaticSync()
+
+        let adjustments: PhotoAdjustments
+        if let editorValues {
+            adjustments = editorValues
+        } else {
+            do {
+                let asset = try await Self.indexedPhoto(sourceID, libraryService: libraryService)
+                adjustments = try await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
+            } catch {
+                library.alert = EditorAlert(
+                    title: L10n.t("Sync Settings"), message: L10n.t("Couldn't open this photo")
+                )
+                return nil
+            }
+        }
+        let clipboard = PadAdjustmentClipboard.copying(from: adjustments, groups: groups)
         let transaction = await service.syncPatch(
             clipboard.patch,
-            sourcePhotoID: sourcePhotoID,
+            sourcePhotoID: sourceID,
             targetPhotoIDs: targets,
             brushMasks: clipboard.brushMasks,
             geometry: clipboard.geometry,
             localAdjustments: clipboard.localAdjustments
         )
-        lastTransaction = transaction
-        markSuccessfulTargets(in: transaction)
+        if transaction.results.values.contains(.success) { lastTransaction = transaction }
+        await refreshSuccessfulTargets(in: transaction)
         return transaction
     }
 
@@ -146,19 +191,32 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     /// Reverts the most recent batch transaction. A partial failure keeps the
     /// transaction available so the next attempt can retry only safe targets.
     func undoLastTransaction() async -> BatchAdjustmentSyncService.BatchUndoSummary? {
-        guard !isUndoing, let transaction = lastTransaction else { return nil }
+        guard !isUndoing, !isSyncing, let transaction = lastTransaction else { return nil }
         isUndoing = true
         defer { isUndoing = false }
+        let openTarget = sourcePhotoID.flatMap { id in
+            transaction.results[id] == .success ? id : nil
+        }
+        let session = editor?.editor
+        if openTarget != nil, await session?.flushPendingEdits() == false { return nil }
+        let previous = session?.adjustments
+        let editorID = session?.photo?.id
+        session?.undoBatchSource(id: transaction.id)
+        let summary = await revertBatch(transaction)
+        if let openTarget, let previous, let editorID,
+           let asset = try? await Self.indexedPhoto(openTarget, libraryService: libraryService),
+           let saved = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore) {
+            session?.receiveBatchRevert(saved, for: editorID, replacing: previous)
+        }
+        return summary
+    }
+
+    private func revertBatch(_ transaction: BatchAdjustmentTransaction) async -> BatchAdjustmentSyncService.BatchUndoSummary {
         let summary = await service.undo(transaction)
         if summary.failed == 0, lastTransaction?.id == transaction.id {
             lastTransaction = nil
         }
-        for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            guard let asset = library.photos.first(where: { $0.id == targetID }),
-                  let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
-            else { continue }
-            library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
-        }
+        await refreshSuccessfulTargets(in: transaction)
         return summary
     }
 
@@ -179,10 +237,24 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return parts.isEmpty ? L10n.t("Nothing to undo.") : parts.joined(separator: ", ")
     }
 
-    private func markSuccessfulTargets(in transaction: BatchAdjustmentTransaction) {
+    private func refreshSuccessfulTargets(in transaction: BatchAdjustmentTransaction) async {
         for targetID in transaction.targetPhotoIDs where transaction.results[targetID] == .success {
-            library.markPhotoHasEdits(targetID, hasEdits: true)
+            guard let asset = library.photos.first(where: { $0.id == targetID }),
+                  let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
+            else { continue }
+            if asset.libraryID == .appStorage {
+                await libraryService.projectDocumentEditState(adjustments, for: targetID)
+            }
+            library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
         }
+    }
+
+    private nonisolated static func indexedPhoto(
+        _ id: PhotoID, libraryService: PhotoLibraryService
+    ) async throws -> PhotoAsset {
+        let index = await libraryService.indexStore
+        guard let asset = try index.photo(id: id) else { throw TargetUnavailable() }
+        return asset
     }
 
     private nonisolated static func load(

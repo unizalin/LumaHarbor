@@ -555,27 +555,16 @@ struct InspectorView: View {
         .accessibilityAddTraits(navigation.isPinned ? .isSelected : [])
     }
 
-    /// Phase 2.2 (spec §6.2): "Copy Adjustments" / "Paste Adjustments" /
-    /// "Sync to Selected Photos", plus the two opt-in toggles that decide
-    /// whether the *next* copy also captures Geometry/Local Adjustments
-    /// (off by default -- global adjustments are always copied).
     private var adjustmentActionsMenu: some View {
         Menu {
-            Toggle(L10n.t("Include Geometry"), isOn: $model.copyIncludesGeometry)
-            Toggle(L10n.t("Include Local Adjustments"), isOn: $model.copyIncludesLocalAdjustments)
-            Divider()
-            Button(L10n.t("Copy Adjustments")) {
-                model.copyAdjustments()
+            Button(L10n.t("Copy Adjustments")) { model.adjustmentTransferAction = .copy }
+                .disabled(model.editor.photo == nil)
+            Button(L10n.t("Paste Adjustments")) { model.adjustmentTransferAction = .paste }
+                .disabled(model.editor.photo == nil || model.adjustmentClipboard == nil)
+            if model.selectedPhotoIDs.count > 1 {
+                Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
+                    .disabled(model.isSyncingSettings || model.editor.photo == nil)
             }
-            .disabled(model.editor.photo == nil)
-            Button(L10n.t("Paste Adjustments")) {
-                model.pasteAdjustments()
-            }
-            .disabled(model.editor.photo == nil || model.adjustmentClipboard == nil)
-            Button(L10n.t("Sync to Selected Photos")) {
-                Task { await model.syncAdjustmentsToSelectedPhotos() }
-            }
-            .disabled(model.adjustmentClipboard == nil || model.selectedPhotoIDs.count <= 1)
             Divider()
             domainResetButton(.adjust, title: L10n.t("Reset Adjust"))
             domainResetButton(.geometry, title: L10n.t("Reset Geometry"))
