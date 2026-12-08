@@ -73,3 +73,30 @@ S1 暫存探針在兩個版本分別以 `swiftc -parse-as-library -module-cache-
 - Mac 為 `Sources/LumaHarborApp/LumaHarborMainApp.swift`、`Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift`。
 - 回歸測試為 `Tests/RawProcessingCoreTests/` 下的 `LocalAdjustmentTests.swift`、`MaskPreviewRegressionTests.swift`、`PreviewExportRecipeParityTests.swift`，`Tests/LumaHarborAppTests/` 下的 `AdjustmentClipboardWorkflowTests.swift`、`LumaHarborAppDelegateUndoRedoTests.swift`，以及 `Tests/AdjustmentUITests/AdjustmentValueInputNativeTests.swift`。
 - 協作狀態在 `docs/coordination/CURRENT.md`。
+
+## F5 follow-up
+
+`codex/undo-focus-fix` 沿用既有工作樹，直接基底為 `codex/mask-preview-fixes` 的 `556fdecf935106f6a695f96dcafebb42158782a3`。受驗產品提交為 `97a96959a13ee921d95cc7dd98ab6a506e0e9eab`（`fix: route macOS undo past finished text edits`）。起始工作樹乾淨，產品與報告各使用一筆本機提交。
+
+| 情境 | 修正前 | 修正後 |
+| --- | --- | --- |
+| S1 搜尋欄 | Mac Release（macOS 26.7.4）將曝光設為 1.0，輸入 `abc` 再按 Backspace 清空。點擊預覽後搜尋欄仍聚焦，Cmd-Z、Edit > Undo 及 Esc 後的 Cmd-Z 都保留 1.0。工具列 Undo 可回到 0。AppKit 測試也在清空後觀察到 `canUndo` 仍為真，Edit > Undo 保留 1.0。 | 搜尋文字與本次編輯開始時相同，Edit > Undo 將曝光從 1.0 復原至 0，Redo 回到 1.0，搜尋維持空白。選單啟用狀態與照片歷史一致。搜尋仍有文字變更時，快捷鍵優先使用文字歷史。 |
+| S1 曝光欄 | 同一輪 Mac Release 複驗中，輸入 `0.5` 並按 Return 後，連按兩次 Cmd-Z 仍為 0.5。獨立 AppKit 測試可復原成功提交的 `0.5`，並另在 Return 拒絕無效輸入、欄位保留焦點時重現舊文字歷史攔截及範圍例外。 | 以 AppKit 欄位編輯器輸入 `0.5` 並送出 Return，Cmd-Z 回到 0，Shift-Cmd-Z 回到 0.5。無效輸入被拒絕並恢復欄位原值後，Edit > Undo／Redo 也可往返 0 與 0.5。 |
+| 點擊預覽或選取搜尋結果 | 點擊預覽未結束側欄文字編輯。 | 兩個入口呼叫相同的焦點釋放方法。AppKit 測試確認焦點離開後，原生欄位清理文字歷史，Edit 選單與工具列使用同一份照片歷史。 |
+
+AppKit 選單派送和選單驗證共用 Undo／Redo 路由。欄位開始編輯時保存文字快照，結束時丟棄快照。數值欄提交或取消時清理該欄的文字歷史。測試透過原生 `insertText`、刪除指令及 Return 事件產生真實的 AppKit Undo 紀錄。
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| `swift test --filter 'LumaHarborAppDelegateUndoRedoTests/test(SearchTyping\|ExposureTyping)'` | 1 | 修正前 `FAIL`，2 項均重現，合計 4 個失敗，含 2 個 AppKit 例外。 |
+| `swift test --filter 'MaskPreviewRegressionTests\|AdjustmentValueInputNativeTests\|LumaHarborAppDelegateUndoRedoTests\|LocalAdjustmentTests\|PreviewExportRecipeParityTests'` | 0 | 修正後 `PASS`，35 項，0 跳過、0 失敗。 |
+| `swift test` | 0 | `PASS`，2,863 項，2,853 通過、10 跳過、0 失敗。 |
+| `LUMAHARBOR_SCRATCH_PATH=.build/undo-focus-release Scripts/build-app-bundle.sh release` | 0 | `PASS`，Mac Release。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | 0 | `PASS`，Mac Release 產物。 |
+| `Scripts/verify-release-privacy.sh .build/undo-focus-evidence/added-lines.txt` | 0 | `PASS`，本次差異新增內容。 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | 0 | `PASS`，Mac ad-hoc 簽章。 |
+| `git diff --check 556fdec` | 0 | `PASS`。 |
+
+- `SKIPPED` 共 10 項。6 項效能測試需擇用開關，3 項缺 Lightroom XMP 素材，1 項缺 16-bit TIFF 參考輸出設定。
+- 使用者在基底 Mac Release 的 F1、F2、F4 複驗為 `PASS`，F5 為 `FAIL`。
+- `NOT RUN`。修正後的 Mac Release 安裝、啟動、預覽點擊、實體鍵盤及輸入法複驗。下一步以 S1 在 Mac Release 重演搜尋清空、點擊預覽與曝光 Return，再核對快捷鍵、Edit 選單和工具列。

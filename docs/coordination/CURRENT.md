@@ -21,7 +21,8 @@
 | `codex/batch-sync-audit` | `d1904ce6fe3f3abbe9379702cd70f7353bf3edbc`（受驗產品提交） | Codex | 既有工作樹，基底為 `codex/local-color-and-params` `ceb8d7c`。批次同步稽核與回歸修正已本機驗證，外接來源與實機複驗仍待處理。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md) |
 | `codex/selective-sync` | `bcbc537da8647d767e19195f1342cc635a1ad4e2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/batch-sync-audit` `d0bb6a74dd5dcca52e9da78b1d064b8da9d1ee8f`。選擇性同步已通過本機自動驗證，待雙端互動驗收。[驗證報告](../testing/reports/2026-12-07-selective-sync.md) |
 | `codex/external-sidecar-authority` | `7a6fc8f00ace67510a2d8219252f8b156bd5a8f2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/selective-sync` `8a4ee82e7796f90ad364657e1ef95183fa6e885f`。可攜 sidecar 與唯讀備援已通過本機驗證，待實體 iPad 與 Mac 換接同一顆 USB。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md) |
-| `codex/mask-preview-fixes` | `79fc72d5d355535a20bdb88eafa60448b9f0a6e7`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/external-sidecar-authority` `83fd41ef9c3b96461d46b8ca73f32b6741b79050`。F1–F5 自動驗證完成，待 Mac Release 人工複驗。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md) |
+| `codex/mask-preview-fixes` | `79fc72d5d355535a20bdb88eafa60448b9f0a6e7`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/external-sidecar-authority` `83fd41ef9c3b96461d46b8ca73f32b6741b79050`。Mac Release 複驗 F1、F2、F4 為 `PASS`，F5 為 `FAIL`，由 `codex/undo-focus-fix` 接續。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md) |
+| `codex/undo-focus-fix` | `97a96959a13ee921d95cc7dd98ab6a506e0e9eab`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/mask-preview-fixes` `556fdecf935106f6a695f96dcafebb42158782a3`。F5 AppKit 自動驗證通過，待 Mac Release 人工複驗。[F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up) |
 
 ## 局部調整遮罩組合
 
@@ -45,12 +46,15 @@
 
 ## 局部遮罩預覽與調整操作
 
-F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後，F1 羽化 50 的相鄰像素最大權重跳幅由 0.029827 降到 0.001713，F2 預設水平漸層的同列最大權重差由 1.000000 降到 0.000000119。合成全解析度預覽與 PNG 匯出 15 個取樣點逐通道一致。完整 `swift test` 2,861 項，2,851 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描均為 `PASS`。Mac／iPad 安裝及啟動、實體裝置與鍵盤和輸入法人工驗收為 `NOT RUN`。提交後工作樹乾淨。下一步在 Mac Release 用 S1 複驗雲邊、水平漸層與搜尋欄復原。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md)
+F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後，F1 羽化 50 的相鄰像素最大權重跳幅由 0.029827 降到 0.001713，F2 預設水平漸層的同列最大權重差由 1.000000 降到 0.000000119。合成全解析度預覽與 PNG 匯出 15 個取樣點逐通道一致。完整 `swift test` 2,861 項，2,851 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描均為 `PASS`。實體 iPad 安裝、啟動及複驗為 `NOT RUN`。使用者在 `556fdec` 的 Mac Release 以 S1 複驗，F1、F2、F4 為 `PASS`，F5 為 `FAIL`。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md)
+
+`codex/undo-focus-fix` 的 F5 回歸測試以原生欄位編輯器重現搜尋清空後的歷史攔截，並涵蓋曝光 Return、選單和快捷鍵。完整 `swift test` 2,863 項，2,853 通過、10 跳過、0 失敗。Mac Release 建置、簽章與隱私掃描均為 `PASS`。本機提交後工作樹乾淨。修正後的 Mac Release 鍵盤、輸入法及預覽點擊為 `NOT RUN`。下一步以 S1 在 Mac Release 重演搜尋清空、預覽點擊和曝光 Return。[F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up)
 
 ## 尚未通過的 gate
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
+| `NOT RUN` | F5 修正後的 Mac Release 預覽點擊、實體鍵盤及輸入法複驗 | [F5 follow-up](../testing/reports/2026-12-08-mask-preview-fixes.md#f5-follow-up) |
 | `NOT RUN` | iPad 與 Mac 換接同一顆 USB，核對照片 ID、編輯、快照和批次復原 | [外接來源驗證](../testing/reports/2026-12-07-external-sidecar-authority.md) |
 | `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
