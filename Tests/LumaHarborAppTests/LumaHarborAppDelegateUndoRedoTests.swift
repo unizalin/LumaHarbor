@@ -108,7 +108,7 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         let text = UndoableTextView()
         let history = try XCTUnwrap(text.undoManager)
         delegate.firstResponderProvider = { text }
-        XCTAssertFalse(delegate.validateMenuItem(undoItem))
+        XCTAssertTrue(delegate.validateMenuItem(undoItem), "an empty text history must allow photo Undo")
 
         text.string = "draft"
         history.groupsByEvent = false
@@ -123,9 +123,18 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         delegate.undo(nil)
         XCTAssertEqual(text.string, "")
         XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
+        // Once the text history is exhausted, Undo reaches the photo editor
+        // while the field still has focus. Redo gives the text priority again.
+        XCTAssertTrue(delegate.validateMenuItem(undoItem))
+        delegate.undo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
         XCTAssertTrue(delegate.validateMenuItem(redoItem))
         delegate.redo(nil)
         XCTAssertEqual(text.string, "draft")
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        XCTAssertTrue(delegate.validateMenuItem(redoItem))
+        delegate.redo(nil)
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.25)
 
         delegate.firstResponderProvider = { nil }
         delegate.undo(nil)
@@ -156,12 +165,13 @@ final class LumaHarborAppDelegateUndoRedoTests: XCTestCase {
         XCTAssertEqual(model.editor.adjustments.exposure, 0)
     }
 
-    func testNativeMenuDispatchesCommandZAndShiftCommandZToPhotoHistory() throws {
+    func testNativeMenuDispatchesCommandZAndShiftCommandZWithAnEmptyFocusedTextHistory() throws {
         _ = NSApplication.shared
         let delegate = LumaHarborAppDelegate()
         let model = makeOpenModel()
         delegate.model = model
-        delegate.firstResponderProvider = { nil }
+        let text = UndoableTextView()
+        delegate.firstResponderProvider = { text }
         model.editor.setAdjustment(.exposure, to: 1.25)
 
         let editMenu = NSMenu(title: "Edit")

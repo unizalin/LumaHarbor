@@ -274,6 +274,28 @@ float4 professionalPreviewOverlay(
     return pixel;
 }
 
+float4 localLuminanceRange(sample_t pixel, float lower, float upper, float feather) {
+    const float luma = pixel.a > 0.0f
+        ? dot(pixel.rgb, float3(0.2126f, 0.7152f, 0.0722f)) / pixel.a : 0.0f;
+
+    // Keep full coverage inside the selected range. Feather softens the two
+    // shoulders outside it. The domain endpoints leave that side unrestricted.
+    float lowWeight = 1.0f;
+    if (lower > 0.0f) {
+        lowWeight = feather > 0.0f
+            ? smoothstep(max(0.0f, lower - feather), lower, luma)
+            : step(lower, luma);
+    }
+    float highWeight = 1.0f;
+    if (upper < 1.0f) {
+        highWeight = feather > 0.0f
+            ? 1.0f - smoothstep(upper, min(1.0f, upper + feather), luma)
+            : step(luma, upper);
+    }
+    const float weight = lowWeight * highWeight;
+    return float4(weight, weight, weight, 1.0f);
+}
+
 // Mask generators can emit opaque gray or premultiplied white with coverage
 // in alpha. In both cases the premultiplied red channel carries coverage.
 float4 localMaskWeight(sample_t mask, float inverted) {

@@ -4,10 +4,12 @@ import XCTest
 final class LocalAdjustmentTests: XCTestCase {
     // MARK: - Construction / defaults
 
-    func testDefaultLocalAdjustmentIsEnabledWithNeutralGeometryAndEmptyPatch() {
+    func testNewLinearGradientIsEnabledAndStartsWithAHorizontalBoundary() {
         let gradient = LocalAdjustment(kind: .linearGradient)
         XCTAssertTrue(gradient.isEnabled)
-        XCTAssertEqual(gradient.geometry, .neutral)
+        XCTAssertEqual(gradient.geometry.linearGradientLineAngle, 0)
+        XCTAssertEqual(gradient.geometry.angleDegrees, -90)
+        XCTAssertEqual(LocalMaskComponent(kind: .linearGradient).geometry, gradient.geometry)
         XCTAssertTrue(gradient.adjustments.isEmpty)
     }
 

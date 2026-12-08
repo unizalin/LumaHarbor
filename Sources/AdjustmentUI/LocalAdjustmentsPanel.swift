@@ -692,17 +692,17 @@ public struct LocalAdjustmentsPanel: View {
 
             AdjustmentSliderRow(
                 label: L10n.t("Angle"),
-                value: mask.geometry.angleDegrees,
+                value: mask.geometry.linearGradientLineAngle,
                 range: -180...180,
                 fractionDigits: 1,
                 onChange: { newValue in
-                    updateMaskGeometry(mask) { $0.angleDegrees = newValue }
+                    updateMaskGeometry(mask) { $0.linearGradientLineAngle = newValue }
                 },
                 onReset: {
-                    updateMaskGeometry(mask) { $0.angleDegrees = LocalAdjustmentGeometry.neutral.angleDegrees }
+                    updateMaskGeometry(mask) { $0.angleDegrees = LocalAdjustmentGeometry.defaultLinearGradient.angleDegrees }
                 },
                 onPreview: { newValue in
-                    previewMaskGeometry(mask) { $0.angleDegrees = newValue }
+                    previewMaskGeometry(mask) { $0.linearGradientLineAngle = newValue }
                 },
                 onCommitPreview: { editor.commitContinuousEdit() }
             )

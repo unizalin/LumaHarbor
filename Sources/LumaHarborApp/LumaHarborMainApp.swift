@@ -30,7 +30,7 @@ public struct LumaHarborMainApp: App {
 }
 
 /// Routes the native Edit menu and its key equivalents to the focused text
-/// editor's undo manager or the photo history if no text editor has focus.
+/// editor's undo manager when it has a pending action, or the photo history.
 @MainActor
 final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var modelObservation: AnyCancellable?
@@ -66,16 +66,16 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     @objc func undo(_ sender: Any?) {
-        if let textView = focusedEditableTextView {
-            textView.undoManager?.undo()
+        if let history = focusedEditableTextView?.undoManager, history.canUndo {
+            history.undo()
         } else {
             model?.editor.undo()
         }
     }
 
     @objc func redo(_ sender: Any?) {
-        if let textView = focusedEditableTextView {
-            textView.undoManager?.redo()
+        if let history = focusedEditableTextView?.undoManager, history.canRedo {
+            history.redo()
         } else {
             model?.editor.redo()
         }
@@ -88,11 +88,9 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(undo(_:)):
-            if let textView = focusedEditableTextView { return textView.undoManager?.canUndo == true }
-            return model?.editor.canUndo == true
+            return focusedEditableTextView?.undoManager?.canUndo == true || model?.editor.canUndo == true
         case #selector(redo(_:)):
-            if let textView = focusedEditableTextView { return textView.undoManager?.canRedo == true }
-            return model?.editor.canRedo == true
+            return focusedEditableTextView?.undoManager?.canRedo == true || model?.editor.canRedo == true
         default: return true
         }
     }

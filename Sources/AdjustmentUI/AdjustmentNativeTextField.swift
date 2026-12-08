@@ -64,9 +64,13 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
         field.onFocus = { [weak controller] in controller?.focus() }
 
         controller.render = { [weak field] text, error in
-            if field?.stringValue != text { field?.stringValue = text }
-            if let editor = field?.currentEditor(), editor.string != text { editor.string = text }
-            field?.setAccessibilityHelp(error)
+            guard let field else { return }
+            if let editor = field.currentEditor() as? NSTextView {
+                if !editor.hasMarkedText(), editor.string != text { editor.string = text }
+            } else if field.stringValue != text {
+                field.stringValue = text
+            }
+            field.setAccessibilityHelp(error)
         }
         return container
     }
@@ -96,8 +100,9 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
         init(_ controller: AdjustmentInputController) { self.controller = controller }
 
         func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            controller.edit(field.currentEditor()?.string ?? field.stringValue)
+            guard let field = notification.object as? NSTextField,
+                  let editor = field.currentEditor() as? NSTextView else { return }
+            controller.edit(editor.string, isComposing: editor.hasMarkedText())
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
@@ -106,6 +111,7 @@ struct AdjustmentNativeTextField: NSViewRepresentable {
 
         func control(_ control: NSControl, textView: NSTextView,
                      doCommandBy commandSelector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
             switch commandSelector {
             case #selector(NSResponder.insertNewline(_:)):
                 controller.submit()
@@ -163,8 +169,9 @@ struct AdjustmentNativeTextField: UIViewRepresentable {
         field.onCancel = { [weak controller] in controller?.cancel() }
 
         controller.render = { [weak field] text, error in
-            if field?.text != text { field?.text = text }
-            field?.accessibilityHint = error
+            guard let field else { return }
+            if field.markedTextRange == nil, field.text != text { field.text = text }
+            field.accessibilityHint = error
         }
         return field
     }
@@ -192,8 +199,11 @@ struct AdjustmentNativeTextField: UIViewRepresentable {
         let controller: AdjustmentInputController
         init(_ controller: AdjustmentInputController) { self.controller = controller }
         func textFieldDidBeginEditing(_ textField: UITextField) { controller.focus() }
-        @objc func changed(_ field: UITextField) { controller.edit(field.text ?? "") }
+        @objc func changed(_ field: UITextField) {
+            controller.edit(field.text ?? "", isComposing: field.markedTextRange != nil)
+        }
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            guard textField.markedTextRange == nil else { return false }
             controller.submit()
             textField.resignFirstResponder()
             return true

@@ -64,9 +64,7 @@ struct AdjustmentInputState {
             draft = PadAdjustmentPolicy.formatted(value, fractionDigits: fractionDigits)
             return nil
         }
-        let normalized = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
-        guard let parsed = Double(normalized), parsed.isFinite else {
+        guard let parsed = PadAdjustmentPolicy.parseDecimal(submitted) else {
             error = .invalidNumber
             draft = PadAdjustmentPolicy.formatted(value, fractionDigits: fractionDigits)
             return nil

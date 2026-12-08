@@ -21,6 +21,7 @@
 | `codex/batch-sync-audit` | `d1904ce6fe3f3abbe9379702cd70f7353bf3edbc`（受驗產品提交） | Codex | 既有工作樹，基底為 `codex/local-color-and-params` `ceb8d7c`。批次同步稽核與回歸修正已本機驗證，外接來源與實機複驗仍待處理。[稽核報告](../testing/reports/2026-12-07-batch-sync-audit.md) |
 | `codex/selective-sync` | `bcbc537da8647d767e19195f1342cc635a1ad4e2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/batch-sync-audit` `d0bb6a74dd5dcca52e9da78b1d064b8da9d1ee8f`。選擇性同步已通過本機自動驗證，待雙端互動驗收。[驗證報告](../testing/reports/2026-12-07-selective-sync.md) |
 | `codex/external-sidecar-authority` | `7a6fc8f00ace67510a2d8219252f8b156bd5a8f2`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/selective-sync` `8a4ee82e7796f90ad364657e1ef95183fa6e885f`。可攜 sidecar 與唯讀備援已通過本機驗證，待實體 iPad 與 Mac 換接同一顆 USB。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md) |
+| `codex/mask-preview-fixes` | `79fc72d5d355535a20bdb88eafa60448b9f0a6e7`（受驗產品提交） | Codex | 既有工作樹，直接基底為 `codex/external-sidecar-authority` `83fd41ef9c3b96461d46b8ca73f32b6741b79050`。F1–F5 自動驗證完成，待 Mac Release 人工複驗。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md) |
 
 ## 局部調整遮罩組合
 
@@ -41,6 +42,10 @@
 ## 外接來源的可攜編輯
 
 可寫來源的編輯與快照保存於共用 v5 sidecar。iPad 寫入因權限被拒時暫存到 `IndexedEdits`；恢復可寫後，在載入時回寫較新的本機副本並保留備份。完整 `swift test` 共 2,854 項，2,844 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置、兩端隱私掃描及八語字串檢查皆為 `PASS`。本機提交後工作樹乾淨。下一步以 S1、S2 在實體 iPad 和 Mac 換接同一顆 USB，核對照片 ID、編輯、快照與批次復原。[驗證報告](../testing/reports/2026-12-07-external-sidecar-authority.md)
+
+## 局部遮罩預覽與調整操作
+
+F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後，F1 羽化 50 的相鄰像素最大權重跳幅由 0.029827 降到 0.001713，F2 預設水平漸層的同列最大權重差由 1.000000 降到 0.000000119。合成全解析度預覽與 PNG 匯出 15 個取樣點逐通道一致。完整 `swift test` 2,861 項，2,851 通過、10 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描均為 `PASS`。Mac／iPad 安裝及啟動、實體裝置與鍵盤和輸入法人工驗收為 `NOT RUN`。提交後工作樹乾淨。下一步在 Mac Release 用 S1 複驗雲邊、水平漸層與搜尋欄復原。[驗證報告](../testing/reports/2026-12-08-mask-preview-fixes.md)
 
 ## 尚未通過的 gate
 

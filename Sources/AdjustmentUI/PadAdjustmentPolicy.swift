@@ -29,8 +29,22 @@ public enum PadAdjustmentPolicy {
     }
 
     public static func parseDecimal(_ text: String) -> Double? {
-        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: ".")
+        let folded = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .widthInsensitive, locale: nil)
+        var normalized = ""
+        for scalar in folded.unicodeScalars {
+            switch scalar {
+            case ",", "٫": normalized.append(".")
+            case "−": normalized.append("-")
+            default:
+                if scalar.properties.numericType == .decimal,
+                   let digit = Character(scalar).wholeNumberValue {
+                    normalized.append(String(digit))
+                } else {
+                    normalized.unicodeScalars.append(scalar)
+                }
+            }
+        }
         guard let value = Double(normalized), value.isFinite else { return nil }
         return value
     }
