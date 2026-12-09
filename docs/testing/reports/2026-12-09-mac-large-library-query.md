@@ -2,7 +2,7 @@
 
 - 日期 2026-12-09。分支 `codex/mac-library-bounded-query`。Codex 為寫入者，Claude 負責唯讀介面複驗。
 - 起點為任務指定的 `origin/main`，完整 SHA 為 `43301998fea72e5253dc632880481c7ab0c4c072`。工作樹起始乾淨。
-- 受驗產品提交為 `2b1a92cbab2c08241b5732d8c41f25db203546b9`。測試與建置採提交前的相同程式樹。
+- 第一輪分批發布的受驗產品提交為 `2b1a92cbab2c08241b5732d8c41f25db203546b9`。測試與建置採提交前的相同程式樹。
 - 環境為 Mac mini（Apple M4、32 GB）、macOS 26.7.4、Xcode 27.2（27B52）、Apple Swift 6.4.2（arm64）。
 
 ## 量測結果
@@ -64,8 +64,46 @@ LUMAHARBOR_QUERY_BENCH_ROWS=50000 swift test --skip-build --filter MacVisibleQue
 
 Release 建置輸出包含 `AdjustmentNativeTextField.swift` 的 actor 隔離警告及 `LocalAdjustmentsPanel.swift` 的 capture 警告。
 
+## Claude 審查與刷新修正
+
+Claude 在 `06109a5` 審查發現阻擋問題，結果為 `FAIL`。`updateEditBadge` 與 `mergePhotos` 都會透過 `$photos` 重查。在 50,000 張圖庫中，編輯第 5,000 張照片或接收掃描批次都可能讓結果先縮成 200 筆。這會從底片列移除目前開啟的照片、使格線跳動，並讓全選與跨頁選取等待分頁結束。
+
+圖庫、搜尋、排序及任何篩選變更仍先發布 200 筆，再逐步增長。同一查詢已有完整結果時，照片資料變動會保留目前清單，所有頁面讀完後一次換入新結果。選取命令在此期間直接作用於畫面上的照片與順序。這讓格線與底片列在查詢期間都有完整資料，編輯標記及掃描結果會在換入時一起更新。讀取失敗時保留原清單。新查詢尚在首次分頁時，照片變動會重啟該次載入，保留已發布的筆數與等待完整結果的選取命令。每次重查仍取消舊工作，並在每頁讀取前後比對 generation。
+
+| 命令與程式狀態 | 出碼 | 總數／通過／跳過／失敗 | 結果 |
+| --- | ---: | --- | --- |
+| `swift test --filter 'LibraryQueryWiringTests/test(EditBadgeRefresh\|ScanBatchRefresh\|SearchChangeStill\|LateEditBadgeRefresh)'`，修正前 | 1 | 4／2／0／2 | `FAIL`。編輯標記更新依序發布 200、400、401 筆，跨頁 Shift 與全選沒有即時生效。掃描從 202 筆降至 200 筆。新搜尋與舊結果失效控制組通過。 |
+| `swift test --filter 'LibraryQueryWiringTests\|LibraryPerformanceBudgetTests'`，修正後 | 0 | 18／18／0／0 | `PASS`。暫停第二頁時，編輯刷新保留全部 401 筆，跨頁 Shift 與全選立即生效，完成時只發布一次。真實掃描從 202 筆增為 203 筆，過程中沒有發布少於 202 筆的結果。新搜尋仍先發布 200 筆，舊刷新放行後無法覆寫新的篩選結果。 |
+| `swift test` | 0 | 2,903／2,880／23／0 | `PASS`。七個 XCTest 測試組合，耗時 46.14 秒。23 項 `SKIPPED` 的素材與效能測試類別與第一輪相同。四項新測試均已執行。 |
+
+本輪受驗產品提交為 `4531625d2aa63425c33c6ce27317bdb9a49676e2`。測試與建置採提交前的相同程式樹。原始輸出保存在 `.build/mac-library-query-evidence/refresh-red.log`、`refresh-green.log` 與 `refresh-swift-test.log`。
+
+### 新查詢量測重跑
+
+沿用前述合成索引、量測程式與命令，每種筆數取五輪，各輪出碼 0、1 項通過、0 跳過、0 失敗。結果涵蓋清除篩選後的新查詢。同查詢刷新的發布時序與選取行為由上表的回歸測試驗證。
+
+| SQLite 筆數 | 首批發布筆數 | 首批發布中位數（ms） | 查詢完成中位數（ms） | 記憶體峰值（MiB，五輪最大） | 峰值較各輪起點增加（MiB，中位數） |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 200 | 8.330 | 235.804 | 41.891 | 8.562 |
+| 50,000 | 200 | 39.789 | 5,295.753 | 140.423 | 11.609 |
+
+50,000 筆的首批與完整結果中位數在第一輪分別為 42.237 ms 與 5,502.165 ms。此次首批為 38.806–42.374 ms，完整結果為 5,211.578–5,429.115 ms。原始輸出保存於 `.build/mac-library-query-evidence/refresh-bench-*.log`。
+
+### Mac Release 重建與驗證
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| `Scripts/build-app-bundle.sh release` | 0 | `PASS`。耗時 38.10 秒，產物為 `build/LumaHarbor.app`，ad-hoc 簽章。 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | 0 | `PASS`。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | 0 | `PASS`。 |
+| `/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' build/LumaHarbor.app/Contents/Info.plist` | 0 | `PASS`。版本 0.1.1，build 5。 |
+| `git diff --check`、`git diff --cached --check` | 各 0 | `PASS`。變更 diff 的私人絕對路徑與憑證字串掃描未命中。 |
+
+Release 建置仍回報 `AdjustmentNativeTextField.swift` 的 actor 隔離警告與 `LocalAdjustmentsPanel.swift` 的 capture 警告。
+
 ## 交接
 
-- 狀態 `DONE_WITH_CONCERNS`。產品提交包含 `LibraryViewModel.swift`、`LibraryQueryWiringTests.swift`、`EditorWorkflowUXContractTests.swift`、`LibraryPerformanceBudgetTests.swift`。本報告與 `CURRENT.md` 另存一個本機提交。
+- 狀態 `DONE_WITH_CONCERNS`。寫入者為 Codex，Claude 負責唯讀介面複驗。續作起點為 `06109a5e84488a676b774b2201a8fc50f8468fa9`。`codex/mac-library-bounded-query` 追蹤 `origin/main`，本機追蹤基準為 `43301998fea72e5253dc632880481c7ab0c4c072`。含本次報告提交的分支領先該基準四筆，落後零筆。遠端即時核對 `git ls-remote origin refs/heads/main` 出碼 128，環境無法解析 GitHub 網域。
+- 修正提交 `4531625d2aa63425c33c6ce27317bdb9a49676e2` 包含 `Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift` 與 `Tests/LumaHarborAppTests/LibraryQueryWiringTests.swift`。本報告與 `docs/coordination/CURRENT.md` 另存本機文件提交。兩筆提交皆留在本機，未執行 push、merge 或 rebase。交接工作樹乾淨。
 - `NOT RUN` Mac Release 安裝、啟動、實際縮圖顯示及互動驗收。
-- 下一步由 Claude 在本機建置產物上複驗首批縮圖、分頁中切換搜尋／排序／篩選／來源、全選、Shift 跨頁、方向鍵、錨點和空圖庫。分支維持唯讀審查，工作樹無待交接的未提交變更。
+- 下一步由 Claude 在本機建置產物上複驗大型圖庫互動。先開啟第一頁以外的照片，首次編輯並觸發掃描刷新的情境，確認格線捲動位置、底片列、全選與 Shift 選取。再查驗首批縮圖、分頁中切換搜尋／排序／篩選／來源、方向鍵、錨點與空圖庫。分支維持唯讀審查。
