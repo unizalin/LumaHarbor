@@ -101,6 +101,39 @@ Claude 在 `06109a5` 審查發現阻擋問題，結果為 `FAIL`。`updateEditBa
 
 Release 建置仍回報 `AdjustmentNativeTextField.swift` 的 actor 隔離警告與 `LocalAdjustmentsPanel.swift` 的 capture 警告。
 
+## 格線返回位置修正
+
+大型圖庫互動複驗的 A 項為 `FAIL`。以檔名 A–Z 排序時，在 20,000 張照片的末端開啟 `SYN19989.ARW`、首次編輯後返回圖庫，格線跳到 `SYN00000.ARW`。`RootView.centerPane` 進入編輯器時會卸載 `LibraryGridView`，返回時會重建 `ScrollView`，原本沒有還原位置所需的錨點。未編輯就返回也會走同一條路徑。[PR #47](https://github.com/unizalin/LumaHarbor/pull/47)
+
+Mac 現在會在關閉編輯器時記住最後實際開啟的 `PhotoID`，包含經底片列或方向鍵切換後的照片。查詢進行中會等下一次發布，以免捲到即將被篩掉或刪除的舊結果。目標出現在 `visiblePhotos` 後，`ScrollViewReader` 以中央為錨點捲動一次，隨即確認並清除。查詢結束仍找不到目標，或使用者切換查詢時，便清除待處理的錨點。首批 200 筆、同查詢刷新保留清單後一次換入、全選、跨頁 Shift 選取及 generation 檢查均由既有測試複驗。
+
+### 自動驗證
+
+| 命令 | 出碼 | 總數／通過／跳過／失敗 | 結果 |
+| --- | ---: | --- | --- |
+| `swift test --filter EditorWorkflowUXContractTests/testMacLibraryGridScrollsToTheReturnAnchorOnce`，修正前 | 1 | 1／0／0／1 | `FAIL`。四個斷言重現缺少 `ScrollViewReader`、錨點監聽、置中捲動與確認。 |
+| `swift test --filter 'LibraryQueryWiringTests\|EditorWorkflowUXContractTests/testMacLibraryGridScrollsToTheReturnAnchorOnce\|LibraryPerformanceBudgetTests'`，修正後 | 0 | 23／23／0／0 | `PASS`。涵蓋未編輯切圖後返回、首批 200 筆以外的錨點、後續分頁不重捲、同查詢刷新，以及被篩掉的照片在後續刷新重現時不重捲。 |
+| `swift test` | 0 | 2,917／2,894／23／0 | `PASS`。七個 XCTest 測試組合。五項新增測試均已執行。 |
+
+23 項 `SKIPPED` 包含 14 項未設定的私人 RAW 素材測試、3 項未設定的 Lightroom XMP 素材測試及 6 項需手動啟用的效能測試。原始輸出保存在 `.build/mac-grid-return-evidence/` 的 `red.log`、`green.log`、`swift-test.log` 與 `release.log`。
+
+### Mac Release
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| `Scripts/build-app-bundle.sh release` | 0 | `PASS`。產物為 `build/LumaHarbor.app`，版本 0.1.1（build 5），ad-hoc 簽章。 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | 0 | `PASS`。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | 0 | `PASS`。 |
+| `git diff --check`、`git diff --cached --check` | 各 0 | `PASS`。 |
+
+Release 仍有 `AdjustmentNativeTextField.swift` 的 actor 隔離警告及 `LocalAdjustmentsPanel.swift` 的 capture 警告。Mac 安裝與啟動為 `NOT RUN`。
+
+### 修正交接
+
+- 狀態 `DONE_WITH_CONCERNS`。Codex 寫入 `codex/mac-grid-return-position`，起點為本機 `origin/main` `f66a65f05ff8949dc2b0185e745ff860bd568dee`。遠端即時核對出碼 128，GitHub 網域無法解析。
+- 受驗產品提交為 `d94d5a101a744250e3a68f18ee33022dadf11fde`。測試與建置使用提交前的相同程式樹。變更為 `Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift`、`Sources/LumaHarborApp/Views/LibraryGridView.swift`、`Tests/LumaHarborAppTests/LibraryQueryWiringTests.swift`、`Tests/LumaHarborAppTests/EditorWorkflowUXContractTests.swift`。本報告與 `docs/coordination/CURRENT.md` 另存一筆文件提交。兩筆提交均在本機，交接工作樹乾淨。
+- Mac 20,000 張合成圖庫的修正後介面複驗為 `NOT RUN`。下一步由 Claude 審查並用該圖庫複驗首次編輯後、未編輯及切圖後返回時的格線位置。
+
 ## 交接
 
 - 狀態 `DONE_WITH_CONCERNS`。寫入者為 Codex，Claude 負責唯讀介面複驗。續作起點為 `06109a5e84488a676b774b2201a8fc50f8468fa9`。`codex/mac-library-bounded-query` 追蹤 `origin/main`，本機追蹤基準為 `43301998fea72e5253dc632880481c7ab0c4c072`。含本次報告提交的分支領先該基準四筆，落後零筆。遠端即時核對 `git ls-remote origin refs/heads/main` 出碼 128，環境無法解析 GitHub 網域。
