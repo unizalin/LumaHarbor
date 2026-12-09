@@ -73,6 +73,7 @@ Confirm the current branch, HEAD, worktree, and dirty files against `CURRENT.md`
 - iPad UI/UX state contract: `docs/superpowers/specs/2026-08-30-ipad-ui-ux-state-contract.md`
 - Current coordination state: `docs/coordination/CURRENT.md`
 - Cross-agent decisions: `docs/coordination/DECISIONS.md`
+- Product direction and version roadmap (read before planning new features): `docs/superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md`
 - Handoff template: `docs/coordination/HANDOFF_TEMPLATE.md`
 - Legacy Gemini reading protocol (compatibility reference): `docs/superpowers/specs/2026-09-10-gemini-project-spec-reading-protocol.md`
 
