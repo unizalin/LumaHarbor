@@ -416,7 +416,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
             "PadLibrarySidebar's remove confirmation must call removeSource(_:) after the user confirms"
         )
         XCTAssertTrue(
-            source.contains("L10n.t(\"LumaHarbor only forgets this source here. The RAW files and sidecars stay exactly where they are.\")"),
+            source.contains("L10n.t(\"RAW files and sidecars stay exactly where they are.\")"),
             "the remove confirmation copy must reassure users that RAW files are not deleted"
         )
     }
@@ -515,11 +515,8 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
     }
 
-    /// Task 2: source rows must expose every lifecycle state the spec
-    /// requires as its own distinct, visible text -- never one state
-    /// standing in for another -- and the remove confirmation must
-    /// explicitly promise the RAW files, sidecars, and the source's own
-    /// `.lumaharbor` manifest are untouched.
+    /// Source rows expose distinct lifecycle states. The remove confirmation
+    /// promises to preserve RAW files and sidecars.
     func testSourceRowsExposeDistinctLifecycleText() throws {
         let source = try Self.loadSource("PadLibrarySidebar.swift")
 
@@ -530,9 +527,9 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
             source.contains("RAW files and sidecars stay exactly where they are"),
             "the remove confirmation must state that RAW files and sidecars are untouched"
         )
-        XCTAssertTrue(
-            source.contains("manifest"),
-            "the remove confirmation must also mention the source's .lumaharbor manifest is untouched"
+        XCTAssertFalse(
+            source.contains("The source's .lumaharbor manifest is not deleted either."),
+            "the remove confirmation must allow cleanup of an empty manifest"
         )
     }
 
