@@ -23,6 +23,8 @@
 
 ## 任務 1：ChatGPT 候選分支漂移評估（唯讀）
 
+- **結果**（2026-12-09）：建議凍結，移植工作量 M。[漂移評估報告](../../testing/reports/2026-12-09-chatgpt-candidate-drift.md)
+
 - **分支**：不建分支，只讀。輸出寫到 Codex 自己的 worktree 外的報告檔，由 Claude 轉成文件提交。
 - **現況**：`codex/chatgpt-subscription-design`（`236d12f`）從 `f416fec` 分出，自身 3 個提交，`origin/main` 已多 109 個提交。
 - **要做**：
