@@ -125,6 +125,12 @@ struct PadExportOptionsSheet: View {
 
 @MainActor
 struct PadBatchExportSheet: View {
+    private enum Phase {
+        case options
+        case exporting(BatchExportProgress)
+        case finished(BatchExportProgress)
+    }
+
     @Environment(\.dismiss) private var dismiss
     let photoIDs: [PhotoID]
     let exporter: PadBatchExporter
@@ -133,20 +139,23 @@ struct PadBatchExportSheet: View {
     @State private var options = PadExportOptions()
     @State private var isPickingFolder = false
     @State private var folderPicker = FolderPickerHandoff()
-    @State private var progress: BatchExportProgress?
+    @State private var phase = Phase.options
     @State private var exportTask: Task<Void, Never>?
     @State private var isCancelling = false
 
     var body: some View {
         let pickerID = folderPicker.id
         ZStack {
-            if let progress {
-                exportStatus(progress)
-            } else {
+            switch phase {
+            case .options:
                 PadExportOptionsSheet(options: $options, isBatch: true) {
                     folderPicker = FolderPickerHandoff()
                     isPickingFolder = true
                 }
+            case .exporting(let progress):
+                exportStatus(progress, isExporting: true)
+            case .finished(let progress):
+                exportStatus(progress, isExporting: false)
             }
         }
         .sheet(isPresented: $isPickingFolder, onDismiss: {
@@ -167,21 +176,30 @@ struct PadBatchExportSheet: View {
         isPickingFolder = false
         guard let directory else { return }
 
-        progress = BatchExportProgress(totalCount: photoIDs.count)
+        let initialProgress = BatchExportProgress(totalCount: photoIDs.count)
+        guard initialProgress.totalCount > 0 else {
+            phase = .finished(initialProgress)
+            return
+        }
+
+        phase = .exporting(initialProgress)
         let chosenOptions = options
         exportTask = Task {
             await batchCoordinator.waitForPendingAutomaticSync()
-            progress = await exporter.run(photoIDs: photoIDs, to: directory, options: chosenOptions) { update in
-                await MainActor.run { progress = update }
+            let result = await exporter.run(photoIDs: photoIDs, to: directory, options: chosenOptions) { update in
+                await MainActor.run { phase = .exporting(update) }
             }
+            phase = .finished(result)
             exportTask = nil
         }
     }
 
-    private func exportStatus(_ progress: BatchExportProgress) -> some View {
+    private func exportStatus(_ progress: BatchExportProgress, isExporting: Bool) -> some View {
         NavigationStack {
             Form {
-                if exportTask != nil {
+                if progress.totalCount == 0 {
+                    Text(L10n.t("No photos to export. Select photos in the library and try again."))
+                } else if isExporting {
                     ProgressView(value: Double(progress.completedCount), total: Double(progress.totalCount)) {
                         Text(isCancelling ? L10n.t("Cancelling Export…") : L10n.t("Exporting"))
                     } currentValueLabel: {
@@ -190,8 +208,12 @@ struct PadBatchExportSheet: View {
                     }
                 } else {
                     Section(L10n.t("Export Results")) {
+                        LabeledContent(L10n.t("Total Photos"), value: progress.totalCount.formatted())
                         LabeledContent(L10n.t("Succeeded"), value: progress.succeededCount.formatted())
                         LabeledContent(L10n.t("Failed"), value: progress.failedCount.formatted())
+                        if progress.skippedCount > 0 {
+                            LabeledContent(L10n.t("Photos Skipped"), value: progress.skippedCount.formatted())
+                        }
                         if progress.cancelledCount > 0 {
                             LabeledContent(L10n.t("Cancelled"), value: progress.cancelledCount.formatted())
                         }
@@ -207,7 +229,7 @@ struct PadBatchExportSheet: View {
             }
             .navigationTitle(L10n.t("Export Photos"))
             .toolbar {
-                if exportTask != nil {
+                if isExporting {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(L10n.t("Cancel")) {
                             isCancelling = true

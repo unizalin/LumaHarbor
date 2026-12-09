@@ -919,6 +919,9 @@
 "The saved edits do not match this photo." = "保存された編集内容はこの写真と一致しません。";
 
 /* iPad batch export */
+"Total Photos" = "写真の合計";
+"Photos Skipped" = "スキップ済み";
+"No photos to export. Select photos in the library and try again." = "書き出す写真がありません。ライブラリで写真を選択してから、もう一度お試しください。";
 "Choose Folder…" = "フォルダを選択…";
 "Cancelling Export…" = "書き出しをキャンセル中…";
 "Export Results" = "書き出し結果";
