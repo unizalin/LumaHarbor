@@ -1,5 +1,6 @@
 import Foundation
 import Localization
+import OSLog
 import RawProcessingCore
 
 public struct LibraryScanResult: Sendable, Equatable {
@@ -182,6 +183,8 @@ extension LibraryError: LocalizedError {
 /// scopes, the in-memory library table — is shared mutable state that the UI and
 /// background scans both reach for.
 public actor PhotoLibraryService {
+    private static let removalLogger = Logger(subsystem: "org.lumaharbor.LumaHarbor", category: "LibraryRemoval")
+
     private let locations: ApplicationSupportLocations
     private let bookmarkStore: any BookmarkStoring
     private let registryTransactionStore: any RegistryTransactionStoring
@@ -1071,11 +1074,8 @@ public actor PhotoLibraryService {
         )
     }
 
-    /// Removes a source's *local* bookmark, index rows and progress state
-    /// only. Must never touch the source root itself — RAW, sidecar and
-    /// manifest content all stay exactly where they are (spec §7, §11): this
-    /// intentionally never constructs a `FileSidecarRepository` or otherwise
-    /// calls a source-file remover.
+    /// Removes the local bookmark and index before attempting to clean up an
+    /// empty portable manifest. Cleanup failures do not affect local removal.
     public func removeLibrary(id: LibraryID) throws {
         try recoverPendingRegistryTransaction()
 
@@ -1096,6 +1096,25 @@ public actor PhotoLibraryService {
                 }
             }
             throw indexError
+        }
+
+        // A scan that still holds a manifest snapshot must not write it back
+        // after the library has been removed.
+        currentScanGeneration[id] = nil
+        if let library = libraries[id], library.sourceKind != .appStorage {
+            if library.isOnline, access[id] != nil {
+                do {
+                    let repository = FileSidecarRepository(libraryRootURL: library.rootURL)
+                    try repository.removeEmptyManifestContainer(matching: id)
+                } catch {
+                    let failure = error as NSError
+                    Self.removalLogger.warning(
+                        "Empty manifest cleanup failed (\(failure.domain, privacy: .public):\(failure.code))."
+                    )
+                }
+            } else {
+                Self.removalLogger.warning("Empty manifest cleanup skipped because the source is unavailable.")
+            }
         }
 
         access[id]?.stop()

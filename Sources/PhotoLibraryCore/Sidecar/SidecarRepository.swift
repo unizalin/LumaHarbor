@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Localization
 import RawProcessingCore
@@ -248,6 +249,98 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         } catch let error as AtomicWriteError {
             throw SidecarError.write(error)
         }
+    }
+
+    /// Removes the management directory only when it contains an empty manifest
+    /// owned by this library and, optionally, AppleDouble metadata files.
+    func removeEmptyManifestContainer(matching libraryID: LibraryID) throws {
+        try requireWritable()
+        let directory = containerURL
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: directory.path)
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else { return }
+        } catch where FileSystemError.isNoSuchFile(error) {
+            return
+        }
+
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        var manifestFile: URL?
+        var appleDoubleFiles: [URL] = []
+        for name in try cleanupEntryNames(in: directory) {
+            let entry = directory.appendingPathComponent(name)
+            let values = try entry.resourceValues(forKeys: keys)
+            guard values.isRegularFile == true, values.isSymbolicLink == false else { return }
+            if name == Self.manifestFilename {
+                manifestFile = entry
+            } else {
+                guard name.hasPrefix("._"), try isAppleDoubleFile(entry) else { return }
+                appleDoubleFiles.append(entry)
+            }
+        }
+        guard let manifestFile else { return }
+
+        let probe = probeManifest()
+        if case .unavailable = probe {
+            throw SidecarError.libraryUnavailable(path: libraryRootURL.path)
+        }
+        guard case .valid(let manifest) = probe, manifest.libraryID == libraryID,
+              manifest.photos.isEmpty else { return }
+
+        let files = appleDoubleFiles + [manifestFile]
+        guard fileManager.isWritableFile(atPath: directory.path),
+              fileManager.isDeletableFile(atPath: directory.path),
+              files.allSatisfy({ fileManager.isDeletableFile(atPath: $0.path) }) else {
+            throw SidecarError.notWritable(path: directory.path)
+        }
+
+        // Never recurse into this directory. Recheck its contents before
+        // rmdir because Darwin can implicitly remove remaining ._* entries.
+        guard Set(try cleanupEntryNames(in: directory)) == Set(files.map(\.lastPathComponent)) else {
+            return
+        }
+        for file in files {
+            guard Darwin.unlink(file.path) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+        guard try cleanupEntryNames(in: directory).isEmpty else { return }
+        guard Darwin.rmdir(directory.path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+    }
+
+    private func cleanupEntryNames(in directory: URL) throws -> [String] {
+        // Foundation's directory listings omit ._* entries on macOS.
+        guard let stream = Darwin.opendir(directory.path) else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        defer { Darwin.closedir(stream) }
+
+        var names: [String] = []
+        while true {
+            errno = 0
+            guard let entry = Darwin.readdir(stream) else {
+                let readError = errno
+                guard readError == 0 else {
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(readError))
+                }
+                return names
+            }
+            let nameLength = Int(entry.pointee.d_namlen)
+            let name = withUnsafeBytes(of: &entry.pointee.d_name) { bytes in
+                String(bytes: bytes.prefix(nameLength), encoding: .utf8)
+            }
+            guard let name else { throw CocoaError(.fileReadInvalidFileName) }
+            if name != ".", name != ".." {
+                names.append(name)
+            }
+        }
+    }
+
+    private func isAppleDoubleFile(_ url: URL) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        return try handle.read(upToCount: 4) == Data([0x00, 0x05, 0x16, 0x07])
     }
 
     // MARK: - Sidecars

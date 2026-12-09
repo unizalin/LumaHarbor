@@ -1,108 +1,27 @@
 import XCTest
 @testable import PhotoLibraryCore
 
-/// Task 8 Step 1 (destructive safety): `PhotoLibraryService.removeLibrary(id:)`'s
-/// own doc comment already says it "must never touch the source root itself"
-/// -- these tests are what actually proves that, with a recording `FileManager`
-/// standing in for every file-system call the removal path could make, rather
-/// than trusting the doc comment on its own.
-///
-/// Every fake `FileManager` elsewhere in this test target (`FileBookmarkStoreTests`,
-/// `SidecarRepositoryTests`) fails one specific call to prove an error path.
-/// This one instead *records* every call it sees and never fails anything --
-/// the thing under test is which paths `removeLibrary` touches, not how it
-/// reacts to a failure.
 final class LibraryRemovalSafetyTests: TemporaryDirectoryTestCase {
-    private final class RecordingFileManager: FileManager, @unchecked Sendable {
-        private let lock = NSLock()
-        private var calls: [(selector: String, path: String)] = []
-
-        var recordedCalls: [(selector: String, path: String)] {
-            lock.lock()
-            defer { lock.unlock() }
-            return calls
-        }
-
-        func clear() {
-            lock.lock()
-            calls.removeAll()
-            lock.unlock()
-        }
-
-        private func record(_ selector: String, _ path: String) {
-            lock.lock()
-            calls.append((selector, path))
-            lock.unlock()
-        }
-
-        override func fileExists(atPath path: String) -> Bool {
-            record("fileExists(atPath:)", path)
-            return super.fileExists(atPath: path)
-        }
-
-        override func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool {
-            record("fileExists(atPath:isDirectory:)", path)
-            return super.fileExists(atPath: path, isDirectory: isDirectory)
-        }
-
-        override func removeItem(at url: URL) throws {
-            record("removeItem(at:)", url.path)
-            try super.removeItem(at: url)
-        }
-
-        override func removeItem(atPath path: String) throws {
-            record("removeItem(atPath:)", path)
-            try super.removeItem(atPath: path)
-        }
-
-        override func moveItem(at srcURL: URL, to dstURL: URL) throws {
-            record("moveItem(at:to:)", srcURL.path)
-            try super.moveItem(at: srcURL, to: dstURL)
-        }
-
-        override func contentsOfDirectory(
-            at url: URL,
-            includingPropertiesForKeys keys: [URLResourceKey]?,
-            options mask: FileManager.DirectoryEnumerationOptions = []
-        ) throws -> [URL] {
-            record("contentsOfDirectory(at:...)", url.path)
-            return try super.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: mask)
-        }
-    }
-
-    private var supportDirectory: URL!
+    private var locations: ApplicationSupportLocations!
     private var libraryRoot: URL!
-    private var rawFileURL: URL!
-    private var recordingFileManager: RecordingFileManager!
+    private var repository: FileSidecarRepository!
+    private var bookmarkStore: FileBookmarkStore!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        supportDirectory = try makeSubdirectory("ApplicationSupport")
+        locations = ApplicationSupportLocations(baseURL: try makeSubdirectory("ApplicationSupport"))
         libraryRoot = try makeSubdirectory("Photos")
-        rawFileURL = libraryRoot.appendingPathComponent("DSC0001.ARW")
-        try writeFile(Data(repeating: 0x2A, count: 4_096), at: rawFileURL)
-        recordingFileManager = RecordingFileManager()
-    }
-
-    private var locations: ApplicationSupportLocations {
-        ApplicationSupportLocations(baseURL: supportDirectory)
+        repository = FileSidecarRepository(libraryRootURL: libraryRoot)
+        bookmarkStore = FileBookmarkStore(directoryURL: locations.bookmarksDirectoryURL)
     }
 
     private func makeService() throws -> PhotoLibraryService {
-        let bookmarkStore = FileBookmarkStore(
-            directoryURL: locations.bookmarksDirectoryURL,
-            fileManager: recordingFileManager
-        )
-        return try PhotoLibraryService(locations: locations, bookmarkStore: bookmarkStore)
+        try PhotoLibraryService(locations: locations, bookmarkStore: bookmarkStore)
     }
 
-    private func addLibrary(
-        _ service: PhotoLibraryService,
-        at url: URL,
-        displayName: String
-    ) async throws -> LibraryFolder {
+    private func addLibrary(_ service: PhotoLibraryService, at url: URL) async throws -> LibraryFolder {
         do {
-            return try await service.addLibrary(at: url, displayName: displayName)
+            return try await service.addLibrary(at: url)
         } catch let error as LibraryError {
             if case .bookmark = error {
                 throw XCTSkip("This host can't create security-scoped bookmarks: \(error)")
@@ -111,89 +30,229 @@ final class LibraryRemovalSafetyTests: TemporaryDirectoryTestCase {
         }
     }
 
-    // MARK: - Never touches the source root
+    private func removeAndVerifyLocalState(
+        _ libraryID: LibraryID, from service: PhotoLibraryService,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        try await service.removeLibrary(id: libraryID)
 
-    func testRemoveLibraryNeverInvokesFileManagerAgainstTheSourceRoot() async throws {
-        let service = try makeService()
-        let library = try await addLibrary(service, at: libraryRoot, displayName: "Removal Test")
-        let sourceRootPath = libraryRoot.standardizedFileURL.path
-
-        recordingFileManager.clear()
-        try await service.removeLibrary(id: library.id)
-
-        let offendingCalls = recordingFileManager.recordedCalls.filter { $0.path.hasPrefix(sourceRootPath) }
-        XCTAssertTrue(
-            offendingCalls.isEmpty,
-            "removeLibrary touched the source root: \(offendingCalls)"
-        )
+        let knownLibrary = await service.library(id: libraryID)
+        let index = await service.indexStore
+        XCTAssertNil(knownLibrary, file: file, line: line)
+        XCTAssertNil(try index.library(id: libraryID), file: file, line: line)
+        XCTAssertNil(try bookmarkStore.load(libraryID: libraryID), file: file, line: line)
     }
 
-    // MARK: - Only touches its own bookmark root
-
-    func testRemoveLibraryOnlyTouchesTheBookmarkRoot() async throws {
+    func testRemoveLibraryDeletesEmptyManifestAndKeepsRAWBytes() async throws {
+        let rawFile = libraryRoot.appendingPathComponent("DSC0001.ARW")
+        let rawBytes = Data(repeating: 0x2A, count: 4_096)
+        try writeFile(rawBytes, at: rawFile)
         let service = try makeService()
-        let library = try await addLibrary(service, at: libraryRoot, displayName: "Removal Test")
-        let bookmarksPath = locations.bookmarksDirectoryURL.standardizedFileURL.path
+        let library = try await addLibrary(service, at: libraryRoot)
+        XCTAssertEqual(try repository.loadManifest(), LibraryManifest(libraryID: library.id))
 
-        recordingFileManager.clear()
-        try await service.removeLibrary(id: library.id)
+        try await removeAndVerifyLocalState(library.id, from: service)
 
-        let calls = recordingFileManager.recordedCalls
-        XCTAssertFalse(calls.isEmpty, "Expected removeLibrary to touch its own bookmark record")
-        for call in calls {
-            XCTAssertTrue(
-                call.path.hasPrefix(bookmarksPath),
-                "removeLibrary made a file call outside its bookmark root: \(call)"
-            )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.containerURL.path))
+        XCTAssertEqual(try Data(contentsOf: rawFile), rawBytes)
+    }
+
+    func testRemoveLibraryDeletesEmptyManifestWithAppleDouble() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let appleDouble = repository.containerURL.appendingPathComponent("._library.json")
+        // AppleDouble magic, version 2, filler and zero entries.
+        let header = Data([0, 5, 22, 7, 0, 2, 0, 0] + Array(repeating: 0, count: 18))
+        try writeFile(header, at: appleDouble)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.containerURL.path))
+    }
+
+    func testRemoveLibraryKeepsManifestWithPhotos() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let record = PhotoRecord.stub(relativePath: "DSC0001.ARW", fingerprint: .stub("abc"))
+        try repository.write(manifest: LibraryManifest(libraryID: library.id, photos: [record]))
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes)
+    }
+
+    func testRemoveLibraryKeepsEditsWithEmptyManifest() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let photoID = PhotoID()
+        let edit = repository.sidecarURL(for: photoID)
+        let editBytes = LegacySidecarFixture.schemaV1JSON(photoID: photoID)
+        try writeFile(editBytes, at: edit)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes)
+        XCTAssertEqual(try Data(contentsOf: edit), editBytes)
+    }
+
+    func testRemoveLibraryKeepsOtherFilesAndDirectoriesWithEmptyManifest() async throws {
+        let service = try makeService()
+        let entries = [
+            ".DS_Store", "._notes.txt", "snapshots/snapshot.json", "library.json.bak",
+            "quarantine/library-damaged.json", "._folder/nested.txt",
+        ]
+        let extraBytes = Data("Keep this content".utf8)
+
+        for (index, entry) in entries.enumerated() {
+            let root = try makeSubdirectory("OtherContent-\(index)")
+            let repository = FileSidecarRepository(libraryRootURL: root)
+            let library = try await addLibrary(service, at: root)
+            let extraFile = repository.containerURL.appendingPathComponent(entry)
+            try writeFile(extraBytes, at: extraFile)
+            let manifestBytes = try Data(contentsOf: repository.manifestURL)
+
+            try await removeAndVerifyLocalState(library.id, from: service)
+
+            XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes, entry)
+            XCTAssertEqual(try Data(contentsOf: extraFile), extraBytes, entry)
         }
     }
 
-    // MARK: - The source itself is provably untouched
-
-    func testRemoveLibraryLeavesTheRawFileAndItsBytesUntouched() async throws {
+    func testRemoveLibraryKeepsManifestWithDifferentLibraryID() async throws {
         let service = try makeService()
-        let library = try await addLibrary(service, at: libraryRoot, displayName: "Removal Test")
-        let originalBytes = try Data(contentsOf: rawFileURL)
+        let library = try await addLibrary(service, at: libraryRoot)
+        try repository.write(manifest: LibraryManifest())
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
 
-        try await service.removeLibrary(id: library.id)
+        try await removeAndVerifyLocalState(library.id, from: service)
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: rawFileURL.path), "The RAW file was deleted")
-        let bytesAfter = try Data(contentsOf: rawFileURL)
-        XCTAssertEqual(bytesAfter, originalBytes, "removeLibrary altered the source RAW file's bytes")
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes)
     }
 
-    func testRemoveLibraryLeavesThePortableManifestContainerUntouched() async throws {
+    func testRemoveLibraryLeavesCorruptManifestInPlace() async throws {
         let service = try makeService()
-        let library = try await addLibrary(service, at: libraryRoot, displayName: "Removal Test")
-        let repository = FileSidecarRepository(libraryRootURL: libraryRoot)
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: repository.containerURL.path),
-            "Test setup didn't actually write a manifest to check against"
-        )
+        let library = try await addLibrary(service, at: libraryRoot)
+        let corruptBytes = Data("{".utf8)
+        try writeFile(corruptBytes, at: repository.manifestURL)
 
-        try await service.removeLibrary(id: library.id)
+        try await removeAndVerifyLocalState(library.id, from: service)
 
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: repository.containerURL.path),
-            "removeLibrary deleted the source's .lumaharbor container"
-        )
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), corruptBytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.quarantineDirectoryURL.path))
     }
 
-    // MARK: - Only the removed library's local state is affected
+    func testRemoveLibraryKeepsManifestOnReadOnlySource() async throws {
+        guard canSimulateReadOnlyDirectory else {
+            throw XCTSkip("Cannot simulate a read-only source as root")
+        }
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+        try setPosixPermissions(0o555, at: libraryRoot)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes)
+    }
+
+    func testRemoveLibraryKeepsManifestInReadOnlySidecarDirectory() async throws {
+        guard canSimulateReadOnlyDirectory else {
+            throw XCTSkip("Cannot simulate a read-only directory as root")
+        }
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+        try setPosixPermissions(0o555, at: repository.containerURL)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try Data(contentsOf: repository.manifestURL), manifestBytes)
+    }
+
+    func testRemoveLibrarySucceedsWhenSourceIsOffline() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+        let detachedRoot = temporaryDirectory.appendingPathComponent("Detached")
+        try FileManager.default.moveItem(at: libraryRoot, to: detachedRoot)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        let detachedRepository = FileSidecarRepository(libraryRootURL: detachedRoot)
+        XCTAssertEqual(try Data(contentsOf: detachedRepository.manifestURL), manifestBytes)
+    }
+
+    func testRemoveLibraryPreventsAnInFlightScanFromRecreatingTheManifest() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let events = AcknowledgedAsyncChannel<LibraryScanEvent>()
+        let scan = Task {
+            await service.performScan(libraryID: library.id, emitter: events)
+            await events.finish()
+        }
+        defer { scan.cancel() }
+
+        // Leave the started event pending so the scan cannot yet read or write
+        // the manifest. Let the scan continue only after removal has finished.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await !events.hasSuspendedSender, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard await events.hasSuspendedSender else { return XCTFail("Scan did not start") }
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        guard case .started = try await events.next() else { return XCTFail("Expected scan start") }
+        guard case .finished(let result) = try await events.next() else { return XCTFail("Expected scan result") }
+        await scan.value
+        XCTAssertTrue(result.wasCancelled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.containerURL.path))
+    }
+
+    func testRemoveLibraryDoesNotFollowSidecarDirectorySymlink() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+        let otherContainer = temporaryDirectory.appendingPathComponent("OtherContainer")
+        let fileManager = FileManager.default
+        try fileManager.moveItem(at: repository.containerURL, to: otherContainer)
+        try fileManager.createSymbolicLink(at: repository.containerURL, withDestinationURL: otherContainer)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try fileManager.destinationOfSymbolicLink(atPath: repository.containerURL.path), otherContainer.path)
+        let otherManifest = otherContainer.appendingPathComponent(FileSidecarRepository.manifestFilename)
+        XCTAssertEqual(try Data(contentsOf: otherManifest), manifestBytes)
+    }
+
+    func testRemoveLibraryDoesNotFollowManifestSymlink() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let manifestBytes = try Data(contentsOf: repository.manifestURL)
+        let otherManifest = temporaryDirectory.appendingPathComponent("OtherManifest.json")
+        let fileManager = FileManager.default
+        try fileManager.moveItem(at: repository.manifestURL, to: otherManifest)
+        try fileManager.createSymbolicLink(at: repository.manifestURL, withDestinationURL: otherManifest)
+
+        try await removeAndVerifyLocalState(library.id, from: service)
+
+        XCTAssertEqual(try fileManager.destinationOfSymbolicLink(atPath: repository.manifestURL.path), otherManifest.path)
+        XCTAssertEqual(try Data(contentsOf: otherManifest), manifestBytes)
+    }
 
     func testRemoveLibraryDoesNotDisturbAnUnrelatedLibrary() async throws {
         let service = try makeService()
-        let removed = try await addLibrary(service, at: libraryRoot, displayName: "Removed")
+        let removed = try await addLibrary(service, at: libraryRoot)
+        let otherRoot = try makeSubdirectory("OtherPhotos")
+        let kept = try await addLibrary(service, at: otherRoot)
 
-        let otherRoot = try makeSubdirectory("PhotosOther")
-        try writeFile(Data(repeating: 0x07, count: 128), at: otherRoot.appendingPathComponent("DSC0002.ARW"))
-        let kept = try await addLibrary(service, at: otherRoot, displayName: "Kept")
+        try await removeAndVerifyLocalState(removed.id, from: service)
 
-        try await service.removeLibrary(id: removed.id)
-
-        let afterRemoved = await service.library(id: removed.id)
-        XCTAssertNil(afterRemoved, "The removed library must be gone from the in-memory registry")
         let afterKept = await service.library(id: kept.id)
-        XCTAssertNotNil(afterKept, "removeLibrary must not disturb an unrelated library")
+        XCTAssertNotNil(afterKept)
+        let otherRepository = FileSidecarRepository(libraryRootURL: otherRoot)
+        XCTAssertEqual(try otherRepository.loadManifest(), LibraryManifest(libraryID: kept.id))
     }
 }

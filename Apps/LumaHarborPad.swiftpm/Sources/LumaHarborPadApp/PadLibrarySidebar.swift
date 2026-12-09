@@ -14,10 +14,9 @@ import UniformTypeIdentifiers
 /// that belongs with Task 7's own grid work. Task 8 adds the other
 /// per-source lifecycle commands (remove/reconnect/rescan), every one of
 /// them calling straight into `library` (an `EditorCore.LibraryBrowserSession`)
-/// rather than any filesystem API of this view's own: removing only ever
-/// forgets the source locally (`LibraryBrowserSession.removeSource(_:)` →
-/// `PhotoLibraryService.removeLibrary(id:)`, which never touches the source
-/// root), reconnecting re-verifies the folder's identity server-side
+/// rather than any filesystem API of this view's own: removal goes through
+/// `LibraryBrowserSession.removeSource(_:)` → `PhotoLibraryService.removeLibrary(id:)`,
+/// reconnecting re-verifies the folder's identity in the service
 /// (`relinkSource(_:to:)` → `PhotoLibraryService.relink(libraryID:to:)`), and
 /// rescanning reuses the exact same bounded scan (`scanSource(_:)`) the
 /// "just added" sweep already used.
@@ -120,10 +119,6 @@ struct PadLibrarySidebar: View {
                 }
             }
         }
-        // Spec/plan requirement: this text must say the RAW files and
-        // sidecars remain untouched -- removal only ever forgets the source
-        // locally (`PhotoLibraryService.removeLibrary(id:)`'s own doc
-        // comment: it "must never touch the source root itself").
         .confirmationDialog(
             L10n.t("Remove this source?"),
             isPresented: Binding(
@@ -143,10 +138,7 @@ struct PadLibrarySidebar: View {
                 pendingRemoval = nil
             }
         } message: { _ in
-            Text(
-                L10n.t("LumaHarbor only forgets this source here. The RAW files and sidecars stay exactly where they are.")
-                    + " " + L10n.t("The source's .lumaharbor manifest is not deleted either.")
-            )
+            Text(L10n.t("RAW files and sidecars stay exactly where they are."))
         }
     }
 
