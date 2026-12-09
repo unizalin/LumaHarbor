@@ -109,13 +109,20 @@ public final class LibraryViewModel: ObservableObject {
     /// the sidecar is actually written. Views go through
     /// `requestSelectPhoto(_:)` / `requestSelectLibrary(_:)` (or the bindings
     /// below) instead, and the selection only changes once the write lands.
-    @Published private(set) var selectedLibraryID: LibraryID?
+    @Published private(set) var selectedLibraryID: LibraryID? {
+        didSet {
+            guard selectedLibraryID != oldValue else { return }
+            loadedPhotosLibraryID = nil
+            invalidateVisibleQuery()
+            visiblePhotos = []
+            selectionAnchor = nil
+        }
+    }
     @Published private(set) var selectedPhotoID: PhotoID?
     /// Which photos are included in the current batch sync target set
     /// (Phase 3 Task 3.3), always a superset of `selectedPhotoID` while a
     /// photo is open. Cmd-clicking a thumbnail toggles membership here
-    /// without changing which photo is actually open in the editor;
-    /// `toggleMultiSelect(_:)` is the only mutator.
+    /// without changing which photo is actually open in the editor.
     @Published private(set) var selectedPhotoIDs: Set<PhotoID> = []
     @Published var searchText = ""
     @Published var sort: PhotoSort = .captureDateDescending
@@ -191,6 +198,20 @@ public final class LibraryViewModel: ObservableObject {
     /// `queryGeneration` guard).
     private var visibleQueryGeneration: UInt64 = 0
     private var visibleQueryTask: Task<Void, Never>?
+    /// Grid photos must be openable through the library's `photos` snapshot.
+    private var loadedPhotosLibraryID: LibraryID?
+    private let fetchVisiblePage: @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
+    /// Commands that need rows still being fetched, followed by later selection
+    /// commands so they take effect in the order the user issued them.
+    private var pendingVisibleSelections: [VisibleSelection] = []
+
+    private enum VisibleSelection {
+        case all
+        case range(PhotoID, anchor: PhotoID? = nil)
+        case toggle(PhotoID)
+        case begin
+        case finish
+    }
 
     private var services: AppServices?
     private var scanTask: Task<Void, Never>?
@@ -264,7 +285,14 @@ public final class LibraryViewModel: ObservableObject {
         return (services, asset)
     }
 
-    public init() {
+    public convenience init() {
+        self.init { indexStore, query, cursor, limit in
+            try indexStore.page(matching: query, after: cursor, limit: limit)
+        }
+    }
+
+    init(fetchVisiblePage: @escaping @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage) {
+        self.fetchVisiblePage = fetchVisiblePage
         editorForwarding = editor.objectWillChange.sink { [weak self] in
             guard self?.editor.isCommittingBrushMaskGesture != true else { return }
             self?.objectWillChange.send()
@@ -361,6 +389,10 @@ public final class LibraryViewModel: ObservableObject {
     /// there is no sidecar to flush, so this never needs to be async.
     func toggleMultiSelect(_ photoID: PhotoID) {
         isSelecting = true
+        if !pendingVisibleSelections.isEmpty {
+            pendingVisibleSelections.append(.toggle(photoID))
+            return
+        }
         if selectedPhotoIDs.contains(photoID) {
             selectedPhotoIDs.remove(photoID)
         } else {
@@ -371,36 +403,58 @@ public final class LibraryViewModel: ObservableObject {
 
     func beginSelection() {
         isSelecting = true
+        if !pendingVisibleSelections.isEmpty {
+            pendingVisibleSelections.append(.begin)
+            return
+        }
         selectionAnchor = selectedPhotoID ?? selectedPhotoIDs.first
     }
 
     func finishSelection() {
+        if !pendingVisibleSelections.isEmpty {
+            pendingVisibleSelections.append(.finish)
+        }
         isSelecting = false
         selectionAnchor = nil
     }
 
     func clearSelection() {
+        pendingVisibleSelections.removeAll()
         selectedPhotoIDs = []
         selectionAnchor = nil
     }
 
     func selectAllVisible() {
         isSelecting = true
+        if visibleQueryTask != nil {
+            pendingVisibleSelections.append(.all)
+            return
+        }
         selectedPhotoIDs.formUnion(visiblePhotos.map(\.id))
         selectionAnchor = visiblePhotos.first?.id
     }
 
     func selectRange(to photoID: PhotoID) {
-        let orderedIDs = visiblePhotos.map(\.id)
-        guard let anchor = selectionAnchor,
-              let start = orderedIDs.firstIndex(of: anchor),
-              let end = orderedIDs.firstIndex(of: photoID) else {
+        if !pendingVisibleSelections.isEmpty {
+            pendingVisibleSelections.append(.range(photoID))
+            return
+        }
+        guard let anchor = selectionAnchor else {
             toggleMultiSelect(photoID)
             return
         }
-        let range = start <= end ? start...end : end...start
+        guard let start = visiblePhotos.firstIndex(where: { $0.id == anchor }),
+              let end = visiblePhotos.firstIndex(where: { $0.id == photoID }) else {
+            if visibleQueryTask != nil {
+                pendingVisibleSelections.append(.range(photoID, anchor: anchor))
+            } else {
+                toggleMultiSelect(photoID)
+            }
+            return
+        }
+        let range = min(start, end)...max(start, end)
         isSelecting = true
-        selectedPhotoIDs.formUnion(range.map { orderedIDs[$0] })
+        selectedPhotoIDs.formUnion(visiblePhotos[range].map(\.id))
         selectionAnchor = photoID
     }
 
@@ -413,14 +467,20 @@ public final class LibraryViewModel: ObservableObject {
 
     // MARK: - Visible-photos query (spec §5.3, §4.2)
 
+    private func invalidateVisibleQuery() {
+        visibleQueryGeneration += 1
+        visibleQueryTask?.cancel()
+        visibleQueryTask = nil
+        pendingVisibleSelections.removeAll()
+    }
+
     /// Schedules a fresh `visiblePhotos` query, discarding whatever query is
     /// already in flight. `debounced` mirrors `LibraryBrowserSession
     /// .searchDebounceDelay`'s own 250ms so the two platforms share the same
     /// "don't query on every keystroke" contract, not just the same SQL.
     private func scheduleVisibleQuery(debounced: Bool) {
-        visibleQueryGeneration += 1
+        invalidateVisibleQuery()
         let generation = visibleQueryGeneration
-        visibleQueryTask?.cancel()
         visibleQueryTask = Task { [weak self] in
             if debounced {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -430,18 +490,35 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
 
-    /// Pages through `PhotoIndexStore.page(matching:after:limit:)` -- the
-    /// exact filename-search (Unicode normalization, `%`/`_` escaping) and
-    /// `ORDER BY`/tie-break contract `LibraryBrowserSession` already relies
-    /// on for iPad -- accumulating every page for the current library into
-    /// `visiblePhotos`. A generation check before *and* after every `await`
-    /// means a stale query (superseded by a newer search/sort/library
-    /// change) can never clobber a fresher one's result, the same pattern
-    /// `LibraryBrowserSession.loadFirstPage` uses.
+    /// Publishes a first SQLite page, then adds results in the same keyset
+    /// order. An in-flight fetch can finish after cancellation, so every
+    /// publication must still belong to the active generation.
     private func runVisibleQuery(generation: UInt64) async {
-        guard generation == visibleQueryGeneration else { return }
-        guard let services, let libraryID = selectedLibraryID else {
-            if generation == visibleQueryGeneration { visiblePhotos = [] }
+        guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
+        var completed = false
+        defer {
+            if generation == visibleQueryGeneration {
+                visibleQueryTask = nil
+                let selections = pendingVisibleSelections
+                pendingVisibleSelections.removeAll()
+                if completed {
+                    for selection in selections {
+                        switch selection {
+                        case .all: selectAllVisible()
+                        case .range(let id, let anchor):
+                            if let anchor { selectionAnchor = anchor }
+                            selectRange(to: id)
+                        case .toggle(let id): toggleMultiSelect(id)
+                        case .begin: beginSelection()
+                        case .finish: finishSelection()
+                        }
+                    }
+                }
+            }
+        }
+        guard let services, let libraryID = selectedLibraryID,
+              loadedPhotosLibraryID == libraryID else {
+            visiblePhotos = []
             return
         }
 
@@ -462,18 +539,29 @@ public final class LibraryViewModel: ObservableObject {
             keyword: keywordFilter
         )
         let indexStore = await services.libraryService.indexStore
+        let pageSize = 200
 
         var results: [PhotoAsset] = []
         var cursor: PhotoPageCursor?
+        var nextPublicationCount = pageSize
         repeat {
-            guard generation == visibleQueryGeneration else { return }
-            guard let page = try? indexStore.page(matching: query, after: cursor, limit: 200) else { break }
+            guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
+            let page = try? await fetchVisiblePage(indexStore, query, cursor, pageSize)
+            guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
+            guard let page else {
+                visiblePhotos = results
+                return
+            }
             results.append(contentsOf: page.photos)
             cursor = page.nextCursor
+            // Publish the first page immediately, then double the published
+            // count before each intermediate update to amortize array copies.
+            if cursor == nil || results.count >= nextPublicationCount {
+                visiblePhotos = results
+                nextPublicationCount = results.count * 2
+            }
         } while cursor != nil
-
-        guard generation == visibleQueryGeneration else { return }
-        visiblePhotos = results
+        completed = true
     }
 
     // MARK: - Curation metadata
@@ -1113,10 +1201,13 @@ public final class LibraryViewModel: ObservableObject {
             return
         }
         do {
-            photos = Self.orderedForDisplay(
-                try await services.libraryService.photos(inLibrary: selectedLibraryID)
-            )
+            let loaded = try await services.libraryService.photos(inLibrary: selectedLibraryID)
+            guard self.selectedLibraryID == selectedLibraryID else { return }
+            loadedPhotosLibraryID = selectedLibraryID
+            photos = Self.orderedForDisplay(loaded)
         } catch {
+            guard self.selectedLibraryID == selectedLibraryID else { return }
+            loadedPhotosLibraryID = selectedLibraryID
             photos = []
             alert = UserAlert(title: L10n.t("Couldn't read the local index"), error: error)
         }

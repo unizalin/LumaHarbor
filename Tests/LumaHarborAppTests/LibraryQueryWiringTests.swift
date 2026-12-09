@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import RawProcessingCore
 import XCTest
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -12,6 +14,157 @@ import XCTest
 /// end-to-end against the real SQLite-backed index, not a mock.
 @MainActor
 final class LibraryQueryWiringTests: AppViewModelTestCase {
+    private func makePagedLibrary() async throws -> (AppServices, LibraryFolder, [PhotoID]) {
+        let services = try makeServices()
+        let library = LibraryFolder(displayName: "Paged Library", rootURL: libraryRoot)
+        let index = await services.libraryService.indexStore
+        try index.upsert(library: library)
+        let photos = (0..<401).map { row in
+            PhotoAsset(
+                id: PhotoID(),
+                libraryID: library.id,
+                relativePath: "IMG_\(row).ARW",
+                fingerprint: FileFingerprint(fileSize: 256, edgeDigest: "fixture-\(row)"),
+                metadata: RawMetadata(captureDate: Date(timeIntervalSince1970: Double(row))),
+                status: .ready,
+                rating: row == 0 ? 5 : 0
+            )
+        }
+        try index.upsert(photos: photos)
+        return (services, library, photos.reversed().map(\.id))
+    }
+
+    func testFirstPageIsPublishedBeforeTheFullResult() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let model = LibraryViewModel()
+        await model.attachForTesting(services: services)
+        var firstPublication: [PhotoID] = []
+        let observation = model.$visiblePhotos
+            .first(where: { !$0.isEmpty })
+            .sink { firstPublication = $0.map(\.id) }
+        defer { observation.cancel() }
+
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the full result to load") {
+            $0.count == expectedIDs.count
+        }
+        XCTAssertEqual(firstPublication.count, 200)
+        XCTAssertEqual(firstPublication, Array(expectedIDs.prefix(firstPublication.count)))
+        XCTAssertEqual(model.visiblePhotos.map(\.id), expectedIDs)
+    }
+
+    func testLatePageCannotAppendAfterFilterResultIsPublished() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let latePageReturned = expectation(description: "the superseded page returns")
+        let model = LibraryViewModel { index, query, cursor, limit in
+            let page = try index.page(matching: query, after: cursor, limit: limit)
+            if cursor != nil, query.rating == nil {
+                await gate.enter()
+                latePageReturned.fulfill()
+            }
+            return page
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitUntilAppCondition("the second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.count, 200)
+
+        model.ratingFilter = .exact(5)
+        let filteredIDs = Array(expectedIDs.suffix(1))
+        await waitForVisiblePhotos(model, toSatisfy: "the new filter to publish") {
+            $0.map(\.id) == filteredIDs
+        }
+
+        let stalePublication = expectation(description: "the old query publishes again")
+        stalePublication.isInverted = true
+        let observation = model.$visiblePhotos.dropFirst().sink { photos in
+            if photos.map(\.id) != filteredIDs { stalePublication.fulfill() }
+        }
+        defer { observation.cancel() }
+        await gate.open()
+        await fulfillment(of: [latePageReturned], timeout: 2)
+        await fulfillment(of: [stalePublication], timeout: 0.2)
+        XCTAssertEqual(model.visiblePhotos.map(\.id), filteredIDs)
+    }
+
+    func testSelectAllDuringPagingSelectsTheFullResultAndKeepsItsFirstPhotoAsAnchor() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitUntilAppCondition("the second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.count, 200)
+
+        model.selectAllVisible()
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the full result to load") {
+            $0.count == expectedIDs.count
+        }
+        XCTAssertEqual(model.selectedPhotoIDs.count, expectedIDs.count)
+        XCTAssertEqual(model.selectedPhotoIDs, Set(expectedIDs))
+        XCTAssertEqual(model.selectionAnchor, expectedIDs.first)
+    }
+
+    func testDoneDuringPagingKeepsThePendingSelectAll() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitUntilAppCondition("the second page to be held") { await gate.enteredCount == 1 }
+
+        model.selectAllVisible()
+        model.finishSelection()
+        XCTAssertFalse(model.isSelecting)
+        XCTAssertNil(model.selectionAnchor)
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the full result to load") {
+            $0.count == expectedIDs.count
+        }
+        XCTAssertEqual(model.selectedPhotoIDs.count, expectedIDs.count)
+        XCTAssertFalse(model.isSelecting)
+        XCTAssertNil(model.selectionAnchor)
+    }
+
+    func testShiftRangeUsesAnchorOutsideTheNewFirstPage() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, query.sort == .captureDateDescending { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        model.sort = .captureDateAscending
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the previous order to load") {
+            $0.count == expectedIDs.count
+        }
+        model.toggleMultiSelect(expectedIDs[205])
+        model.sort = .captureDateDescending
+        await waitUntilAppCondition("the new second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.count, 200)
+
+        model.selectRange(to: expectedIDs[195])
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the full result in the new order") {
+            $0.count == expectedIDs.count && $0.first?.id == expectedIDs.first
+        }
+        XCTAssertEqual(model.selectedPhotoIDs, Set(expectedIDs[195...205]))
+        XCTAssertEqual(model.selectionAnchor, expectedIDs[195])
+    }
+
     private func waitForVisiblePhotos(
         _ model: LibraryViewModel,
         toSatisfy description: String,
