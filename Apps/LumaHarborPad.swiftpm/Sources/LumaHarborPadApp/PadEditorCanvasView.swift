@@ -37,6 +37,12 @@ struct PadEditorHistoryObservedContent<Content: View>: View {
 /// Owns the image canvas, comparison modes, crop/mask overlays, zoom and pan,
 /// and the optional filmstrip. Editing state remains in the shared session.
 struct PadEditorCanvasView: View {
+    #if DEBUG
+    static let debugInitialViewport = PadCanvasViewport.debugInitialViewport(
+        arguments: ProcessInfo.processInfo.arguments
+    )
+    #endif
+
     @ObservedObject var editor: EditorSession
     @ObservedObject var library: PadLibraryModel
     let services: PadAppServices

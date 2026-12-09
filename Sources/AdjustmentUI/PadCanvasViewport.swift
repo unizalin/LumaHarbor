@@ -8,6 +8,19 @@ public struct PadCanvasViewport: Equatable, Sendable {
     public static let fit = PadCanvasViewport(scale: 1, offset: .zero)
     private static let maximumScale: CGFloat = 5
 
+    #if DEBUG
+    /// Reads the simulator QA launch argument without consulting process state.
+    public static func debugInitialViewport(arguments: [String]) -> Self {
+        guard let flag = arguments.firstIndex(of: "-LumaHarborCanvasScale"),
+              arguments.indices.contains(flag + 1),
+              let value = Double(arguments[flag + 1]), value.isFinite else {
+            return .fit
+        }
+        let scale = min(max(CGFloat(value), Self.fit.scale), Self.maximumScale)
+        return Self(scale: scale, offset: .zero)
+    }
+    #endif
+
     public func applying(
         magnification: CGFloat? = nil,
         translation: CGSize = .zero,
