@@ -174,11 +174,18 @@ struct PadEditorCanvasView: View {
             ZStack(alignment: .leading) {
                 if let edited = editor.previewImage {
                     canvasImage(edited)
+                        .frame(width: wipeProxy.size.width, height: wipeProxy.size.height)
                 }
                 if let original = editor.originalImage {
+                    // Fit the original to the full wipe viewport, like the
+                    // edited image, and only mask it at the divider. Framing
+                    // it to the divider width would rescale it (IPAD-F4).
                     canvasImage(original)
-                        .frame(width: wipeProxy.size.width * editor.wipePosition)
-                        .clipped()
+                        .frame(width: wipeProxy.size.width, height: wipeProxy.size.height)
+                        .mask(alignment: .leading) {
+                            Rectangle()
+                                .frame(width: max(wipeProxy.size.width * editor.wipePosition, 0))
+                        }
                 }
                 Rectangle()
                     .fill(.white.opacity(0.9))

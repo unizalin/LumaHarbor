@@ -84,6 +84,29 @@ final class CropOverlayContractTests: XCTestCase {
         )
     }
 
+    /// IPAD-F4: framing the original to the divider width rescaled it, so
+    /// the before side shrank and exposed the edited image above and below.
+    func testIPadVerticalWipeFitsBothImagesToTheFullViewport() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+        let start = try XCTUnwrap(source.range(of: "private var verticalWipeCanvas: some View"))
+        let end = try XCTUnwrap(source.range(of: ".fill(.white.opacity(0.9))", range: start.upperBound..<source.endIndex))
+        let images = String(source[start.upperBound..<end.lowerBound])
+
+        XCTAssertEqual(
+            images.components(separatedBy: ".frame(width: wipeProxy.size.width, height: wipeProxy.size.height)").count - 1,
+            2,
+            "the edited and original images must both fit to the full wipe viewport"
+        )
+        XCTAssertTrue(
+            images.contains(".mask(alignment: .leading)"),
+            "the original must be masked at the divider instead of rescaled"
+        )
+        XCTAssertFalse(
+            images.contains(".frame(width: wipeProxy.size.width * editor.wipePosition)"),
+            "the original must not be framed to the divider width"
+        )
+    }
+
     func testEveryNewCropSourceFileExists() throws {
         for path in [
             "Sources/LumaHarborApp/Views/AspectFitRect.swift",
