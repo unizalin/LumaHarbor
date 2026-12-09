@@ -44,7 +44,7 @@
 - **兩端在儲存後顯示結果。** Mac 在原匯入視窗顯示，iPad 從預設集面板開啟結果頁。每份預設集皆有「已套用」、「近似套用」及「不支援」計數，可展開欄位明細。兩端的「不支援」總數包含僅保留的欄位，展開時列出各自的名稱。Mac 主動取消勾選的欄位列為「已排除」，近似計數隨儲存內容調整。混合批次只顯示儲存成功的預設集欄位，並回報成功檔案數。
 - **既有格式與設定。** `.lhpreset` 摘要按檔案內的 patch 欄位計數。來源 XMP 保留在封包內，包括使用者排除的值，日後從該封包匯出時仍可能帶出。欄位摘要描述匯入結果，照片上的實際效果取決於套用情境。Adobe renderer 開關未異動。
 
-## 驗證
+## 原始產品提交的驗證
 
 兩端 Release 產物的 Info.plist 均讀回版本 0.1.1（build 5）。
 
@@ -64,13 +64,47 @@
 - `SKIPPED` 共 23 項。私有 Lightroom XMP 3 項與 RAW 14 項缺少素材設定。另有 6 項選用筆刷、匯出或效能測試未啟用。
 - `NOT RUN`。Mac UI、iPad 模擬器、實體 iPad 安裝與互動、照片輸出視覺對照。這輪建置未安裝至裝置。
 
-## 交接
+## Claude 審查與後續修正
 
-- 狀態 `DONE_WITH_CONCERNS`。工作樹擁有者與寫入者為 Codex，Claude 進行唯讀複驗。產品提交後相對 upstream `origin/main` 為 ahead 1、behind 0。報告及協作狀態另做一筆本機提交。產品提交後工作樹乾淨。遠端唯讀查詢 `git ls-remote origin refs/heads/main` 出碼 128，環境無法解析遠端主機，已用指定的本機追蹤提交核對。未推送、合併或 rebase。
+- **Mac Release 預覽 `FAIL`（阻擋，審查提交 `608147dd7a2926da5cfe0ab7e0867c72ebb08072`）。** Claude 開啟照片，在預設集頁籤選「匯入開發預設」→「選擇檔案…」，選取 Git 內的 `Tests/PresetCoreTests/Fixtures/XMP/basic-hsl-curve.xmp`。匯入視窗停在空白狀態，主執行緒 CPU 達 99%，輔助使用查詢停止回應。主執行緒取樣在 `NSHostingView.layout()` 的檢視更新中進入 `AG::Graph::UpdateStack::push_slow` 及 `AG::Graph::print_cycle`，定位到 SwiftUI AttributeGraph 的版面相依循環。
+- **版面修正。** 與 `origin/main` 的單一計數列相比，預覽新增的 `PresetImportSummaryRow` 在 520 pt 匯入視窗的捲動內容中以 `ViewThatFits` 選擇橫排或直排。此處是最可能的觸發點。修正改用單一 `VStack`，Mac 與 iPad 共用。保留三項計數、可展開的欄位明細及八語字串。儲存結果的固定高度只在 `.result` 分支生效。隱藏視窗測試在舊版與新版配置皆可完成，因而仍待用原本的選檔路徑確認循環的觸發條件。
+- **欄位標籤修正。** `.lhpreset` 摘要及 Mac 近似欄位勾選共用 `AdjustmentFieldID.displayName`。基本調整沿用 `AdjustmentKind.displayName`，其餘調整以既有八語字串組成欄位名稱，例如「銳化 · 半徑」。XMP 明細仍顯示原始 XMP 欄名。
+
+### 後續修正驗證
+
+受驗產品提交為 `500ad7621fe3505357b580256bc77ec1573f0ecc`。兩端 Release 的版本皆為 0.1.1（build 5）。
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| 修正前 `timeout 35s swift test --filter PresetImportSheetLayoutTests` | 0 | `PASS`，1 項通過。隱藏的 SwiftUI sheet 載入 fixture 後可排版，未重現 Claude 的選檔卡死。 |
+| 僅換回舊計數配置後 `timeout 40s swift test --filter PresetImportSheetLayoutTests` | 0 | `PASS`，1 項通過（0.752 秒）。測試可完成預覽、取消勾選對比及儲存結果的排版。 |
+| 修正前 `timeout 40s swift test --filter testPreviewImportAcceptsALhpresetFileAndProposesItsExactPatchAsAllNativeFields` | 1 | `FAIL`，1 項失敗。預覽摘要提供 `basic.exposure`，預期「曝光」。 |
+| 修正後 `timeout 40s swift test --filter 'PresetImportSheetLayoutTests\|testPreviewImportAcceptsALhpresetFileAndProposesItsExactPatchAsAllNativeFields'` | 0 | `PASS`。2 項通過、0 跳過、0 失敗。隱藏 sheet 完成 520 pt 版面更新，計數為 35／16／3，排除對比後儲存結果顯示 15 個近似欄位及 `Contrast2012`。 |
+| `swift test` | 0 | `PASS`。共 2,902 項，2,879 通過、23 跳過、0 失敗。八語 gate 11 項通過，調整名稱與摘要所用的 53 個鍵皆存在於八種語言的字串表。 |
+| `LUMAHARBOR_SCRATCH_PATH=.build/xmp-interop-mac Scripts/build-app-bundle.sh release` | 0 | `PASS`。Mac Release 建置。 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build/xmp-interop-ipad -jobs 4 CODE_SIGNING_ALLOWED=NO build` | 0 | `PASS`。未簽章 iPad Release 建置。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | 0 | `PASS`。Mac Release 產物隱私掃描。 |
+| `Scripts/verify-release-privacy.sh .build/xmp-interop-ipad/Build/Products/Release-iphoneos/LumaHarborPad.app` | 0 | `PASS`。iPad Release 產物隱私掃描。 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | 0 | `PASS`。Mac 產物 ad-hoc 簽章驗證。 |
+| `git diff --check`、`git diff --cached --check` | 0／0 | `PASS`。暫存新增行的私人路徑、簽章資料與憑證樣式掃描通過。 |
+
+- `SKIPPED` 共 23 項。私有 XMP 3 項、RAW 14 項缺少素材設定，另有 6 項選用筆刷、匯出或效能測試未啟用。
+- `NOT RUN`。修正後的 Mac UI 與 iPad 模擬器複驗交由 Claude。Mac 與實體 iPad 的安裝、啟動、照片輸出視覺對照亦為 `NOT RUN`。
+
+## 原始實作交接
+
+- 工作樹擁有者與寫入者為 Codex，Claude 負責唯讀複驗。原始產品提交後相對 upstream `origin/main` 為 ahead 1、behind 0，工作樹乾淨。原始報告及協作狀態另做一筆本機提交。該輪遠端唯讀查詢 `git ls-remote origin refs/heads/main` 出碼 128，因無法解析遠端主機而以本機追蹤提交核對。
 - 核心變更位於 `Sources/PresetCore/XMP/` 的 `PresetImportSummary.swift`、`XMPFeatureCapability.swift`、`XMPImportExport.swift`、`XMPMappingRegistry.swift`。
 - 介面變更包括 `Sources/AdjustmentUI/PresetImportResultsView.swift`、`Sources/LumaHarborApp/Views/` 的 `ImportPresetSheet.swift` 與 `PresetBrowserView.swift`、`Sources/LumaHarborApp/ViewModels/PresetLibraryViewModel.swift`、iPad 的 `PadEditorPresetViews.swift` 與 `PadPresetLibrary.swift`。八個 `Sources/Localization/Resources/*.lproj/Localizable.strings` 各補七個字串。
 - 測試變更包括 `Tests/LumaHarborAppTests/PresetWorkflowTests.swift`，以及 `Tests/PresetCoreTests/` 的 `XMPCompositeImportTests.swift`、`XMPFeatureCapabilityTests.swift`、`XMPImportExportTests.swift`、`XMPInteropMatrixTests.swift`、`XMPMappingTests.swift`。
 
+## 後續修正交接
+
+- 狀態 `DONE_WITH_CONCERNS`。Codex 持有 `codex/xmp-interop-matrix` 工作樹，Claude 負責唯讀複驗。基準 `origin/main` 為 `43301998fea72e5253dc632880481c7ab0c4c072`，這輪遠端唯讀查詢也回傳此 SHA，出碼 0。
+- 受驗產品提交 `500ad7621fe3505357b580256bc77ec1573f0ecc`。此報告與 `docs/coordination/CURRENT.md` 另做一筆本機文件提交。受驗產品提交相對 upstream 為 ahead 3、behind 0，工作樹乾淨。全程只在本機提交。
+- 產品檔案為 `Sources/AdjustmentUI/PresetImportResultsView.swift`、`Sources/LumaHarborApp/Views/ImportPresetSheet.swift`、`Sources/PresetCore/Model/AdjustmentFieldID+DisplayName.swift` 與 `Sources/PresetCore/XMP/PresetImportSummary.swift`。
+- 測試檔案為 `Tests/LumaHarborAppTests/PresetImportSheetLayoutTests.swift` 與 `Tests/LumaHarborAppTests/PresetWorkflowTests.swift`。命令與待驗項目見上表。
+
 ## 下一步
 
-Claude 以 Mac UI 與 iPad 模擬器匯入 Git 內的 `Tests/PresetCoreTests/Fixtures/XMP/basic-hsl-curve.xmp`，確認儲存後顯示已套用 35、近似套用 16、不支援 3，展開可見欄位名稱及僅保留的 `CameraProfile`、`SharpenDetail`、`SharpenEdgeMasking`。Mac 再取消勾選 `basic.contrast` 後匯入，確認近似套用減為 15，明細的「已排除」列出 `Contrast2012`。記錄兩端結果並回報。遵循既有唯讀分工與 Git 操作限制。
+Claude 從受驗產品提交的 Mac Release 及 iPad 模擬器複驗預設集匯入。以系統選檔器選取 `Tests/PresetCoreTests/Fixtures/XMP/basic-hsl-curve.xmp`，確認介面可操作，儲存後顯示已套用 35、近似套用 16、不支援 3。展開明細，確認僅保留清單含 `CameraProfile`、`SharpenDetail`、`SharpenEdgeMasking`。Mac 再取消勾選「對比」，確認近似套用減為 15，明細的「已排除」列出 `Contrast2012`。匯入含曝光的 `.lhpreset` 時，確認欄位明細顯示「曝光」。記錄兩端結果並回報。遵循既有唯讀分工與 Git 操作限制。
