@@ -513,6 +513,11 @@
 "Freeform" = "자유 형식";
 "Square" = "정사각형";
 "Reset Crop" = "자르기 재설정";
+"Crop top left" = "자르기 왼쪽 위";
+"Crop top right" = "자르기 오른쪽 위";
+"Crop bottom left" = "자르기 왼쪽 아래";
+"Crop bottom right" = "자르기 오른쪽 아래";
+"Move crop" = "자르기 영역 이동";
 "Geometry adjustments are non-destructive." = "기하학적 조정은 비파괴적입니다.";
 "White Balance Eyedropper" = "화이트 밸런스 스포이드";
 "Cancel Eyedropper" = "스포이드 취소";

@@ -513,6 +513,11 @@
 "Freeform" = "自由形式";
 "Square" = "正方形";
 "Reset Crop" = "切り抜きをリセット";
+"Crop top left" = "切り抜きの左上";
+"Crop top right" = "切り抜きの右上";
+"Crop bottom left" = "切り抜きの左下";
+"Crop bottom right" = "切り抜きの右下";
+"Move crop" = "切り抜き範囲を移動";
 "Geometry adjustments are non-destructive." = "ジオメトリの調整は非破壊です。";
 "White Balance Eyedropper" = "ホワイトバランス スポイト";
 "Cancel Eyedropper" = "スポイトをキャンセル";

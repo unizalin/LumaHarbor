@@ -513,6 +513,11 @@
 "Freeform" = "Freiform";
 "Square" = "Quadrat";
 "Reset Crop" = "Zuschnitt zurücksetzen";
+"Crop top left" = "Zuschnitt oben links";
+"Crop top right" = "Zuschnitt oben rechts";
+"Crop bottom left" = "Zuschnitt unten links";
+"Crop bottom right" = "Zuschnitt unten rechts";
+"Move crop" = "Zuschnitt verschieben";
 "Geometry adjustments are non-destructive." = "Geometrieanpassungen sind zerstörungsfrei.";
 "White Balance Eyedropper" = "Weißabgleich-Pipette";
 "Cancel Eyedropper" = "Pipette abbrechen";
