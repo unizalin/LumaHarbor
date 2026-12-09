@@ -19,6 +19,7 @@
 - 2026-12-09 以 merge commit 合併 [PR #29](https://github.com/unizalin/LumaHarbor/pull/29)（IPAD-F4），`origin/main` 為 `e8036d463c2def2b30b83ceba7f0e6584512a620`。Claude 在該提交執行完整 `swift test`：出碼 0，2,887 項，2,864 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `e8036d4` 一致。
 - 2026-12-09 依序合併 [PR #31](https://github.com/unizalin/LumaHarbor/pull/31)（Codex 獨立審查 #29 並實機重驗 IPAD-F4、4.9，均 `PASS`）、[#32](https://github.com/unizalin/LumaHarbor/pull/32)（iPad 裁切把手無障礙標籤改用 L10n，實機讀到繁中）、[#33](https://github.com/unizalin/LumaHarbor/pull/33)（Files 交件與精確縮放決策提案）、[#34](https://github.com/unizalin/LumaHarbor/pull/34)（Mac 與 iPad 分割滑動兩側各自遮罩，留白顯示背景）、[#35](https://github.com/unizalin/LumaHarbor/pull/35)（保留 PR #8 仍有價值的 C1 證據與 Mac RSS 取樣腳本），並關閉已被 #35 取代的 [PR #8](https://github.com/unizalin/LumaHarbor/pull/8)。`origin/main` 為 `a2d0b1f4fe1b1f0331b37a1477e27c0818b79183`。Claude 在該提交執行完整 `swift test`：出碼 0，2,890 項，2,867 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `a2d0b1f` 一致。
 - 2026-12-09 使用者就 #33 的決策 2 選擇選項 A（縮放矩陣改為 fit／2×／4×，以 DEBUG 專用啟動參數取得精確倍率）；Codex 在 `codex/canvas-zoom-test-hook` 實作中。決策 1（Files 直接交件）仍待使用者決定。SD 卡兩項仍無法執行：iPad 只有一個 USB-C 孔，插讀卡機就無法連 Mac；目前網路擋住裝置互相發現，無法改用 Wi-Fi 連線。
+- 2026-12-09 依序合併 [PR #36](https://github.com/unizalin/LumaHarbor/pull/36)（協作狀態）與 [#37](https://github.com/unizalin/LumaHarbor/pull/37)（D-015 精確縮放：DEBUG 專用 `-LumaHarborCanvasScale`，模擬器 fit／2×／4× 筆刷落點均 `PASS`），`origin/main` 為 `5651a42cb1a8102186004d9972d86cd819fdf262`。Claude 在該提交執行完整 `swift test`：出碼 0，2,893 項，2,870 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`；兩個 Release 執行檔以 `strings` 掃描 `LumaHarborCanvasScale` 均為 0 筆。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `5651a42` 一致。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -71,7 +72,7 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 | `NOT RUN` | Lightroom XMP effect／final、Mac／iPad 像素對等及 renderer 開啟後的實機驗收 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md) |
 | `BLOCKED` | PR #2 延後的受控四色滴管與晚到結果。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | B1 Mac 筆劃中途中斷（computer-use 無法在拖曳途中插入操作）與實體 iPad 離開前景結束 App 後冷啟。Mac 正常退出重開已由 Claude 補驗 `PASS`，見 [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md) | [B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
-| `BLOCKED` | PR #2 Files 直接交給 App：App 沒有宣告文件類型，Files「打開方式」顯示「沒有 App」。待使用者就 [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) 決策 1 決定實作或修訂規格。精確縮放已選選項 A，Codex 實作 fit／2×／4× 測試掛鉤與落點驗證中 | [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) |
+| `BLOCKED` | PR #2 Files 直接交給 App：App 沒有宣告文件類型，Files「打開方式」顯示「沒有 App」。待使用者就 [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) 決策 1 決定實作或修訂規格。精確縮放已依 D-015 完成（[PR #37](https://github.com/unizalin/LumaHarbor/pull/37)） | [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) |
 | `BLOCKED` | PR #2 實體 Pencil 與真機前景效能量測。需要實體 iPad 與 Pencil | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | 合格灰卡與指定 ROI 的色差驗收。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | ChatGPT 候選的真實登入與方案、圖片模型、Mac 完整流程及六張樣本品質。需要使用者本人登入，AI 不輸入憑證 | [候選驗測索引](../superpowers/specs/2026-12-03-product-gap-backlog.md#chatgpt-照片分析)，原報告可用 `git show 236d12f:docs/testing/reports/2026-10-25-chatgpt-photo-analysis.md` 讀取 |
@@ -96,4 +97,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-審查並合併 Codex 的精確縮放測試掛鉤（`codex/canvas-zoom-test-hook`）。需要使用者的項目：決定 Files 直接交件；取得 USB-C Hub 後驗 AI-F1 與 SD 卡匯出（或手動在 iPad 加入再移除 SD 卡根目錄來源）；實體鍵盤、Pencil、VoiceOver 項目；Lightroom Gate 2 與合格灰卡素材。
+AI 可獨立完成的項目已清空。需要使用者的項目：決定 Files 直接交件；取得 USB-C Hub 後驗 AI-F1 與 SD 卡匯出（或手動在 iPad 加入再移除 SD 卡根目錄來源）；實體鍵盤、Pencil、VoiceOver 項目；Lightroom Gate 2 與合格灰卡素材。
