@@ -933,3 +933,12 @@
 "Succeeded" = "성공";
 "Failed" = "실패";
 "Check source access and the export folder, then try again." = "사진 원본에 접근할 수 있고 내보낼 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.";
+
+/* Preset import results */
+"Preset Import Results" = "프리셋 가져오기 결과";
+"Field Details" = "필드 세부 정보";
+"Applied %d" = "적용 %d";
+"Approximated %d" = "근사 적용 %d";
+"Unsupported %d" = "미지원 %d";
+"Preserved only %d" = "보존만 %d";
+"Excluded %d" = "제외 %d";

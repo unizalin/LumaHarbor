@@ -9,6 +9,7 @@ public struct XMPImportPreview: Equatable, Sendable {
     public var approximateFields: [AdjustmentFieldID]
     public var preservedProperties: [XMPPropertyID]
     public var diagnostics: [XMPDiagnostic]
+    public var fields: [XMPImportField]
 
     /// Public since Task 3.2's `.lhpreset` import path builds this cross-module,
     /// in `LumaHarborApp` -- a native preset has no XMP packet to parse, so it
@@ -18,18 +19,26 @@ public struct XMPImportPreview: Equatable, Sendable {
         nativeFields: [AdjustmentFieldID],
         approximateFields: [AdjustmentFieldID],
         preservedProperties: [XMPPropertyID],
-        diagnostics: [XMPDiagnostic]
+        diagnostics: [XMPDiagnostic],
+        fields: [XMPImportField] = []
     ) {
         self.proposedPreset = proposedPreset
         self.nativeFields = nativeFields
         self.approximateFields = approximateFields
         self.preservedProperties = preservedProperties
         self.diagnostics = diagnostics
+        self.fields = fields
     }
 
     /// Spec §9.3: "no applicable adjustments yet" is a valid, non-error
     /// outcome the UI must label explicitly, not silently drop.
     public var hasApplicableAdjustments: Bool { !nativeFields.isEmpty || !approximateFields.isEmpty }
+
+    /// Mac's existing leaf toggles operate on scalar adjustments. The
+    /// parametric curve shares a patch leaf with the direct point curves.
+    public var selectableApproximateFields: [AdjustmentFieldID] {
+        approximateFields.filter { $0 != .advancedToneCurve }
+    }
 }
 
 /// Parses a Camera Raw develop preset `.xmp` into an `XMPImportPreview`.
@@ -74,6 +83,7 @@ public struct XMPImporter: Sendable {
         var approximateFields: [AdjustmentFieldID] = []
         var preservedProperties: [XMPPropertyID] = []
         var mappedProperties: Set<XMPPropertyID> = []
+        var scalarMappings: [XMPPropertyID: XMPMapping] = [:]
         var builder = AdjustmentPatchBuilder()
 
         if !isRecognizedProcessVersion {
@@ -85,14 +95,16 @@ public struct XMPImporter: Sendable {
             ))
         }
 
-        let sortedProperties = document.properties.sorted { lhs, rhs in
-            (lhs.key.namespaceURI, lhs.key.localName) < (rhs.key.namespaceURI, rhs.key.localName)
-        }
+        let sortedProperties = document.properties
+            .filter { id, _ in
+                id != XMPPropertyID(namespaceURI: XMPNamespace.rdf, localName: "about")
+                    && !Self.administrativeProperties.contains(id)
+            }
+            .sorted { lhs, rhs in
+                (lhs.key.namespaceURI, lhs.key.localName) < (rhs.key.namespaceURI, rhs.key.localName)
+            }
 
         for (id, value) in sortedProperties {
-            if id.namespaceURI == XMPNamespace.rdf, id.localName == "about" { continue }
-            if Self.administrativeProperties.contains(id) { continue }
-
             guard isRecognizedProcessVersion else {
                 preservedProperties.append(id)
                 continue
@@ -113,8 +125,8 @@ public struct XMPImporter: Sendable {
                     }
                     builder.advancedToneCurve = curve
                     mappedProperties.insert(id)
-                    if !nativeFields.contains(.advancedToneCurve) {
-                        nativeFields.append(.advancedToneCurve)
+                    if !approximateFields.contains(.advancedToneCurve) {
+                        approximateFields.append(.advancedToneCurve)
                     }
                 } catch {
                     diagnostics.append(XMPDiagnostic(severity: .warning, code: "malformedPropertyValue", propertyID: id))
@@ -252,6 +264,11 @@ public struct XMPImporter: Sendable {
                 preservedProperties.append(id)
                 continue
             }
+            scalarMappings[id] = mapping
+            guard mapping.level != .preserved else {
+                preservedProperties.append(id)
+                continue
+            }
 
             do {
                 let scalar = try mapping.importScalar(value)
@@ -305,12 +322,30 @@ public struct XMPImporter: Sendable {
             xmpEnvelope: envelope
         )
 
+        let manifest = XMPCapabilityManifest.default
+        let fields = sortedProperties.map { id, _ -> XMPImportField in
+            let mapping = scalarMappings[id]
+            let level = mapping?.level ?? manifest.capability(for: id)?.level
+            let status: XMPImportField.Status
+            if !isRecognizedProcessVersion {
+                status = .unsupported
+            } else if level == .preserved {
+                status = .preservedOnly
+            } else if mappedProperties.contains(id) {
+                status = level == .approximate ? .approximated : .applied
+            } else {
+                status = .unsupported
+            }
+            return XMPImportField(id: id, status: status, adjustmentField: mapping?.field)
+        }
+
         return XMPImportPreview(
             proposedPreset: proposedPreset,
             nativeFields: nativeFields,
             approximateFields: approximateFields,
             preservedProperties: preservedProperties,
-            diagnostics: diagnostics
+            diagnostics: diagnostics,
+            fields: fields
         )
     }
 
@@ -698,7 +733,9 @@ public struct XMPExporter: Sendable {
            let parsed = try? codec.parse(originalData) {
             return parsed
         }
-        return XMPDocument(about: "")
+        return XMPDocument(about: "", properties: [
+            .cameraRaw("ProcessVersion"): .text(String(XMPMappingRegistry.minimumRecognizedProcessVersion))
+        ])
     }
 
     private func export(

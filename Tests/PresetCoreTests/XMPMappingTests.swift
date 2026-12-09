@@ -167,6 +167,32 @@ final class XMPMappingTests: XCTestCase {
         XCTAssertEqual(registeredIDs, tableIDs)
     }
 
+    func testEveryScalarCapabilityImportsIntoPatchAndExportsWithoutOriginalPacket() throws {
+        let codec = XMPCodec()
+        for row in Self.cases {
+            let capability = try XCTUnwrap(XMPCapabilityManifest.default.capability(for: row.propertyID))
+            XCTAssertEqual(capability.level, row.level, "\(row.propertyID)")
+            XCTAssertEqual(capability.direction, .roundTrip, "\(row.propertyID)")
+
+            let packet = XMPDocument(about: "", properties: [
+                .cameraRaw("ProcessVersion"): .text("15.4"),
+                row.propertyID: .text(row.importText)
+            ])
+            let preview = try XMPImporter().preview(data: codec.serialize(packet), suggestedName: "Synthetic")
+            XCTAssertEqual(preview.fields.map(\.id), [row.propertyID])
+            XCTAssertEqual(preview.fields.first?.status, row.level == .native ? .applied : .approximated)
+            XCTAssertEqual(preview.proposedPreset.patch.scalarValue(for: row.field), row.expectedValue, "\(row.propertyID)")
+
+            var preset = preview.proposedPreset
+            preset.xmpEnvelope = nil
+            let exported = try XMPExporter().export(preset)
+            let expectedText = row.expectedExportText ?? XMPMappingRegistry.format(row.expectedValue)
+            XCTAssertEqual(try codec.parse(exported.data).properties[row.propertyID], .text(expectedText), "\(row.propertyID)")
+            let reimported = try XMPImporter().preview(data: exported.data, suggestedName: "Synthetic")
+            XCTAssertEqual(reimported.proposedPreset.patch, preset.patch, "\(row.propertyID)")
+        }
+    }
+
     // MARK: - Process version recognition
 
     func testProcessVersionAtMinimumIsRecognized() {
@@ -187,6 +213,7 @@ final class XMPMappingTests: XCTestCase {
 
     func testUnparsableProcessVersionIsNotRecognized() {
         XCTAssertFalse(XMPMappingRegistry.isRecognizedProcessVersion("not-a-version"))
+        XCTAssertFalse(XMPMappingRegistry.isRecognizedProcessVersion("inf"))
     }
 
     // MARK: - Preserved-only properties (spec §7's own examples)

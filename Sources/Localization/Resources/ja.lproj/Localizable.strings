@@ -933,3 +933,12 @@
 "Succeeded" = "成功";
 "Failed" = "失敗";
 "Check source access and the export folder, then try again." = "写真の場所にアクセスでき、書き出し先のフォルダに書き込めることを確認してから、もう一度お試しください。";
+
+/* Preset import results */
+"Preset Import Results" = "プリセットの読み込み結果";
+"Field Details" = "項目の詳細";
+"Applied %d" = "適用 %d";
+"Approximated %d" = "近似適用 %d";
+"Unsupported %d" = "非対応 %d";
+"Preserved only %d" = "保持のみ %d";
+"Excluded %d" = "除外 %d";

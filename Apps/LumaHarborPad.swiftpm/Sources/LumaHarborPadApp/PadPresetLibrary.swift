@@ -199,12 +199,13 @@ final class PadPresetLibrary: ObservableObject {
     /// Imports one or more `.lhpreset` or Adobe `.xmp` files. Import always
     /// mints a new identity; backups are intentionally handled by
     /// `restoreBackup` so users never confuse the two flows.
-    func importFiles(_ urls: [URL]) async {
-        var imported = 0
+    func importFiles(_ urls: [URL]) async -> PresetImportResult? {
+        var imported: [PresetImportSummary] = []
         for url in urls {
             do {
                 let data = try boundedData(from: url)
                 let proposed: PresetDocument
+                let xmpFields: [XMPImportField]?
                 if url.pathExtension.caseInsensitiveCompare("lhpreset") == .orderedSame {
                     let decoded = try SidecarCoding.decode(PresetDocument.self, from: data)
                     proposed = PresetDocument(
@@ -215,26 +216,31 @@ final class PadPresetLibrary: ObservableObject {
                         patch: decoded.patch,
                         xmpEnvelope: decoded.xmpEnvelope
                     )
+                    xmpFields = nil
                 } else if url.pathExtension.caseInsensitiveCompare("xmp") == .orderedSame {
-                    proposed = try XMPImporter().preview(
+                    let preview = try XMPImporter().preview(
                         data: data,
                         suggestedName: url.deletingPathExtension().lastPathComponent
-                    ).proposedPreset
+                    )
+                    proposed = preview.proposedPreset
+                    xmpFields = preview.fields
                 } else {
                     continue
                 }
-                _ = try await myPresetsRepository.save(try proposed.validated(), conflict: .keepBoth)
-                imported += 1
+                var document = try proposed.validated()
+                let result = try await myPresetsRepository.save(document, conflict: .keepBoth)
+                if case .keptBoth(let newID) = result { document.id = newID }
+                imported.append(PresetImportSummary(preset: document, xmpFields: xmpFields))
             } catch {
                 continue
             }
         }
         await load()
-        if imported == 0, !urls.isEmpty {
-            message = L10n.t("No supported preset files were imported.")
-        } else if imported > 0 {
-            message = String(format: L10n.t("Imported %d presets."), imported)
+        guard !imported.isEmpty else {
+            if !urls.isEmpty { message = L10n.t("No supported preset files were imported.") }
+            return nil
         }
+        return PresetImportResult(imported: imported, failed: urls.count - imported.count)
     }
 
     /// Reads a Files-picker URL while its security scope is held. The caller

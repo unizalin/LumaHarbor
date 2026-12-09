@@ -436,6 +436,8 @@ final class XMPImportExportTests: XCTestCase {
         let reparsed = try XMPCodec().parse(result.data)
         XCTAssertEqual(reparsed.property(namespaceURI: XMPNamespace.cameraRaw, localName: "Exposure2012"), .text("0.3"))
         XCTAssertEqual(reparsed.property(namespaceURI: XMPNamespace.cameraRaw, localName: "Saturation"), .text("10"))
+        let reimported = try XMPImporter().preview(data: result.data, suggestedName: "Pure Native")
+        XCTAssertEqual(reimported.proposedPreset.patch, preset.patch)
     }
 
     // MARK: - Non-UTF-8 source XMP round-trips without losing data (finding #3)

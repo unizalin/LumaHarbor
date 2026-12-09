@@ -44,6 +44,14 @@ struct PresetImportItem: Identifiable, Equatable {
     /// fields are never in this set -- they never participate in the patch
     /// at all, so there's nothing to uncheck (spec §7).
     var deselectedApproximateFields: Set<AdjustmentFieldID> = []
+
+    func summary(for document: PresetDocument) -> PresetImportSummary {
+        PresetImportSummary(
+            preset: document,
+            xmpFields: sourceURL.pathExtension.lowercased() == "lhpreset" ? nil : preview.fields,
+            excluding: deselectedApproximateFields
+        )
+    }
 }
 
 /// Drives the Preset browser, creation sheet, and XMP import/export workflow
@@ -76,7 +84,7 @@ final class PresetLibraryViewModel: ObservableObject {
         case loading
         case preview
         case saving
-        case partialResult(succeeded: Int, failed: Int)
+        case result(PresetImportResult)
         case failed(String)
     }
 
@@ -110,6 +118,7 @@ final class PresetLibraryViewModel: ObservableObject {
     private let importer: XMPImporter
     private let exporter: XMPExporter
     private var operationID = 0
+    private var unreadableImportCount = 0
 
     init(
         myRepository: (any PresetRepository)? = nil,
@@ -396,6 +405,7 @@ final class PresetLibraryViewModel: ObservableObject {
 
         guard current == operationID else { return }
         importItems = newItems
+        unreadableImportCount = failureCount
         if newItems.isEmpty {
             importState = .failed(
                 failureCount > 0
@@ -409,16 +419,16 @@ final class PresetLibraryViewModel: ObservableObject {
 
     /// Zero writes -- the whole point of previewing first (spec §9.3).
     func cancelImport() {
+        operationID += 1
         importItems = []
+        unreadableImportCount = 0
         importState = .idle
     }
 
-    /// Only an `approximateFields` member can be toggled -- `native` fields
-    /// always participate, and `preserved` properties never do (spec §7:
-    /// "preserved 永不參與 patch"), so this is a no-op for either.
     func setApproximateField(_ field: AdjustmentFieldID, included: Bool, for itemID: PresetImportItem.ID) {
-        guard let index = importItems.firstIndex(where: { $0.id == itemID }),
-              importItems[index].preview.approximateFields.contains(field) else { return }
+        guard importState == .preview,
+              let index = importItems.firstIndex(where: { $0.id == itemID }),
+              importItems[index].preview.selectableApproximateFields.contains(field) else { return }
         if included {
             importItems[index].deselectedApproximateFields.remove(field)
         } else {
@@ -427,6 +437,7 @@ final class PresetLibraryViewModel: ObservableObject {
     }
 
     func confirmImport(scope: PresetScopeKind) async {
+        guard importState == .preview else { return }
         guard let destination = repository(for: scope) else {
             // Never a silent no-op: the UI must not be able to leave `scope`
             // pointing at a destination that doesn't exist (see
@@ -437,22 +448,27 @@ final class PresetLibraryViewModel: ObservableObject {
             return
         }
 
+        let current = operationID
         importState = .saving
-        var succeeded = 0
-        var failed = 0
+        var imported: [PresetImportSummary] = []
+        var failed = unreadableImportCount
         for item in importItems {
             var document = item.preview.proposedPreset
             document.patch = document.patch.excluding(item.deselectedApproximateFields)
             do {
-                _ = try await destination.save(try document.validated(), conflict: .keepBoth)
-                succeeded += 1
+                document = try document.validated()
+                let result = try await destination.save(document, conflict: .keepBoth)
+                if case .keptBoth(let newID) = result { document.id = newID }
+                imported.append(item.summary(for: document))
             } catch {
                 failed += 1
             }
         }
 
-        importItems = []
-        importState = failed > 0 ? .partialResult(succeeded: succeeded, failed: failed) : .idle
+        if current == operationID {
+            importItems = []
+            importState = .result(PresetImportResult(imported: imported, failed: failed))
+        }
         await load()
     }
 

@@ -613,7 +613,11 @@ final class PresetLibraryViewModelTests: AppViewModelTestCase {
         let saved = await mine.savedDocuments
         XCTAssertEqual(saved.count, 1)
         XCTAssertEqual(saved.first?.patch.basic?.exposure, 0.5)
-        XCTAssertEqual(sut.importState, .idle)
+        guard case .result(let result) = sut.importState else { return XCTFail("Expected import results") }
+        XCTAssertEqual(result.failed, 0)
+        XCTAssertEqual(result.imported.first?.name, "Fixture")
+        XCTAssertEqual(result.imported.first?.applied, ["Exposure2012"])
+        XCTAssertEqual(result.imported.first?.approximated, ["Contrast2012"])
         XCTAssertTrue(sut.importItems.isEmpty)
     }
 
@@ -632,6 +636,37 @@ final class PresetLibraryViewModelTests: AppViewModelTestCase {
         let saved = await mine.savedDocuments
         XCTAssertEqual(saved.first?.patch.basic?.exposure, 0.5, "Native field must still be saved")
         XCTAssertNil(saved.first?.patch.basic?.contrast, "Deselected approximate field must be excluded")
+        guard case .result(let result) = sut.importState else { return XCTFail("Expected import results") }
+        XCTAssertEqual(result.imported.first?.approximated, [])
+        XCTAssertEqual(result.imported.first?.excluded, ["Contrast2012"])
+    }
+
+    func testImportResultCountsUnreadableFilesAndReportsOnlySavedPresets() async throws {
+        let fixture = try writeFixtureXMP()
+        let unreadable = temporaryDirectory.appendingPathComponent("Missing.xmp")
+        let mine = RecordingPresetRepository()
+        let sut = PresetLibraryViewModel(myRepository: mine)
+
+        await sut.previewImport([fixture, unreadable])
+        await sut.confirmImport(scope: .mine)
+
+        guard case .result(let result) = sut.importState else { return XCTFail("Expected import results") }
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(result.imported.map(\.name), ["Fixture"])
+    }
+
+    func testImportResultDoesNotReportFieldsFromAFailedSave() async throws {
+        let fixture = try writeFixtureXMP()
+        let mine = RecordingPresetRepository()
+        await mine.setSaveError(PresetError.invalidName)
+        let sut = PresetLibraryViewModel(myRepository: mine)
+
+        await sut.previewImport([fixture])
+        await sut.confirmImport(scope: .mine)
+
+        guard case .result(let result) = sut.importState else { return XCTFail("Expected import results") }
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertTrue(result.imported.isEmpty)
     }
 
     func testDeselectingANativeFieldIsRejected() async throws {

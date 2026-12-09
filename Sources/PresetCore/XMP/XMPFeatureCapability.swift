@@ -20,10 +20,12 @@ public enum XMPFeatureID: String, CaseIterable, Codable, Equatable, Hashable, Se
     case pointColor
     case renderingProfile
     case lensCorrection
+    case lensBlur
     case unknown
 }
 
-/// Whether a capability can be exported back to the source XMP family.
+/// Whether the exporter can regenerate the property without the original
+/// packet. Preserved values can still pass through the retained packet.
 public enum XMPMappingDirection: String, Codable, Equatable, Hashable, Sendable {
     case roundTrip
     case importOnly
@@ -101,7 +103,10 @@ public struct XMPCapabilityManifest: Codable, Equatable, Sendable {
 
         for mapping in XMPMappingRegistry.default.mappings {
             let feature = mapping.field.xmpFeatureID
-            let key = "\(feature.rawValue)|\(mapping.level.rawValue)"
+            let isContextualWhiteBalance = feature == .whiteBalance
+            let direction: XMPMappingDirection = mapping.exportScalar != nil || isContextualWhiteBalance
+                ? .roundTrip : .importOnly
+            let key = "\(feature.rawValue)|\(mapping.level.rawValue)|\(direction.rawValue)"
             if var capability = grouped[key] {
                 capability.propertyIDs.insert(mapping.propertyID)
                 grouped[key] = capability
@@ -111,17 +116,13 @@ public struct XMPCapabilityManifest: Codable, Equatable, Sendable {
                     feature: feature,
                     processVersionFamily: .process2012,
                     level: mapping.level,
-                    direction: .roundTrip,
+                    direction: direction,
                     rendererEvidenceID: "mapping.\(feature.rawValue)"
                 )
             }
         }
 
-        var capabilities = grouped.values.sorted { lhs, rhs in
-            let left = "\(lhs.feature.rawValue)|\(lhs.level.rawValue)"
-            let right = "\(rhs.feature.rawValue)|\(rhs.level.rawValue)"
-            return left < right
-        }
+        var capabilities = grouped.sorted { $0.key < $1.key }.map(\.value)
 
         capabilities.append(XMPFeatureCapability(
             propertyIDs: [
@@ -196,7 +197,7 @@ public struct XMPCapabilityManifest: Codable, Equatable, Sendable {
             feature: .renderingProfile,
             processVersionFamily: .process2012,
             level: .preserved,
-            direction: .importOnly,
+            direction: .roundTrip,
             rendererEvidenceID: "profile.preservedNotApplied"
         ))
         capabilities.append(XMPFeatureCapability(
@@ -207,6 +208,29 @@ public struct XMPCapabilityManifest: Codable, Equatable, Sendable {
             direction: .importOnly,
             rendererEvidenceID: "profile.rgbTableParseOnly"
         ))
+
+        let preservedFamilies: [(XMPFeatureID, [String])] = [
+            (.renderingProfile, ["Look"]),
+            (.sharpening, ["SharpenDetail", "SharpenEdgeMasking"]),
+            (.noiseReduction, ["LuminanceNoiseReductionContrast", "ColorNoiseReductionSmoothness"]),
+            (.calibration, ["RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue", "BlueSaturation"]),
+            (.defringe, [
+                "DefringePurpleAmount", "DefringePurpleHueLo", "DefringePurpleHueHi",
+                "DefringeGreenAmount", "DefringeGreenHueLo", "DefringeGreenHueHi"
+            ]),
+            (.pointColor, ["PointColors", "ColorVariance", "CurveRefineSaturation"]),
+            (.lensBlur, ["LensBlur"])
+        ]
+        capabilities += preservedFamilies.map { feature, names in
+            XMPFeatureCapability(
+                propertyIDs: Set(names.map(XMPPropertyID.cameraRaw)),
+                feature: feature,
+                processVersionFamily: .process2012,
+                level: .preserved,
+                direction: .importOnly,
+                rendererEvidenceID: nil
+            )
+        }
         return XMPCapabilityManifest(capabilities: capabilities)!
     }()
 }

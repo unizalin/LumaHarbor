@@ -15,15 +15,9 @@ public enum XMPCompatibilityLevel: String, Codable, Equatable, Sendable {
 /// One namespace-qualified Camera Raw property this codebase knows how to
 /// convert to and from a single `AdjustmentPatch` scalar leaf.
 ///
-/// Everything else encountered in a real document -- crop, masks, camera
-/// profile, per-channel tone curves, sharpening detail/masking, noise-
-/// reduction smoothness/contrast, and any unrecognised namespace -- is *not*
-/// in this table by design: `XMPImporter` treats "not in the table" as the
-/// uniform, correct definition of `.preserved` (spec §7's own examples),
-/// rather than needing a second parallel list of "known but unsupported"
-/// properties. The four amount/detail noise fields are registered below as
-/// one explicit `.approximate` mapping because Core Image exposes a single
-/// combined noise filter rather than Adobe's independent channels.
+/// Composite converters and known preserved-only fields appear in the
+/// capability manifest. Unmapped values can pass through the original XMP
+/// packet without becoming adjustments.
 public struct XMPMapping: Sendable {
     public var propertyID: XMPPropertyID
     public var field: AdjustmentFieldID
@@ -104,7 +98,7 @@ public struct XMPMappingRegistry: Sendable {
     /// verified mappings for. `nil` (property absent) and unparsable strings
     /// are both "not recognised" -- spec §7: never guess.
     public static func isRecognizedProcessVersion(_ processVersion: String?) -> Bool {
-        guard let processVersion, let value = Double(processVersion) else { return false }
+        guard let processVersion, let value = Double(processVersion), value.isFinite else { return false }
         return value >= minimumRecognizedProcessVersion
     }
 

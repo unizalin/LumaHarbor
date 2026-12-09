@@ -933,3 +933,12 @@
 "Succeeded" = "Succeeded";
 "Failed" = "Failed";
 "Check source access and the export folder, then try again." = "Check source access and the export folder, then try again.";
+
+/* Preset import results */
+"Preset Import Results" = "Preset Import Results";
+"Field Details" = "Field Details";
+"Applied %d" = "Applied %d";
+"Approximated %d" = "Approximated %d";
+"Unsupported %d" = "Unsupported %d";
+"Preserved only %d" = "Preserved only %d";
+"Excluded %d" = "Excluded %d";

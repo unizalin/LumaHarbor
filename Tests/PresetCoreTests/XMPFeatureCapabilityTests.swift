@@ -32,7 +32,7 @@ final class XMPFeatureCapabilityTests: XCTestCase {
         XCTAssertTrue(manifest.capabilities(for: .renderingProfile).contains {
             $0.propertyIDs == [.cameraRaw("CameraProfile")]
                 && $0.level == .preserved
-                && $0.direction == .importOnly
+                && $0.direction == .roundTrip
                 && $0.rendererEvidenceID == "profile.preservedNotApplied"
         })
     }
