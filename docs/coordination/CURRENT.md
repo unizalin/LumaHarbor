@@ -118,6 +118,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
+- 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - 以合成大型圖庫（數萬張）在 Mac 複驗捲動中首次編輯與掃描刷新時的格線位置、底片列與選取穩定性；目前只有單元測試證據。[Mac 驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md)
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。

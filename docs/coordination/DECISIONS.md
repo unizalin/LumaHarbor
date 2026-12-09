@@ -113,3 +113,10 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: 使用者選擇 Files 交件決策的選項 B。0.2.0 不宣告 RAW／DNG 文件類型，也不處理 `onOpenURL`。`UI-SIM-01` 的「Files 開啟」改為經「開啟 RAW…」（App 複本）或「加入來源」（原位）從 Files 取檔。
 - Reason: 0.2.0 是自用穩定版，實際流程從圖庫來源與「開啟 RAW…」進入，這兩條路徑已在實體 iPad 驗證。直接交件是新功能，會帶來重複匯入、冷啟動交件與失敗提示等新邊界。
 - Impact: 更新筆刷驗收修正規格的 `UI-SIM-01`。Files「打開方式」直接交件列為正式發行前的功能待辦，屆時以決策提案的選項 A 另案規劃。產品程式不變。
+
+## D-017 — LumaHarbor targets a personal Lightroom replacement
+
+- Date: 2026-12-07（2026-12-09 記入 main；原草稿編號 D-015 已被 iPad 筆刷決策使用）
+- Decision: LumaHarbor 以取代使用者日常的 Lightroom Classic 流程為目標，不用訂閱。優先順序依使用者最常用的五項功能：基本調整、漸變濾鏡、AI 天空、降噪、批次同步。0.3.0 的漸變濾鏡、遮罩組合、局部顏色與選擇性批次同步已併入 main（PR #10–#16）。下一步為 0.3.x 的 AI 天空，再來是 0.4.0 的 AI 降噪。Mac 與 iPad 編輯自動同步、生成式功能、Lightroom 的 AI 助手目前為非目標。
+- Reason: 使用者要 Lightroom 常用的功能、快速的 AI（Luminar 的 AI 好用但太慢）、比 Photomator 好用的圖庫，且不用訂閱。五項功能是不再需要 Lightroom 的最低門檻。
+- Impact: 規劃新功能前先讀 [路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)。實作只用公開技術、Apple Vision／Core ML／Core Image／Metal，以及寬鬆授權的程式與模型。不逆向閉源軟體，不使用非官方散布的版本。GPL 程式只參考概念。每個模型都要核對程式碼與權重的授權，每個 AI 功能都要有可在實機量測的速度上限。
