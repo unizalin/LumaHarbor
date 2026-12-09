@@ -17,6 +17,8 @@
 - 2026-12-09 依序以 merge commit 合併 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)（IPAD-F2b 批次匯出選取快照）與 [#27](https://github.com/unizalin/LumaHarbor/pull/27)（iPad 實機複驗報告），`origin/main` 為 `3dc694343595c576c4c65ab6dc67fc42eaa732cb`。Claude 在該提交執行完整 `swift test`：出碼 0，2,886 項，2,863 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），簽章驗證與啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`，截圖顯示圖庫。
 - 2026-12-09 Claude 修正 IPAD-F4：iPad 分割滑動比較把原圖框成分隔線寬度後再裁切，導致原圖被縮小；改為兩張影像都填滿比較區，再以遮罩切出原圖，與 Mac 的做法一致。新增回歸契約測試，未修正時失敗、修正後通過。完整 `swift test` 出碼 0：2,887 項，2,864 通過、23 跳過、0 失敗。簽章 iPad Release 實機安裝後，幾何調整過的 `A7C03452.ARW` 原圖填滿左半邊，分隔線仍可拖曳，結果 `PASS`。
 - 2026-12-09 以 merge commit 合併 [PR #29](https://github.com/unizalin/LumaHarbor/pull/29)（IPAD-F4），`origin/main` 為 `e8036d463c2def2b30b83ceba7f0e6584512a620`。Claude 在該提交執行完整 `swift test`：出碼 0，2,887 項，2,864 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `e8036d4` 一致。
+- 2026-12-09 依序合併 [PR #31](https://github.com/unizalin/LumaHarbor/pull/31)（Codex 獨立審查 #29 並實機重驗 IPAD-F4、4.9，均 `PASS`）、[#32](https://github.com/unizalin/LumaHarbor/pull/32)（iPad 裁切把手無障礙標籤改用 L10n，實機讀到繁中）、[#33](https://github.com/unizalin/LumaHarbor/pull/33)（Files 交件與精確縮放決策提案）、[#34](https://github.com/unizalin/LumaHarbor/pull/34)（Mac 與 iPad 分割滑動兩側各自遮罩，留白顯示背景）、[#35](https://github.com/unizalin/LumaHarbor/pull/35)（保留 PR #8 仍有價值的 C1 證據與 Mac RSS 取樣腳本），並關閉已被 #35 取代的 [PR #8](https://github.com/unizalin/LumaHarbor/pull/8)。`origin/main` 為 `a2d0b1f4fe1b1f0331b37a1477e27c0818b79183`。Claude 在該提交執行完整 `swift test`：出碼 0，2,890 項，2,867 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `a2d0b1f` 一致。
+- 2026-12-09 使用者就 #33 的決策 2 選擇選項 A（縮放矩陣改為 fit／2×／4×，以 DEBUG 專用啟動參數取得精確倍率）；Codex 在 `codex/canvas-zoom-test-hook` 實作中。決策 1（Files 直接交件）仍待使用者決定。SD 卡兩項仍無法執行：iPad 只有一個 USB-C 孔，插讀卡機就無法連 Mac；目前網路擋住裝置互相發現，無法改用 Wi-Fi 連線。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -57,10 +59,10 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `NOT RUN` | IPAD-F2 唯讀 USB 來源與全解析度記憶體峰值。批次匯出本身已由 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26) 修正並實機 2/2 `PASS`。需要外接卡接到 iPad | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
+| `NOT RUN` | IPAD-F2 唯讀 USB 來源與全解析度記憶體峰值。批次匯出本身已由 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26) 修正並實機 2/2 `PASS`。需要外接卡和 Mac 連線同時接在 iPad 上（USB-C Hub） | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
 | `BLOCKED` | IPAD-F3 Pencil 平移，需要實體 Pencil（手指平移、裁切框與比較分隔線已實機 `PASS`；放大後的遮罩把手與筆刷操作 `NOT RUN`） | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
 | `BLOCKED` | iPad 實體鍵盤：局部數值輸入（2.5）、同步後 Return 與 ⌘Z（3.9）。需要實體鍵盤接實體 iPad | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md) |
-| `BLOCKED` | AI-F1 已修（PR #23）：實機移除外接來源後的根目錄清理，需要把 SD 卡插到 iPad，之後接回 Mac 檢查。卡上現有的孤兒檔待使用者決定 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
+| `BLOCKED` | AI-F1 已修（PR #23）：實機移除外接來源後的根目錄清理，需要 SD 卡插在 iPad 上加入再移除來源（可手動），之後接回 Mac 檢查。卡上現有的孤兒檔待使用者決定 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
 | `BLOCKED` | Mac F4 實體注音組字，需要切換系統輸入法並以實體鍵盤組字（複製貼上群組與 F3 同步提示已由 Claude 補驗 `PASS`，見 [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md)） | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
 | `BLOCKED` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩。需要實體 iPad 與手部操作 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
 | `BLOCKED` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消。需要實體鍵盤接實體 iPad | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
@@ -69,7 +71,7 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 | `NOT RUN` | Lightroom XMP effect／final、Mac／iPad 像素對等及 renderer 開啟後的實機驗收 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md) |
 | `BLOCKED` | PR #2 延後的受控四色滴管與晚到結果。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | B1 Mac 筆劃中途中斷（computer-use 無法在拖曳途中插入操作）與實體 iPad 離開前景結束 App 後冷啟。Mac 正常退出重開已由 Claude 補驗 `PASS`，見 [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md) | [B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
-| `FAIL` | PR #2 Files 直接交給 App：App 沒有宣告文件類型，Files「打開方式」顯示「沒有 App」，需要產品決策。精確 0.75×／2× 座標對照 `BLOCKED`（倍率限制 1×～5×，也沒有精確設定方式，需修訂規格）。儲存模式可由圖庫標籤辨識，`PASS` | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
+| `BLOCKED` | PR #2 Files 直接交給 App：App 沒有宣告文件類型，Files「打開方式」顯示「沒有 App」。待使用者就 [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) 決策 1 決定實作或修訂規格。精確縮放已選選項 A，Codex 實作 fit／2×／4× 測試掛鉤與落點驗證中 | [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) |
 | `BLOCKED` | PR #2 實體 Pencil 與真機前景效能量測。需要實體 iPad 與 Pencil | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | 合格灰卡與指定 ROI 的色差驗收。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | ChatGPT 候選的真實登入與方案、圖片模型、Mac 完整流程及六張樣本品質。需要使用者本人登入，AI 不輸入憑證 | [候選驗測索引](../superpowers/specs/2026-12-03-product-gap-backlog.md#chatgpt-照片分析)，原報告可用 `git show 236d12f:docs/testing/reports/2026-10-25-chatgpt-photo-analysis.md` 讀取 |
@@ -94,4 +96,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-剩餘 gate 都需要使用者或外部條件：把 SD 卡插到 iPad 驗 AI-F1 與唯讀 USB 匯出；決定 Files 直接交給 App 與精確縮放規格；實體鍵盤、Pencil、VoiceOver 項目；Lightroom Gate 2 與合格灰卡素材。
+審查並合併 Codex 的精確縮放測試掛鉤（`codex/canvas-zoom-test-hook`）。需要使用者的項目：決定 Files 直接交件；取得 USB-C Hub 後驗 AI-F1 與 SD 卡匯出（或手動在 iPad 加入再移除 SD 卡根目錄來源）；實體鍵盤、Pencil、VoiceOver 項目；Lightroom Gate 2 與合格灰卡素材。
