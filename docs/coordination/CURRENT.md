@@ -15,7 +15,8 @@
 - 2026-12-09 依序以 merge commit 合併 [PR #22](https://github.com/unizalin/LumaHarbor/pull/22)（Gate 2 阻塞紀錄）、[#23](https://github.com/unizalin/LumaHarbor/pull/23)（AI-F1 空管理檔清理）、[#24](https://github.com/unizalin/LumaHarbor/pull/24)（AI 補驗紀錄）。`origin/main` 為 `7741c1af978ae291a74e7df7a503bfc5fcc203ce`。Claude 在 `7741c1a` 重跑完整 `swift test`：2,882 項，2,859 通過、23 跳過、0 失敗。Claude 從 `7741c1a` 以 `Scripts/build-app-bundle.sh release` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`；舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，安裝後簽章 `PASS`，啟動後程序存續（冒煙測試 `PASS`，僅確認程序）。實體 iPad 未重新安裝，為 `NOT RUN`。
 - 2026-12-09 實體 iPad（11 吋 iPad Pro 第 3 代，iPadOS 27.3）已連線。Claude 從 `7741c1a` 建置簽章 Release 0.1.1（build 5），覆蓋安裝後讀回版本相符，啟動冒煙 `PASS`。以 Git 外的 XCUITest 操作實機：IPAD-F1 `PASS`；IPAD-F3 手指平移、裁切框與比較分隔線 `PASS`；IPAD-F2 批次匯出 `FAIL`（輸出 0 張），Codex 修正於 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)，實機 2/2 `PASS`。新發現 IPAD-F4（分割比較原圖未填滿）。iPad 目前安裝的是 PR #26 分支 `3002b76` 的 Release。[iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md)
 - 2026-12-09 依序以 merge commit 合併 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)（IPAD-F2b 批次匯出選取快照）與 [#27](https://github.com/unizalin/LumaHarbor/pull/27)（iPad 實機複驗報告），`origin/main` 為 `3dc694343595c576c4c65ab6dc67fc42eaa732cb`。Claude 在該提交執行完整 `swift test`：出碼 0，2,886 項，2,863 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），簽章驗證與啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`，截圖顯示圖庫。
-- 2026-12-09 Claude 修正 IPAD-F4：iPad 分割滑動比較把原圖框成分隔線寬度後再裁切，導致原圖被縮小；改為兩張影像都填滿比較區，再以遮罩切出原圖，與 Mac 的做法一致。新增回歸契約測試，未修正時失敗、修正後通過。完整 `swift test` 出碼 0：2,887 項，2,864 通過、23 跳過、0 失敗。簽章 iPad Release 實機安裝後，幾何調整過的 `A7C03452.ARW` 原圖填滿左半邊，分隔線仍可拖曳，結果 `PASS`。iPad 目前安裝此修正分支的 Release。
+- 2026-12-09 Claude 修正 IPAD-F4：iPad 分割滑動比較把原圖框成分隔線寬度後再裁切，導致原圖被縮小；改為兩張影像都填滿比較區，再以遮罩切出原圖，與 Mac 的做法一致。新增回歸契約測試，未修正時失敗、修正後通過。完整 `swift test` 出碼 0：2,887 項，2,864 通過、23 跳過、0 失敗。簽章 iPad Release 實機安裝後，幾何調整過的 `A7C03452.ARW` 原圖填滿左半邊，分隔線仍可拖曳，結果 `PASS`。
+- 2026-12-09 以 merge commit 合併 [PR #29](https://github.com/unizalin/LumaHarbor/pull/29)（IPAD-F4），`origin/main` 為 `e8036d463c2def2b30b83ceba7f0e6584512a620`。Claude 在該提交執行完整 `swift test`：出碼 0，2,887 項，2,864 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `e8036d4` 一致。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -93,4 +94,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-審查並決定是否合併 IPAD-F4 修正 PR；合併後從 `main` 重新安裝 iPad 與 Mac。需要使用者的項目：把 SD 卡插到 iPad 驗 AI-F1 與唯讀 USB 匯出；決定 Files 直接交給 App 與精確縮放規格；實體鍵盤、Pencil、VoiceOver 項目。
+剩餘 gate 都需要使用者或外部條件：把 SD 卡插到 iPad 驗 AI-F1 與唯讀 USB 匯出；決定 Files 直接交給 App 與精確縮放規格；實體鍵盤、Pencil、VoiceOver 項目；Lightroom Gate 2 與合格灰卡素材。
