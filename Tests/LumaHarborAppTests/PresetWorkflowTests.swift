@@ -1028,6 +1028,8 @@ final class PresetLibraryViewModelTests: AppViewModelTestCase {
         XCTAssertEqual(Set(item.preview.nativeFields), [.basicExposure])
         XCTAssertTrue(item.preview.approximateFields.isEmpty)
         XCTAssertTrue(item.preview.preservedProperties.isEmpty)
+        let summary = item.summary(for: item.preview.proposedPreset)
+        XCTAssertEqual(summary.applied, [AdjustmentKind.exposure.displayName])
     }
 
     /// Independent-review finding (2026-09-03): a `.lhpreset` file that was

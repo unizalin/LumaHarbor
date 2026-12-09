@@ -46,9 +46,10 @@ public struct PresetImportSummaryRow: View {
             Text(summary.name)
                 .font(.callout.weight(.semibold))
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { counts }
-                VStack(alignment: .leading, spacing: 4) { counts }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(format: L10n.t("Applied %d"), summary.applied.count))
+                Text(String(format: L10n.t("Approximated %d"), summary.approximated.count))
+                Text(String(format: L10n.t("Unsupported %d"), summary.unsupported.count + summary.preservedOnly.count))
             }
             .font(.callout)
 
@@ -73,12 +74,6 @@ public struct PresetImportSummaryRow: View {
             || !summary.preservedOnly.isEmpty || !summary.unsupported.isEmpty || !summary.excluded.isEmpty
     }
 
-    @ViewBuilder private var counts: some View {
-        Text(String(format: L10n.t("Applied %d"), summary.applied.count))
-        Text(String(format: L10n.t("Approximated %d"), summary.approximated.count))
-        Text(String(format: L10n.t("Unsupported %d"), summary.unsupported.count + summary.preservedOnly.count))
-    }
-
     @ViewBuilder
     private func fieldList(_ format: String, names: [String]) -> some View {
         if !names.isEmpty {
@@ -86,7 +81,7 @@ public struct PresetImportSummaryRow: View {
                 Text(String(format: format, names.count))
                     .fontWeight(.semibold)
                 ForEach(names.indices, id: \.self) { index in
-                    Text(verbatim: summary.isXMP ? names[index] : L10n.t(names[index]))
+                    Text(verbatim: names[index])
                         .foregroundStyle(.secondary)
                 }
             }

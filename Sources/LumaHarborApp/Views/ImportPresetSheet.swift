@@ -146,7 +146,7 @@ private struct ImportItemSummaryRow: View {
 
             ForEach(item.preview.selectableApproximateFields, id: \.self) { field in
                 Toggle(
-                    L10n.t(field.rawValue),
+                    field.displayName,
                     isOn: Binding(
                         get: { !item.deselectedApproximateFields.contains(field) },
                         set: { included in

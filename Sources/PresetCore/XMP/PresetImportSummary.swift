@@ -36,7 +36,7 @@ public struct PresetImportSummary: Equatable, Identifiable, Sendable {
         isXMP = xmpFields != nil
 
         guard let xmpFields else {
-            applied = AdjustmentFieldID.allCases.filter { preset.patch.contains($0) }.map(\.rawValue)
+            applied = AdjustmentFieldID.allCases.filter { preset.patch.contains($0) }.map(\.displayName)
             return
         }
 
