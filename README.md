@@ -2,7 +2,7 @@
 
 LumaHarbor 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RAW 相片編輯器。專案以 SwiftUI、Core Image、CryptoKit 與 SQLite 獨立實作，屬於參考 AwayPhotoRawEditor 功能方向的二次開發專案。
 
-> **目前狀態：**目前為發布前 Alpha。筆刷效能與自動回歸已通過；Mac 與 iPad 模擬器已完成部分操作驗收，實體 iPad、輸入裝置與灰卡色彩仍待驗證。完整結果見[驗收報告](docs/testing/reports/2026-10-07-brush-preview-performance-fix.md)。測試時請使用相片副本或已有完整備份的圖庫。
+> **目前狀態：**發布前 Alpha，產品版本 0.1.1。0.2.0 自用穩定版的自動測試與主要實機驗收已完成：Mac 與實體 iPad 的批次匯出、局部預設、放大後平移、分割比較與裁切操作均已通過。實體鍵盤、Apple Pencil、VoiceOver、外接 SD 卡來源、Lightroom 對等與灰卡色彩仍待驗證。最新結果見 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。測試時請使用相片副本或已有完整備份的圖庫。
 
 ## 功能重點
 
@@ -108,13 +108,13 @@ SHA-256 只用來核對檔案是否完整，使用者不需要把它輸入 LumaH
 
 ### iPadOS
 
-1. 在圖庫加入 APFS、exFAT 或「檔案」提供者中的 RAW 資料夾。
+1. 在圖庫點「來源」→「加入來源」，選擇 APFS、exFAT 或「檔案」提供者中的 RAW 資料夾（原位使用）；或點「開啟 RAW…」把單張檔案複製成 App 副本。目前不支援在「檔案」App 以「打開方式」直接交給 LumaHarbor。
 2. 使用側邊欄切換來源、App 副本或最近編輯，並以搜尋、排序、評分、旗標及關鍵字縮小結果。
 3. 點選相片進入編輯器。工具列可切換 Adjust、Geometry、Local、Preset 與 Info；視窗寬度改變時會自動調整為側邊 inspector 或底部面板。
 4. Adjust 可輸入精確數值；需要套用到其他相片時，可複製／貼上調整或對多選相片執行批次同步，再使用複合復原撤銷整批操作。
 5. Local 提供漸層、筆刷、範圍遮罩與裝置端離線 AI 前景辨識；幾何面板提供水平／垂直與四角透視校正。
-6. Info 面板提供直方圖、相片中繼資料以及 **Snapshots 與專業預覽** 面板；頂部比較選單（Compare Menu）可直接選取任一快照進行 A/B 畫布對比。
-7. Export 可設定 JPEG／PNG／HEIC／TIFF、品質、位元深度、尺寸、DPI、EXIF 與同名檔案處理，再儲存到「檔案」或「照片」。
+6. Info 面板提供直方圖、相片中繼資料以及 **Snapshots 與專業預覽** 面板；頂部比較選單（Compare Menu）可直接選取任一快照進行 A/B 畫布對比，也可切換並排或分割滑動比較。
+7. Export 可設定 JPEG／PNG／HEIC／TIFF、品質、位元深度、尺寸、DPI、EXIF 與同名檔案處理，再儲存到「檔案」或「照片」。多張相片可在圖庫點「選取」後，從「批次操作」→「匯出…」選擇資料夾一次輸出；同名檔案會自動加上序號，不會覆蓋。
 8. 外接來源離線時保留索引與快取；重新接上後使用重新連接功能，App 會驗證來源身分，避免誤接到同名資料夾。
 
 完整的裝置設定與驗測順序請參考 [iPad Xcode 操作手冊](docs/development/ipad-xcode-runbook.md)，以及[測試者指南](docs/testing/beta/TESTER_GUIDE.md)。
@@ -163,7 +163,9 @@ Scripts/verify-release-privacy.sh build/LumaHarbor.app
 - 目前預先打包的 Mac 版本為 Apple Silicon（`arm64`），需要 macOS 14 以上；從原始碼建置時會依建置主機架構產生。
 - iPad 真機需要使用者自己的 Development Team 簽章；外部測試者需使用自己的 Xcode 簽章，或由付費開發者透過 TestFlight／Ad Hoc 散布。
 - 日文、韓文、簡體中文、德文、法文與西班牙文含機器輔助翻譯，正式發布前仍需母語使用者複核。
-- 部分 iPad 旋轉、Stage Manager、Apple Pencil Pro 與進階遮色片仍需後續人工或功能驗收。
+- 實體鍵盤、Apple Pencil、VoiceOver、Stage Manager 與外接 SD 卡來源的 iPad 實機驗收仍待執行。
+- iPad 不支援從「檔案」App 以「打開方式」直接交給 LumaHarbor；請在 App 內使用「加入來源」或「開啟 RAW…」（[D-016](docs/coordination/DECISIONS.md)）。
+- Lightroom 色彩對等（Gate 2）尚未通過，Adobe 相容 renderer 預設關閉。
 
 ## 資料與隱私
 
