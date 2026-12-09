@@ -22,15 +22,14 @@
 - 2026-12-09 依序合併 [PR #31](https://github.com/unizalin/LumaHarbor/pull/31)（Codex 獨立審查 #29 並實機重驗 IPAD-F4、4.9，均 `PASS`）、[#32](https://github.com/unizalin/LumaHarbor/pull/32)（iPad 裁切把手無障礙標籤改用 L10n，實機讀到繁中）、[#33](https://github.com/unizalin/LumaHarbor/pull/33)（Files 交件與精確縮放決策提案）、[#34](https://github.com/unizalin/LumaHarbor/pull/34)（Mac 與 iPad 分割滑動兩側各自遮罩，留白顯示背景）、[#35](https://github.com/unizalin/LumaHarbor/pull/35)（保留 PR #8 仍有價值的 C1 證據與 Mac RSS 取樣腳本），並關閉已被 #35 取代的 [PR #8](https://github.com/unizalin/LumaHarbor/pull/8)。`origin/main` 為 `a2d0b1f4fe1b1f0331b37a1477e27c0818b79183`。Claude 在該提交執行完整 `swift test`：出碼 0，2,890 項，2,867 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `a2d0b1f` 一致。
 - 2026-12-09 依序合併 [PR #36](https://github.com/unizalin/LumaHarbor/pull/36)（協作狀態）與 [#37](https://github.com/unizalin/LumaHarbor/pull/37)（D-015 精確縮放：DEBUG 專用 `-LumaHarborCanvasScale`，模擬器 fit／2×／4× 筆刷落點均 `PASS`），`origin/main` 為 `5651a42cb1a8102186004d9972d86cd819fdf262`。Claude 在該提交執行完整 `swift test`：出碼 0，2,893 項，2,870 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，簽章驗證與 `Scripts/verify-release-privacy.sh` 均 `PASS`；兩個 Release 執行檔以 `strings` 掃描 `LumaHarborCanvasScale` 均為 0 筆。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad 均與 `5651a42` 一致。
 - 2026-12-09 使用者就 [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) 決策 1 選擇選項 B，登錄為 D-016：0.2.0 不實作 Files 直接交件，`UI-SIM-01` 改以「開啟 RAW…」或「加入來源」從 Files 取檔驗收（兩條路徑已實機驗證）。Files「打開方式」直接交件列為正式發行前的功能待辦。PR #2 Files 交件 gate 因此關閉。
+- 2026-12-09 依序以 merge commit 合併 [PR #42](https://github.com/unizalin/LumaHarbor/pull/42)（Codex 任務計畫與 [ChatGPT 候選漂移評估](../testing/reports/2026-12-09-chatgpt-candidate-drift.md)，建議凍結）、[#43](https://github.com/unizalin/LumaHarbor/pull/43)（Mac 圖庫可見查詢先發布首批 200 筆，同查詢刷新一次換入；50,000 筆首批由 5.12 s 降至約 40 ms，[驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md)）、[#44](https://github.com/unizalin/LumaHarbor/pull/44)（XMP 113 欄互通矩陣與匯入摘要，[驗測報告](../testing/reports/2026-12-09-xmp-interop-matrix.md)）。`origin/main` 為 `6a1950c`。Claude 審查兩個 Codex 分支各發現一項 `FAIL`（XMP 匯入預覽 AttributeGraph 循環卡死、圖庫刷新截短清單），均由 Codex 修正後複驗。Claude 在 `6a1950c` 執行完整 `swift test`：出碼 0，2,912 項，2,889 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），與建置產物逐檔一致，啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動後程序存續，冒煙 `PASS`。Mac 與 iPad 均與 `6a1950c` 一致。Mac 介面複驗：XMP 匯入預覽與欄位明細 `PASS`（取消匯入，未寫入預設集）；圖庫格狀檢視、全選、搜尋於 81 張圖庫 `PASS`。數萬張圖庫的實際捲動、XMP 確認匯入後結果畫面、iPad 模擬器為 `NOT RUN`。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
-| `codex/xmp-interop-matrix` | `500ad7621fe3505357b580256bc77ec1573f0ecc`（受驗產品提交） | Codex | 基準 `4330199`。Claude 在 `608147d` 發現 Mac 選檔後版面循環，記為 `FAIL`。修正改為直向摘要及本地化欄位名稱。完整 `swift test` 出碼 0，2,902 項中 2,879 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及隱私掃描均為 `PASS`。受驗產品提交後工作樹乾淨。修正後的 Mac UI 與 iPad 模擬器仍為 `NOT RUN`，由 Claude 唯讀複驗。[審查、驗證及複驗步驟](../testing/reports/2026-12-09-xmp-interop-matrix.md#claude-審查與後續修正) |
-| `codex/mac-library-bounded-query` | `4531625d2aa63425c33c6ce27317bdb9a49676e2`（受驗產品） | Codex，Claude 唯讀驗收 | 基準 `4330199`。Claude 審查發現同查詢刷新截短清單，結果 `FAIL`。修正後保留完整清單至一次換入，18 項圖庫查詢與效能預算測試 `PASS`。完整 `swift test` 出碼 0，2,903 項中 2,880 通過、23 跳過、0 失敗。Mac Release 建置、嚴格簽章與產物隱私掃描均 `PASS`。安裝、啟動及介面操作為 `NOT RUN`。交接工作樹乾淨。[驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md) |
+| `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -119,7 +118,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-- Claude 以本機 `build/LumaHarbor.app` 複驗 Mac 大型圖庫互動。先查驗第一頁以外照片的首次編輯與掃描刷新，確認格線位置、底片列與選取穩定，再複驗新查詢的首批縮圖與格線操作。[Mac 驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md#交接)
+- 以合成大型圖庫（數萬張）在 Mac 複驗捲動中首次編輯與掃描刷新時的格線位置、底片列與選取穩定性；目前只有單元測試證據。[Mac 驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md)
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
 - Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。ChatGPT 候選由使用者決定是否續驗。
