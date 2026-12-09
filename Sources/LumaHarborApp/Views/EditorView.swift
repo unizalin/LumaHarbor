@@ -398,11 +398,9 @@ struct EditorView: View {
         .clipped()
     }
 
-    /// Phase 2.1 vertical wipe (spec §6.1): both images are drawn full-size,
-    /// under the same shared `viewport` transform the caller applies to this
-    /// whole view -- the original layer is simply masked to the divider's
-    /// current fraction of the canvas width (`model.editor.wipePosition`),
-    /// so dragging the handle never needs its own zoom/pan math.
+    /// Phase 2.1 vertical wipe (spec §6.1): both images fit the full canvas
+    /// under the same `viewport` transform. Each image is masked to its side
+    /// of the divider so its letterbox margins show the canvas background.
     /// The `DragGesture` on the wipe handle reports `location`/`translation`
     /// in the handle circle's own small local coordinate space, not the
     /// canvas's -- so the divider's new position must be derived from the
@@ -425,6 +423,9 @@ struct EditorView: View {
                 .aspectRatio(contentMode: .fit)
                 .padding(16)
                 .frame(width: size.width, height: size.height)
+                .mask(alignment: .trailing) {
+                    Rectangle().frame(width: size.width - dividerX, height: size.height)
+                }
 
             Image(decorative: original, scale: 1, orientation: .up)
                 .resizable()

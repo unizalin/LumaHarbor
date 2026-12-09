@@ -123,6 +123,29 @@ final class CropOverlayContractTests: XCTestCase {
         )
     }
 
+    func testIPadVerticalWipeMasksImagesOnOppositeSidesOfTheDivider() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+        let start = try XCTUnwrap(source.range(of: "private var verticalWipeCanvas: some View"))
+        let end = try XCTUnwrap(source.range(of: ".fill(.white.opacity(0.9))", range: start.upperBound..<source.endIndex))
+        let wipe = source[start.upperBound..<end.lowerBound]
+        let edited = try XCTUnwrap(wipe.range(of: "canvasImage(edited)"))
+        let original = try XCTUnwrap(wipe.range(of: "canvasImage(original)"))
+        let editedLayer = wipe[edited.upperBound..<original.lowerBound]
+        let originalLayer = wipe[original.upperBound...]
+
+        XCTAssertTrue(wipe.contains("let dividerX = wipeProxy.size.width * editor.wipePosition"))
+        XCTAssertTrue(
+            editedLayer.contains(".mask(alignment: .trailing)") &&
+                editedLayer.contains("width: max(wipeProxy.size.width - dividerX, 0)"),
+            "the edited image must not show through the original's letterbox margins"
+        )
+        XCTAssertTrue(
+            originalLayer.contains(".mask(alignment: .leading)") &&
+                originalLayer.contains("width: max(dividerX, 0)"),
+            "the original image must be clipped at the same divider edge"
+        )
+    }
+
     func testEveryNewCropSourceFileExists() throws {
         for path in [
             "Sources/LumaHarborApp/Views/AspectFitRect.swift",
