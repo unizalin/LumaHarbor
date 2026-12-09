@@ -1,6 +1,6 @@
 # Files 直接交件與精確縮放決策
 
-- 日期：2026-12-09。起草者：Claude。決策 1 待使用者決定。決策 2 已選定 A。
+- 日期：2026-12-09。起草者：Claude。決策 1 已選定 B（D-016）。決策 2 已選定 A（D-015）。
 - 來源 gate：[筆刷效能與驗收修正規格 §6.1](2026-10-06-brush-performance-and-acceptance-repair-spec.md) 的 `UI-SIM-01`，以及 [主線白平衡與筆刷整合規格](2026-10-05-mainline-white-balance-brush-integration.md) 的畫布縮放驗收矩陣。
 - 提案起點：[iPad 實機複驗](../../testing/reports/2026-12-09-ipad-device-recheck.md) 中，Files 直接交件為 `FAIL`（產品缺口），精確縮放為 `BLOCKED`。
 
@@ -52,5 +52,5 @@
 
 ## 決策紀錄與規格
 
-- 決策 1 待定，定案後再更新 Files 交件的規格與驗收。
+- 決策 1 已登錄 D-016（2026-12-09，選項 B），並更新 `UI-SIM-01`。Files 直接交件列為正式發行前的功能待辦。
 - 決策 2 已登錄 D-015，並更新兩份規格的縮放矩陣。

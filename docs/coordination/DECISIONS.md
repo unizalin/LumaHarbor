@@ -106,3 +106,10 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: 使用者選擇精確縮放決策的選項 A。畫布縮放驗收矩陣移除 0.75×，採用 fit（1×）、2×、4×。UI 測試只透過 Debug 建置的啟動參數設定精確倍率。
 - Reason: `PadCanvasViewport` 將倍率限制在 fit 至 5×，產品無法縮小到 0.75×。
 - Impact: 更新筆刷驗收與主線整合規格的倍率矩陣。Release 行為與使用者介面維持原樣。
+
+## D-016 — iPad 不實作 Files 直接交件，改以 App 內取檔驗收
+
+- Date: 2026-12-09
+- Decision: 使用者選擇 Files 交件決策的選項 B。0.2.0 不宣告 RAW／DNG 文件類型，也不處理 `onOpenURL`。`UI-SIM-01` 的「Files 開啟」改為經「開啟 RAW…」（App 複本）或「加入來源」（原位）從 Files 取檔。
+- Reason: 0.2.0 是自用穩定版，實際流程從圖庫來源與「開啟 RAW…」進入，這兩條路徑已在實體 iPad 驗證。直接交件是新功能，會帶來重複匯入、冷啟動交件與失敗提示等新邊界。
+- Impact: 更新筆刷驗收修正規格的 `UI-SIM-01`。Files「打開方式」直接交件列為正式發行前的功能待辦，屆時以決策提案的選項 A 另案規劃。產品程式不變。
