@@ -1,4 +1,5 @@
 import EditorCore
+import Localization
 import RawProcessingCore
 import SwiftUI
 
@@ -121,11 +122,11 @@ enum PadCropHandle: Hashable {
 
     var accessibilityLabel: String {
         switch self {
-        case .topLeft: return "Crop top left"
-        case .topRight: return "Crop top right"
-        case .bottomLeft: return "Crop bottom left"
-        case .bottomRight: return "Crop bottom right"
-        case .move: return "Move crop"
+        case .topLeft: return L10n.t("Crop top left")
+        case .topRight: return L10n.t("Crop top right")
+        case .bottomLeft: return L10n.t("Crop bottom left")
+        case .bottomRight: return L10n.t("Crop bottom right")
+        case .move: return L10n.t("Move crop")
         }
     }
 }
