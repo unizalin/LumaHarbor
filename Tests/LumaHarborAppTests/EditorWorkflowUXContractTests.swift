@@ -105,7 +105,7 @@ final class EditorWorkflowUXContractTests: XCTestCase {
     func testMacLibraryQueriesTheSharedIndexRatherThanReimplementingSearchAndSort() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
 
-        XCTAssertTrue(source.contains("indexStore.page(matching: query, after: cursor, limit: 200)"))
+        XCTAssertTrue(source.contains("indexStore.page(matching: query, after: cursor, limit:"))
         XCTAssertTrue(source.contains("LibraryQuery("))
         XCTAssertFalse(
             source.contains("localizedCaseInsensitiveContains"),

@@ -2,7 +2,7 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-09，整合主線為 `efaa668`。Mac 與實體 iPad 安裝的產品基準為 `5651a42`，版本為 0.1.1（build 5）。兩個提交之間只有 README、協作文件與規格變更。[PR #40](https://github.com/unizalin/LumaHarbor/pull/40)
+截至 2026-12-09，整合主線為 `43301998fea72e5253dc632880481c7ab0c4c072`。Mac 與實體 iPad 安裝的產品基準為 `5651a42`，版本為 0.1.1（build 5）。兩個提交之間只有 README、協作文件與規格變更。[PR #40](https://github.com/unizalin/LumaHarbor/pull/40) · [PR #41](https://github.com/unizalin/LumaHarbor/pull/41)
 
 - 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。0.1.1 的產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
 - Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
@@ -29,6 +29,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
+| `codex/mac-library-bounded-query` | `4531625d2aa63425c33c6ce27317bdb9a49676e2`（受驗產品） | Codex，Claude 唯讀驗收 | 基準 `4330199`。Claude 審查發現同查詢刷新截短清單，結果 `FAIL`。修正後保留完整清單至一次換入，18 項圖庫查詢與效能預算測試 `PASS`。完整 `swift test` 出碼 0，2,903 項中 2,880 通過、23 跳過、0 失敗。Mac Release 建置、嚴格簽章與產物隱私掃描均 `PASS`。安裝、啟動及介面操作為 `NOT RUN`。交接工作樹乾淨。[驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md) |
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -117,6 +118,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
+- Claude 以本機 `build/LumaHarbor.app` 複驗 Mac 大型圖庫互動。先查驗第一頁以外照片的首次編輯與掃描刷新，確認格線位置、底片列與選取穩定，再複驗新查詢的首批縮圖與格線操作。[Mac 驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md#交接)
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
 - Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。ChatGPT 候選由使用者決定是否續驗。
