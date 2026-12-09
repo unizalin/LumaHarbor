@@ -177,33 +177,37 @@ struct PadEditorCanvasView: View {
     /// the same coordinate system in portrait, landscape, and Split View.
     private var verticalWipeCanvas: some View {
         GeometryReader { wipeProxy in
+            let dividerX = wipeProxy.size.width * editor.wipePosition
             ZStack(alignment: .leading) {
+                // Fit both images to the full viewport before masking (IPAD-F4).
+                // The two masks let each image's letterbox margins show the canvas background.
                 if let edited = editor.previewImage {
                     canvasImage(edited)
                         .frame(width: wipeProxy.size.width, height: wipeProxy.size.height)
+                        .mask(alignment: .trailing) {
+                            Rectangle()
+                                .frame(width: max(wipeProxy.size.width - dividerX, 0))
+                        }
                 }
                 if let original = editor.originalImage {
-                    // Fit the original to the full wipe viewport, like the
-                    // edited image, and only mask it at the divider. Framing
-                    // it to the divider width would rescale it (IPAD-F4).
                     canvasImage(original)
                         .frame(width: wipeProxy.size.width, height: wipeProxy.size.height)
                         .mask(alignment: .leading) {
                             Rectangle()
-                                .frame(width: max(wipeProxy.size.width * editor.wipePosition, 0))
+                                .frame(width: max(dividerX, 0))
                         }
                 }
                 Rectangle()
                     .fill(.white.opacity(0.9))
                     .frame(width: 2)
-                    .offset(x: wipeProxy.size.width * editor.wipePosition - 1)
+                    .offset(x: dividerX - 1)
 
                 Rectangle()
                     .fill(Color.clear)
                     .frame(width: 44)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    .offset(x: wipeProxy.size.width * editor.wipePosition - 22)
+                    .offset(x: dividerX - 22)
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
