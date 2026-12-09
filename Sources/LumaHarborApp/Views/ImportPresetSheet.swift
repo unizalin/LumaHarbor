@@ -1,27 +1,27 @@
+import AdjustmentUI
 import Localization
 import PresetCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 /// Spec §9.3: pick one or more `.xmp` (or, since Task 3.2, LumaHarbor's own
-/// `.lhpreset`) files, see a preview summary (native / approximate /
-/// preserved counts, with approximate leaves the user can uncheck), then
-/// confirm into a chosen scope. Nothing is written until confirmed, and
-/// cancelling at any point writes nothing. An `.lhpreset` file always
-/// previews as 100% native fields -- see
-/// `PresetLibraryViewModel.previewLHPreset(data:suggestedName:)`.
+/// `.lhpreset`) files, preview their fields, then confirm into a chosen
+/// scope and review the saved presets.
 struct ImportPresetSheet: View {
-    @EnvironmentObject private var model: LibraryViewModel
+    @ObservedObject var presetLibrary: PresetLibraryViewModel
     @Environment(\.dismiss) private var dismiss
 
     @State private var isShowingFilePicker = false
     @State private var scope: PresetScopeKind = .mine
 
-    private var presetLibrary: PresetLibraryViewModel { model.presetLibrary }
+    private var isShowingResults: Bool {
+        if case .result = presetLibrary.importState { return true }
+        return false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(L10n.t("Import Develop Presets"))
+            Text(isShowingResults ? L10n.t("Preset Import Results") : L10n.t("Import Develop Presets"))
                 .font(.title3.weight(.semibold))
 
             switch presetLibrary.importState {
@@ -35,8 +35,9 @@ struct ImportPresetSheet: View {
             case .saving:
                 ProgressView(L10n.t("Saving…"))
                     .frame(maxWidth: .infinity, minHeight: 120)
-            case .partialResult(let succeeded, let failed):
-                partialResultView(succeeded: succeeded, failed: failed)
+            case .result(let result):
+                PresetImportResultsView(result: result)
+                    .frame(height: result.imported.isEmpty ? nil : 320)
             case .failed(let message):
                 Text(message)
                     .foregroundStyle(.secondary)
@@ -48,6 +49,7 @@ struct ImportPresetSheet: View {
             HStack {
                 Button(L10n.t("Choose Files…")) { isShowingFilePicker = true }
                     .accessibilityLabel(L10n.t("Choose develop preset files to import"))
+                    .disabled(presetLibrary.importState == .saving)
 
                 Spacer()
 
@@ -68,24 +70,24 @@ struct ImportPresetSheet: View {
                     .frame(width: 260)
                 }
 
-                Button(L10n.t("Cancel")) {
-                    presetLibrary.cancelImport()
+                Button(isShowingResults ? L10n.t("Done") : L10n.t("Cancel")) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
+                .disabled(presetLibrary.importState == .saving)
 
-                Button(L10n.t("Import")) {
-                    Task { await presetLibrary.confirmImport(scope: scope) }
+                if !isShowingResults {
+                    Button(L10n.t("Import")) {
+                        Task { await presetLibrary.confirmImport(scope: scope) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(presetLibrary.importState != .preview || (scope == .library && !presetLibrary.hasLibraryScope))
                 }
-                .keyboardShortcut(.defaultAction)
-                // Second line of defense alongside the picker above and
-                // `confirmImport`'s own guard: this must never be tappable
-                // while pointed at a scope that doesn't actually exist.
-                .disabled(presetLibrary.importState != .preview || (scope == .library && !presetLibrary.hasLibraryScope))
             }
         }
         .padding(20)
         .frame(width: 520)
+        .onDisappear { presetLibrary.cancelImport() }
         .fileImporter(
             isPresented: $isShowingFilePicker,
             allowedContentTypes: [
@@ -115,15 +117,6 @@ struct ImportPresetSheet: View {
             .frame(maxWidth: .infinity, minHeight: 120)
     }
 
-    private func partialResultView(succeeded: Int, failed: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            Text(String(format: L10n.t("Imported %d of %d files."), succeeded, succeeded + failed))
-        }
-        .frame(maxWidth: .infinity, minHeight: 120)
-    }
-
     private var summaryList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -143,21 +136,7 @@ private struct ImportItemSummaryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(item.preview.proposedPreset.name)
-                .font(.callout.weight(.semibold))
-
-            HStack(spacing: 12) {
-                Label("\(item.preview.nativeFields.count)", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .help(L10n.t("Native: applies reliably"))
-                Label("\(item.preview.approximateFields.count)", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-                    .help(L10n.t("Approximate: applies, but the algorithm differs from Adobe's"))
-                Label("\(item.preview.preservedProperties.count)", systemImage: "archivebox.fill")
-                    .foregroundStyle(.secondary)
-                    .help(L10n.t("Preserved: kept but not applied"))
-            }
-            .font(.caption)
+            PresetImportSummaryRow(summary: item.summary(for: item.preview.proposedPreset))
 
             if !item.preview.hasApplicableAdjustments {
                 Text(L10n.t("This preset has no adjustments LumaHarbor can apply yet."))
@@ -165,9 +144,9 @@ private struct ImportItemSummaryRow: View {
                     .foregroundStyle(.secondary)
             }
 
-            ForEach(item.preview.approximateFields, id: \.self) { field in
+            ForEach(item.preview.selectableApproximateFields, id: \.self) { field in
                 Toggle(
-                    field.rawValue,
+                    field.displayName,
                     isOn: Binding(
                         get: { !item.deselectedApproximateFields.contains(field) },
                         set: { included in

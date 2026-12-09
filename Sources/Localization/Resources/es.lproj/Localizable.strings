@@ -933,3 +933,12 @@
 "Succeeded" = "Correctas";
 "Failed" = "Fallidas";
 "Check source access and the export folder, then try again." = "Comprueba que puedes acceder al origen de las fotos y escribir en la carpeta de exportación. Después, vuelve a intentarlo.";
+
+/* Preset import results */
+"Preset Import Results" = "Resultados de la importación de ajustes preestablecidos";
+"Field Details" = "Detalles de los campos";
+"Applied %d" = "Aplicados %d";
+"Approximated %d" = "Aplicados por aproximación %d";
+"Unsupported %d" = "No compatibles %d";
+"Preserved only %d" = "Solo conservados %d";
+"Excluded %d" = "Excluidos %d";

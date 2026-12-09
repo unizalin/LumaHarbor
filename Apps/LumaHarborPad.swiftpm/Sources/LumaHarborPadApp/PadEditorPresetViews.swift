@@ -24,6 +24,8 @@ struct PadPresetPanel: View {
     @State private var isCreatingPreset = false
     @State private var editingPreset: PresetDocument?
     @State private var isImportingFiles = false
+    @State private var isSavingImport = false
+    @State private var importResult: PresetImportResult?
     @State private var isRestoringBackup = false
     @State private var isExportingFile = false
     @State private var exportDocument: PadPresetDataFileDocument?
@@ -65,13 +67,30 @@ struct PadPresetPanel: View {
                 }
             }
         }
+        .sheet(item: $importResult) { result in
+            NavigationStack {
+                PresetImportResultsView(result: result)
+                    .padding()
+                    .navigationTitle(L10n.t("Preset Import Results"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(L10n.t("Done")) { importResult = nil }
+                        }
+                    }
+            }
+        }
         .fileImporter(
             isPresented: $isImportingFiles,
             allowedContentTypes: [.data],
             allowsMultipleSelection: true
         ) { result in
             guard case .success(let urls) = result else { return }
-            Task { await presetLibrary.importFiles(urls) }
+            isSavingImport = true
+            Task {
+                importResult = await presetLibrary.importFiles(urls)
+                isSavingImport = false
+            }
         }
         .fileImporter(
             isPresented: $isRestoringBackup,
@@ -164,6 +183,7 @@ struct PadPresetPanel: View {
             } label: {
                 Label(L10n.t("Import preset files"), systemImage: "square.and.arrow.down")
             }
+            .disabled(isSavingImport)
             Button {
                 isRestoringBackup = true
             } label: {

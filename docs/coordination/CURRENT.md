@@ -29,6 +29,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，尚未合入 `origin/main`，待決定是否續驗 |
+| `codex/xmp-interop-matrix` | `500ad7621fe3505357b580256bc77ec1573f0ecc`（受驗產品提交） | Codex | 基準 `4330199`。Claude 在 `608147d` 發現 Mac 選檔後版面循環，記為 `FAIL`。修正改為直向摘要及本地化欄位名稱。完整 `swift test` 出碼 0，2,902 項中 2,879 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及隱私掃描均為 `PASS`。受驗產品提交後工作樹乾淨。修正後的 Mac UI 與 iPad 模擬器仍為 `NOT RUN`，由 Claude 唯讀複驗。[審查、驗證及複驗步驟](../testing/reports/2026-12-09-xmp-interop-matrix.md#claude-審查與後續修正) |
 | `codex/mac-library-bounded-query` | `4531625d2aa63425c33c6ce27317bdb9a49676e2`（受驗產品） | Codex，Claude 唯讀驗收 | 基準 `4330199`。Claude 審查發現同查詢刷新截短清單，結果 `FAIL`。修正後保留完整清單至一次換入，18 項圖庫查詢與效能預算測試 `PASS`。完整 `swift test` 出碼 0，2,903 項中 2,880 通過、23 跳過、0 失敗。Mac Release 建置、嚴格簽章與產物隱私掃描均 `PASS`。安裝、啟動及介面操作為 `NOT RUN`。交接工作樹乾淨。[驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md) |
 
 ## 12 月 8 日與 9 日已通過的驗收

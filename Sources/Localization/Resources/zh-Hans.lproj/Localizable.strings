@@ -933,3 +933,12 @@
 "Succeeded" = "成功";
 "Failed" = "失败";
 "Check source access and the export folder, then try again." = "请确认可以访问照片来源，并且导出文件夹可写入，然后重试。";
+
+/* Preset import results */
+"Preset Import Results" = "预设导入结果";
+"Field Details" = "字段详情";
+"Applied %d" = "已应用 %d";
+"Approximated %d" = "近似应用 %d";
+"Unsupported %d" = "不支持 %d";
+"Preserved only %d" = "仅保留 %d";
+"Excluded %d" = "已排除 %d";

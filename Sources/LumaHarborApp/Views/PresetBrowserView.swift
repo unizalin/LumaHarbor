@@ -133,7 +133,7 @@ struct PresetBrowserView: View {
         }
         .task { await presetLibrary.load() }
         .sheet(isPresented: $isShowingCreateSheet) { CreatePresetSheet() }
-        .sheet(isPresented: $isShowingImportSheet) { ImportPresetSheet() }
+        .sheet(isPresented: $isShowingImportSheet) { ImportPresetSheet(presetLibrary: presetLibrary) }
         .sheet(item: $editingItem) { item in EditPresetSheet(item: item) }
         .alert(
             L10n.t("Rename Preset"),

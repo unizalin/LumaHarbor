@@ -248,7 +248,8 @@ final class XMPCompositeImportTests: XCTestCase {
             shadows: -5, darks: 5, lights: -40, highlights: -20,
             shadowSplit: 11, midtoneSplit: 75, highlightSplit: 90
         ))
-        XCTAssertTrue(preview.nativeFields.contains(.advancedToneCurve))
+        XCTAssertFalse(preview.nativeFields.contains(.advancedToneCurve))
+        XCTAssertTrue(preview.approximateFields.contains(.advancedToneCurve))
         XCTAssertFalse(preview.preservedProperties.contains(.cameraRaw("ParametricShadows")))
 
         let exported = try XMPExporter().export(preview.proposedPreset)
