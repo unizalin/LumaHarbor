@@ -1,5 +1,6 @@
 import AdjustmentUI
 import CoreImage
+import EditorCore
 import Foundation
 import ImageIO
 import PhotoLibraryCore
@@ -7,6 +8,68 @@ import RawProcessingCore
 import XCTest
 
 final class PadBatchExporterTests: XCTestCase {
+    func testEmptyIDsReproduceZeroResultsWhileTwoAppCopiesExportOrReportDestinationFailure() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destination = root.appendingPathComponent("Output", isDirectory: true)
+        try files.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+
+        let decoder = FixtureDecoder()
+        let documents = PhotoDocumentStore(rootURL: root.appendingPathComponent("Documents"))
+        let library = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: root.appendingPathComponent("Index")),
+            decoder: decoder, indexedEditStore: documents
+        )
+        let exporter = PadBatchExporter(exporter: PhotoExporter(decoder: decoder), library: library, documents: documents)
+        let options = PadExportOptions()
+
+        var appCopies: [PhotoDocument] = []
+        for name in ["First", "Second"] {
+            let original = root.appendingPathComponent("\(name).ARW")
+            try Data(repeating: 0x31, count: 256).write(to: original)
+            let copy = try await documents.importCopy(of: original, bookmarkData: nil)
+            let finalized = await documents.finalizeCreation(copy)
+            XCTAssertEqual(finalized, .committed)
+            appCopies.append(copy.document)
+        }
+        try await library.refreshAppStorageProjection(from: appCopies)
+
+        var picker = FolderPickerHandoff()
+        XCTAssertNil(picker.receive(.dismissed))
+        let pickedDirectory = try XCTUnwrap(picker.receive(.picked(destination)))
+
+        let empty = await exporter.run(photoIDs: [], to: pickedDirectory, options: options)
+        XCTAssertEqual(empty, BatchExportProgress(totalCount: 0))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: destination.path), [])
+
+        let appCopyIDs = appCopies.map { PhotoID($0.id) }
+        var selectedIDs = Set(appCopyIDs)
+        let selection = try XCTUnwrap(PadBatchExportSelection(selectedIDs: selectedIDs, visibleIDs: [appCopyIDs[1]]))
+        selectedIDs.removeAll()
+        XCTAssertNil(PadBatchExportSelection(selectedIDs: selectedIDs, visibleIDs: appCopyIDs))
+        let photoIDs = selection.photoIDs
+        XCTAssertEqual(photoIDs, [appCopyIDs[1], appCopyIDs[0]])
+        let exported = await exporter.run(photoIDs: photoIDs, to: pickedDirectory, options: options)
+        XCTAssertEqual(exported.totalCount, 2)
+        XCTAssertEqual(exported.completedCount, 2)
+        XCTAssertEqual(exported.succeededCount, 2)
+        XCTAssertEqual(exported.skippedCount, 0)
+        let outputNames = try files.contentsOfDirectory(atPath: destination.path)
+        XCTAssertEqual(Set(outputNames), ["First.jpg", "Second.jpg"])
+        for name in outputNames {
+            let url = destination.appendingPathComponent(name)
+            XCTAssertNotNil(CGImageSourceCreateWithURL(url as CFURL, nil))
+        }
+
+        let fileInsteadOfFolder = destination.appendingPathComponent("First.jpg")
+        let failed = await exporter.run(photoIDs: photoIDs, to: fileInsteadOfFolder, options: options)
+        XCTAssertEqual(failed.totalCount, 2)
+        XCTAssertEqual(failed.failedCount, 2)
+        XCTAssertNotNil(failed.firstFailure)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: destination.path).sorted(), outputNames.sorted())
+    }
+
     func testMixedSelectionExportsReadOnlyOriginalAndAppCopyAndReportsMissingPhoto() async throws {
         try XCTSkipIf(getuid() == 0, "Directory permissions do not restrict root")
         let files = FileManager.default

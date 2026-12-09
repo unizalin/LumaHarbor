@@ -919,6 +919,9 @@
 "The saved edits do not match this photo." = "已保存的编辑与这张照片不匹配。";
 
 /* iPad batch export */
+"Total Photos" = "照片总数";
+"Photos Skipped" = "已跳过";
+"No photos to export. Select photos in the library and try again." = "没有可导出的照片。请在图库中选择照片后重试。";
 "Choose Folder…" = "选择文件夹…";
 "Cancelling Export…" = "正在取消导出…";
 "Export Results" = "导出结果";

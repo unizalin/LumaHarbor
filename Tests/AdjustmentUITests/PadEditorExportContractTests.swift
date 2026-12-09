@@ -42,6 +42,39 @@ final class PadEditorExportContractTests: XCTestCase {
         XCTAssertTrue(source.contains("creationRequestForAssetFromImage"))
     }
 
+    func testBatchExportSheetReceivesPhotoIDsFromItsPresentationItem() throws {
+        let source = try Self.loadSource("PadLibraryGrid.swift")
+
+        XCTAssertTrue(
+            source.contains(".sheet(item: $batchExportSelection) { selection in")
+                && source.contains("photoIDs: selection.photoIDs"),
+            "Present the selected IDs and the sheet together so its content cannot read a stale selection."
+        )
+    }
+
+    func testBatchExportShowsProgressUntilTheQueueReturns() throws {
+        let source = try Self.loadSource("PadEditorExportViews.swift")
+
+        XCTAssertTrue(
+            source.contains("phase = .exporting(initialProgress)")
+                && source.contains("phase = .finished(result)")
+                && !source.contains("if exportTask != nil"),
+            "Choose the screen from the export phase, independent of the cancellation task handle."
+        )
+    }
+
+    func testBatchExportReportsTotalAndSkippedAndExplainsAnEmptyBatch() throws {
+        let source = try Self.loadSource("PadEditorExportViews.swift")
+
+        XCTAssertTrue(
+            source.contains("if progress.totalCount == 0")
+                && source.contains("No photos to export. Select photos in the library and try again.")
+                && source.contains("LabeledContent(L10n.t(\"Total Photos\"), value: progress.totalCount.formatted())")
+                && source.contains("if progress.skippedCount > 0")
+                && source.contains("LabeledContent(L10n.t(\"Photos Skipped\"), value: progress.skippedCount.formatted())")
+        )
+    }
+
     func testPadRootPassesTheSharedExporterIntoTheEditor() throws {
         let source = try Self.loadSource("PadRootView.swift")
 

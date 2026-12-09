@@ -919,6 +919,9 @@
 "The saved edits do not match this photo." = "Los ajustes guardados no corresponden a esta foto.";
 
 /* iPad batch export */
+"Total Photos" = "Total de fotos";
+"Photos Skipped" = "Omitidas";
+"No photos to export. Select photos in the library and try again." = "No hay fotos para exportar. Selecciona fotos en la fototeca e inténtalo de nuevo.";
 "Choose Folder…" = "Elegir carpeta…";
 "Cancelling Export…" = "Cancelando la exportación…";
 "Export Results" = "Resultados de la exportación";

@@ -2,6 +2,20 @@ import Foundation
 import PhotoLibraryCore
 import RawProcessingCore
 
+/// The selection captured when the library presents the batch export sheet.
+public struct PadBatchExportSelection: Identifiable, Sendable {
+    public let id = UUID()
+    public let photoIDs: [PhotoID]
+
+    public init?(selectedIDs: Set<PhotoID>, visibleIDs: [PhotoID]) {
+        guard !selectedIDs.isEmpty else { return nil }
+
+        let visible = visibleIDs.filter { selectedIDs.contains($0) }
+        let outsideWindow = selectedIDs.subtracting(visible).sorted { $0.description < $1.description }
+        photoIDs = visible + outsideWindow
+    }
+}
+
 /// Resolves selected IDs as the queue reaches them, including selections
 /// that have scrolled out of the grid's retained page window.
 public struct PadBatchExporter: Sendable {
