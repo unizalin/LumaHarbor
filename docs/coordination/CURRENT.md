@@ -14,6 +14,7 @@
 - 2026-12-09 使用者指示剩餘驗收全部交給 AI。Claude 在 Mac Release（`9b791db`）補驗 F3 同步提示、複製貼上群組（排除與包含）、B1 正常退出重開，三項 `PASS`。外接 SD 卡根目錄確認留下空管理檔（AI-F1，`FAIL`），Codex 修正於 [PR #23](https://github.com/unizalin/LumaHarbor/pull/23)。Lightroom Gate 2 下一輪隔離 `BLOCKED`（[PR #22](https://github.com/unizalin/LumaHarbor/pull/22)）。需要實體裝置、手部操作、私人素材或本人登入的項目改記 `BLOCKED`。iPad 模擬器存取未獲授權，模擬器項目維持 `NOT RUN`。[AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md)
 - 2026-12-09 依序以 merge commit 合併 [PR #22](https://github.com/unizalin/LumaHarbor/pull/22)（Gate 2 阻塞紀錄）、[#23](https://github.com/unizalin/LumaHarbor/pull/23)（AI-F1 空管理檔清理）、[#24](https://github.com/unizalin/LumaHarbor/pull/24)（AI 補驗紀錄）。`origin/main` 為 `7741c1af978ae291a74e7df7a503bfc5fcc203ce`。Claude 在 `7741c1a` 重跑完整 `swift test`：2,882 項，2,859 通過、23 跳過、0 失敗。Claude 從 `7741c1a` 以 `Scripts/build-app-bundle.sh release` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`；舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，安裝後簽章 `PASS`，啟動後程序存續（冒煙測試 `PASS`，僅確認程序）。實體 iPad 未重新安裝，為 `NOT RUN`。
 - 2026-12-09 實體 iPad（11 吋 iPad Pro 第 3 代，iPadOS 27.3）已連線。Claude 從 `7741c1a` 建置簽章 Release 0.1.1（build 5），覆蓋安裝後讀回版本相符，啟動冒煙 `PASS`。以 Git 外的 XCUITest 操作實機：IPAD-F1 `PASS`；IPAD-F3 手指平移、裁切框與比較分隔線 `PASS`；IPAD-F2 批次匯出 `FAIL`（輸出 0 張），Codex 修正於 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)，實機 2/2 `PASS`。新發現 IPAD-F4（分割比較原圖未填滿）。iPad 目前安裝的是 PR #26 分支 `3002b76` 的 Release。[iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md)
+- 2026-12-09 依序以 merge commit 合併 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)（IPAD-F2b 批次匯出選取快照）與 [#27](https://github.com/unizalin/LumaHarbor/pull/27)（iPad 實機複驗報告），`origin/main` 為 `3dc694343595c576c4c65ab6dc67fc42eaa732cb`。Claude 在該提交執行完整 `swift test`：出碼 0，2,886 項，2,863 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），簽章驗證與啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`，截圖顯示圖庫。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -54,7 +55,7 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 
 | 狀態 | Gate | 證據 |
 | --- | --- | --- |
-| `NOT RUN` | IPAD-F2b：`7741c1a` 實機批次匯出輸出 0 張（`FAIL`）。修正在 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)，尚未合併；該分支實機匯出 2/2 `PASS`。唯讀 USB 來源與全解析度記憶體峰值仍未驗 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
+| `NOT RUN` | IPAD-F2 唯讀 USB 來源與全解析度記憶體峰值。批次匯出本身已由 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26) 修正並實機 2/2 `PASS`。需要外接卡接到 iPad | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
 | `BLOCKED` | IPAD-F3 Pencil 平移，需要實體 Pencil（手指平移、裁切框與比較分隔線已實機 `PASS`；放大後的遮罩把手與筆刷操作 `NOT RUN`） | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
 | `BLOCKED` | iPad 實體鍵盤：局部數值輸入（2.5）、同步後 Return 與 ⌘Z（3.9）。需要實體鍵盤接實體 iPad | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md) |
 | `BLOCKED` | AI-F1 已修（PR #23）：實機移除外接來源後的根目錄清理，需要把 SD 卡插到 iPad，之後接回 Mac 檢查。卡上現有的孤兒檔待使用者決定 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md) |
@@ -92,4 +93,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-審查並決定是否合併 [PR #26](https://github.com/unizalin/LumaHarbor/pull/26)。合併後從 `main` 重新安裝 iPad 與 Mac。IPAD-F4 待排修正。
+修正 IPAD-F4（分割滑動比較時原圖未填滿左半邊）。需要使用者的項目：把 SD 卡插到 iPad 驗 AI-F1 與唯讀 USB 匯出；決定 Files 直接交給 App 與精確縮放規格；實體鍵盤、Pencil、VoiceOver 項目。
