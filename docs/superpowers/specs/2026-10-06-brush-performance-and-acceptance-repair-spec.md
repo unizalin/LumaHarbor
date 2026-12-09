@@ -171,7 +171,7 @@
 | UI-MAC-02 | 滴管偏暖／冷／綠／洋紅、取消、切圖、晚到結果 | 正確方向；舊 frame 不提交；取消還原像素與 histogram |
 | UI-BRUSH-01 | 新筆刷 paint／erase、切舊 brush、size／feather／flow、enable/select/delete | 手勢落點一致；一次 release 一次 history／保存；新舊選取不串線 |
 | UI-BRUSH-02 | 繪製中換圖、geometry、snapshot、Undo／Redo、取消／close | 舊 release 不產生 stroke；新 frame 與 mapping 同 revision |
-| UI-SIM-01 | 直／橫向、窄視窗、0.75×／1×／2× zoom、Files 開啟 | inspector／canvas 可操作；對應 source 落點與保存正確 |
+| UI-SIM-01 | 直／橫向、窄視窗、fit（1×）／2×／4× zoom（精確倍率僅由 Debug 啟動參數設定）、Files 開啟 | inspector／canvas 可操作；對應 source 落點與保存正確 |
 | UI-DEVICE-01 | 真機觸控、方向切換、Split View、app-copy/in-place、外接來源離線再接回 | 原 RAW 不變；失敗不顯示 saved；重開 v5 edit 與 preview 相符 |
 | UI-INPUT-01 | Pencil、外接鍵盤、VoiceOver 分列 | 筆畫／取消、焦點／Escape、標籤／值／44pt 操作目標；每種設備獨立結果 |
 | STORE-01 | paint→export→close→reopen、Local off/on paste、batch／snapshot／刪最後快照 | v5 data／curation／snapshot／新舊 brush 保真；export 沒有少畫或重畫 |

@@ -62,6 +62,41 @@ final class PadCanvasViewportTests: XCTestCase {
         XCTAssertEqual(resized.offset, CGSize(width: 175, height: 0))
     }
 
+    #if DEBUG
+    func testDebugLaunchArgumentsSetExactCenteredScale() {
+        for (value, expectedScale) in [("1", 1.0), ("2", 2.0), ("2.5", 2.5), ("4", 4.0), ("5", 5.0)] {
+            let viewport = PadCanvasViewport.debugInitialViewport(
+                arguments: ["LumaHarborPad", "-LumaHarborCanvasScale", value, "-AppleLanguages", "(en)"]
+            )
+            XCTAssertEqual(viewport.scale, CGFloat(expectedScale))
+            XCTAssertEqual(viewport.offset, .zero)
+        }
+    }
+
+    func testDebugLaunchArgumentsClampFiniteScalesToCanvasRange() {
+        for (value, expectedScale) in [("0.75", 1), ("-2", 1), ("100", 5)] {
+            let viewport = PadCanvasViewport.debugInitialViewport(
+                arguments: ["LumaHarborPad", "-LumaHarborCanvasScale", value]
+            )
+            XCTAssertEqual(viewport.scale, CGFloat(expectedScale))
+            XCTAssertEqual(viewport.offset, .zero)
+        }
+    }
+
+    func testDebugLaunchArgumentsUseFitForMissingOrInvalidValues() {
+        let flag = "-LumaHarborCanvasScale"
+        let invalidArguments = [[], [flag], ["-OtherFlag", "4"]] +
+            ["", "two", "2,5", "nan", "inf", "-inf", "1e999"].map { [flag, $0] }
+        for arguments in invalidArguments {
+            XCTAssertEqual(
+                PadCanvasViewport.debugInitialViewport(arguments: ["LumaHarborPad"] + arguments),
+                .fit,
+                "Arguments: \(arguments)"
+            )
+        }
+    }
+    #endif
+
     private func applying(
         to viewport: PadCanvasViewport,
         magnification: CGFloat? = nil,

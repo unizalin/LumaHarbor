@@ -109,6 +109,11 @@ struct PadEditorView: View {
         self._batchCoordinator = ObservedObject(wrappedValue: services.batchCoordinator)
         self._sceneWorkspaceState = sceneWorkspaceState
         self._adjustmentClipboard = adjustmentClipboard
+        #if DEBUG
+        var initialWorkspace = PadDocumentScopedWorkspaceState.initial
+        initialWorkspace.canvasViewport = PadEditorCanvasView.debugInitialViewport
+        self._workspaceState = State(initialValue: initialWorkspace)
+        #endif
     }
 
     var body: some View {
@@ -204,6 +209,11 @@ struct PadEditorView: View {
             workspaceState = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(
                 workspaceState, previousDocumentID: oldValue, currentDocumentID: newValue
             )
+            #if DEBUG
+            if let oldValue, let newValue, oldValue != newValue {
+                workspaceState.canvasViewport = PadEditorCanvasView.debugInitialViewport
+            }
+            #endif
         }
         .onChange(of: editor.toolMode) { _, newValue in
             inspectorNavigation.follow(toolMode: newValue)

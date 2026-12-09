@@ -99,3 +99,10 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: The user explicitly accepts `DONE_WITH_CONCERNS` for PR #2 and authorizes the validated white-balance／ordered-brush／performance candidate to enter `main` as an Alpha exception. The exact validated product candidate is `5530e91f8f7cae86b6d6633cfd38f13d72bc896b`; the reviewed pre-decision PR head is `f6954887b593b774ae7df1049ba99ee4dd2e7e8e`. This decision and any later coordination-only commit do not change the validated product tree.
 - Reason: Required automated rendering, performance, parity, cancellation, memory, persistence, Release regression, Mac foreground and 30-gesture PERF-UI gates pass with no known unresolved data, pixel, or cancellation regression. Physical iPad／Pencil／keyboard／hands-on VoiceOver, qualified gray-card verification, controlled eyedropper directions, precise Simulator storage／zoom proof, and mid-gesture human race cases remain unavailable or only partially executed.
 - Impact: PR #2 may be marked Ready and squash-merged while retaining `DONE_WITH_CONCERNS`; the remaining `PARTIAL`／`NOT RUN` items stay mandatory follow-up work and are not converted to PASS or waived for future versions. The branch and worktree remain preserved after integration. The pushed `main` SHA must be used for the required Mac Release rebuild／installation check, while unavailable physical-device deployment remains `NOT RUN` or `BLOCKED`.
+
+## D-015 — iPad 筆刷以 fit、2×、4× 驗證畫布落點
+
+- Date: 2026-12-09
+- Decision: 使用者選擇精確縮放決策的選項 A。畫布縮放驗收矩陣移除 0.75×，採用 fit（1×）、2×、4×。UI 測試只透過 Debug 建置的啟動參數設定精確倍率。
+- Reason: `PadCanvasViewport` 將倍率限制在 fit 至 5×，產品無法縮小到 0.75×。
+- Impact: 更新筆刷驗收與主線整合規格的倍率矩陣。Release 行為與使用者介面維持原樣。
