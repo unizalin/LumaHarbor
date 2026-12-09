@@ -16,7 +16,7 @@ struct LibraryGridView: View {
         )]
     }
 
-    var body: some View {
+    private var gridScrollView: some View {
         ScrollView {
             if model.visiblePhotos.isEmpty {
                 emptyState
@@ -75,6 +75,18 @@ struct LibraryGridView: View {
                 }
                 .padding(16)
             }
+        }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            gridScrollView
+                .onChange(of: model.pendingScrollAnchor, initial: true) { _, anchor in
+                    guard let anchor,
+                          model.visiblePhotos.contains(where: { $0.id == anchor }) else { return }
+                    proxy.scrollTo(anchor, anchor: .center)
+                    model.acknowledgeScrollToAnchor()
+                }
         }
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle(model.selectedLibrary?.displayName ?? "LumaHarbor")

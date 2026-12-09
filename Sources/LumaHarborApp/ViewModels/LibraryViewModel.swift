@@ -148,6 +148,8 @@ public final class LibraryViewModel: ObservableObject {
     /// tie-break rules the iPad browser already uses -- rather than a second,
     /// hand-rolled Swift-side filter/sort. See `scheduleVisibleQuery(for:)`.
     @Published private(set) var visiblePhotos: [PhotoAsset] = []
+    /// A one-shot scroll request for a photo in the published grid results.
+    @Published private(set) var pendingScrollAnchor: PhotoID?
     @Published private(set) var isSelecting = false
     @Published private(set) var selectionAnchor: PhotoID?
     /// Phase 3 Task 3.4: the most recent batch sync that actually changed
@@ -197,6 +199,8 @@ public final class LibraryViewModel: ObservableObject {
     private var visibleQueryGeneration: UInt64 = 0
     private var visibleQueryTask: Task<Void, Never>?
     private var visibleQueryPublication: VisibleQueryPublication = .awaitingFirstPage
+    /// The last open photo can wait here while the visible query catches up.
+    private var gridReturnTarget: PhotoID?
     /// Grid photos must be openable through the library's `photos` snapshot.
     private var loadedPhotosLibraryID: LibraryID?
     private let fetchVisiblePage: @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
@@ -474,6 +478,24 @@ public final class LibraryViewModel: ObservableObject {
 
     // MARK: - Visible-photos query (spec §5.3, §4.2)
 
+    func acknowledgeScrollToAnchor() {
+        gridReturnTarget = nil
+        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
+    }
+
+    private func resolveGridReturnTarget() {
+        guard let target = gridReturnTarget else { return }
+        let anchor = visiblePhotos.contains { $0.id == target } ? target : nil
+        if pendingScrollAnchor != anchor {
+            pendingScrollAnchor = anchor
+        }
+    }
+
+    private func publishVisiblePhotos(_ photos: [PhotoAsset]) {
+        visiblePhotos = photos
+        resolveGridReturnTarget()
+    }
+
     private var isPagingFreshVisibleQuery: Bool {
         visibleQueryTask != nil && visibleQueryPublication != .complete
     }
@@ -482,7 +504,9 @@ public final class LibraryViewModel: ObservableObject {
         visibleQueryGeneration += 1
         visibleQueryTask?.cancel()
         visibleQueryTask = nil
+        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
         if resetPublication {
+            gridReturnTarget = nil
             visibleQueryPublication = .awaitingFirstPage
             pendingVisibleSelections.removeAll()
         }
@@ -510,6 +534,7 @@ public final class LibraryViewModel: ObservableObject {
         defer {
             if generation == visibleQueryGeneration {
                 visibleQueryTask = nil
+                if pendingScrollAnchor == nil { gridReturnTarget = nil }
                 let selections = pendingVisibleSelections
                 pendingVisibleSelections.removeAll()
                 if completed {
@@ -529,7 +554,7 @@ public final class LibraryViewModel: ObservableObject {
         }
         guard let services, let libraryID = selectedLibraryID,
               loadedPhotosLibraryID == libraryID else {
-            visiblePhotos = []
+            publishVisiblePhotos([])
             return
         }
 
@@ -562,7 +587,7 @@ public final class LibraryViewModel: ObservableObject {
             guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
             guard let page else {
                 if !isRefresh && (visibleQueryPublication == .awaitingFirstPage || results.count >= visiblePhotos.count) {
-                    visiblePhotos = results
+                    publishVisiblePhotos(results)
                 }
                 return
             }
@@ -572,10 +597,10 @@ public final class LibraryViewModel: ObservableObject {
             // count, including when a photo change restarts an incomplete query.
             if cursor == nil {
                 visibleQueryPublication = .complete
-                visiblePhotos = results
+                publishVisiblePhotos(results)
             } else if !isRefresh && results.count >= nextPublicationCount {
                 visibleQueryPublication = .publishingPages
-                visiblePhotos = results
+                publishVisiblePhotos(results)
                 nextPublicationCount = results.count * 2
             }
         } while cursor != nil
@@ -910,6 +935,16 @@ public final class LibraryViewModel: ObservableObject {
 
     private func commitPhotoSelection(_ photoID: PhotoID?) {
         guard photoID != selectedPhotoID else { return }
+        acknowledgeScrollToAnchor()
+        if photoID == nil {
+            gridReturnTarget = editor.photo?.id
+            // A running query can still show rows from before a filter change
+            // or an edit. Wait for its next publication before using them.
+            if visibleQueryTask == nil {
+                resolveGridReturnTarget()
+                if pendingScrollAnchor == nil { gridReturnTarget = nil }
+            }
+        }
         selectedPhotoID = photoID
         // A plain click always opens exactly what was clicked -- if it
         // wasn't already part of an existing cmd-click batch, opening it

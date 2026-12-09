@@ -57,6 +57,145 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         XCTAssertEqual(model.visiblePhotos.map(\.id), expectedIDs)
     }
 
+    func testGridReturnAnchorsTheLastPhotoAfterNavigatingWithoutEdits() async throws {
+        try seedPhotos(["Alpha.ARW", "Beta.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let first = try XCTUnwrap(model.photos.first?.id)
+        let last = try XCTUnwrap(model.photos.last?.id)
+        await waitForVisiblePhotos(model, toSatisfy: "both photos to appear") { $0.count == 2 }
+
+        await openPhoto(first, in: model)
+        model.selectNextPhoto()
+        await waitUntilAppCondition("the next photo to open") {
+            await MainActor.run { model.editor.photo?.id == last }
+        }
+        XCTAssertNil(model.pendingScrollAnchor)
+
+        await returnToGrid(from: model)
+        XCTAssertEqual(model.pendingScrollAnchor, last)
+        model.acknowledgeScrollToAnchor()
+        XCTAssertNil(model.pendingScrollAnchor)
+    }
+
+    func testGridReturnWaitsForTheAnchorBeyondTheFirstPage() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let target = expectedIDs[205]
+        let secondPage = AsyncGate()
+        let finalPage = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            let page = try index.page(matching: query, after: cursor, limit: limit)
+            if cursor != nil, query.filenameSearch == "IMG_" {
+                if page.nextCursor == nil {
+                    await finalPage.enter()
+                } else {
+                    await secondPage.enter()
+                }
+            }
+            return page
+        }
+        defer {
+            Task {
+                await secondPage.open()
+                await finalPage.open()
+            }
+        }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the initial result") { $0.count == expectedIDs.count }
+        await openPhoto(target, in: model)
+
+        model.searchText = "IMG_"
+        await waitUntilAppCondition("the second page to be held") { await secondPage.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.count, 200)
+        await returnToGrid(from: model)
+        XCTAssertNil(model.pendingScrollAnchor)
+
+        await secondPage.open()
+        await waitUntilAppCondition("the final page to be held") { await finalPage.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.count, 400)
+        XCTAssertEqual(model.pendingScrollAnchor, target)
+        model.acknowledgeScrollToAnchor()
+
+        await finalPage.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the final page") { $0.count == expectedIDs.count }
+        XCTAssertNil(model.pendingScrollAnchor)
+    }
+
+    func testGridReturnUsesThePhotoInTheSameQueryRefresh() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let target = expectedIDs[205]
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, try index.photo(id: target)?.hasEdits == true { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the initial result") { $0.count == expectedIDs.count }
+        await openPhoto(target, in: model)
+        model.editor.setAdjustment(.vibrance, to: 30)
+
+        await returnToGrid(from: model)
+        await waitUntilAppCondition("the refresh's second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.visiblePhotos.map(\.id), expectedIDs)
+        XCTAssertNil(model.pendingScrollAnchor)
+
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the refreshed edit badge") {
+            $0.contains { $0.id == target && $0.hasEdits }
+        }
+        XCTAssertEqual(model.pendingScrollAnchor, target)
+        model.acknowledgeScrollToAnchor()
+        XCTAssertNil(model.pendingScrollAnchor)
+    }
+
+    func testGridReturnDiscardsTheAnchorWhenAnEditFiltersOutThePhoto() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let target = expectedIDs[205]
+        let model = LibraryViewModel()
+        model.hasEditsFilter = false
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the unedited result") { $0.count == expectedIDs.count }
+        await openPhoto(target, in: model)
+        model.editor.setAdjustment(.vibrance, to: 30)
+
+        var offeredAnchors: [PhotoID] = []
+        let observation = model.$pendingScrollAnchor.compactMap { $0 }.sink { offeredAnchors.append($0) }
+        defer { observation.cancel() }
+        await returnToGrid(from: model)
+        await waitForVisiblePhotos(model, toSatisfy: "the edited photo to drop out of the refreshed result") {
+            $0.count == expectedIDs.count - 1 && !$0.contains { $0.id == target }
+        }
+
+        let index = await services.libraryService.indexStore
+        try index.setEditState(for: target, hasEdits: false, lastEditAt: nil)
+        model.setKeywordsForPhoto(target, inputs: ["Refresh"])
+        await waitForVisiblePhotos(model, toSatisfy: "the photo to reappear on a later refresh of the same query") {
+            $0.count == expectedIDs.count && $0.contains { $0.id == target }
+        }
+        XCTAssertTrue(offeredAnchors.isEmpty)
+        XCTAssertNil(model.pendingScrollAnchor)
+    }
+
+    private func openPhoto(_ id: PhotoID, in model: LibraryViewModel) async {
+        model.requestSelectPhoto(id)
+        await waitUntilAppCondition("the photo to open") {
+            await MainActor.run { model.editor.photo?.id == id }
+        }
+    }
+
+    private func returnToGrid(from model: LibraryViewModel) async {
+        model.requestSelectPhoto(nil)
+        await waitUntilAppCondition("the editor to close") {
+            await MainActor.run { model.selectedPhotoID == nil && model.editor.photo == nil }
+        }
+    }
+
     func testEditBadgeRefreshKeepsTheFullListAndAppliesSelectionImmediately() async throws {
         let (services, library, expectedIDs) = try await makePagedLibrary()
         let editedID = expectedIDs[205]
