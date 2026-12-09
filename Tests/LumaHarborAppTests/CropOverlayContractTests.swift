@@ -84,6 +84,22 @@ final class CropOverlayContractTests: XCTestCase {
         )
     }
 
+    /// VoiceOver read the iPad crop handles in English on a zh-Hant device.
+    func testIPadCropHandleAccessibilityLabelsAreLocalized() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadCropOverlayView.swift")
+
+        for key in ["Crop top left", "Crop top right", "Crop bottom left", "Crop bottom right", "Move crop"] {
+            XCTAssertTrue(
+                source.contains("return L10n.t(\"\(key)\")"),
+                "the iPad crop handle label \"\(key)\" must go through L10n"
+            )
+            XCTAssertFalse(
+                source.contains("return \"\(key)\""),
+                "the iPad crop handle label \"\(key)\" must not be a hard-coded English string"
+            )
+        }
+    }
+
     /// IPAD-F4: framing the original to the divider width rescaled it, so
     /// the before side shrank and exposed the edited image above and below.
     func testIPadVerticalWipeFitsBothImagesToTheFullViewport() throws {

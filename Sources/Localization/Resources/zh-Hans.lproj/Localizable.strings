@@ -513,6 +513,11 @@
 "Freeform" = "自由形式";
 "Square" = "正方形";
 "Reset Crop" = "重置裁切";
+"Crop top left" = "裁切左上角";
+"Crop top right" = "裁切右上角";
+"Crop bottom left" = "裁切左下角";
+"Crop bottom right" = "裁切右下角";
+"Move crop" = "移动裁切范围";
 "Geometry adjustments are non-destructive." = "几何调整为非破坏性。";
 "White Balance Eyedropper" = "白平衡吸管";
 "Cancel Eyedropper" = "取消吸管";

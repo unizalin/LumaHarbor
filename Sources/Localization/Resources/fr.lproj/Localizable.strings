@@ -513,6 +513,11 @@
 "Freeform" = "Libre";
 "Square" = "Carré";
 "Reset Crop" = "Réinitialiser le recadrage";
+"Crop top left" = "Recadrage en haut à gauche";
+"Crop top right" = "Recadrage en haut à droite";
+"Crop bottom left" = "Recadrage en bas à gauche";
+"Crop bottom right" = "Recadrage en bas à droite";
+"Move crop" = "Déplacer le recadrage";
 "Geometry adjustments are non-destructive." = "Les réglages de géométrie sont non destructifs.";
 "White Balance Eyedropper" = "Pipette de balance des blancs";
 "Cancel Eyedropper" = "Annuler la pipette";

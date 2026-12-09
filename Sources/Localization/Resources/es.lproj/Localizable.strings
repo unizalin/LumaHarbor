@@ -513,6 +513,11 @@
 "Freeform" = "Libre";
 "Square" = "Cuadrado";
 "Reset Crop" = "Restablecer recorte";
+"Crop top left" = "Recorte arriba a la izquierda";
+"Crop top right" = "Recorte arriba a la derecha";
+"Crop bottom left" = "Recorte abajo a la izquierda";
+"Crop bottom right" = "Recorte abajo a la derecha";
+"Move crop" = "Mover recorte";
 "Geometry adjustments are non-destructive." = "Los ajustes de geometría no son destructivos.";
 "White Balance Eyedropper" = "Cuentagotas de balance de blancos";
 "Cancel Eyedropper" = "Cancelar cuentagotas";

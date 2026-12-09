@@ -513,6 +513,11 @@
 "Freeform" = "Freeform";
 "Square" = "Square";
 "Reset Crop" = "Reset Crop";
+"Crop top left" = "Crop top left";
+"Crop top right" = "Crop top right";
+"Crop bottom left" = "Crop bottom left";
+"Crop bottom right" = "Crop bottom right";
+"Move crop" = "Move crop";
 "Geometry adjustments are non-destructive." = "Geometry adjustments are non-destructive.";
 "White Balance Eyedropper" = "White Balance Eyedropper";
 "Cancel Eyedropper" = "Cancel Eyedropper";
