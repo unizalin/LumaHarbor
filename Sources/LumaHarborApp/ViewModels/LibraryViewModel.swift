@@ -146,7 +146,7 @@ public final class LibraryViewModel: ObservableObject {
     /// `PhotoIndexStore.page(matching:after:limit:)` -- the same SQL filename
     /// search (Unicode normalization, `%`/`_` escaping) and `ORDER BY`/
     /// tie-break rules the iPad browser already uses -- rather than a second,
-    /// hand-rolled Swift-side filter/sort. See `scheduleVisibleQuery(debounced:)`.
+    /// hand-rolled Swift-side filter/sort. See `scheduleVisibleQuery(for:)`.
     @Published private(set) var visiblePhotos: [PhotoAsset] = []
     @Published private(set) var isSelecting = false
     @Published private(set) var selectionAnchor: PhotoID?
@@ -189,21 +189,28 @@ public final class LibraryViewModel: ObservableObject {
     private var editorForwarding: AnyCancellable?
     /// Same reasoning as `editorForwarding`, for `presetLibrary`.
     private var presetLibraryForwarding: AnyCancellable?
-    /// Re-runs `visiblePhotos`'s query whenever `searchText` (debounced),
-    /// `sort` or `photos` (both immediate) changes -- see
-    /// `scheduleVisibleQuery(debounced:)`.
+    /// Subscribes to query controls and changes to the underlying photo snapshot.
     private var visibleQueryForwarding: Set<AnyCancellable> = []
     /// Bumped on every new query; a page result is only committed if it's
     /// still current when it lands (mirrors `LibraryBrowserSession`'s own
     /// `queryGeneration` guard).
     private var visibleQueryGeneration: UInt64 = 0
     private var visibleQueryTask: Task<Void, Never>?
+    private var visibleQueryPublication: VisibleQueryPublication = .awaitingFirstPage
     /// Grid photos must be openable through the library's `photos` snapshot.
     private var loadedPhotosLibraryID: LibraryID?
     private let fetchVisiblePage: @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
     /// Commands that need rows still being fetched, followed by later selection
     /// commands so they take effect in the order the user issued them.
     private var pendingVisibleSelections: [VisibleSelection] = []
+
+    private enum VisibleQueryChange {
+        case search, parameters, photos
+    }
+
+    private enum VisibleQueryPublication {
+        case awaitingFirstPage, publishingPages, complete
+    }
 
     private enum VisibleSelection {
         case all
@@ -301,17 +308,17 @@ public final class LibraryViewModel: ObservableObject {
             self?.objectWillChange.send()
         }
 
-        // Spec §5.3.1: search is debounced 250ms; sort and the underlying
-        // `photos` snapshot (a fresh library selection, a scan batch, or an
-        // edit-badge update) re-query immediately.
+        // Spec §5.3.1: debounce search. Other query controls and changes to
+        // the photo snapshot re-query immediately.
         $searchText
             .removeDuplicates()
-            .sink { [weak self] _ in self?.scheduleVisibleQuery(debounced: true) }
+            .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .search) }
             .store(in: &visibleQueryForwarding)
-        Publishers.Merge($sort.removeDuplicates().map { _ in () }, $photos.map { _ in () })
-            .sink { [weak self] _ in self?.scheduleVisibleQuery(debounced: false) }
+        $photos
+            .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .photos) }
             .store(in: &visibleQueryForwarding)
         Publishers.MergeMany(
+            $sort.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             $ratingFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             $flagFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             $hasEditsFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
@@ -322,7 +329,7 @@ public final class LibraryViewModel: ObservableObject {
             $captureDateEndFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             $keywordFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
         )
-        .sink { [weak self] _ in self?.scheduleVisibleQuery(debounced: false) }
+        .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .parameters) }
         .store(in: &visibleQueryForwarding)
     }
 
@@ -426,7 +433,7 @@ public final class LibraryViewModel: ObservableObject {
 
     func selectAllVisible() {
         isSelecting = true
-        if visibleQueryTask != nil {
+        if isPagingFreshVisibleQuery {
             pendingVisibleSelections.append(.all)
             return
         }
@@ -445,7 +452,7 @@ public final class LibraryViewModel: ObservableObject {
         }
         guard let start = visiblePhotos.firstIndex(where: { $0.id == anchor }),
               let end = visiblePhotos.firstIndex(where: { $0.id == photoID }) else {
-            if visibleQueryTask != nil {
+            if isPagingFreshVisibleQuery {
                 pendingVisibleSelections.append(.range(photoID, anchor: anchor))
             } else {
                 toggleMultiSelect(photoID)
@@ -467,22 +474,27 @@ public final class LibraryViewModel: ObservableObject {
 
     // MARK: - Visible-photos query (spec §5.3, §4.2)
 
-    private func invalidateVisibleQuery() {
+    private var isPagingFreshVisibleQuery: Bool {
+        visibleQueryTask != nil && visibleQueryPublication != .complete
+    }
+
+    private func invalidateVisibleQuery(resetPublication: Bool = true) {
         visibleQueryGeneration += 1
         visibleQueryTask?.cancel()
         visibleQueryTask = nil
-        pendingVisibleSelections.removeAll()
+        if resetPublication {
+            visibleQueryPublication = .awaitingFirstPage
+            pendingVisibleSelections.removeAll()
+        }
     }
 
-    /// Schedules a fresh `visiblePhotos` query, discarding whatever query is
-    /// already in flight. `debounced` mirrors `LibraryBrowserSession
-    /// .searchDebounceDelay`'s own 250ms so the two platforms share the same
-    /// "don't query on every keystroke" contract, not just the same SQL.
-    private func scheduleVisibleQuery(debounced: Bool) {
-        invalidateVisibleQuery()
+    /// Query controls start a new publication. Photo changes keep the current
+    /// publication and any selection commands waiting for its remaining rows.
+    private func scheduleVisibleQuery(for change: VisibleQueryChange) {
+        invalidateVisibleQuery(resetPublication: change != .photos)
         let generation = visibleQueryGeneration
         visibleQueryTask = Task { [weak self] in
-            if debounced {
+            if change == .search {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
             }
@@ -490,9 +502,8 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
 
-    /// Publishes a first SQLite page, then adds results in the same keyset
-    /// order. An in-flight fetch can finish after cancellation, so every
-    /// publication must still belong to the active generation.
+    /// Publishes a fresh query progressively and refreshes a complete result
+    /// in one swap. Every publication must belong to the active generation.
     private func runVisibleQuery(generation: UInt64) async {
         guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
         var completed = false
@@ -540,23 +551,30 @@ public final class LibraryViewModel: ObservableObject {
         )
         let indexStore = await services.libraryService.indexStore
         let pageSize = 200
+        let isRefresh = visibleQueryPublication == .complete
 
         var results: [PhotoAsset] = []
         var cursor: PhotoPageCursor?
-        var nextPublicationCount = pageSize
+        var nextPublicationCount = visibleQueryPublication == .publishingPages ? visiblePhotos.count * 2 : pageSize
         repeat {
             guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
             let page = try? await fetchVisiblePage(indexStore, query, cursor, pageSize)
             guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
             guard let page else {
-                visiblePhotos = results
+                if !isRefresh && (visibleQueryPublication == .awaitingFirstPage || results.count >= visiblePhotos.count) {
+                    visiblePhotos = results
+                }
                 return
             }
             results.append(contentsOf: page.photos)
             cursor = page.nextCursor
             // Publish the first page immediately, then double the published
-            // count before each intermediate update to amortize array copies.
-            if cursor == nil || results.count >= nextPublicationCount {
+            // count, including when a photo change restarts an incomplete query.
+            if cursor == nil {
+                visibleQueryPublication = .complete
+                visiblePhotos = results
+            } else if !isRefresh && results.count >= nextPublicationCount {
+                visibleQueryPublication = .publishingPages
                 visiblePhotos = results
                 nextPublicationCount = results.count * 2
             }
