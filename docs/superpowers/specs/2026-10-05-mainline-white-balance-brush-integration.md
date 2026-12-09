@@ -160,7 +160,7 @@ export 使用相同前四階段，接既有尺寸／色域／編碼流程；不�
 3. BR-F03：相同折線插入共線點，固定弧長 sample 數量／位置／順序不變；間距保留 `max(size/8, 1/shortSide)`，sample tolerance `1e-9`，另以低 flow／非零 feather 的實際遮罩驗證。
 4. BR-F04：九個 patch 欄位依 `AdjustmentCatalog` 的權威範圍，在 decoder、encoder、validated 及提交／保存邊界驗證。nil／合法端點保真，越界／非有限值拒絕；不改普通 legacy local patch 的相容性。
 
-完整測試沿用筆刷修正規格 §5：identity、H/V/H+V、90/180/270、非中央 crop、straighten ±10°、perspective H/V ±25、兩組組合，以及 0.75×/1×/2× view zoom、resize、iPad 直橫向。另用非對稱 landmark image 作獨立像素 oracle，不能只用 mapper 自己 round trip 證明 renderer 正確。
+完整測試沿用筆刷修正規格 §5：identity、H/V/H+V、90/180/270、非中央 crop、straighten ±10°、perspective H/V ±25、兩組組合，以及 fit（1×）／2×／4× view zoom（精確倍率僅由 Debug 啟動參數設定）、resize、iPad 直橫向。另用非對稱 landmark image 作獨立像素 oracle，不能只用 mapper 自己 round trip 證明 renderer 正確。
 
 連續座標 round trip 誤差 ≤來源短邊 `1e-6`；落點 ≤1 output pixel；同尺寸未改區域通道誤差 ≤`1/255`。preview/full-resolution 先對齊 source landmarks，再分中心、遮罩外及 feather 邊界量測；不能宣稱不同解析度 byte-identical。
 

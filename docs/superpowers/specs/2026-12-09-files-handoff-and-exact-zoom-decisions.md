@@ -1,8 +1,8 @@
-# Files 直接交件與精確縮放：待決策提案
+# Files 直接交件與精確縮放決策
 
-- 日期：2026-12-09。起草者：Claude。狀態：**待使用者決定**。決定後再寫入 `docs/coordination/DECISIONS.md`，並更新對應的驗收矩陣。
-- 來源 gate：[筆刷效能與驗收修正規格 §6.1](2026-10-06-brush-performance-and-acceptance-repair-spec.md) 的 `UI-SIM-01`，以及 [主線白平衡與筆刷整合規格](2026-10-05-mainline-white-balance-brush-integration.md) 的 0.75×／1×／2× view zoom。
-- 目前狀態：[iPad 實機複驗](../../testing/reports/2026-12-09-ipad-device-recheck.md) 中，Files 直接交件為 `FAIL`（產品缺口），精確縮放為 `BLOCKED`。
+- 日期：2026-12-09。起草者：Claude。決策 1 待使用者決定。決策 2 已選定 A。
+- 來源 gate：[筆刷效能與驗收修正規格 §6.1](2026-10-06-brush-performance-and-acceptance-repair-spec.md) 的 `UI-SIM-01`，以及 [主線白平衡與筆刷整合規格](2026-10-05-mainline-white-balance-brush-integration.md) 的畫布縮放驗收矩陣。
+- 提案起點：[iPad 實機複驗](../../testing/reports/2026-12-09-ipad-device-recheck.md) 中，Files 直接交件為 `FAIL`（產品缺口），精確縮放為 `BLOCKED`。
 
 ## 決策 1：Files 直接交給 App
 
@@ -28,6 +28,8 @@
 
 ## 決策 2：精確縮放座標對照
 
+2026-12-09 使用者選定選項 A，採用 fit（1×）／2×／4× 與 Debug 專用啟動參數。[D-015](../../coordination/DECISIONS.md#d-015--ipad-筆刷以-fit24-驗證畫布落點)
+
 ### 現況
 
 - 規格要求在 0.75×、1×、2× view zoom 下驗證筆刷落點與保存。
@@ -48,8 +50,7 @@
 
 **選 A。** 0.75× 本來就不是產品能到達的狀態，應從規格刪除。保留 fit、2×、4× 三個倍率，並用 DEBUG 專用的啟動參數取得精確倍率。這樣可以補上端到端的落點證據，又不改變使用者介面。實作可交給 Codex：掛鉤、模擬器 UI 測試、landmark 落點量測，Release 建置要另外確認沒有這個參數。
 
-## 決定後要更新的文件
+## 決策紀錄與規格
 
-- `docs/coordination/DECISIONS.md`：新增 D-015（Files 交件）與 D-016（縮放矩陣）。
-- 筆刷驗收修正規格 §6.1 的 `UI-SIM-01`，以及主線整合規格中的縮放矩陣。
-- `docs/coordination/CURRENT.md`：把對應的 gate 改為新範圍，或移到待辦。
+- 決策 1 待定，定案後再更新 Files 交件的規格與驗收。
+- 決策 2 已登錄 D-015，並更新兩份規格的縮放矩陣。
