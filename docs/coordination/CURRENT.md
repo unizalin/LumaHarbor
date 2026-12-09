@@ -11,6 +11,7 @@
 - 2026-12-07 將 [PR #9](https://github.com/unizalin/LumaHarbor/pull/9) squash 合併至 `origin/main`，C1 修正（C1-01 至 C1-18）的整合提交為 `44ba843`，樹與受驗候選 `5693ba3` 相同。Claude 從 `44ba843` 建置 Mac Release 0.1.1（build 5），隱私掃描與簽章驗證 `PASS`。`/Applications/LumaHarbor.app` 已經過垃圾桶替換，與建置產物逐檔一致，啟動冒煙測試 `PASS`。Codex 從 `44ba843` 建置 iPad Release 0.1.1（build 5），嚴格簽章驗證、隱私掃描及原位覆蓋安裝均為 `PASS`。實體裝置回報相同版本與 build，啟動後進入圖庫並開啟 S1，預覽正常出圖，冒煙測試 `PASS`。[C1 修正驗證](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
 - 2026-12-08 依序以 merge commit 合併 [PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16)：遮罩組合、局部色票與參數、批次同步稽核、選擇性同步、外接來源可攜 sidecar、遮罩預覽修正、F5 還原焦點修正。`origin/main` 為 `5797883dc7ec0e2c2a4658f5f5d9baece16dcf9c`，樹與 `codex/undo-focus-fix` `76373cd` 相同。各分支保留未刪除。Claude 在每個分支獨立重跑完整 `swift test`，均為 0 失敗。Mac Release 實機驗收 18 項 `PASS`、0 `FAIL`；F1、F2、F4（部分）、F5 修正複驗 `PASS`，F5 實體鍵盤 ⌘Z 由使用者確認 `PASS`。Claude 從 `5797883` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`。舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，啟動後進入圖庫，冒煙測試 `PASS`。使用者從 `5797883`（`main` `0763105`）以 Xcode 27.2 建置簽章 iPad Release 0.1.1（build 5），覆蓋安裝到 11 吋 iPad Pro（第 3 代，iPadOS 27.3），讀回版本相符，建置、簽章驗證、安裝與冷啟出碼均為 `0`。實體 iPad 驗收 41 項：38 `PASS`、3 `FAIL`、2 `NOT RUN`。[iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md)
 - 2026-12-08 依序以 merge commit 合併 [PR #18](https://github.com/unizalin/LumaHarbor/pull/18)（iPad 驗收紀錄）、[#19](https://github.com/unizalin/LumaHarbor/pull/19)（IPAD-F1 繁中「預設集」、IPAD-F3 畫布放大後平移）、[#20](https://github.com/unizalin/LumaHarbor/pull/20)（IPAD-F2 iPad 批次匯出）。`origin/main` 為 `9b791db38b873a4ca13306ef3c42f412778cf826`。產品修正由 Codex 撰寫，Claude 審查並補上 zh-Hant 全面改用「預設集」。Claude 在合併後的 `9b791db` 重跑完整 `swift test`：2,873 項，2,850 通過、23 跳過、0 失敗。Claude 從 `9b791db` 以 `Scripts/build-app-bundle.sh release` 建置 Mac Release 0.1.1（build 5），隱私掃描與 `codesign --verify --deep --strict` 均為 `PASS`；舊版 `/Applications/LumaHarbor.app` 移到垃圾桶後替換，與建置產物逐檔一致，安裝後簽章 `PASS`，啟動後程序存續（冒煙測試 `PASS`，僅確認程序，未操作介面）。實體 iPad 未從 `9b791db` 重新安裝，為 `NOT RUN`。[F1/F3 驗證](../testing/reports/2026-12-08-ipad-f1-f3-fixes.md)、[F2 驗證](../testing/reports/2026-12-08-ipad-batch-export.md)
+- 2026-12-09 使用者指示剩餘驗收全部交給 AI。Claude 在 Mac Release（`9b791db`）補驗 F3 同步提示、複製貼上群組（排除與包含）、B1 正常退出重開，三項 `PASS`。外接 SD 卡根目錄確認留下空管理檔（AI-F1，`FAIL`），Codex 修正於 [PR #23](https://github.com/unizalin/LumaHarbor/pull/23)。Lightroom Gate 2 下一輪隔離 `BLOCKED`（[PR #22](https://github.com/unizalin/LumaHarbor/pull/22)）。需要實體裝置、手部操作、私人素材或本人登入的項目改記 `BLOCKED`。iPad 模擬器存取未獲授權，模擬器項目維持 `NOT RUN`。[AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md)
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
@@ -54,20 +55,20 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 | `NOT RUN` | IPAD-F1 已修（PR #19）：實體 iPad 繁中確認局部預設按鈕與預設集面板顯示「預設集」（iPad 2.4） | [F1/F3 驗證](../testing/reports/2026-12-08-ipad-f1-f3-fixes.md) |
 | `NOT RUN` | IPAD-F2 已修（PR #20）：實體 iPad 批次匯出，含 Files 權限、唯讀 USB 來源與全解析度記憶體峰值（iPad 4.9） | [F2 驗證](../testing/reports/2026-12-08-ipad-batch-export.md) |
 | `NOT RUN` | IPAD-F3 已修（PR #19）：實體 iPad 幾何調整放大後以手指與 Pencil 平移，並確認裁切框、遮罩把手、筆刷與比較分隔線仍可拖曳（iPad 5.5） | [F1/F3 驗證](../testing/reports/2026-12-08-ipad-f1-f3-fixes.md) |
-| `NOT RUN` | iPad 實體鍵盤：局部數值輸入（2.5）、同步後 Return 與 ⌘Z（3.9） | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md) |
-| `NOT RUN` | 確認誤選外接卡根目錄時，App 未在根目錄留下管理檔 | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md#未執行項與附註) |
-| `NOT RUN` | Mac 端：複製貼上群組、F3 同步提示用字複驗、F4 實體注音組字 | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
-| `NOT RUN` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
-| `NOT RUN` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
-| `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
+| `BLOCKED` | iPad 實體鍵盤：局部數值輸入（2.5）、同步後 Return 與 ⌘Z（3.9）。需要實體鍵盤接實體 iPad | [iPad 實機驗收](../testing/reports/2026-12-08-ipad-device-acceptance.md) |
+| `FAIL` | AI-F1：誤選外接卡根目錄後移除來源，根目錄留下空的 `.lumaharbor/library.json`。修正在 [PR #23](https://github.com/unizalin/LumaHarbor/pull/23)，尚未合併；實體 iPad 複驗 `NOT RUN`。卡上現有的孤兒檔待使用者決定是否移除 | [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md) |
+| `BLOCKED` | Mac F4 實體注音組字，需要切換系統輸入法並以實體鍵盤組字（複製貼上群組與 F3 同步提示已由 Claude 補驗 `PASS`，見 [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md)） | [遮罩預覽修正驗證](../testing/reports/2026-12-08-mask-preview-fixes.md) |
+| `BLOCKED` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩。需要實體 iPad 與手部操作 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
+| `BLOCKED` | iPad 實體鍵盤在曝光欄以 Return 提交、Esc 取消。需要實體鍵盤接實體 iPad | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
+| `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉。2026-12-09 的下一輪隔離為 `BLOCKED`：缺少 Git 外的私人 reference（[PR #22](https://github.com/unizalin/LumaHarbor/pull/22)） | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
 | `FAIL` | Lightroom Gate 2 獨立 hold-out，校正產物未接納 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
 | `NOT RUN` | Lightroom XMP effect／final、Mac／iPad 像素對等及 renderer 開啟後的實機驗收 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md) |
-| `NOT RUN` | PR #2 延後的受控四色滴管與晚到結果 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
-| `NOT RUN` | B1 Mac 人工重演與 App 正常退出、實體 iPad 離開前景結束 App 與冷啟驗收 | [B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
+| `BLOCKED` | PR #2 延後的受控四色滴管與晚到結果。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
+| `BLOCKED` | B1 Mac 筆劃中途中斷（computer-use 無法在拖曳途中插入操作）與實體 iPad 離開前景結束 App 後冷啟。Mac 正常退出重開已由 Claude 補驗 `PASS`，見 [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md) | [B1 驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
 | `NOT RUN` | PR #2 模擬器 Files 直接交件、儲存模式及精確縮放的座標對照 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#ipad-simulator-slice) |
-| `NOT RUN` | PR #2 實體 Pencil 與真機前景效能量測 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
-| `NOT RUN` | 合格灰卡與指定 ROI 的色差驗收 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
-| `NOT RUN` | ChatGPT 候選的真實登入與方案、圖片模型、Mac 完整流程及六張樣本品質 | [候選驗測索引](../superpowers/specs/2026-12-03-product-gap-backlog.md#chatgpt-照片分析)，原報告可用 `git show 236d12f:docs/testing/reports/2026-10-25-chatgpt-photo-analysis.md` 讀取 |
+| `BLOCKED` | PR #2 實體 Pencil 與真機前景效能量測。需要實體 iPad 與 Pencil | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
+| `BLOCKED` | 合格灰卡與指定 ROI 的色差驗收。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
+| `BLOCKED` | ChatGPT 候選的真實登入與方案、圖片模型、Mac 完整流程及六張樣本品質。需要使用者本人登入，AI 不輸入憑證 | [候選驗測索引](../superpowers/specs/2026-12-03-product-gap-backlog.md#chatgpt-照片分析)，原報告可用 `git show 236d12f:docs/testing/reports/2026-10-25-chatgpt-photo-analysis.md` 讀取 |
 
 PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bounded-alpha-exception)。後續 iPad 窄窗、遮罩保存與部分 VoiceOver 控制已有個別驗測紀錄。
 
@@ -89,4 +90,4 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-從 `9b791db` 建置簽章的 iPad Release，覆蓋安裝到實體 iPad 並做啟動冒煙測試，再複驗 iPad 2.4、4.9、5.5，並檢查外接 SD 卡根目錄有無非預期的 LumaHarbor 檔案。
+審查並決定是否合併 [PR #23](https://github.com/unizalin/LumaHarbor/pull/23)（AI-F1）與 [PR #22](https://github.com/unizalin/LumaHarbor/pull/22)（Gate 2 阻塞紀錄）。實體 iPad 接上後，從合併後的 `origin/main` 建置簽章 iPad Release 覆蓋安裝，複驗 iPad 2.4、4.9、5.5 與移除外接來源後的根目錄清理。
