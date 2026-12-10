@@ -40,7 +40,7 @@ LumaHarbor 的目標是取代使用者日常的 Lightroom Classic 修圖流程�
 | 版本 | 內容 | 狀態 |
 | --- | --- | --- |
 | 0.2.0 收尾 | B1 精簡實機驗收、日常巡檢（裁切、局部遮罩、搜尋排序、批次匯出、XMP 預設、重開保留） | 大致完成。實體 iPad 驗收與修正已合併（[PR #18](https://github.com/unizalin/LumaHarbor/pull/18)–[#20](https://github.com/unizalin/LumaHarbor/pull/20)、[#23](https://github.com/unizalin/LumaHarbor/pull/23)、[#26](https://github.com/unizalin/LumaHarbor/pull/26)、[#29](https://github.com/unizalin/LumaHarbor/pull/29)、[#32](https://github.com/unizalin/LumaHarbor/pull/32)、[#34](https://github.com/unizalin/LumaHarbor/pull/34)）。B1 筆劃中斷、實體鍵盤、Pencil、VoiceOver 等需實機操作的 gate 見 `CURRENT.md` |
-| 0.3.0 | 漸變濾鏡與遮罩組合、自選顏色與預設、局部參數擴充、選擇性批次同步、外接來源可攜 sidecar | 完成。[PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16) 已合併，Mac 與實體 iPad 驗收完成。App 版本號仍為 0.1.1（build 5），是否改為 0.3.0 待決 |
+| 0.3.0 | 漸變濾鏡與遮罩組合、自選顏色與預設、局部參數擴充、選擇性批次同步、外接來源可攜 sidecar | 完成。[PR #10](https://github.com/unizalin/LumaHarbor/pull/10)–[#16](https://github.com/unizalin/LumaHarbor/pull/16) 已合併，Mac 與實體 iPad 驗收完成。App 版本號仍為 0.1.1（build 5），依 D-018 改為 0.3.0 |
 | 0.3.x | AI 天空：先做模型調查（授權、Core ML 轉換、速度），再接入天空分割模型；局部雙色漸層、分離色調 | 下一步 |
 | 0.4.0 | AI 降噪 | 未開始 |
 | 之後 | 圖庫與挑片（色標、全螢幕篩選、智慧相簿）、AI 人物遮罩、一鍵增強、Structure、自動構圖與水平、風格濾鏡、景深類效果 | 待排序。已先完成 Mac 大型圖庫查詢分頁（[PR #43](https://github.com/unizalin/LumaHarbor/pull/43)）與 XMP 預設欄位互通報告（[PR #44](https://github.com/unizalin/LumaHarbor/pull/44)） |
@@ -70,9 +70,12 @@ ChatGPT 照片分析候選分支建議凍結（[漂移評估](../../testing/repo
 
 ## 待決事項
 
-- App 版本號是否從 0.1.1 改為 0.3.0。改版會觸發 Mac 與 iPad 重新建置與安裝。
-- AI 速度上限的最終數值。
-- 天空分割與降噪模型的選型與授權核對。
-- 0.3.x 的順序：先做 AI 天空模型調查，或先做局部雙色漸層與分離色調。
+- AI 速度上限的最終數值：以 AI 天空 spike 的 M1 iPad 與 Mac 實測定案。
+- 是否自訓 U²-NetP 天空模型：DETR 對照結果出來後決定。
+- 降噪模型的選型與授權核對。
 
-已決：批次同步需要選擇性同步對話框（[PR #13](https://github.com/unizalin/LumaHarbor/pull/13)）。
+已決：
+
+- 批次同步需要選擇性同步對話框（[PR #13](https://github.com/unizalin/LumaHarbor/pull/13)）。
+- 0.3.x 順序：AI 天空調查已完成（PR #54），局部線性雙色漸層與分離色調已併入（PR #58）。
+- 2026-12-10 決策批次見 [D-018](../../coordination/DECISIONS.md#d-018--2026-12-10-決策批次版本號ai-天空遮罩不透明度與色標)：版本號改 0.3.0、天空先用 Apple DETR 對照、天空遮罩存快取、無天空時空遮罩加提示、預覽與匯出都做邊緣細化、修正單一遮罩不透明度平方並保留舊編輯外觀、色標寫入 XMP、放射狀雙色延後。
