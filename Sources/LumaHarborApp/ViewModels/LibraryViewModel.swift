@@ -100,7 +100,9 @@ enum MacGridDensity: String, CaseIterable, Identifiable {
 @MainActor
 public final class LibraryViewModel: ObservableObject {
     @Published private(set) var libraries: [LibraryFolder] = []
-    @Published private(set) var photos: [PhotoAsset] = []
+    @Published private(set) var photos: [PhotoAsset] = [] {
+        didSet { libraryQuery.refreshSource(loadedPhotosLibraryID) }
+    }
 
     /// Selection is read-only from the outside.
     ///
@@ -113,45 +115,76 @@ public final class LibraryViewModel: ObservableObject {
         didSet {
             guard selectedLibraryID != oldValue else { return }
             loadedPhotosLibraryID = nil
-            invalidateVisibleQuery()
-            visiblePhotos = []
-            selectionAnchor = nil
+            libraryQuery.resetSource()
         }
     }
     @Published private(set) var selectedPhotoID: PhotoID?
-    /// Which photos are included in the current batch sync target set
-    /// (Phase 3 Task 3.3), always a superset of `selectedPhotoID` while a
-    /// photo is open. Cmd-clicking a thumbnail toggles membership here
-    /// without changing which photo is actually open in the editor.
-    @Published private(set) var selectedPhotoIDs: Set<PhotoID> = []
-    @Published var searchText = ""
-    @Published var sort: PhotoSort = .captureDateDescending
-    /// Phase 3 curation filters. They live in the query value and therefore
-    /// compose with filename search without a second Swift-side filtering pass.
-    @Published var ratingFilter: PhotoRatingFilter?
-    @Published var flagFilter: PhotoFlag?
-    @Published var hasEditsFilter: Bool?
-    @Published var formatFilter: String?
-    @Published var cameraFilter: String?
-    @Published var lensFilter: String?
-    @Published var captureDateStartFilter: Date?
-    @Published var captureDateEndFilter: Date?
-    @Published var keywordFilter: String?
+    var selectedPhotoIDs: Set<PhotoID> { libraryQuery.selectedPhotoIDs }
+    var visiblePhotos: [PhotoAsset] { libraryQuery.photos }
+    var pendingScrollAnchor: PhotoID? { libraryQuery.pendingScrollAnchor }
+    var isSelecting: Bool { libraryQuery.isSelecting }
+    var selectionAnchor: PhotoID? { libraryQuery.selectionAnchor }
+
+    var searchText: String {
+        get { libraryQuery.searchText }
+        set { libraryQuery.updateSearchText(newValue) }
+    }
+    var sort: PhotoSort {
+        get { libraryQuery.parameters.sort }
+        set { libraryQuery.updateParameters { $0.sort = newValue } }
+    }
+    var ratingFilter: PhotoRatingFilter? {
+        get { libraryQuery.parameters.rating }
+        set { libraryQuery.updateParameters { $0.rating = newValue } }
+    }
+    var flagFilter: PhotoFlag? {
+        get { libraryQuery.parameters.flag }
+        set { libraryQuery.updateParameters { $0.flag = newValue } }
+    }
+    var hasEditsFilter: Bool? {
+        get { libraryQuery.parameters.hasEdits }
+        set { libraryQuery.updateParameters { $0.hasEdits = newValue } }
+    }
+    var formatFilter: String? {
+        get { libraryQuery.parameters.format }
+        set { libraryQuery.updateParameters { $0.format = newValue } }
+    }
+    var cameraFilter: String? {
+        get { libraryQuery.parameters.camera }
+        set { libraryQuery.updateParameters { $0.camera = newValue } }
+    }
+    var lensFilter: String? {
+        get { libraryQuery.parameters.lens }
+        set { libraryQuery.updateParameters { $0.lens = newValue } }
+    }
+    var keywordFilter: String? {
+        get { libraryQuery.parameters.keyword }
+        set { libraryQuery.updateParameters { $0.keyword = newValue } }
+    }
+    var captureDateStartFilter: Date? {
+        get { libraryQuery.parameters.captureDate?.start }
+        set {
+            libraryQuery.updateParameters {
+                var range = $0.captureDate ?? PhotoDateRange()
+                range.start = newValue
+                $0.captureDate = range.start == nil && range.end == nil ? nil : range
+            }
+        }
+    }
+    var captureDateEndFilter: Date? {
+        get { libraryQuery.parameters.captureDate?.end }
+        set {
+            libraryQuery.updateParameters {
+                var range = $0.captureDate ?? PhotoDateRange()
+                range.end = newValue
+                $0.captureDate = range.start == nil && range.end == nil ? nil : range
+            }
+        }
+    }
     /// Rejects are excluded from batch export by default; the export sheet
     /// opts in explicitly for a deliberate reject-inclusive export.
     @Published var includeRejectedInBatchExport = false
     @Published var gridDensity: MacGridDensity = .standard
-    /// The grid's actual contents: `photos` filtered/sorted by `searchText`/
-    /// `sort`. Spec §5.3.1/§4.2: this is driven entirely by
-    /// `PhotoIndexStore.page(matching:after:limit:)` -- the same SQL filename
-    /// search (Unicode normalization, `%`/`_` escaping) and `ORDER BY`/
-    /// tie-break rules the iPad browser already uses -- rather than a second,
-    /// hand-rolled Swift-side filter/sort. See `scheduleVisibleQuery(for:)`.
-    @Published private(set) var visiblePhotos: [PhotoAsset] = []
-    /// A one-shot scroll request for a photo in the published grid results.
-    @Published private(set) var pendingScrollAnchor: PhotoID?
-    @Published private(set) var isSelecting = false
-    @Published private(set) var selectionAnchor: PhotoID?
     /// Phase 3 Task 3.4: the most recent batch sync that actually changed
     /// something, kept around for exactly one "Undo Batch Sync" -- `nil`
     /// whenever there's nothing to undo (no batch sync has happened yet, a
@@ -191,38 +224,20 @@ public final class LibraryViewModel: ObservableObject {
     private var editorForwarding: AnyCancellable?
     /// Same reasoning as `editorForwarding`, for `presetLibrary`.
     private var presetLibraryForwarding: AnyCancellable?
-    /// Subscribes to query controls and changes to the underlying photo snapshot.
-    private var visibleQueryForwarding: Set<AnyCancellable> = []
-    /// Bumped on every new query; a page result is only committed if it's
-    /// still current when it lands (mirrors `LibraryBrowserSession`'s own
-    /// `queryGeneration` guard).
-    private var visibleQueryGeneration: UInt64 = 0
-    private var visibleQueryTask: Task<Void, Never>?
-    private var visibleQueryPublication: VisibleQueryPublication = .awaitingFirstPage
-    /// The last open photo can wait here while the visible query catches up.
-    private var gridReturnTarget: PhotoID?
-    /// Grid photos must be openable through the library's `photos` snapshot.
+    private var libraryQueryForwarding: AnyCancellable?
+    private(set) lazy var libraryQuery = LibraryQueryEngine(prepareFetchPage: { [weak self, fetchVisiblePage] in
+        guard let self, loadedPhotosLibraryID != nil, let service = services?.libraryService else {
+            return { _, _, _ in throw CancellationError() }
+        }
+        let indexStore = await service.indexStore
+        return { query, cursor, limit in
+            try Task.checkCancellation()
+            return try await fetchVisiblePage(indexStore, query, cursor, limit)
+        }
+    })
+    /// The grid publishes rows only after the editor's source snapshot is ready.
     private var loadedPhotosLibraryID: LibraryID?
     private let fetchVisiblePage: @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
-    /// Commands that need rows still being fetched, followed by later selection
-    /// commands so they take effect in the order the user issued them.
-    private var pendingVisibleSelections: [VisibleSelection] = []
-
-    private enum VisibleQueryChange {
-        case search, parameters, photos
-    }
-
-    private enum VisibleQueryPublication {
-        case awaitingFirstPage, publishingPages, complete
-    }
-
-    private enum VisibleSelection {
-        case all
-        case range(PhotoID, anchor: PhotoID? = nil)
-        case toggle(PhotoID)
-        case begin
-        case finish
-    }
 
     private var services: AppServices?
     private var scanTask: Task<Void, Never>?
@@ -312,29 +327,9 @@ public final class LibraryViewModel: ObservableObject {
             self?.objectWillChange.send()
         }
 
-        // Spec §5.3.1: debounce search. Other query controls and changes to
-        // the photo snapshot re-query immediately.
-        $searchText
-            .removeDuplicates()
-            .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .search) }
-            .store(in: &visibleQueryForwarding)
-        $photos
-            .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .photos) }
-            .store(in: &visibleQueryForwarding)
-        Publishers.MergeMany(
-            $sort.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $ratingFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $flagFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $hasEditsFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $formatFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $cameraFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $lensFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $captureDateStartFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $captureDateEndFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            $keywordFilter.removeDuplicates().map { _ in () }.eraseToAnyPublisher()
-        )
-        .sink { [weak self] _ in self?.scheduleVisibleQuery(for: .parameters) }
-        .store(in: &visibleQueryForwarding)
+        libraryQueryForwarding = libraryQuery.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+        }
     }
 
     private func install(services: AppServices) {
@@ -374,7 +369,7 @@ public final class LibraryViewModel: ObservableObject {
             selectedLibrary.map { FilePresetRepository(scope: .libraryPresets(libraryRootURL: $0.rootURL)) }
         )
         selectedPhotoID = nil
-        selectedPhotoIDs = []
+        libraryQuery.setOpenedPhoto(nil)
         await reloadPhotos()
     }
 
@@ -394,217 +389,37 @@ public final class LibraryViewModel: ObservableObject {
         enqueue(.library(libraryID))
     }
 
-    /// Cmd-click in the grid (Phase 3 Task 3.3): adds/removes `photoID` from
-    /// the batch sync target set without changing which photo is open in
-    /// the editor. Purely local UI state -- unlike `requestSelectPhoto`,
-    /// there is no sidecar to flush, so this never needs to be async.
     func toggleMultiSelect(_ photoID: PhotoID) {
-        isSelecting = true
-        if !pendingVisibleSelections.isEmpty {
-            pendingVisibleSelections.append(.toggle(photoID))
-            return
-        }
-        if selectedPhotoIDs.contains(photoID) {
-            selectedPhotoIDs.remove(photoID)
-        } else {
-            selectedPhotoIDs.insert(photoID)
-        }
-        selectionAnchor = photoID
+        libraryQuery.togglePhotoSelection(photoID)
     }
 
     func beginSelection() {
-        isSelecting = true
-        if !pendingVisibleSelections.isEmpty {
-            pendingVisibleSelections.append(.begin)
-            return
-        }
-        selectionAnchor = selectedPhotoID ?? selectedPhotoIDs.first
+        libraryQuery.beginSelection()
     }
 
     func finishSelection() {
-        if !pendingVisibleSelections.isEmpty {
-            pendingVisibleSelections.append(.finish)
-        }
-        isSelecting = false
-        selectionAnchor = nil
+        libraryQuery.finishSelection()
     }
 
     func clearSelection() {
-        pendingVisibleSelections.removeAll()
-        selectedPhotoIDs = []
-        selectionAnchor = nil
+        libraryQuery.clearPhotoSelection()
     }
 
     func selectAllVisible() {
-        isSelecting = true
-        if isPagingFreshVisibleQuery {
-            pendingVisibleSelections.append(.all)
-            return
-        }
-        selectedPhotoIDs.formUnion(visiblePhotos.map(\.id))
-        selectionAnchor = visiblePhotos.first?.id
+        libraryQuery.selectAllPhotos()
     }
 
     func selectRange(to photoID: PhotoID) {
-        if !pendingVisibleSelections.isEmpty {
-            pendingVisibleSelections.append(.range(photoID))
-            return
-        }
-        guard let anchor = selectionAnchor else {
-            toggleMultiSelect(photoID)
-            return
-        }
-        guard let start = visiblePhotos.firstIndex(where: { $0.id == anchor }),
-              let end = visiblePhotos.firstIndex(where: { $0.id == photoID }) else {
-            if isPagingFreshVisibleQuery {
-                pendingVisibleSelections.append(.range(photoID, anchor: anchor))
-            } else {
-                toggleMultiSelect(photoID)
-            }
-            return
-        }
-        let range = min(start, end)...max(start, end)
-        isSelecting = true
-        selectedPhotoIDs.formUnion(visiblePhotos[range].map(\.id))
-        selectionAnchor = photoID
+        libraryQuery.selectRange(to: photoID)
     }
 
     func editSelectedPhotos() {
-        guard let photoID = selectionAnchor ?? visiblePhotos.first(where: { selectedPhotoIDs.contains($0.id) })?.id else {
-            return
-        }
+        guard let photoID = libraryQuery.photoToEdit else { return }
         requestSelectPhoto(photoID)
     }
 
-    // MARK: - Visible-photos query (spec §5.3, §4.2)
-
     func acknowledgeScrollToAnchor() {
-        gridReturnTarget = nil
-        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
-    }
-
-    private func resolveGridReturnTarget() {
-        guard let target = gridReturnTarget else { return }
-        let anchor = visiblePhotos.contains { $0.id == target } ? target : nil
-        if pendingScrollAnchor != anchor {
-            pendingScrollAnchor = anchor
-        }
-    }
-
-    private func publishVisiblePhotos(_ photos: [PhotoAsset]) {
-        visiblePhotos = photos
-        resolveGridReturnTarget()
-    }
-
-    private var isPagingFreshVisibleQuery: Bool {
-        visibleQueryTask != nil && visibleQueryPublication != .complete
-    }
-
-    private func invalidateVisibleQuery(resetPublication: Bool = true) {
-        visibleQueryGeneration += 1
-        visibleQueryTask?.cancel()
-        visibleQueryTask = nil
-        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
-        if resetPublication {
-            gridReturnTarget = nil
-            visibleQueryPublication = .awaitingFirstPage
-            pendingVisibleSelections.removeAll()
-        }
-    }
-
-    /// Query controls start a new publication. Photo changes keep the current
-    /// publication and any selection commands waiting for its remaining rows.
-    private func scheduleVisibleQuery(for change: VisibleQueryChange) {
-        invalidateVisibleQuery(resetPublication: change != .photos)
-        let generation = visibleQueryGeneration
-        visibleQueryTask = Task { [weak self] in
-            if change == .search {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { return }
-            }
-            await self?.runVisibleQuery(generation: generation)
-        }
-    }
-
-    /// Publishes a fresh query progressively and refreshes a complete result
-    /// in one swap. Every publication must belong to the active generation.
-    private func runVisibleQuery(generation: UInt64) async {
-        guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
-        var completed = false
-        defer {
-            if generation == visibleQueryGeneration {
-                visibleQueryTask = nil
-                if pendingScrollAnchor == nil { gridReturnTarget = nil }
-                let selections = pendingVisibleSelections
-                pendingVisibleSelections.removeAll()
-                if completed {
-                    for selection in selections {
-                        switch selection {
-                        case .all: selectAllVisible()
-                        case .range(let id, let anchor):
-                            if let anchor { selectionAnchor = anchor }
-                            selectRange(to: id)
-                        case .toggle(let id): toggleMultiSelect(id)
-                        case .begin: beginSelection()
-                        case .finish: finishSelection()
-                        }
-                    }
-                }
-            }
-        }
-        guard let services, let libraryID = selectedLibraryID,
-              loadedPhotosLibraryID == libraryID else {
-            publishVisiblePhotos([])
-            return
-        }
-
-        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query = LibraryQuery(
-            scope: .source(libraryID),
-            filenameSearch: trimmedSearch.isEmpty ? nil : trimmedSearch,
-            sort: sort,
-            rating: ratingFilter,
-            flag: flagFilter,
-            hasEdits: hasEditsFilter,
-            format: formatFilter,
-            camera: cameraFilter,
-            lens: lensFilter,
-            captureDate: (captureDateStartFilter != nil || captureDateEndFilter != nil)
-                ? PhotoDateRange(start: captureDateStartFilter, end: captureDateEndFilter)
-                : nil,
-            keyword: keywordFilter
-        )
-        let indexStore = await services.libraryService.indexStore
-        let pageSize = 200
-        let isRefresh = visibleQueryPublication == .complete
-
-        var results: [PhotoAsset] = []
-        var cursor: PhotoPageCursor?
-        var nextPublicationCount = visibleQueryPublication == .publishingPages ? visiblePhotos.count * 2 : pageSize
-        repeat {
-            guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
-            let page = try? await fetchVisiblePage(indexStore, query, cursor, pageSize)
-            guard generation == visibleQueryGeneration, !Task.isCancelled else { return }
-            guard let page else {
-                if !isRefresh && (visibleQueryPublication == .awaitingFirstPage || results.count >= visiblePhotos.count) {
-                    publishVisiblePhotos(results)
-                }
-                return
-            }
-            results.append(contentsOf: page.photos)
-            cursor = page.nextCursor
-            // Publish the first page immediately, then double the published
-            // count, including when a photo change restarts an incomplete query.
-            if cursor == nil {
-                visibleQueryPublication = .complete
-                publishVisiblePhotos(results)
-            } else if !isRefresh && results.count >= nextPublicationCount {
-                visibleQueryPublication = .publishingPages
-                publishVisiblePhotos(results)
-                nextPublicationCount = results.count * 2
-            }
-        } while cursor != nil
-        completed = true
+        libraryQuery.acknowledgeScrollToAnchor()
     }
 
     // MARK: - Curation metadata
@@ -651,15 +466,7 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     func clearCatalogFilters() {
-        ratingFilter = nil
-        flagFilter = nil
-        hasEditsFilter = nil
-        formatFilter = nil
-        cameraFilter = nil
-        lensFilter = nil
-        captureDateStartFilter = nil
-        captureDateEndFilter = nil
-        keywordFilter = nil
+        libraryQuery.clearCatalogFilters()
     }
 
     private var batchGesture: BatchAdjustmentSyncService.Gesture?
@@ -935,28 +742,9 @@ public final class LibraryViewModel: ObservableObject {
 
     private func commitPhotoSelection(_ photoID: PhotoID?) {
         guard photoID != selectedPhotoID else { return }
-        acknowledgeScrollToAnchor()
-        if photoID == nil {
-            gridReturnTarget = editor.photo?.id
-            // A running query can still show rows from before a filter change
-            // or an edit. Wait for its next publication before using them.
-            if visibleQueryTask == nil {
-                resolveGridReturnTarget()
-                if pendingScrollAnchor == nil { gridReturnTarget = nil }
-            }
-        }
+        libraryQuery.returnToGrid(at: photoID == nil ? editor.photo?.id : nil)
         selectedPhotoID = photoID
-        // A plain click always opens exactly what was clicked -- if it
-        // wasn't already part of an existing cmd-click batch, opening it
-        // starts a fresh one rather than leaving a stale multi-selection
-        // pointed at photos the user never asked to keep. Clicking a photo
-        // that *is* already in the batch (its own row) just changes which
-        // one is the sync source, leaving the rest of the batch intact.
-        if let photoID, !selectedPhotoIDs.contains(photoID) {
-            selectedPhotoIDs = [photoID]
-        } else if photoID == nil {
-            selectedPhotoIDs = []
-        }
+        libraryQuery.setOpenedPhoto(photoID)
         handlePhotoSelectionChange()
     }
 
@@ -964,7 +752,7 @@ public final class LibraryViewModel: ObservableObject {
         guard libraryID != selectedLibraryID else { return }
         selectedLibraryID = libraryID
         selectedPhotoID = nil
-        selectedPhotoIDs = []
+        libraryQuery.setOpenedPhoto(nil)
         handleLibrarySelectionChange()
     }
 
@@ -1130,7 +918,7 @@ public final class LibraryViewModel: ObservableObject {
             alert = UserAlert(title: L10n.t("Couldn't delete this virtual copy"), error: error)
             return
         }
-        selectedPhotoIDs.remove(copy.id)
+        libraryQuery.removePhotoFromSelection(copy.id)
         if selectedPhotoID == copy.id {
             invalidateOpenTask()
             editor.close()
