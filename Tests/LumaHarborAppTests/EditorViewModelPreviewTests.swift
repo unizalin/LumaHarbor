@@ -305,6 +305,30 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         XCTAssertEqual(editor.adjustments.exposure, 3)
     }
 
+    func testReleaseStartsWithTheSettledRequestAfterTheInFlightDrag() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, scheduler) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await waitUntilAppCondition("in-flight drag to start") { await renderer.hasStarted(1) }
+
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        editor.previewContinuousEdit { $0.exposure = 3 }
+        editor.commitContinuousEdit()
+        await renderer.release(1)
+        await waitUntilAppCondition("first release render to start") { await renderer.hasStarted(3) }
+
+        let nextRequests = await renderer.startedRequests.filter { $0.adjustments.exposure > 1 }
+        XCTAssertEqual(nextRequests.map(\.quality), [.high])
+        XCTAssertEqual(nextRequests.map(\.isContinuousGesture), [false])
+        XCTAssertEqual(nextRequests.map(\.adjustments.exposure), [3])
+
+        await renderer.release(2)
+        await renderer.release(3)
+        await waitForFrame(in: editor, width: 13, quality: .high)
+        await scheduler.waitUntilQuiescent()
+    }
+
     func testCancellingADragRejectsItsLateFrameAndRestoresTheCommittedPreview() async throws {
         let renderer = GatedPreviewRenderer()
         let (editor, _) = await openEditorForPreviewRace(renderer)

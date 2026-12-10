@@ -51,6 +51,26 @@ final class PreviewSchedulerTests: XCTestCase {
         }
     }
 
+    func testSettledRequestReplacesPendingDragAndExactInteractiveRequests() async {
+        let gate = ManualPreviewRenderer.Gate()
+        let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        await scheduler.submit(drag)
+        await waitUntil("the drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        await scheduler.submit(.stub(subject: subject, exposure: 3))
+        await scheduler.submit(.stub(subject: subject, exposure: 4, quality: .high))
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "4.0"])
+    }
+
     func testSlowDragCanStartWithTheTickFollowingAnAgedPendingRequest() async throws {
         let gate = ManualPreviewRenderer.Gate()
         let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))

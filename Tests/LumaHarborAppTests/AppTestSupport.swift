@@ -69,6 +69,7 @@ actor SelectivelyFailingPreviewRenderer: PreviewRendering {
 actor GatedPreviewRenderer: PreviewRendering {
     private var gates: [Double: AsyncGate] = [:]
     private var highQualityGate: AsyncGate?
+    private(set) var startedRequests: [PreviewRequest] = []
     private let shouldFail: @Sendable (Double) -> Bool
     private let whiteBalanceBaseline: RawWhiteBalanceBaseline?
 
@@ -101,6 +102,7 @@ actor GatedPreviewRenderer: PreviewRendering {
     }
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        startedRequests.append(request)
         let exposure = request.adjustments.exposure
         await gate(for: exposure).enter()
         if request.quality == .high { await highQualityGate?.enter() }

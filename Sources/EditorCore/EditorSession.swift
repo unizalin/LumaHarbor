@@ -1852,7 +1852,9 @@ public final class EditorSession: ObservableObject {
         return WhiteBalancePresentation.resolve(storedOffset: value, baselineKelvin: baseline)
     }
 
-    private func restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: Bool = false) {
+    private func restoreAuthoritativePreview(
+        rerenderOnlyDisplayedPreview: Bool = false, settleImmediately: Bool = false
+    ) {
         previewSubmissionTask?.cancel()
         previewSubmissionTask = nil
         guard let frame = displayedFrameContext, frame.recipe == history.current,
@@ -1860,8 +1862,7 @@ public final class EditorSession: ObservableObject {
             // A no-op or cancelled hover may follow a failed decode. Only
             // replace the image if a transient preview actually reached it.
             guard !rerenderOnlyDisplayedPreview || displayedFrameContext?.isPreview == true else { return }
-            requestInteractivePreview()
-            scheduleSettledPreview()
+            refreshPreview(settleImmediately: settleImmediately)
             return
         }
         displayedFrameContext = FrameContext(revision: editRevision,
@@ -1870,7 +1871,7 @@ public final class EditorSession: ObservableObject {
             continuousGestureID: nil)
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
         renderState.isRendering = previewQuality == .interactive
-        if renderState.isRendering { scheduleSettledPreview() }
+        if renderState.isRendering { scheduleSettledPreview(immediately: settleImmediately) }
     }
 
     /// Live preview for one continuous-adjustment gesture (slider drag,
@@ -1912,9 +1913,9 @@ public final class EditorSession: ObservableObject {
         continuousEdit = nil
         previewIntentVersion += 1
         if history.record(gesture.adjustments.clamped()) {
-            didChangeAdjustments()
+            didChangeAdjustments(settlePreviewImmediately: true)
         } else {
-            restoreAuthoritativePreview()
+            restoreAuthoritativePreview(settleImmediately: true)
         }
     }
 
@@ -1923,7 +1924,7 @@ public final class EditorSession: ObservableObject {
         guard continuousEdit != nil else { return }
         continuousEdit = nil
         previewIntentVersion += 1
-        restoreAuthoritativePreview()
+        restoreAuthoritativePreview(settleImmediately: true)
     }
 
     /// `CurveAdjustmentPanel`'s original entry points, kept as aliases over
@@ -1947,7 +1948,9 @@ public final class EditorSession: ObservableObject {
         invalidateBrushMaskPreviewImage()
     }
 
-    private func didChangeAdjustments(notifyAdjustmentObservers: Bool = true) {
+    private func didChangeAdjustments(
+        notifyAdjustmentObservers: Bool = true, settlePreviewImmediately: Bool = false
+    ) {
         continuousEdit = nil
         activeBrushMaskGesture = nil
         saveOperationGeneration &+= 1
@@ -1971,11 +1974,7 @@ public final class EditorSession: ObservableObject {
             // keep a visible overlay for a mask that is absent from history.
             resetBrushMaskPreviewState()
         }
-        // Interactive first so the slider keeps up (spec §11), then the good one
-        // once the user stops -- the preview always follows the sliders,
-        // dirty or not.
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        refreshPreview(settleImmediately: settlePreviewImmediately)
 
         if history.current == lastSavedAdjustments {
             // Undid or reset back to what's already on disk: nothing to write.
@@ -2050,9 +2049,21 @@ public final class EditorSession: ObservableObject {
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
-    private func scheduleSettledPreview() {
+    private func refreshPreview(settleImmediately: Bool) {
+        // A completed gesture can replace any queued drag tick with a single
+        // exact frame. Discrete changes still use the two-stage preview.
+        if !settleImmediately { requestInteractivePreview() }
+        scheduleSettledPreview(immediately: settleImmediately)
+    }
+
+    private func scheduleSettledPreview(immediately: Bool = false) {
         guard continuousEdit == nil else { return }
         settleTask?.cancel()
+        if immediately {
+            settleTask = nil
+            requestPreview(quality: .high)
+            return
+        }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard !Task.isCancelled else { return }
