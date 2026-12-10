@@ -26,6 +26,38 @@ final class EditorSessionPreviewFluencyTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(measurement.dragLatencies.count, 10)
     }
 
+    func testControlVanishingMidDragStillCommitsAndDisplaysASettledFrame() async throws {
+        let renderer = DelayedPreviewRenderer(delay: .zero, control: .exposure)
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in }
+        ))
+        defer { editor.close() }
+        editor.open(
+            photo: PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "fixture.ARW",
+                fingerprint: FileFingerprint(fileSize: 4, edgeDigest: "fixture"), status: .ready),
+            sourceURL: URL(fileURLWithPath: "fixture.ARW"),
+            adjustments: .neutral,
+            isReadOnly: false
+        )
+        try await waitUntil { editor.previewImage != nil && editor.previewQuality == .high }
+
+        editor.beginAdjustmentGesture()
+        editor.previewContinuousEdit { $0.exposure = 0.5 }
+        try await waitUntil { editor.previewImage?.width == 51 && editor.previewQuality == .interactive }
+        XCTAssertEqual(editor.adjustments.exposure, 0)
+        // The control disappears after this tick and never calls its end handler.
+        try await waitUntil { editor.previewImage?.width == 51 && editor.previewQuality == .high }
+
+        XCTAssertEqual(editor.adjustments.exposure, 0.5)
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+        editor.commitContinuousEdit()
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+    }
+
     private func measureDrag(renderDelay: Duration, control: DragControl = .exposure) async throws -> Measurement {
         let renderer = DelayedPreviewRenderer(delay: renderDelay, control: control)
         let editor = EditorSession()

@@ -184,6 +184,7 @@ public final class EditorSession: ObservableObject {
     /// the sidecar write are scheduled. Long enough that a drag doesn't queue
     /// dozens of full renders, short enough to feel automatic.
     static let settleDelay = Duration.milliseconds(120)
+    private static let interruptedGestureDelay = Duration.seconds(2)
     static let autosaveDelay = Duration.milliseconds(700)
     /// How many times `flushPendingEdits()` will re-save when the user keeps
     /// editing during the write. Generous enough never to be hit by a human,
@@ -1886,6 +1887,14 @@ public final class EditorSession: ObservableObject {
         transform(&updated)
         guard continuousEdit != nil || updated != history.current else { return }
         settleTask?.cancel()
+        // Some controls disappear or lose their gesture without an end callback.
+        // Refresh the timeout even when a tick snaps to the same value.
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.interruptedGestureDelay)
+            guard !Task.isCancelled, let self, self.continuousEdit != nil else { return }
+            self.commitContinuousEdit()
+            self.endAdjustmentGesture()
+        }
         if let gesture = continuousEdit {
             guard updated != gesture.adjustments else { return }
             continuousEdit = (gesture.id, updated)
@@ -2042,8 +2051,8 @@ public final class EditorSession: ObservableObject {
     }
 
     private func scheduleSettledPreview() {
-        settleTask?.cancel()
         guard continuousEdit == nil else { return }
+        settleTask?.cancel()
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard !Task.isCancelled else { return }
