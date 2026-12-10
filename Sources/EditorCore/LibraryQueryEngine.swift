@@ -1,0 +1,487 @@
+import Combine
+import Foundation
+import Localization
+import PhotoLibraryCore
+
+/// Shared query and photo selection state. The paging policy controls which
+/// rows are retained and which result set selection commands can operate on.
+@MainActor
+public final class LibraryQueryEngine: ObservableObject {
+    public typealias FetchPage = @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
+
+    enum Paging {
+        case progressive
+        case windowed
+    }
+
+    private enum Request {
+        case progressive
+        case firstPage
+        case nextPage(PhotoPageCursor)
+        case restore(PhotoID)
+    }
+
+    static let windowPageSize = 100
+    private static let windowPageCount = 3
+    private static let maximumRestorationPages = 20
+
+    @Published public private(set) var parameters = LibraryQuery(scope: .all, sort: .captureDateDescending)
+    @Published public private(set) var photos: [PhotoAsset] = []
+    @Published public private(set) var selectedPhotoIDs: Set<PhotoID> = []
+    @Published public private(set) var isSelecting = false
+    @Published public private(set) var selectionAnchor: PhotoID?
+    @Published public private(set) var pendingScrollAnchor: PhotoID?
+
+    @Published private(set) var nextCursor: PhotoPageCursor?
+    @Published private(set) var loadState: LibraryBrowserLoadState = .idle
+
+    private let paging: Paging
+    private let prepareFetchPage: @MainActor () async -> FetchPage
+    private(set) var generation: UInt64 = 0
+    private var task: (id: UUID, handle: Task<Void, Never>)?
+
+    private enum Publication {
+        case awaitingFirstPage, publishingPages, complete
+    }
+
+    private var publication: Publication = .awaitingFirstPage
+    private var sourceSnapshotID: LibraryID?
+    private var gridReturnTarget: PhotoID?
+    private var openedPhotoID: PhotoID?
+
+    private enum SelectionCommand {
+        case all
+        case range(PhotoID, anchor: PhotoID? = nil)
+        case toggle(PhotoID)
+        case begin
+        case finish
+    }
+
+    /// Commands waiting for the complete result, in the order they occurred.
+    private var pendingSelections: [SelectionCommand] = []
+
+    public convenience init(fetchPage: @escaping FetchPage) {
+        self.init(paging: .progressive, fetchPage: fetchPage)
+    }
+
+    /// Prepares a fetcher once per query run so all of its pages can share a dependency.
+    public convenience init(prepareFetchPage: @escaping @MainActor () async -> FetchPage) {
+        self.init(paging: .progressive, prepareFetchPage: prepareFetchPage)
+    }
+
+    convenience init(paging: Paging, fetchPage: @escaping FetchPage) {
+        self.init(paging: paging, prepareFetchPage: { fetchPage })
+    }
+
+    private init(paging: Paging, prepareFetchPage: @escaping @MainActor () async -> FetchPage) {
+        self.paging = paging
+        self.prepareFetchPage = prepareFetchPage
+    }
+
+    deinit {
+        task?.handle.cancel()
+    }
+
+    public var searchText: String { parameters.filenameSearch ?? "" }
+
+    public func updateSearchText(_ text: String) {
+        guard searchText != text else { return }
+        parameters.filenameSearch = text.isEmpty ? nil : text
+        restart(after: .milliseconds(250))
+    }
+
+    public func updateParameters(_ update: (inout LibraryQuery) -> Void) {
+        var updated = parameters
+        update(&updated)
+        if paging == .windowed {
+            updated.keyword = updated.keyword.flatMap { PhotoKeyword.make(from: $0)?.displayValue }
+        }
+        guard updated != parameters else { return }
+        parameters = updated
+        restart()
+    }
+
+    public func clearCatalogFilters() {
+        updateParameters {
+            $0 = LibraryQuery(scope: $0.scope, filenameSearch: $0.filenameSearch, sort: $0.sort)
+        }
+    }
+
+    var currentQuery: LibraryQuery {
+        guard paging == .progressive else { return parameters }
+        var query = parameters
+        let search = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        query.filenameSearch = search.isEmpty ? nil : search
+        return query
+    }
+
+    /// A new source cannot publish grid rows before the adapter has loaded
+    /// the source's photo snapshot into which the editor can look up an ID.
+    public func resetSource() {
+        invalidate()
+        resetPublication()
+        sourceSnapshotID = nil
+        photos = []
+        selectionAnchor = nil
+    }
+
+    public func refreshSource(_ sourceID: LibraryID?) {
+        invalidate()
+        if sourceSnapshotID != sourceID {
+            resetPublication()
+            sourceSnapshotID = sourceID
+        }
+        if let sourceID, parameters.scope != .source(sourceID) {
+            parameters.scope = .source(sourceID)
+        }
+        schedule(.progressive)
+    }
+
+    func reload() {
+        restart()
+    }
+
+    private func restart(after delay: Duration? = nil) {
+        invalidate()
+        switch paging {
+        case .progressive:
+            resetPublication()
+            schedule(.progressive, after: delay)
+        case .windowed:
+            startWindow(.firstPage, after: delay)
+        }
+    }
+
+    private func invalidate() {
+        generation += 1
+        task?.handle.cancel()
+        task = nil
+        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
+    }
+
+    private func resetPublication() {
+        publication = .awaitingFirstPage
+        gridReturnTarget = nil
+        pendingSelections.removeAll()
+    }
+
+    private func schedule(_ request: Request, after delay: Duration? = nil) {
+        let generation = generation
+        let taskID = UUID()
+        let handle = Task { [weak self] in
+            if let delay {
+                try? await Task.sleep(for: delay)
+            }
+            guard let self else { return }
+            defer {
+                // A synchronous subscriber can schedule another page in this generation.
+                if task?.id == taskID { task = nil }
+            }
+            guard isCurrent(generation) else { return }
+            let query = currentQuery
+            let fetchPage = await prepareFetchPage()
+            guard isCurrent(generation) else { return }
+            switch request {
+            case .progressive:
+                await loadProgressively(query, using: fetchPage, generation: generation)
+            case .firstPage:
+                if delay != nil { photos = [] }
+                await loadWindow(query, after: nil, using: fetchPage, generation: generation)
+            case .nextPage(let cursor):
+                await loadWindow(query, after: cursor, using: fetchPage, generation: generation)
+            case .restore(let anchor):
+                await restoreWindow(query, anchor: anchor, using: fetchPage, generation: generation)
+            }
+        }
+        task = (taskID, handle)
+    }
+
+    private func isCurrent(_ generation: UInt64) -> Bool {
+        self.generation == generation && !Task.isCancelled
+    }
+
+    private func page(matching query: LibraryQuery, after cursor: PhotoPageCursor?, limit: Int, using fetchPage: FetchPage, generation: UInt64) async throws -> PhotoPage {
+        guard isCurrent(generation) else { throw CancellationError() }
+        return try await fetchPage(query, cursor, limit)
+    }
+
+    // MARK: - Progressive result
+
+    private func loadProgressively(_ query: LibraryQuery, using fetchPage: FetchPage, generation: UInt64) async {
+        var completed = false
+        defer {
+            if isCurrent(generation) {
+                if pendingScrollAnchor == nil { gridReturnTarget = nil }
+                let commands = pendingSelections
+                pendingSelections.removeAll()
+                if completed {
+                    for command in commands { apply(command) }
+                }
+            }
+        }
+        guard sourceSnapshotID != nil else {
+            publish([])
+            return
+        }
+
+        let pageSize = 200
+        let isRefresh = publication == .complete
+        var results: [PhotoAsset] = []
+        var cursor: PhotoPageCursor?
+        var nextPublicationCount = publication == .publishingPages ? photos.count * 2 : pageSize
+
+        repeat {
+            do {
+                let page = try await page(matching: query, after: cursor, limit: pageSize, using: fetchPage, generation: generation)
+                guard isCurrent(generation) else { return }
+                results.append(contentsOf: page.photos)
+                cursor = page.nextCursor
+            } catch {
+                if isCurrent(generation), !isRefresh,
+                   publication == .awaitingFirstPage || results.count >= photos.count {
+                    publish(results)
+                }
+                return
+            }
+
+            // Publish the first page promptly and double subsequent thresholds.
+            // A refresh swaps in the full result once it is available.
+            if cursor == nil {
+                publication = .complete
+                publish(results)
+            } else if !isRefresh && results.count >= nextPublicationCount {
+                publication = .publishingPages
+                publish(results)
+                nextPublicationCount = results.count * 2
+            }
+        } while cursor != nil
+        completed = true
+    }
+
+    private func publish(_ photos: [PhotoAsset]) {
+        self.photos = photos
+        resolveGridReturnTarget()
+    }
+
+    private func resolveGridReturnTarget() {
+        guard let target = gridReturnTarget else { return }
+        let anchor = photos.contains { $0.id == target } ? target : nil
+        if pendingScrollAnchor != anchor { pendingScrollAnchor = anchor }
+    }
+
+    public func returnToGrid(at photoID: PhotoID?) {
+        acknowledgeScrollToAnchor()
+        gridReturnTarget = photoID
+        if task == nil {
+            resolveGridReturnTarget()
+            if pendingScrollAnchor == nil { gridReturnTarget = nil }
+        }
+    }
+
+    // MARK: - Bounded window
+
+    private func startWindow(_ request: Request, after delay: Duration? = nil) {
+        // During debounce the old rows can still show, but the outgoing
+        // cursor cannot be used with the incoming query.
+        nextCursor = nil
+        loadState = .loadingFirstPage
+        if delay == nil { photos = [] }
+        schedule(request, after: delay)
+    }
+
+    func failStartup(with alert: EditorAlert) {
+        loadState = .failed(alert)
+    }
+
+    func loadNextPage() {
+        guard let nextCursor, loadState != .loadingFirstPage, loadState != .loadingNextPage else { return }
+        loadState = .loadingNextPage
+        schedule(.nextPage(nextCursor))
+    }
+
+    func restoreGridPosition(_ state: GridRestorationState) {
+        invalidate()
+        // The next-page cursor must be used with this same saved query.
+        parameters = state.query
+        startWindow(state.anchorPhotoID.map(Request.restore) ?? .firstPage)
+    }
+
+    private func loadWindow(_ query: LibraryQuery, after cursor: PhotoPageCursor?, using fetchPage: FetchPage, generation: UInt64) async {
+        do {
+            let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
+            guard isCurrent(generation) else { return }
+            let window = cursor == nil ? [] : photos
+            publishWindow(window, appending: page)
+        } catch {
+            handleWindowError(error, generation: generation)
+        }
+    }
+
+    private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, using fetchPage: FetchPage, generation: UInt64) async {
+        var cursor: PhotoPageCursor?
+        var window: [PhotoAsset] = []
+
+        do {
+            for _ in 0..<Self.maximumRestorationPages {
+                let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
+                guard isCurrent(generation) else { return }
+                if page.photos.contains(where: { $0.id == anchor }) {
+                    publishWindow(window, appending: page)
+                    pendingScrollAnchor = anchor
+                    return
+                }
+                Self.appendToWindow(page.photos, in: &window)
+                cursor = page.nextCursor
+                if cursor == nil { break }
+            }
+        } catch {
+            handleWindowError(error, generation: generation)
+            return
+        }
+
+        // A missing anchor falls back to page one of the restored query.
+        await loadWindow(query, after: nil, using: fetchPage, generation: generation)
+    }
+
+    private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {
+        var window = window
+        Self.appendToWindow(page.photos, in: &window)
+        photos = window
+        nextCursor = page.nextCursor
+        loadState = .loaded
+    }
+
+    private static func appendToWindow(_ page: [PhotoAsset], in window: inout [PhotoAsset]) {
+        window.append(contentsOf: page)
+        let overflow = window.count - windowPageSize * windowPageCount
+        if overflow > 0 { window.removeFirst(overflow) }
+    }
+
+    private func handleWindowError(_ error: Error, generation: UInt64) {
+        guard isCurrent(generation) else { return }
+        loadState = .failed(SafeErrorPresentation.alert(title: L10n.t("Couldn't load photos"), for: error))
+    }
+
+    func updatePhoto(_ id: PhotoID, _ update: (inout PhotoAsset) -> Void) {
+        guard let index = photos.firstIndex(where: { $0.id == id }) else { return }
+        var photo = photos[index]
+        update(&photo)
+        if photo != photos[index] { photos[index] = photo }
+    }
+
+    // MARK: - Selection and scroll request
+
+    public func acknowledgeScrollToAnchor() {
+        gridReturnTarget = nil
+        if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
+    }
+
+    public func setOpenedPhoto(_ photoID: PhotoID?) {
+        openedPhotoID = photoID
+        if let photoID {
+            if !selectedPhotoIDs.contains(photoID) { selectedPhotoIDs = [photoID] }
+        } else {
+            selectedPhotoIDs = []
+        }
+    }
+
+    public func removePhotoFromSelection(_ id: PhotoID) {
+        selectedPhotoIDs.remove(id)
+        if openedPhotoID == id { openedPhotoID = nil }
+    }
+
+    public func togglePhotoSelection(_ id: PhotoID) {
+        apply(.toggle(id))
+    }
+
+    public func beginSelection() {
+        apply(.begin)
+    }
+
+    public func finishSelection() {
+        apply(.finish)
+    }
+
+    public func clearPhotoSelection() {
+        pendingSelections.removeAll()
+        selectedPhotoIDs = []
+        selectionAnchor = nil
+    }
+
+    public func selectAllPhotos() {
+        apply(.all)
+    }
+
+    public func selectRange(to id: PhotoID) {
+        apply(.range(id))
+    }
+
+    public var photoToEdit: PhotoID? {
+        selectionAnchor ?? photos.first(where: { selectedPhotoIDs.contains($0.id) })?.id
+    }
+
+    private var isPagingFreshResult: Bool {
+        paging == .progressive && task != nil && publication != .complete
+    }
+
+    private func apply(_ command: SelectionCommand) {
+        if paging == .progressive {
+            switch command {
+            case .toggle, .begin, .all:
+                isSelecting = true
+            case .finish:
+                isSelecting = false
+                selectionAnchor = nil
+            case .range:
+                break
+            }
+        }
+
+        if !pendingSelections.isEmpty {
+            pendingSelections.append(command)
+            return
+        }
+
+        switch command {
+        case .toggle(let id):
+            if selectedPhotoIDs.contains(id) {
+                selectedPhotoIDs.remove(id)
+            } else {
+                selectedPhotoIDs.insert(id)
+            }
+            if paging == .progressive { selectionAnchor = id }
+        case .begin:
+            selectionAnchor = openedPhotoID ?? selectedPhotoIDs.first
+        case .finish:
+            break
+        case .all:
+            if isPagingFreshResult {
+                pendingSelections.append(command)
+                return
+            }
+            selectedPhotoIDs.formUnion(photos.lazy.map(\.id))
+            if paging == .progressive { selectionAnchor = photos.first?.id }
+        case .range(let id, let savedAnchor):
+            selectRange(to: id, from: savedAnchor ?? selectionAnchor)
+        }
+    }
+
+    private func selectRange(to id: PhotoID, from anchor: PhotoID?) {
+        guard let anchor else {
+            apply(.toggle(id))
+            return
+        }
+        guard let start = photos.firstIndex(where: { $0.id == anchor }),
+              let end = photos.firstIndex(where: { $0.id == id }) else {
+            if isPagingFreshResult {
+                pendingSelections.append(.range(id, anchor: anchor))
+            } else {
+                apply(.toggle(id))
+            }
+            return
+        }
+        isSelecting = true
+        selectedPhotoIDs.formUnion(photos[min(start, end)...max(start, end)].lazy.map(\.id))
+        selectionAnchor = id
+    }
+}

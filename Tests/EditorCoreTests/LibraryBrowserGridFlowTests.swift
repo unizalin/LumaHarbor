@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import EditorCore
@@ -172,6 +173,103 @@ private func waitUntilGridFlowAsync(
 @MainActor
 final class LibraryBrowserGridFlowTests: XCTestCase {
 
+    func testProgressivePageFetcherRunsOffTheMainThread() async throws {
+        let source = LibraryID()
+        let photo = makeGridFlowPhoto(libraryID: source)
+        let engine = LibraryQueryEngine { _, _, _ in
+            XCTAssertFalse(Thread.isMainThread)
+            return PhotoPage(photos: [photo], nextCursor: nil)
+        }
+
+        engine.refreshSource(source)
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [photo.id] }
+    }
+
+    func testRefreshingDifferentSourcePublishesItsFirstPageWhilePaging() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let source = LibraryID()
+        let other = LibraryID()
+        let firstPage = (0..<200).map { makeGridFlowPhoto(libraryID: other, name: "\($0).ARW") }
+        let lastPhoto = makeGridFlowPhoto(libraryID: other, name: "last.ARW")
+        let original = makeGridFlowPhoto(libraryID: source)
+        let secondPageStarted = expectation(description: "second page requested")
+        await environment.setPages(for: LibraryQuery(scope: .source(source), sort: .captureDateDescending), pages: [[original]])
+        await environment.setPages(for: LibraryQuery(scope: .source(other), sort: .captureDateDescending), pages: [firstPage, [lastPhoto]])
+        let engine = LibraryQueryEngine { query, cursor, limit in
+            if cursor != nil {
+                await environment.setGated(true)
+                secondPageStarted.fulfill()
+            }
+            return try await environment.fetchPage(query, cursor, limit)
+        }
+
+        engine.refreshSource(source)
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [original.id] }
+        engine.refreshSource(other)
+        await fulfillment(of: [secondPageStarted], timeout: 2)
+        XCTAssertEqual(engine.photos.map(\.id), firstPage.map(\.id))
+        await environment.openGate()
+        try await waitUntilGridFlow { engine.photos.last?.id == lastPhoto.id }
+    }
+
+    func testRefreshingDifferentSourceDropsQueuedSelectionAndGridReturn() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let source = LibraryID()
+        let other = LibraryID()
+        let firstPage = (0..<200).map { makeGridFlowPhoto(libraryID: source, name: "\($0).ARW") }
+        let original = makeGridFlowPhoto(libraryID: source, name: "moved.ARW")
+        let moved = makeGridFlowPhoto(id: original.id, libraryID: other, name: original.relativePath)
+        await environment.setPages(for: LibraryQuery(scope: .source(source), sort: .captureDateDescending), pages: [firstPage, [original]])
+        await environment.setPages(for: LibraryQuery(scope: .source(other), sort: .captureDateDescending), pages: [[moved]])
+        let engine = LibraryQueryEngine { query, cursor, limit in
+            try await environment.fetchPage(query, cursor, limit)
+        }
+        let observation = engine.$photos.first(where: { $0.count == firstPage.count }).sink { _ in
+            engine.selectAllPhotos()
+            engine.returnToGrid(at: original.id)
+            engine.refreshSource(other)
+        }
+        defer { observation.cancel() }
+
+        engine.refreshSource(source)
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [moved.id] }
+        XCTAssertTrue(engine.selectedPhotoIDs.isEmpty)
+        XCTAssertNil(engine.pendingScrollAnchor)
+    }
+
+    func testInvalidationCancelsNextPageStartedByRestorationSubscriber() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let source = LibraryID()
+        let query = LibraryQuery(scope: .source(source), sort: .captureDateDescending)
+        let anchor = makeGridFlowPhoto(libraryID: source)
+        let next = makeGridFlowPhoto(libraryID: source)
+        let started = expectation(description: "next page requested")
+        let cancelled = expectation(description: "next page cancelled")
+        await environment.setPages(for: query, pages: [[anchor], [next]])
+        let engine = LibraryQueryEngine(paging: .windowed) { query, cursor, limit in
+            guard cursor != nil else { return try await environment.fetchPage(query, cursor, limit) }
+            await environment.setGated(true)
+            return try await withTaskCancellationHandler {
+                started.fulfill()
+                return try await environment.fetchPage(query, cursor, limit)
+            } onCancel: {
+                cancelled.fulfill()
+            }
+        }
+        let observation = engine.$pendingScrollAnchor.compactMap { $0 }.first().sink { _ in
+            engine.loadNextPage()
+        }
+        defer { observation.cancel() }
+
+        engine.restoreGridPosition(GridRestorationState(query: query, anchorPhotoID: anchor.id))
+        await fulfillment(of: [started], timeout: 2)
+        engine.reload()
+        await fulfillment(of: [cancelled], timeout: 2)
+        await environment.openGate()
+        try await waitUntilGridFlow { engine.loadState == .loaded }
+        XCTAssertEqual(engine.photos.map(\.id), [anchor.id])
+    }
+
     // MARK: 1. folder(for:) -- grid/cell source lookup (new, Task 7)
 
     func testFolderForReturnsTheMatchingSourceOrNilForAppStorage() async throws {
@@ -214,7 +312,7 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         await environment.setSourcesResult(.success([]))
         let sourceID = LibraryID()
         let query = LibraryQuery(scope: .all, sort: .captureDateDescending)
-        let pageOne = (0..<LibraryBrowserSession.pageSize).map { makeGridFlowPhoto(libraryID: sourceID, name: "p1-\($0).ARW") }
+        let pageOne = (0..<LibraryQueryEngine.windowPageSize).map { makeGridFlowPhoto(libraryID: sourceID, name: "p1-\($0).ARW") }
         let pageTwo = [makeGridFlowPhoto(libraryID: sourceID, name: "p2.ARW")]
         await environment.setPages(for: query, pages: [pageOne, pageTwo])
 

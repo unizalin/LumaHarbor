@@ -23,14 +23,8 @@ final class PadBatchContractTests: XCTestCase {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
         XCTAssertTrue(source.contains("Create virtual copies"))
         XCTAssertTrue(source.contains("createVirtualCopy(of: photo)"))
+        // LibraryBrowserSessionTests exercises the effects of refresh().
         XCTAssertTrue(source.contains("library.refresh()"))
-    }
-
-    func testLibrarySessionRefreshClearsPresentationSelection() throws {
-        let source = try Self.loadSource("Sources/EditorCore/LibraryBrowserSession.swift")
-        XCTAssertTrue(source.contains("public func refresh()"))
-        XCTAssertTrue(source.contains("selectedPhotoIDs.removeAll()"))
-        XCTAssertTrue(source.contains("beginNewQuery()"))
     }
 
     func testEditorAndServicesExposeBatchSyncHooks() throws {

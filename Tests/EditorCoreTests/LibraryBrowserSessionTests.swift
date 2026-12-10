@@ -807,8 +807,8 @@ final class LibraryBrowserSessionTests: XCTestCase {
     // MARK: 5. Page window bound
 
     func testPageSizeDefaultsToOneHundredAndNeverExceedsTwoHundred() {
-        XCTAssertEqual(LibraryBrowserSession.pageSize, 100)
-        XCTAssertLessThanOrEqual(LibraryBrowserSession.pageSize, 200)
+        XCTAssertEqual(LibraryQueryEngine.windowPageSize, 100)
+        XCTAssertLessThanOrEqual(LibraryQueryEngine.windowPageSize, 200)
     }
 
     func testPhotosArrayStaysBoundedToTheCurrentWindowPlusTwoPrefetchedPages() async throws {
@@ -817,7 +817,7 @@ final class LibraryBrowserSessionTests: XCTestCase {
         let query = LibraryQuery(scope: .all, sort: .captureDateDescending)
         // 5 pages of `pageSize` rows each -- the window must cap at 3 pages.
         let pages: [[PhotoAsset]] = (0..<5).map { pageIndex in
-            (0..<LibraryBrowserSession.pageSize).map { rowIndex in
+            (0..<LibraryQueryEngine.windowPageSize).map { rowIndex in
                 makePhoto(libraryID: LibraryID(), name: "p\(pageIndex)-r\(rowIndex).ARW")
             }
         }
@@ -827,14 +827,19 @@ final class LibraryBrowserSessionTests: XCTestCase {
         session.start()
         try await waitUntil { session.loadState == .loaded }
 
+        let firstPhotoID = try XCTUnwrap(pages.first?.first?.id)
+        session.togglePhotoSelection(firstPhotoID)
+
         for _ in 0..<4 {
             session.loadNextPage()
             try await waitUntil { session.loadState == .loaded }
+            XCTAssertLessThanOrEqual(session.photos.count, LibraryQueryEngine.windowPageSize * 3)
         }
 
-        XCTAssertLessThanOrEqual(session.photos.count, LibraryBrowserSession.pageSize * 3, "must never accumulate every fetched row")
-        XCTAssertTrue(session.photos.contains { $0.id == pages[4].last!.id }, "the most recently fetched page must still be present")
-        XCTAssertFalse(session.photos.contains { $0.id == pages[0].first!.id }, "the oldest page must have been evicted")
+        let expectedWindow = pages.suffix(3).flatMap { $0.map(\.id) }
+        XCTAssertEqual(session.photos.map(\.id), expectedWindow)
+        session.selectAllVisiblePhotos()
+        XCTAssertEqual(session.selectedPhotoIDs, Set(expectedWindow).union([firstPhotoID]))
     }
 
     // MARK: 6. openAsset(for:)
@@ -1242,6 +1247,54 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertTrue(session.photos.contains { $0.id == pageOne[0].id })
         XCTAssertTrue(session.photos.contains { $0.id == anchorPhoto.id })
         XCTAssertFalse(session.photos.contains { $0.id == pageThree[0].id }, "must stop at the page containing the anchor, not walk further")
+    }
+
+    func testRestoredCatalogQueryAlsoLoadsItsNextPage() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photo = makePhoto(libraryID: LibraryID(), name: "Anchor.ARW")
+        let nextPhoto = makePhoto(libraryID: photo.libraryID, name: "Next.ARW")
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, rating: .exact(4))
+        await environment.setPages(for: query, pages: [[photo], [nextPhoto]])
+        await environment.setResolveResult(for: photo.id, .success(.appCopy(documentID: UUID())))
+
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.setRatingFilter(.exact(4))
+        try await waitUntil { session.photos.map(\.id) == [photo.id] }
+        _ = await session.openAsset(for: photo)
+
+        session.clearCatalogFilters()
+        try await waitUntil { session.loadState == .loaded }
+        session.restoreGridPosition()
+        try await waitUntil { session.pendingScrollAnchor == photo.id }
+
+        XCTAssertEqual(session.currentQuery, query)
+        session.loadNextPage()
+        try await waitUntil { session.loadState == .loaded }
+        XCTAssertEqual(session.photos.map(\.id), [photo.id, nextPhoto.id])
+        let lastQuery = await environment.fetchQueries.last
+        XCTAssertEqual(lastQuery, query)
+    }
+
+    func testRestoringGridCancelsTheSupersededSearchDebounce() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photo = makePhoto(libraryID: LibraryID(), name: "Anchor.ARW")
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending)
+        await environment.setPages(for: query, pages: [[photo]])
+        await environment.setResolveResult(for: photo.id, .success(.appCopy(documentID: UUID())))
+
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await waitUntil { session.loadState == .loaded }
+        _ = await session.openAsset(for: photo)
+
+        session.updateSearchText("pending search")
+        session.restoreGridPosition()
+        try await waitUntil { session.pendingScrollAnchor == photo.id }
+
+        try await Task.sleep(for: .milliseconds(350))
+        let queries = await environment.fetchQueries
+        XCTAssertEqual(queries, [query, query])
+        XCTAssertEqual(session.pendingScrollAnchor, photo.id)
     }
 
     /// The genuinely-not-found case: the anchor query has fewer pages than
@@ -1734,27 +1787,24 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.selectedPhotoIDs, [photo.id])
     }
 
-    func testRefreshRequeriesCurrentPageAndClearsSelection() async throws {
+    func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
-        await environment.setSourcesResult(.success([]))
-        let photo = makePhoto(libraryID: LibraryID(), name: "Refresh.ARW")
-        await environment.setPages(
-            for: LibraryQuery(scope: .all, sort: .captureDateDescending),
-            pages: [[photo]]
-        )
+        let libraryID = LibraryID()
+        let photo = makePhoto(libraryID: libraryID, name: "Original.ARW")
+        let copy = makePhoto(libraryID: libraryID, name: "Virtual Copy.ARW")
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, rating: .exact(4))
+        await environment.setPages(for: query, pages: [[photo]])
 
         let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
-        session.start()
+        session.setRatingFilter(.exact(4))
         try await waitUntil { session.photos.map(\.id) == [photo.id] }
         session.togglePhotoSelection(photo.id)
-        let callsBeforeRefresh = await environment.fetchCallCount
+        await environment.setPages(for: query, pages: [[photo, copy]])
 
         session.refresh()
-        try await waitUntilAsync { await environment.fetchCallCount >= callsBeforeRefresh + 1 }
-        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id] }
-
         XCTAssertTrue(session.selectedPhotoIDs.isEmpty)
-        let callsAfterRefresh = await environment.fetchCallCount
-        XCTAssertEqual(callsAfterRefresh, callsBeforeRefresh + 1)
+        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id, copy.id] }
+        let queries = await environment.fetchQueries
+        XCTAssertEqual(queries, [query, query])
     }
 }
