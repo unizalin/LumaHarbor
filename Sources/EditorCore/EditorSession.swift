@@ -1347,10 +1347,8 @@ public final class EditorSession: ObservableObject {
         previewedPresetAdjustments = result.adjustments
         presetPreviewDiagnostics = result.diagnostics
         previewRenderFailureMessage = nil
-        // A diagnostic-only hover needs a render only if an earlier preview
-        // is still visible. The existing committed frame can otherwise stay.
         guard result.adjustments != history.current else {
-            if displayedFrameContext?.isPreview == true { restoreAuthoritativePreview() }
+            restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
             return
         }
         requestInteractivePreview()
@@ -1364,17 +1362,7 @@ public final class EditorSession: ObservableObject {
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        // Round 3: only submit a restoring decode if the preview actually
-        // got as far as changing what's on screen. If it never did --
-        // still in flight, itself a no-op, or the preview's own decode
-        // failed (never applied to `previewImage`, see `handle(_:)`) --
-        // `previewImage` already shows the committed render (or the same
-        // nothing it always showed), and re-decoding here would risk
-        // failing a second time against exactly the photo that made the
-        // preview fail in the first place, just shifted from hover-in to
-        // hover-out.
-        guard displayedFrameContext?.isPreview == true else { return }
-        restoreAuthoritativePreview()
+        restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
     }
 
     /// Applies a preset as one undoable step, regardless of how many leaves
@@ -1761,11 +1749,7 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidatePhotoID = nil
         refreshWhiteBalanceDiagnostic()
         previewIntentVersion += 1
-        // Same reasoning as `cancelPresetPreview()`: only submit a
-        // restoring decode if the preview actually changed what's on
-        // screen.
-        guard displayedFrameContext?.isPreview == true else { return }
-        restoreAuthoritativePreview()
+        restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
     }
 
     /// Refines the released pixel against the captured frame's render recipe
@@ -1867,9 +1851,14 @@ public final class EditorSession: ObservableObject {
         return WhiteBalancePresentation.resolve(storedOffset: value, baselineKelvin: baseline)
     }
 
-    private func restoreAuthoritativePreview() {
+    private func restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: Bool = false) {
+        previewSubmissionTask?.cancel()
+        previewSubmissionTask = nil
         guard let frame = displayedFrameContext, frame.recipe == history.current,
               let image = previewImage else {
+            // A no-op or cancelled hover may follow a failed decode. Only
+            // replace the image if a transient preview actually reached it.
+            guard !rerenderOnlyDisplayedPreview || displayedFrameContext?.isPreview == true else { return }
             requestInteractivePreview()
             scheduleSettledPreview()
             return
@@ -1879,6 +1868,8 @@ public final class EditorSession: ObservableObject {
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: false,
             continuousGestureID: nil)
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
+        renderState.isRendering = previewQuality == .interactive
+        if renderState.isRendering { scheduleSettledPreview() }
     }
 
     /// Live preview for one continuous-adjustment gesture (slider drag,
@@ -1891,18 +1882,18 @@ public final class EditorSession: ObservableObject {
     /// (inspector hierarchy/preview spec §5.6: "one gesture, one edit").
     public func previewContinuousEdit(_ transform: (inout PhotoAdjustments) -> Void) {
         guard photo != nil else { return }
-        let dragTick = PreviewLatencyInterval.begin("Drag Tick to Submit")
         var updated = history.current
         transform(&updated)
+        guard continuousEdit != nil || updated != history.current else { return }
+        settleTask?.cancel()
         if let gesture = continuousEdit {
             guard updated != gesture.adjustments else { return }
             continuousEdit = (gesture.id, updated)
         } else {
-            guard updated != history.current else { return }
             previewIntentVersion += 1
-            settleTask?.cancel()
             continuousEdit = (UUID(), updated)
         }
+        let dragTick = PreviewLatencyInterval.begin("Drag Tick to Submit")
         requestInteractivePreview(dragTick: dragTick)
     }
 
@@ -1914,7 +1905,7 @@ public final class EditorSession: ObservableObject {
         if history.record(gesture.adjustments.clamped()) {
             didChangeAdjustments()
         } else {
-            restoreAfterContinuousEdit()
+            restoreAuthoritativePreview()
         }
     }
 
@@ -1923,16 +1914,7 @@ public final class EditorSession: ObservableObject {
         guard continuousEdit != nil else { return }
         continuousEdit = nil
         previewIntentVersion += 1
-        restoreAfterContinuousEdit()
-    }
-
-    private func restoreAfterContinuousEdit() {
-        let alreadyAuthoritative = previewImage != nil && displayedFrameContext?.recipe == history.current
         restoreAuthoritativePreview()
-        if alreadyAuthoritative {
-            renderState.isRendering = previewQuality == .interactive
-            if renderState.isRendering { scheduleSettledPreview() }
-        }
     }
 
     /// `CurveAdjustmentPanel`'s original entry points, kept as aliases over
@@ -2033,8 +2015,7 @@ public final class EditorSession: ObservableObject {
             previewOptions: previewOptions,
             cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
-            },
-            contextID: UUID()
+            }
         )
         let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,

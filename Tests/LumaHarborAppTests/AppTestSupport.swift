@@ -26,16 +26,17 @@ enum AppTestImage {
     }
 }
 
-/// Records the adjustment values that reached the renderer.
+/// Records the adjustment values and quality that reached the renderer.
 actor RecordingPreviewRenderer: PreviewRendering {
     struct Call {
         let exposure: Double
+        let quality: PreviewQuality
     }
 
     private(set) var calls: [Call] = []
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
-        calls.append(Call(exposure: request.adjustments.exposure))
+        calls.append(Call(exposure: request.adjustments.exposure, quality: request.quality))
         let image = try AppTestImage.make()
         return PreviewImage(cgImage: image, pixelSize: CGSize(width: 4, height: 4))
     }
@@ -67,9 +68,13 @@ actor SelectivelyFailingPreviewRenderer: PreviewRendering {
 /// superseded it (round 3, `EditorViewModel.previewIntentVersion`).
 actor GatedPreviewRenderer: PreviewRendering {
     private var gates: [Double: AsyncGate] = [:]
+    private var highQualityGate: AsyncGate?
     private let shouldFail: @Sendable (Double) -> Bool
+    private let whiteBalanceBaseline: RawWhiteBalanceBaseline?
 
-    init(shouldFail: @escaping @Sendable (Double) -> Bool = { _ in false }) {
+    init(whiteBalanceBaseline: RawWhiteBalanceBaseline? = nil,
+         shouldFail: @escaping @Sendable (Double) -> Bool = { _ in false }) {
+        self.whiteBalanceBaseline = whiteBalanceBaseline
         self.shouldFail = shouldFail
     }
 
@@ -89,16 +94,24 @@ actor GatedPreviewRenderer: PreviewRendering {
         await gate(for: exposure).enteredCount > 0
     }
 
+    func holdHighQualityRenders() -> AsyncGate {
+        let gate = AsyncGate()
+        highQualityGate = gate
+        return gate
+    }
+
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
         let exposure = request.adjustments.exposure
         await gate(for: exposure).enter()
+        if request.quality == .high { await highQualityGate?.enter() }
         if shouldFail(exposure) {
             throw RawDecodingError.unsupportedFormat(path: request.url.path)
         }
-        // Integer exposures in the scheduling tests identify published frames.
-        let width = 10 + Int(exposure)
+        // Exposure and a nonzero temperature let tests identify published frames.
+        let width = 10 + Int(exposure) + (request.adjustments.temperature == 0 ? 0 : 1)
         let image = try AppTestImage.make(width: width)
-        return PreviewImage(cgImage: image, pixelSize: CGSize(width: width, height: 4))
+        return PreviewImage(cgImage: image, pixelSize: CGSize(width: width, height: 4),
+                            whiteBalanceBaseline: whiteBalanceBaseline)
     }
 }
 

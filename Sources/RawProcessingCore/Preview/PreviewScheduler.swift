@@ -1,8 +1,7 @@
 import Foundation
 
-/// Runs one preview at a time for the active photo. New requests replace the
-/// pending slot, so the currently running render can make visible progress.
-/// Switching photos cancels both slots.
+/// Keeps one active render and one replaceable pending request for the photo.
+/// Interactive work can preempt a settled render. Switching photos cancels both slots.
 public actor PreviewScheduler {
     private struct Work {
         let request: PreviewRequest
@@ -12,6 +11,7 @@ public actor PreviewScheduler {
 
     private struct InFlight {
         let generation: UInt64
+        let quality: PreviewQuality
         let task: Task<Void, Never>
     }
 
@@ -75,7 +75,8 @@ public actor PreviewScheduler {
             contextID: request.contextID, context: context)
         let work = Work(request: request, token: token, renderInterval: renderInterval)
 
-        if activeSubject != request.subject {
+        let resumesInteraction = request.quality == .interactive && inFlight?.quality == .high
+        if activeSubject != request.subject || resumesInteraction {
             abandonActiveWork()
             activeSubject = request.subject
         }
@@ -144,13 +145,13 @@ public actor PreviewScheduler {
             }
             finish(token)
         }
-        inFlight = InFlight(generation: token.generation, task: task)
+        inFlight = InFlight(generation: token.generation, quality: work.request.quality, task: task)
         liveTasks[token.generation] = task
     }
 
     private func finish(_ token: PreviewToken) {
         liveTasks[token.generation] = nil
-        // Cancelled tasks still join, but cannot change the new photo's slots.
+        // Cancelled tasks still join, but cannot change their replacement's slots.
         guard inFlight?.generation == token.generation else { return }
         inFlight = nil
         if let pending {

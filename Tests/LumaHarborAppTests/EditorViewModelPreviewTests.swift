@@ -40,10 +40,10 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         }
 
         await waitUntilAppCondition("the final adjustment to reach the renderer") {
-            await renderer.calls.contains { $0.exposure == 4.0 }
+            await renderer.calls.contains { $0.quality == .interactive && $0.exposure == 4.0 }
         }
         // The original comparison image and the open preview both use zero.
-        let interactiveCalls = await renderer.calls.filter { $0.exposure != 0 }
+        let interactiveCalls = await renderer.calls.filter { $0.quality == .interactive && $0.exposure != 0 }
         XCTAssertEqual(interactiveCalls.map(\.exposure), [4.0])
     }
 
@@ -102,9 +102,9 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         }
 
         await waitUntilAppCondition("the final hover to reach the renderer") {
-            await renderer.calls.contains { $0.exposure == 4.5 }
+            await renderer.calls.contains { $0.quality == .interactive && $0.exposure == 4.5 }
         }
-        let hoverCalls = await renderer.calls.filter { $0.exposure != 0 }
+        let hoverCalls = await renderer.calls.filter { $0.quality == .interactive && $0.exposure != 0 }
         XCTAssertEqual(hoverCalls.map(\.exposure), [4.5])
     }
 
@@ -169,6 +169,92 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         editor.previewPreset(makeNoOpPreset(), mode: .merge)
         await waitForFrame(in: editor, width: 10, quality: .high)
         XCTAssertNotNil(editor.presetPreviewMessage)
+    }
+
+    func testCancellingDiagnosticOnlyHoverReschedulesTheSettledFrame() async {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        let settleGate = await renderer.holdHighQualityRenders()
+        editor.previewPreset(makePreset(exposure: 1), mode: .merge)
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+
+        editor.previewPreset(makeNoOpPreset(), mode: .merge)
+        await waitForFrame(in: editor, width: 10, quality: .interactive)
+        await waitUntilAppCondition("the diagnostic-only preset's settled render to start") {
+            await settleGate.enteredCount == 1
+        }
+
+        editor.cancelPresetPreview()
+        XCTAssertTrue(editor.isRendering)
+        await settleGate.open()
+        await waitForFrame(in: editor, width: 10, quality: .high, timeout: 2)
+        XCTAssertFalse(editor.isRendering)
+        XCTAssertNil(editor.presetPreviewMessage)
+    }
+
+    func testCancellingNeutralEyedropperReschedulesTheSettledFrame() async throws {
+        let renderer = GatedPreviewRenderer(whiteBalanceBaseline: .init(temperatureKelvin: 5500, tint: 0))
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        let image = try XCTUnwrap(editor.previewImage)
+        let sample = try XCTUnwrap(editor.beginEyedropperSampling(sourceImage: image))
+        let settleGate = await renderer.holdHighQualityRenders()
+        editor.previewEyedropper(sample: .init(red: 0.6, green: 0.5, blue: 0.4), context: sample)
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+
+        editor.previewEyedropper(sample: .init(red: 0.5, green: 0.5, blue: 0.5), context: sample)
+        await waitForFrame(in: editor, width: 10, quality: .interactive)
+        await waitUntilAppCondition("the neutral eyedropper's settled render to start") {
+            await settleGate.enteredCount == 1
+        }
+
+        editor.cancelEyedropperPreview()
+        XCTAssertTrue(editor.isRendering)
+        await settleGate.open()
+        await waitForFrame(in: editor, width: 10, quality: .high, timeout: 2)
+        XCTAssertFalse(editor.isRendering)
+        XCTAssertFalse(editor.hasEyedropperPreview)
+    }
+
+    func testCancellingPresetBeforeSubmissionClearsRenderingOnTheSettledFrame() async {
+        let renderer = GatedPreviewRenderer()
+        let (editor, scheduler) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        let settledImage = editor.previewImage
+
+        editor.previewPreset(makePreset(exposure: 1), mode: .merge)
+        XCTAssertTrue(editor.isRendering)
+        editor.cancelPresetPreview()
+
+        XCTAssertFalse(editor.isRendering)
+        XCTAssertTrue(editor.previewImage === settledImage)
+        await renderer.release(1)
+        await scheduler.waitUntilQuiescent()
+        let startedPreview = await renderer.hasStarted(1)
+        XCTAssertFalse(startedPreview)
+    }
+
+    func testAnUnchangedDragTickCancelsSettleScheduledByPreviewOptions() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        let settleGate = await renderer.holdHighQualityRenders()
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+
+        editor.setPreviewOptions(.init(showHighlightClipping: true))
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        // Observe the active gesture past the editor's 350 ms settle delay.
+        try await Task.sleep(for: .milliseconds(500))
+        let settledDuringDrag = await settleGate.enteredCount
+        await settleGate.open()
+        XCTAssertEqual(settledDuringDrag, 0)
+
+        editor.commitContinuousEdit()
+        await waitForFrame(in: editor, width: 11, quality: .high)
     }
 
     func testCommittingADragRejectsItsLateFrameAndRetainsUndoAndRedo() async throws {
@@ -246,8 +332,9 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         )
     }
 
-    private func waitForFrame(in editor: EditorSession, width: Int, quality: PreviewQuality) async {
-        await waitUntilAppCondition("preview frame \(width) at quality \(quality)") {
+    private func waitForFrame(in editor: EditorSession, width: Int, quality: PreviewQuality,
+                              timeout: TimeInterval = 5) async {
+        await waitUntilAppCondition("preview frame \(width) at quality \(quality)", timeout: timeout) {
             await MainActor.run { editor.previewImage?.width == width && editor.previewQuality == quality }
         }
     }

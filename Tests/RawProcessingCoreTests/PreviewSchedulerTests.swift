@@ -51,6 +51,43 @@ final class PreviewSchedulerTests: XCTestCase {
         }
     }
 
+    func testInteractiveRenderStartsWhileSupersededHighQualityRenderIsStillBlocked() async {
+        let gate = ManualPreviewRenderer.Gate()
+        let scheduler = PreviewScheduler(
+            renderer: ManualPreviewRenderer(gate: gate, respectsCancellation: false)
+        )
+        let subject = makeSubject()
+
+        await scheduler.submit(.stub(subject: subject, exposure: 1, quality: .high))
+        await waitUntil("the settled render to start") { await gate.started.contains("1.0") }
+        await scheduler.submit(.stub(subject: subject, exposure: 2, quality: .high))
+        let interactive = await scheduler.submit(.stub(subject: subject, exposure: 3))
+
+        await gate.release("3.0")
+        await waitUntil("an interactive frame while the settled render is blocked", timeout: 2) {
+            await scheduler.deliveredCount == 1
+        }
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+
+        let started = await gate.started
+        let superseded = await scheduler.supersededCount
+        let discarded = await scheduler.discardedStaleCount
+        let delivered = await scheduler.deliveredCount
+        XCTAssertEqual(started, ["1.0", "3.0"])
+        XCTAssertEqual(superseded, 2)
+        XCTAssertEqual(discarded, 1)
+        XCTAssertEqual(delivered, 1)
+        guard delivered > 0 else { return }
+        var events = scheduler.events.makeAsyncIterator()
+        guard case .produced(let result) = await events.next() else {
+            XCTFail("Expected the interactive frame")
+            return
+        }
+        XCTAssertEqual(result.token, interactive)
+        XCTAssertEqual(result.quality, .interactive)
+    }
+
     func testDelayedFailureFromASupersededRequestIsDiscarded() async {
         let gate = ManualPreviewRenderer.Gate()
         let scheduler = PreviewScheduler(
