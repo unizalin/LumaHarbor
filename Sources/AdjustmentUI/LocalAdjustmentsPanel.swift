@@ -385,7 +385,15 @@ public struct LocalAdjustmentsPanel: View {
     private func localEffectControls(for mask: LocalAdjustment) -> some View {
         let patch = editor.displayedAdjustments.localAdjustments.selecting(mask.id)?.adjustments ?? mask.adjustments
         return VStack(alignment: .leading, spacing: 8) {
-            colorSwatch(patch.colorOverlay, for: mask.id)
+            colorSwatch(L10n.t("Color"), color: patch.colorOverlay, for: mask.id,
+                        read: { $0.colorOverlay }, write: { $0.colorOverlay = $1 })
+            if mask.kind == .linearGradient {
+                DisclosureGroup(L10n.t("Gradient Colors")) {
+                    gradientColorSwatch(L10n.t("Start Color"), field: \.start, colors: patch.gradientColors, for: mask.id)
+                    gradientColorSwatch(L10n.t("End Color"), field: \.end, colors: patch.gradientColors, for: mask.id)
+                }
+            }
+            splitToningControls(patch.splitToning ?? .neutral, for: mask.id)
             localEffectSlider(L10n.t("Clarity"), patch: patch, field: \.clarity, range: -100...100, id: mask.id)
             localEffectSlider(L10n.t("Dehaze"), patch: patch, field: \.dehaze, range: -100...100, id: mask.id)
             localEffectSlider(L10n.t("Sharpening"), patch: patch, field: \.sharpness, range: 0...150, id: mask.id)
@@ -410,13 +418,64 @@ public struct LocalAdjustmentsPanel: View {
         )
     }
 
-    private func colorSwatch(_ color: LocalColorOverlay?, for id: UUID) -> some View {
+    private func gradientColorSwatch(
+        _ label: String, field: WritableKeyPath<LinearGradientColors, LocalColorOverlay?>,
+        colors: LinearGradientColors?, for id: UUID
+    ) -> some View {
+        colorSwatch(label, color: colors?[keyPath: field], for: id, read: { $0.gradientColors?[keyPath: field] }) { patch, swatch in
+            var colors = patch.gradientColors ?? LinearGradientColors()
+            colors[keyPath: field] = swatch
+            patch.gradientColors = colors.start == nil && colors.end == nil ? nil : colors
+        }
+    }
+
+    private func splitToningControls(_ tone: SplitToning, for id: UUID) -> some View {
+        DisclosureGroup(L10n.t("Split Toning")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.t("Shadows")).font(.subheadline).accessibilityAddTraits(.isHeader)
+                splitToningSlider(L10n.t("Hue"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
+                splitToningSlider(L10n.t("Color Saturation"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
+                Text(L10n.t("Highlights")).font(.subheadline).accessibilityAddTraits(.isHeader)
+                splitToningSlider(L10n.t("Hue"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
+                splitToningSlider(L10n.t("Color Saturation"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
+                splitToningSlider(L10n.t("Balance"), tone: tone, field: \.balance, range: -100...100, for: id)
+            }
+        }
+    }
+
+    private func splitToningSlider(
+        _ label: String, tone: SplitToning, field: WritableKeyPath<SplitToning, Double>,
+        range: ClosedRange<Double>, for id: UUID
+    ) -> some View {
+        func set(_ value: Double, in patch: inout LocalAdjustmentPatch) {
+            var tone = patch.splitToning ?? .neutral
+            tone[keyPath: field] = value
+            patch.splitToning = tone == .neutral ? nil : tone
+        }
+
+        return AdjustmentSliderRow(
+            label: label, value: tone[keyPath: field], range: range, fractionDigits: 0, step: 1,
+            onChange: { value in updateLocalPatch(id) { set(value, in: &$0) } },
+            onReset: { updateLocalPatch(id) { set(0, in: &$0) } },
+            onPreview: { value in previewLocalAdjustment(id) { set(value, in: &$0.adjustments) } },
+            onCommitPreview: { editor.commitContinuousEdit() },
+            expandsSliderAtAccessibilitySize: true
+        )
+    }
+
+    private func colorSwatch(
+        _ label: String, color: LocalColorOverlay?, for id: UUID,
+        read: @escaping (LocalAdjustmentPatch) -> LocalColorOverlay?,
+        write: @escaping (inout LocalAdjustmentPatch, LocalColorOverlay?) -> Void
+    ) -> some View {
         func setHue(_ hue: Double, in patch: inout LocalAdjustmentPatch) {
-            patch.colorOverlay = LocalColorOverlay(hue: hue, saturation: patch.colorOverlay?.saturation ?? 0.25)
+            let swatch = LocalColorOverlay(hue: hue, saturation: read(patch)?.saturation ?? 0.25)
+            write(&patch, swatch)
         }
 
         func setSaturation(_ amount: Double, in patch: inout LocalAdjustmentPatch) {
-            patch.colorOverlay = LocalColorOverlay(hue: patch.colorOverlay?.hue ?? 0, saturation: amount / 100)
+            let swatch = LocalColorOverlay(hue: read(patch)?.hue ?? 0, saturation: amount / 100)
+            write(&patch, swatch)
         }
 
         return DisclosureGroup {
@@ -427,7 +486,7 @@ public struct LocalAdjustmentsPanel: View {
                     onChange: { hue in updateLocalPatch(id) { setHue(hue, in: &$0) } },
                     onReset: {
                         updateLocalPatch(id) {
-                            guard $0.colorOverlay != nil else { return }
+                            guard read($0) != nil else { return }
                             setHue(0, in: &$0)
                         }
                     },
@@ -439,18 +498,18 @@ public struct LocalAdjustmentsPanel: View {
                     label: L10n.t("Color Saturation"), value: (color?.saturation ?? 0) * 100,
                     range: 0...100, fractionDigits: 0, step: 1,
                     onChange: { amount in updateLocalPatch(id) { setSaturation(amount, in: &$0) } },
-                    onReset: { updateLocalPatch(id) { $0.colorOverlay = nil } },
+                    onReset: { updateLocalPatch(id) { write(&$0, nil) } },
                     onPreview: { amount in previewLocalAdjustment(id) { setSaturation(amount, in: &$0.adjustments) } },
                     onCommitPreview: { editor.commitContinuousEdit() },
                     expandsSliderAtAccessibilitySize: true
                 )
-                Button(L10n.t("Clear Color")) { updateLocalPatch(id) { $0.colorOverlay = nil } }
+                Button(L10n.t("Clear Color")) { updateLocalPatch(id) { write(&$0, nil) } }
                     .disabled(color == nil)
                     .frame(minHeight: 44)
             }
         } label: {
             HStack {
-                Text(L10n.t("Color"))
+                Text(label)
                 Spacer(minLength: 8)
                 if let color {
                     RoundedRectangle(cornerRadius: 4)

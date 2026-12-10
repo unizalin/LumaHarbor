@@ -906,6 +906,9 @@
 "Sunset" = "夕焼け";
 "Color Saturation" = "色見本の彩度";
 "Clear Color" = "色見本をクリア";
+"Gradient Colors" = "グラデーションの色";
+"Start Color" = "開始色";
+"End Color" = "終了色";
 
 /* Selective adjustment sync */
 "Sync Settings" = "設定を同期";

@@ -906,6 +906,9 @@
 "Sunset" = "日落";
 "Color Saturation" = "色样饱和度";
 "Clear Color" = "清除色样";
+"Gradient Colors" = "渐变颜色";
+"Start Color" = "起点颜色";
+"End Color" = "终点颜色";
 
 /* Selective adjustment sync */
 "Sync Settings" = "同步设置";

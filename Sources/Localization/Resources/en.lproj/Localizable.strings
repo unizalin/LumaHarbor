@@ -906,6 +906,9 @@
 "Sunset" = "Sunset";
 "Color Saturation" = "Color Saturation";
 "Clear Color" = "Clear Color";
+"Gradient Colors" = "Gradient Colors";
+"Start Color" = "Start Color";
+"End Color" = "End Color";
 
 /* Selective adjustment sync */
 "Sync Settings" = "Sync Settings";
