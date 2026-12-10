@@ -183,7 +183,7 @@ public final class EditorSession: ObservableObject {
     /// How long the sliders must be still before the high-quality preview and
     /// the sidecar write are scheduled. Long enough that a drag doesn't queue
     /// dozens of full renders, short enough to feel automatic.
-    static let settleDelay = Duration.milliseconds(350)
+    static let settleDelay = Duration.milliseconds(120)
     static let autosaveDelay = Duration.milliseconds(700)
     /// How many times `flushPendingEdits()` will re-save when the user keeps
     /// editing during the write. Generous enough never to be hit by a human,
@@ -2037,6 +2037,7 @@ public final class EditorSession: ObservableObject {
 
     private func scheduleSettledPreview() {
         settleTask?.cancel()
+        guard continuousEdit == nil else { return }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard !Task.isCancelled else { return }
