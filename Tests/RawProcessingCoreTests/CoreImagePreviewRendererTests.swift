@@ -168,6 +168,26 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         XCTAssertEqual(recorder.request?.quality, .highQuality(maximumPixelDimension: 64))
     }
 
+    func testDragPreservesThinCropWhenHalvingWouldRoundItToZero() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = CoreImagePreviewRenderer(
+            decoder: BaselineReportingDecoder(pixelSize: CGSize(width: 1_600, height: 80))
+        )
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.geometry.rotationDegrees = 90
+        adjustments.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.01, height: 1)
+        var request = PreviewRequest(
+            subject: PreviewSubject(UUID()), url: url,
+            adjustments: adjustments, targetPixelDimension: 1_600, quality: .interactive
+        )
+        request.isContinuousGesture = true
+
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(drag.pixelSize, CGSize(width: 1, height: 1_600))
+    }
+
     func testWarmDecodeDoesNotEvaluateRawGraphAndMatchesUncachedPixels() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([0x01]).write(to: url)

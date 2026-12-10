@@ -151,9 +151,14 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let globalStart = DispatchTime.now().uptimeNanoseconds
             if isDrag,
                decoded.image.extent.width >= 2, decoded.image.extent.height >= 2 {
-                // Halving both axes cuts the adjustment and output pixel count
-                // to one quarter. The decode and its cache key stay the same.
-                decoded = decoded.replacingImage(decoded.image.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)))
+                let scaled = decoded.image.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+                let outputSize = GeometryRenderer.appliedPixelSize(
+                    of: scaled.extent.size, geometry: request.adjustments.geometry
+                )
+                // Keep the full base when the crop would round to zero pixels.
+                if outputSize.width >= 1, outputSize.height >= 1 {
+                    decoded = decoded.replacingImage(scaled)
+                }
             }
             let adjustmentInput = try Self.applyingWhiteBalanceDelta(
                 from: decodeWhiteBalance, to: parameters.whiteBalance, decoded: decoded, url: request.url
