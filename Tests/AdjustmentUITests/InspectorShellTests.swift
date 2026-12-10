@@ -58,6 +58,19 @@ final class InspectorShellTests: XCTestCase {
         XCTAssertEqual(expanded, [.curve])
     }
 
+    // MARK: Favorite target fallback
+
+    /// iPad's toolbar favorite star falls back to the first catalog section
+    /// of the active submode or domain. Pin those first sections so a
+    /// catalog reorder cannot silently retarget the star (Muse review SF4).
+    func testFirstCatalogSectionOfEachSubmodeAndDomainMatchesTheFavoriteFallback() {
+        XCTAssertEqual(InspectorCatalog.sections(in: PadAdjustSubmode.light).first?.id, .basic)
+        XCTAssertEqual(InspectorCatalog.sections(in: PadAdjustSubmode.color).first?.id, .whiteBalance)
+        XCTAssertEqual(InspectorCatalog.sections(in: PadAdjustSubmode.detail).first?.id, .detail)
+        XCTAssertEqual(InspectorCatalog.sections(in: PadInspectorDomain.geometry).first?.id, .geometry)
+        XCTAssertEqual(InspectorCatalog.sections(in: PadInspectorDomain.local).first?.id, .local)
+    }
+
     // MARK: Combined summary
 
     func testCombinedSummaryAddsEveryBundledSection() {

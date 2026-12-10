@@ -100,3 +100,17 @@
 | NIT1 `usesPlainButtons` 名稱 | 採納，改為 `usesPlainClearButton` |
 | NIT2 `@ObservedObject` 初始化寫法不一致 | 不採納。兩種寫法等效；`EditorObservedContent` 原樣搬移自既有程式碼 |
 | NIT3 對空白敏感的字串斷言 | 採納，兩處改用正規表示式 |
+
+### Muse（使用者貼回，審查 `17233e4` 的合併差異檔）
+
+BLOCKER：無。Muse 表示輸入在最後一個 hunk 被截斷（差異檔在磁碟上完整，判斷是 Muse 的輸入上限）。Muse 確認以下等價：`EditorObservedContent`、`.sidebar`／`.standard` 外觀、`hostSection(for:)`、`.isExpanded(_:)`、`combined`、重設輔助（仍是一次可復原編輯）、Mac `GroupAnchor` 捲動（含 `.whiteBalance`／`.hsl` 錨點）。
+
+| 項目 | 處理 |
+| --- | --- |
+| SF1 分隔線間距測試是否仍在 | 已存在且未改動：`InspectorSharedCatalogContractTests.testLevel1DividerIsASiblingOfTheHeaderContentStackNotGluedInsideIt` 仍檢查 Mac `inspectorGroup` 的 `Divider()` 是兄弟節點，完整測試通過。Muse 看到的正是被截斷的這段 |
+| SF2 iPad `level1Section` 遺失 `.id(sectionID)` | 不成立：`PadInspectorHost.swift` 的 `level1Section` 仍以 `.id(sectionID)` 結尾，agy SF3 也確認過 |
+| SF3 Mac 初始展開是否等於 `[.basic]` | 已有測試：`InspectorHierarchyMetricsTests` 斷言 `InspectorSectionExpansionPolicy.initialExpanded == [.basic]` |
+| SF4 iPad 收藏星號的退回目標依賴目錄順序 | 採納：新增 `InspectorShellTests.testFirstCatalogSectionOfEachSubmodeAndDomainMatchesTheFavoriteFallback`，固定 light→`.basic`、color→`.whiteBalance`、detail→`.detail`、geometry→`.geometry`、local→`.local` |
+| NIT1 兩處固定框改成最小框 | 不採納：一般字級下尺寸相同；最小框讓無障礙大字級的圖示不被裁切，已在設計筆記列為已知差異 |
+| NIT2 切換測試少了「不碰 `model.editor`」的直接斷言 | 採納：`ZeroRenderPresentationContractTests` 加回對綁定行的直接斷言 |
+| NIT3 `submodePicker` 測試改用正規表示式 | 記錄，無需修改 |

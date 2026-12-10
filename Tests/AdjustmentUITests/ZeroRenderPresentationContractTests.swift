@@ -47,6 +47,9 @@ final class ZeroRenderPresentationContractTests: XCTestCase {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
         XCTAssertTrue(source.contains("@State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded"))
         XCTAssertTrue(source.contains("isExpanded: $expandedSections.isExpanded(host)"))
+        let binding = try XCTUnwrap(source.range(of: "isExpanded: $expandedSections.isExpanded(host)"))
+        let line = source[source.lineRange(for: binding)]
+        XCTAssertFalse(line.contains("model.editor"), "the disclosure binding must never call into EditorSession")
     }
 
     /// The histogram's own collapse toggle must be pure local `@State` --
