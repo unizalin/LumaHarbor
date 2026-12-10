@@ -45,6 +45,15 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         XCTAssertTrue(source.contains("selectedPhotoIDs.count"))
     }
 
+    func testMacLibraryGridScrollsToTheReturnAnchorOnce() throws {
+        let source = try Self.loadSource("Sources/LumaHarborApp/Views/LibraryGridView.swift")
+
+        XCTAssertTrue(source.contains("ScrollViewReader { proxy in"))
+        XCTAssertTrue(source.contains(".onChange(of: model.pendingScrollAnchor, initial: true)"))
+        XCTAssertTrue(source.contains("proxy.scrollTo(anchor, anchor: .center)"))
+        XCTAssertTrue(source.contains("model.acknowledgeScrollToAnchor()"))
+    }
+
     func testMacLibraryExposesCurationFiltersAndCellBadges() throws {
         let grid = try Self.loadSource("Sources/LumaHarborApp/Views/LibraryGridView.swift")
         let cell = try Self.loadSource("Sources/LumaHarborApp/Views/ThumbnailView.swift")
