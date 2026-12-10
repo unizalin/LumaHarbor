@@ -30,7 +30,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/library-query-unify` | `b6713764b7342b9e2eb138a0f1840687a3d68d81`（驗證提交） | Codex → Claude | T2 本機實作完成，待 Claude 複驗。完整 `swift test` 2,919 項，2,896 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描 `PASS`。工作樹於交接提交後乾淨。[驗證與交接](../testing/reports/2026-12-10-library-query-unify.md) |
+| `codex/library-query-unify` | `8a9efa785712567c09d4586b43c845eeb2db11b8`（驗證提交） | Codex → Claude | T2 審查修正已提交，待 Claude 複驗。完整 `swift test` 2,924 項，2,901 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置、Mac 簽章驗證及雙端隱私掃描 `PASS`。追蹤檔內容與交接 HEAD 一致，沙箱限制使預設 index 仍顯示本輪已提交的檔案差異。[審查修正與證據](../testing/reports/2026-12-10-library-query-unify.md#審查修正) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
 
 ## 12 月 8 日與 9 日已通過的驗收

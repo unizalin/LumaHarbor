@@ -142,3 +142,22 @@ iPad 返回格線時，還原完整的查詢參數（含 catalog 條件），讓
 ### 下一步
 
 Claude 使用保留的 20,000 張合成圖庫，複驗 Mac 捲動、搜尋、全選、Shift 範圍與返回時捲到最後開啟的照片，記錄結果後依原分工處理 PR。
+
+## 審查修正
+
+`codex/library-query-unify` 的驗證提交為 `8a9efa785712567c09d4586b43c845eeb2db11b8`，基準為 `origin/main` `a15b4fa701a26c5c57a352d17ec73981d3322f4b`。
+
+- Mac 每輪查詢取得一次 `PhotoIndexStore`，同一輪的分頁共用該索引。重建索引後，新查詢會取得新的 store。`LibraryQueryEngine.init(fetchPage:)` 接受 `@Sendable` 的非隔離 async throws 閉包，SQLite 取頁在主執行緒外執行。
+- `refreshSource(_:)` 切換來源時重置漸進發布、格線返回目標與待套用選取命令。工作結束時比對任務識別碼，保留同步訂閱者排入的下一頁工作供取消。
+- 新增 5 個回歸案例，覆蓋索引重建跨查詢、主執行緒隔離、切來源首批發布、舊選取與捲動目標清除，以及同步觸發翻頁後的取消。修正前的定向測試出碼 1，5 個案例均重現預期問題。
+
+| 命令 | 狀態 | 出碼 | 總計 | 通過 | 跳過 | 失敗 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `swift test --filter 'LibraryQueryWiringTests\|LibraryBrowserSessionTests\|LibraryBrowserGridFlowTests\|LibraryPerformanceBudgetTests'` | `PASS` | 0 | 91 | 91 | 0 | 0 |
+| `swift test` | `PASS` | 0 | 2,924 | 2,901 | 23 | 0 |
+
+23 個 `SKIPPED` 案例與上次完整測試相同。兩個 50,000 筆圖庫首批效能案例均通過。`git diff --check`、`git diff --check origin/main..HEAD` 與變更行隱私掃描均為 `PASS`，出碼 0。
+
+Mac 與未簽章 iPad Release 依上方相同命令重建。Mac 簽章驗證及雙端發布隱私掃描也均為 `PASS`，各命令出碼 0。20,000 張 Mac 合成圖庫手動複驗及實體 iPad 安裝、啟動與互動均為 `NOT RUN`，交接下一步同上。
+
+沙箱禁止建立預設 `index.lock`，本輪以工作樹內的替代 index 提交明確路徑。追蹤檔內容經 `git diff --exit-code HEAD --` 核對。預設 index 仍會列出本輪已提交的檔案差異。
