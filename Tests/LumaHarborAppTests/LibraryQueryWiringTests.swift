@@ -57,6 +57,40 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         XCTAssertEqual(model.visiblePhotos.map(\.id), expectedIDs)
     }
 
+    func testProgressiveQueryKeepsItsIndexUntilTheNextRun() async throws {
+        let (services, library, _) = try await makePagedLibrary()
+        let original = await services.libraryService.indexStore
+        let firstPage = AsyncGate()
+        let secondPage = expectation(description: "second page uses the original index")
+        let nextRun = expectation(description: "next query uses the rebuilt index")
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil {
+                XCTAssertTrue(index === original)
+                secondPage.fulfill()
+                return PhotoPage(photos: [], nextCursor: nil)
+            }
+            let page = try index.page(matching: query, after: cursor, limit: limit)
+            if query.filenameSearch == nil {
+                await firstPage.enter()
+            } else {
+                XCTAssertFalse(index === original)
+                nextRun.fulfill()
+            }
+            return page
+        }
+        defer { Task { await firstPage.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitUntilAppCondition("the first page to be read") { await firstPage.enteredCount == 1 }
+
+        try await services.libraryService.resetRebuildableLocalData()
+        await firstPage.open()
+        await fulfillment(of: [secondPage], timeout: 2)
+
+        model.searchText = "IMG_"
+        await fulfillment(of: [nextRun], timeout: 2)
+    }
+
     func testFiftyThousandRowsPublishTheMacFirstBatchWithinBudget() async throws {
         let (services, library, expectedIDs) = try await makePagedLibrary(photoCount: 50_000)
         let nextPage = AsyncGate()

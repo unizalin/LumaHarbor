@@ -7,6 +7,8 @@ import PhotoLibraryCore
 /// rows are retained and which result set selection commands can operate on.
 @MainActor
 public final class LibraryQueryEngine: ObservableObject {
+    public typealias FetchPage = @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
+
     enum Paging {
         case progressive
         case windowed
@@ -34,16 +36,16 @@ public final class LibraryQueryEngine: ObservableObject {
     @Published private(set) var loadState: LibraryBrowserLoadState = .idle
 
     private let paging: Paging
-    private let fetchPage: @MainActor (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
+    private let prepareFetchPage: @MainActor () async -> FetchPage
     private(set) var generation: UInt64 = 0
-    private var task: Task<Void, Never>?
+    private var task: (id: UUID, handle: Task<Void, Never>)?
 
     private enum Publication {
         case awaitingFirstPage, publishingPages, complete
     }
 
     private var publication: Publication = .awaitingFirstPage
-    private var hasSourceSnapshot = false
+    private var sourceSnapshotID: LibraryID?
     private var gridReturnTarget: PhotoID?
     private var openedPhotoID: PhotoID?
 
@@ -58,17 +60,26 @@ public final class LibraryQueryEngine: ObservableObject {
     /// Commands waiting for the complete result, in the order they occurred.
     private var pendingSelections: [SelectionCommand] = []
 
-    public convenience init(fetchPage: @escaping @MainActor (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage) {
+    public convenience init(fetchPage: @escaping FetchPage) {
         self.init(paging: .progressive, fetchPage: fetchPage)
     }
 
-    init(paging: Paging, fetchPage: @escaping @MainActor (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage) {
+    /// Prepares a fetcher once per query run so all of its pages can share a dependency.
+    public convenience init(prepareFetchPage: @escaping @MainActor () async -> FetchPage) {
+        self.init(paging: .progressive, prepareFetchPage: prepareFetchPage)
+    }
+
+    convenience init(paging: Paging, fetchPage: @escaping FetchPage) {
+        self.init(paging: paging, prepareFetchPage: { fetchPage })
+    }
+
+    private init(paging: Paging, prepareFetchPage: @escaping @MainActor () async -> FetchPage) {
         self.paging = paging
-        self.fetchPage = fetchPage
+        self.prepareFetchPage = prepareFetchPage
     }
 
     deinit {
-        task?.cancel()
+        task?.handle.cancel()
     }
 
     public var searchText: String { parameters.filenameSearch ?? "" }
@@ -109,17 +120,20 @@ public final class LibraryQueryEngine: ObservableObject {
     public func resetSource() {
         invalidate()
         resetPublication()
-        hasSourceSnapshot = false
+        sourceSnapshotID = nil
         photos = []
         selectionAnchor = nil
     }
 
     public func refreshSource(_ sourceID: LibraryID?) {
-        hasSourceSnapshot = sourceID != nil
+        invalidate()
+        if sourceSnapshotID != sourceID {
+            resetPublication()
+            sourceSnapshotID = sourceID
+        }
         if let sourceID, parameters.scope != .source(sourceID) {
             parameters.scope = .source(sourceID)
         }
-        invalidate()
         schedule(.progressive)
     }
 
@@ -140,7 +154,7 @@ public final class LibraryQueryEngine: ObservableObject {
 
     private func invalidate() {
         generation += 1
-        task?.cancel()
+        task?.handle.cancel()
         task = nil
         if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
     }
@@ -153,41 +167,47 @@ public final class LibraryQueryEngine: ObservableObject {
 
     private func schedule(_ request: Request, after delay: Duration? = nil) {
         let generation = generation
-        task = Task { [weak self] in
+        let taskID = UUID()
+        let handle = Task { [weak self] in
             if let delay {
                 try? await Task.sleep(for: delay)
             }
-            guard let self, isCurrent(generation) else { return }
+            guard let self else { return }
+            defer {
+                // A synchronous subscriber can schedule another page in this generation.
+                if task?.id == taskID { task = nil }
+            }
+            guard isCurrent(generation) else { return }
             let query = currentQuery
+            let fetchPage = await prepareFetchPage()
+            guard isCurrent(generation) else { return }
             switch request {
             case .progressive:
-                await loadProgressively(query, generation: generation)
+                await loadProgressively(query, using: fetchPage, generation: generation)
             case .firstPage:
                 if delay != nil { photos = [] }
-                await loadWindow(query, after: nil, generation: generation)
+                await loadWindow(query, after: nil, using: fetchPage, generation: generation)
             case .nextPage(let cursor):
-                await loadWindow(query, after: cursor, generation: generation)
+                await loadWindow(query, after: cursor, using: fetchPage, generation: generation)
             case .restore(let anchor):
-                await restoreWindow(query, anchor: anchor, generation: generation)
-            }
-            if isCurrent(generation) {
-                task = nil
+                await restoreWindow(query, anchor: anchor, using: fetchPage, generation: generation)
             }
         }
+        task = (taskID, handle)
     }
 
     private func isCurrent(_ generation: UInt64) -> Bool {
         self.generation == generation && !Task.isCancelled
     }
 
-    private func page(matching query: LibraryQuery, after cursor: PhotoPageCursor?, limit: Int, generation: UInt64) async throws -> PhotoPage {
+    private func page(matching query: LibraryQuery, after cursor: PhotoPageCursor?, limit: Int, using fetchPage: FetchPage, generation: UInt64) async throws -> PhotoPage {
         guard isCurrent(generation) else { throw CancellationError() }
         return try await fetchPage(query, cursor, limit)
     }
 
     // MARK: - Progressive result
 
-    private func loadProgressively(_ query: LibraryQuery, generation: UInt64) async {
+    private func loadProgressively(_ query: LibraryQuery, using fetchPage: FetchPage, generation: UInt64) async {
         var completed = false
         defer {
             if isCurrent(generation) {
@@ -199,7 +219,7 @@ public final class LibraryQueryEngine: ObservableObject {
                 }
             }
         }
-        guard hasSourceSnapshot else {
+        guard sourceSnapshotID != nil else {
             publish([])
             return
         }
@@ -212,7 +232,7 @@ public final class LibraryQueryEngine: ObservableObject {
 
         repeat {
             do {
-                let page = try await page(matching: query, after: cursor, limit: pageSize, generation: generation)
+                let page = try await page(matching: query, after: cursor, limit: pageSize, using: fetchPage, generation: generation)
                 guard isCurrent(generation) else { return }
                 results.append(contentsOf: page.photos)
                 cursor = page.nextCursor
@@ -286,9 +306,9 @@ public final class LibraryQueryEngine: ObservableObject {
         startWindow(state.anchorPhotoID.map(Request.restore) ?? .firstPage)
     }
 
-    private func loadWindow(_ query: LibraryQuery, after cursor: PhotoPageCursor?, generation: UInt64) async {
+    private func loadWindow(_ query: LibraryQuery, after cursor: PhotoPageCursor?, using fetchPage: FetchPage, generation: UInt64) async {
         do {
-            let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, generation: generation)
+            let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
             guard isCurrent(generation) else { return }
             let window = cursor == nil ? [] : photos
             publishWindow(window, appending: page)
@@ -297,13 +317,13 @@ public final class LibraryQueryEngine: ObservableObject {
         }
     }
 
-    private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, generation: UInt64) async {
+    private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, using fetchPage: FetchPage, generation: UInt64) async {
         var cursor: PhotoPageCursor?
         var window: [PhotoAsset] = []
 
         do {
             for _ in 0..<Self.maximumRestorationPages {
-                let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, generation: generation)
+                let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
                 guard isCurrent(generation) else { return }
                 if page.photos.contains(where: { $0.id == anchor }) {
                     publishWindow(window, appending: page)
@@ -320,7 +340,7 @@ public final class LibraryQueryEngine: ObservableObject {
         }
 
         // A missing anchor falls back to page one of the restored query.
-        await loadWindow(query, after: nil, generation: generation)
+        await loadWindow(query, after: nil, using: fetchPage, generation: generation)
     }
 
     private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {

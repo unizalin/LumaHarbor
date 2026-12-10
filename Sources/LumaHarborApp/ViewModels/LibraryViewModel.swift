@@ -225,14 +225,16 @@ public final class LibraryViewModel: ObservableObject {
     /// Same reasoning as `editorForwarding`, for `presetLibrary`.
     private var presetLibraryForwarding: AnyCancellable?
     private var libraryQueryForwarding: AnyCancellable?
-    private(set) lazy var libraryQuery = LibraryQueryEngine { [weak self, fetchVisiblePage] query, cursor, limit in
-        guard let service = self?.services?.libraryService else {
-            throw CancellationError()
+    private(set) lazy var libraryQuery = LibraryQueryEngine(prepareFetchPage: { [weak self, fetchVisiblePage] in
+        guard let self, loadedPhotosLibraryID != nil, let service = services?.libraryService else {
+            return { _, _, _ in throw CancellationError() }
         }
         let indexStore = await service.indexStore
-        try Task.checkCancellation()
-        return try await fetchVisiblePage(indexStore, query, cursor, limit)
-    }
+        return { query, cursor, limit in
+            try Task.checkCancellation()
+            return try await fetchVisiblePage(indexStore, query, cursor, limit)
+        }
+    })
     /// The grid publishes rows only after the editor's source snapshot is ready.
     private var loadedPhotosLibraryID: LibraryID?
     private let fetchVisiblePage: @Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
