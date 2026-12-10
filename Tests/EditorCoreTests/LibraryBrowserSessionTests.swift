@@ -1787,27 +1787,24 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.selectedPhotoIDs, [photo.id])
     }
 
-    func testRefreshRequeriesCurrentPageAndClearsSelection() async throws {
+    func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
-        await environment.setSourcesResult(.success([]))
-        let photo = makePhoto(libraryID: LibraryID(), name: "Refresh.ARW")
-        await environment.setPages(
-            for: LibraryQuery(scope: .all, sort: .captureDateDescending),
-            pages: [[photo]]
-        )
+        let libraryID = LibraryID()
+        let photo = makePhoto(libraryID: libraryID, name: "Original.ARW")
+        let copy = makePhoto(libraryID: libraryID, name: "Virtual Copy.ARW")
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, rating: .exact(4))
+        await environment.setPages(for: query, pages: [[photo]])
 
         let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
-        session.start()
+        session.setRatingFilter(.exact(4))
         try await waitUntil { session.photos.map(\.id) == [photo.id] }
         session.togglePhotoSelection(photo.id)
-        let callsBeforeRefresh = await environment.fetchCallCount
+        await environment.setPages(for: query, pages: [[photo, copy]])
 
         session.refresh()
-        try await waitUntilAsync { await environment.fetchCallCount >= callsBeforeRefresh + 1 }
-        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id] }
-
         XCTAssertTrue(session.selectedPhotoIDs.isEmpty)
-        let callsAfterRefresh = await environment.fetchCallCount
-        XCTAssertEqual(callsAfterRefresh, callsBeforeRefresh + 1)
+        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id, copy.id] }
+        let queries = await environment.fetchQueries
+        XCTAssertEqual(queries, [query, query])
     }
 }
