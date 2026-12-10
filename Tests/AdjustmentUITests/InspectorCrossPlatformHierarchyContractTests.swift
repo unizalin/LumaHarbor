@@ -209,7 +209,8 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 encoding: .utf8
             )
             XCTAssertTrue(
-                host.contains("private var submodePicker: some View") && host.contains(".pickerStyle(.segmented).frame(minHeight: 44)"),
+                host.contains("private var submodePicker: some View")
+                    && host.range(of: #"\.pickerStyle\(\.segmented\)\s*\.frame\(minHeight: 44\)"#, options: .regularExpression) != nil,
                 "\(relativePath) must keep the wide adjustment submode picker at the same 44pt height as its menu fallback"
             )
         }

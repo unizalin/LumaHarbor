@@ -104,7 +104,7 @@ final class InspectorSharedCatalogContractTests: XCTestCase {
             "no native DisclosureGroup fallback"
         )
         XCTAssertFalse(functionBody.contains("Button {"), "the disclosure button belongs to the shared component")
-        let trailing = try XCTUnwrap(functionBody.range(of: "content: content\n        ) {"))
+        let trailing = try XCTUnwrap(functionBody.range(of: #"content: content\s*\)\s*\{"#, options: .regularExpression))
         XCTAssertNotNil(
             functionBody.range(of: "groupActionsMenu(", range: trailing.upperBound..<functionBody.endIndex),
             "the actions menu must sit in the trailing accessory slot, a sibling of the disclosure button"

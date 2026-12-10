@@ -94,7 +94,7 @@ final class InspectorShellTests: XCTestCase {
     func testPointerMetricsKeepTheCompactMacSidebarControls() {
         XCTAssertEqual(InspectorShellMetrics.pointer.clearButtonSide, 28)
         XCTAssertNil(InspectorShellMetrics.pointer.minimumControlSide)
-        XCTAssertTrue(InspectorShellMetrics.pointer.usesPlainButtons)
+        XCTAssertTrue(InspectorShellMetrics.pointer.usesPlainClearButton)
     }
 
     // MARK: Resets
@@ -135,7 +135,55 @@ final class InspectorShellTests: XCTestCase {
         XCTAssertTrue(editor.canResetInspectorDomain(.geometry))
     }
 
-    func testDomainResetIsUnavailableWithoutAnOpenPhoto() {
+    /// Closing the photo must disable the domain reset even though the
+    /// photo had edits. `close()` also resets history, so the public API
+    /// cannot isolate the `photo != nil` guard from the neutral check; this
+    /// pins the observable contract both hosts rely on.
+    func testDomainResetIsUnavailableAfterThePhotoCloses() {
+        var adjustments = PhotoAdjustments()
+        adjustments.exposure = 1
+        let editor = makeOpenEditor(adjustments)
+        XCTAssertTrue(editor.canResetInspectorDomain(.adjust))
+
+        editor.close()
+
+        XCTAssertFalse(editor.canResetInspectorDomain(.adjust))
         XCTAssertFalse(EditorSession().canResetInspectorDomain(.adjust))
+    }
+
+    // MARK: Shared controls wiring (no SwiftUI renderer in this package)
+
+    private static func shellSource() throws -> String {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent("Sources/AdjustmentUI/InspectorShell.swift"), encoding: .utf8)
+    }
+
+    private static func body(of declaration: String, in source: String) throws -> Substring {
+        let start = try XCTUnwrap(source.range(of: declaration))
+        let end = source.range(of: "\npublic ", range: start.upperBound..<source.endIndex)?.lowerBound ?? source.endIndex
+        return source[start.lowerBound..<end]
+    }
+
+    /// The host contract tests now only check that Mac and iPad mount
+    /// `InspectorSearchField`; this checks the field itself keeps the query
+    /// binding, the label, the clear action, and the metric-driven sizes.
+    func testSearchFieldBindsTheQueryAndClearsThroughTheNavigationModel() throws {
+        let field = try Self.body(of: "public struct InspectorSearchField", in: Self.shellSource())
+        XCTAssertTrue(field.contains("text: $navigation.searchQuery"))
+        XCTAssertTrue(field.contains("L10n.t(\"Search Adjustments\")"))
+        XCTAssertTrue(field.contains("if !navigation.searchQuery.isEmpty"))
+        XCTAssertTrue(field.contains("navigation.clearSearch()"))
+        XCTAssertTrue(field.contains(".frame(minWidth: metrics.clearButtonSide, minHeight: metrics.clearButtonSide)"))
+        XCTAssertTrue(field.contains(".frame(minHeight: metrics.minimumControlSide)"))
+        XCTAssertTrue(field.contains("L10n.t(\"Clear Search\")"))
+    }
+
+    func testPinButtonTogglesPinAndExposesItsSelectedState() throws {
+        let pin = try Self.body(of: "public struct InspectorPinButton", in: Self.shellSource())
+        XCTAssertTrue(pin.contains("navigation.togglePin()"))
+        XCTAssertTrue(pin.contains("navigation.isPinned ? \"pin.fill\" : \"pin\""))
+        XCTAssertTrue(pin.contains(".accessibilityAddTraits(navigation.isPinned ? .isSelected : [])"))
+        XCTAssertTrue(pin.contains(".frame(minWidth: metrics.minimumControlSide, minHeight: metrics.minimumControlSide)"))
     }
 }

@@ -14,16 +14,16 @@ public struct InspectorShellMetrics: Equatable, Sendable {
     public let minimumControlSide: CGFloat?
     public let searchSpacing: CGFloat
     /// `true` removes the platform button chrome from the clear button.
-    public let usesPlainButtons: Bool
+    public let usesPlainClearButton: Bool
 
     /// Mac sidebar: compact 28pt clear button and small system controls.
     public static let pointer = InspectorShellMetrics(
-        clearButtonSide: 28, minimumControlSide: nil, searchSpacing: 6, usesPlainButtons: true
+        clearButtonSide: 28, minimumControlSide: nil, searchSpacing: 6, usesPlainClearButton: true
     )
 
     /// iPad: every shell control keeps a 44x44pt touch target.
     public static let touch = InspectorShellMetrics(
-        clearButtonSide: 44, minimumControlSide: 44, searchSpacing: 8, usesPlainButtons: false
+        clearButtonSide: 44, minimumControlSide: 44, searchSpacing: 8, usesPlainClearButton: false
     )
 }
 
@@ -74,7 +74,7 @@ public struct InspectorSearchField: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Clear Search")))
-        if metrics.usesPlainButtons {
+        if metrics.usesPlainClearButton {
             button.buttonStyle(.plain)
         } else {
             button
