@@ -32,3 +32,113 @@
 2. 抽出共用引擎並接上 Mac，複驗首批、刷新、跨頁選取與返回錨點。
 3. 接上 iPad 並刪除舊狀態機。複驗取消、搜尋、複合篩選、有界窗口與還原。
 4. 跑完整測試、Release 建置、隱私掃描與差異檢查，補上行數及 Claude 交接。
+
+## 實作結果
+
+`LibraryQueryEngine` 共用查詢參數、250 ms 搜尋延遲、失效與取消、取頁、選取及捲動請求。Mac 逐步發布完整結果，首批 200 筆。同一查詢刷新時，已發布的完整清單會保留到新結果完成，未完成的全選及範圍選取按原順序套用。iPad 每頁 100 筆，最多保留 300 筆，全選合併目前窗口的 ID。Mac 保留開啟編輯器用的來源快照，iPad 由 `LibraryBrowserSession` 負責來源生命週期及交接照片給編輯器。兩端既有的 SwiftUI 觀察入口由 adapter 轉送引擎的 `objectWillChange`。
+
+iPad 返回格線時，還原完整的查詢參數（含 catalog 條件），讓錨點頁與下一頁使用同一查詢。返回也會取消先前待執行的搜尋。這兩個修正各有一個回歸案例，基準實作分別出現下一頁查詢不符及捲動錨點被清除。搜尋延遲期間仍保留畫面上的列，並立即使下一頁 cursor 失效。
+
+### 變更行數
+
+以基準 `a15b4fa` 及最終內容執行 `wc -l`。三個產品檔合計從 2,566 行減至 2,447 行，少 119 行。
+
+| 檔案 | 基準 | 完成後 |
+| --- | ---: | ---: |
+| `Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift` | 1,661 | 1,447 |
+| `Sources/EditorCore/LibraryBrowserSession.swift` | 905 | 533 |
+| `Sources/EditorCore/LibraryQueryEngine.swift` | 0 | 467 |
+| `Tests/LumaHarborAppTests/EditorWorkflowUXContractTests.swift` | 509 | 503 |
+| `Tests/LumaHarborAppTests/LibraryQueryWiringTests.swift` | 600 | 640 |
+| `Tests/EditorCoreTests/LibraryBrowserGridFlowTests.swift` | 505 | 505 |
+| `Tests/EditorCoreTests/LibraryBrowserSessionTests.swift` | 1,760 | 1,810 |
+| `Tests/AdjustmentUITests/PadBatchContractTests.swift` | 104 | 98 |
+| `docs/coordination/CURRENT.md` | 126 | 128 |
+| `docs/testing/reports/2026-12-10-library-query-unify.md` | 0 | 144 |
+
+### 原始碼文字測試
+
+| 舊檢查 | 對應覆蓋 |
+| --- | --- |
+| `testMacLibraryExposesCurationFiltersAndCellBadges` 比對 `rating: ratingFilter`、`flag: flagFilter`、`hasEdits: hasEditsFilter` | `testAdvancedCurationFiltersComposeWithFilenameSearch` 對 SQLite 寫入資料，依序指定評分、旗標、關鍵字及編輯狀態，驗證每次可見結果。格線控制與 badge 檢查仍在原測試。 |
+| `testMacLibraryExposesAdvancedCatalogFiltersAndKeywordEditing` 比對 `keyword: keywordFilter` | 同一行為測試驗證關鍵字縮小結果集合。進階表單與關鍵字編輯檢查仍在原測試。 |
+| `testMacLibraryQueriesTheSharedIndexRatherThanReimplementingSearchAndSort` 比對 `LibraryQuery(` 建構文字 | Mac 查詢測試經既有入口執行 SQLite 搜尋、排序及分頁，並驗證 `%` 與 `_` 按字面搜尋。原測試保留呼叫 `indexStore.page` 的檢查。 |
+| `testLibrarySessionRefreshClearsPresentationSelection` 比對 `selectedPhotoIDs.removeAll()`、`beginNewQuery()` | `testRefreshReloadsTheFilteredPageAndClearsSelection` 驗證呼叫 `refresh()` 會清除選取，且以相同 catalog 查詢取得更新列。`testSelectionBarExposesVirtualCopyAction` 保留虛擬副本操作呼叫 `library.refresh()` 的檢查。 |
+
+`LibraryBrowserSessionTests` 與 `LibraryBrowserGridFlowTests` 使用 `LibraryQueryEngine.windowPageSize` 驗證 100 筆的頁面設定。Mac 的發布測試改觀察 `libraryQuery.$photos`，驗證的首批列、結果順序與更新時機仍走 `LibraryViewModel` 的實際入口。
+
+## 驗證結果
+
+### 自動測試
+
+| 階段與命令 | 狀態 | 出碼 | 總數 | 通過 | 跳過 | 失敗案例 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 基準 `a15b4fa`，`swift test` | `PASS` | 0 | 2,917 | 2,894 | 23 | 0 |
+| Mac 接線，`swift test --filter 'LibraryQueryWiringTests\|LibraryPerformanceBudgetTests\|EditorWorkflowUXContractTests\|LibraryViewModelTransitionTests\|LibraryGridMultiSelectContractTests\|VirtualCopyLibraryViewModelTests'` | `PASS` | 0 | 88 | 88 | 0 | 0 |
+| iPad 接線前，`swift test --filter 'LibraryBrowserSessionTests/testRestoredCatalogQueryAlsoLoadsItsNextPage\|LibraryBrowserSessionTests/testRestoringGridCancelsTheSupersededSearchDebounce'` | `FAIL` | 1 | 2 | 0 | 0 | 2 |
+| iPad 接線後，`swift test --filter 'LibraryBrowserSessionTests\|LibraryBrowserGridFlowTests\|LibraryQueryWiringTests\|LibraryPerformanceBudgetTests'` | `PASS` | 0 | 86 | 86 | 0 | 0 |
+| 兩端接線後首輪 `swift test` | `FAIL` | 1 | 2,920 | 2,896 | 23 | 1 |
+| 批次刷新覆蓋更新後，`swift test --filter 'PadBatchContractTests\|LibraryBrowserSessionTests'` | `PASS` | 0 | 61 | 61 | 0 | 0 |
+| 最終 `swift test`（`b671376`） | `PASS` | 0 | 2,919 | 2,896 | 23 | 0 |
+
+首輪完整測試在 iPad 批次刷新的一個原始碼文字測試出現兩個 assertion failure。上節列出行為覆蓋如何承接。最終 23 項 `SKIPPED` 的案例與基準相同，屬於需要私人素材或額外啟用的渲染、匯出、XMP 與效能測試。圖庫定向測試無跳過。
+
+| 回歸條件 | 通過的驗證 |
+| --- | --- |
+| Mac 50,000 筆與首批發布 | `testFiftyThousandPhotosMacFirstPageIsUnderBudget` 驗證 SQLite 首頁 200 筆的既有 p95 < 250 ms。`testFiftyThousandRowsPublishTheMacFirstBatchWithinBudget` 驗證下一頁被測試閘門擋住時，前 200 筆已在 250 ms 內按順序發布。 |
+| 新查詢與搜尋延遲 | `testLatePageCannotAppendAfterFilterResultIsPublished`、`testRapidSearchEditsOnlySurfaceTheLatestQueryResult`、`testRapidScopeSearchAndSortChangesShowOnlyTheFinalGeneration`、`testSearchDebounceOnlyLetsTheLastUpdateReachTheIndex`、`testUpdatingSearchTextImmediatelyInvalidatesTheCursorSoLoadNextPageCannotMixQueries`。 |
+| Mac 全選、Shift 範圍與選取錨點 | `testSelectAllDuringPagingSelectsTheFullResultAndKeepsItsFirstPhotoAsAnchor`、`testDoneDuringPagingKeepsThePendingSelectAll`、`testShiftRangeUsesAnchorOutsideTheNewFirstPage`。 |
+| Mac 返回格線 | `testGridReturnAnchorsTheLastPhotoAfterNavigatingWithoutEdits`、`testGridReturnWaitsForTheAnchorBeyondTheFirstPage`、`testGridReturnUsesThePhotoInTheSameQueryRefresh`、`testGridReturnDiscardsTheAnchorWhenAnEditFiltersOutThePhoto`。 |
+| iPad 有界窗口與選取 | `testPageSizeDefaultsToOneHundredAndNeverExceedsTwoHundred`、`testPhotosArrayStaysBoundedToTheCurrentWindowPlusTwoPrefetchedPages` 驗證五頁載入時最多 300 筆、視窗保留最後三頁及全選範圍。 |
+| iPad 查詢組合與還原 | `testCatalogFiltersReloadThroughTheSharedLibraryQuery`、`testQuickFilterUpdatesPreserveTheOtherCatalogFilters`、`testEditorReturnRestoresByPhotoIDAcrossPages`、`testRestoredCatalogQueryAlsoLoadsItsNextPage`、`testRestoringGridCancelsTheSupersededSearchDebounce`、`testRefreshReloadsTheFilteredPageAndClearsSelection`。 |
+| 八語字串 | `EightLanguageLocalizationGateTests` 與 `LocalizationKeyParityContractTests` 通過。`git diff --exit-code origin/main -- Sources/Localization/Resources` 出碼 0。 |
+
+### 建置與差異檢查
+
+| 命令 | 狀態 | 出碼 |
+| --- | --- | ---: |
+| `LUMAHARBOR_SCRATCH_PATH=.build/t2-mac-release Scripts/build-app-bundle.sh release` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | `PASS` | 0 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build/t2-ipad-release CODE_SIGNING_ALLOWED=NO build` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh .build/t2-ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app` | `PASS` | 0 |
+| `git diff --check` 與 `git diff --check origin/main..HEAD` | `PASS` | 0 |
+
+雙端 Release 建置對應產品提交 `4cb9667753a81b9310726b33f2c699ba93b023a9` 的程式碼。其後的 `b671376` 只調整測試，最終完整測試在該提交執行。建置未觸發安裝流程。
+
+## 交接
+
+### 狀態
+
+`DONE`。T2 實作、程式碼驗證及建置證據齊備，交由 Claude 複驗。
+
+### Git 狀態
+
+- `codex/library-query-unify` 為 T2 專用分支及工作樹，Codex 實作，Claude 審查。上游 `origin/main` 的基準是 `a15b4fa701a26c5c57a352d17ec73981d3322f4b`。
+- 最終驗證 HEAD `b6713764b7342b9e2eb138a0f1840687a3d68d81`，比上游多四個提交，落後零個。驗證後另有本報告與 `CURRENT.md` 的文件提交。完整交接 HEAD 記於工作樹旁的 `progress.md`。
+- push、merge、rebase 均未執行。
+
+### 變更
+
+- `59511408b16effa75f994ed96db295635512954a` 記錄功能對照及方案 B。
+- `901e4ad86f948cbf3e0031d9573b123e75c86cfb` 抽出共用引擎及接上 Mac。
+- `4cb9667753a81b9310726b33f2c699ba93b023a9` 接上 iPad 窗口、還原與選取。
+- `b6713764b7342b9e2eb138a0f1840687a3d68d81` 將 iPad 批次刷新覆蓋移至行為測試。
+- 最終文件提交收錄本報告與協作狀態。所有變更檔案見上方行數表。
+
+### 驗證
+
+完整命令及結果見上方兩張驗證表。
+
+### 未提交檔案
+
+交接提交完成後，追蹤檔工作樹乾淨，建置產物及本機日誌留在 Git 之外。
+
+### 待複驗
+
+- `NOT RUN`，Mac 20,000 張合成圖庫的實際介面操作。依任務安排由 Claude 接續複驗。
+- `NOT RUN`，實體 iPad 安裝、啟動與互動。此次 iPad 證據為未簽章的通用裝置 Release 建置與隱私掃描。
+
+### 下一步
+
+Claude 使用保留的 20,000 張合成圖庫，複驗 Mac 捲動、搜尋、全選、Shift 範圍與返回時捲到最後開啟的照片，記錄結果後依原分工處理 PR。

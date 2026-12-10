@@ -30,6 +30,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
+| `codex/library-query-unify` | `b6713764b7342b9e2eb138a0f1840687a3d68d81`（驗證提交） | Codex → Claude | T2 本機實作完成，待 Claude 複驗。完整 `swift test` 2,919 項，2,896 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置及兩端隱私掃描 `PASS`。工作樹於交接提交後乾淨。[驗證與交接](../testing/reports/2026-12-10-library-query-unify.md) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
 
 ## 12 月 8 日與 9 日已通過的驗收
@@ -119,6 +120,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
+- T2 交由 Claude 在保留的 20,000 張合成圖庫複驗 Mac 捲動、搜尋、全選、Shift 範圍與編輯器返回格線。T2 實體 iPad 安裝與互動為 `NOT RUN`。
 - 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
