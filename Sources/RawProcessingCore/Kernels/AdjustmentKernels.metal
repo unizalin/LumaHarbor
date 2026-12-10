@@ -41,14 +41,10 @@ namespace {
     inline float ci_mod(float x, float y) {
         return x - y * floor(x / y);
     }
-}
-
-extern "C" {
-namespace coreimage {
 
 /// Blends toward the selected hue at the source pixel's linear sRGB luminance.
-float4 localColorOverlay(sample_t pixel, float hue, float strength) {
-    if (pixel.a <= 0.0) { return pixel; }
+inline float4 localSwatchTint(float4 pixel, float hue, float strength) {
+    if (pixel.a <= 0.0 || strength == 0.0) { return pixel; }
 
     const float3 luminanceWeights = float3(0.2126, 0.7152, 0.0722);
     float luminance = dot(pixel.rgb, luminanceWeights) / pixel.a;
@@ -66,6 +62,22 @@ float4 localColorOverlay(sample_t pixel, float hue, float strength) {
     float chromaScale = min(luminance / swatchLuminance, (upperBound - luminance) / (1.0 - swatchLuminance));
     float3 target = luminance + chromaScale * (linearSwatch - swatchLuminance);
     return float4(mix(pixel.rgb, target * pixel.a, strength), pixel.a);
+}
+} // namespace
+
+extern "C" {
+namespace coreimage {
+
+float4 localColorOverlay(sample_t pixel, float hue, float strength) {
+    return localSwatchTint(pixel, hue, strength);
+}
+
+float4 localGradientColors(sample_t pixel, sample_t ramp, float startHue, float startStrength, float endHue, float endStrength) {
+    // As in localMaskWeight, premultiplied red carries the linear ramp.
+    float t = clamp(ramp.r, 0.0, 1.0);
+    float3 start = localSwatchTint(pixel, startHue, startStrength).rgb;
+    float3 end = localSwatchTint(pixel, endHue, endStrength).rgb;
+    return float4(mix(start, end, t), pixel.a);
 }
 
 /// Per-pixel 1D LUT lookup. `lut` packs three independently-composed tables

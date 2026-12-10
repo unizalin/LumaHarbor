@@ -104,18 +104,19 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         let target = model.photos[1]
         let sourceMask = BrushMask(name: "source")
         let targetMask = BrushMask(name: "target")
+        let sourceGradient = LocalAdjustment(kind: .linearGradient, adjustments: Self.localColorGradingPatch)
 
         model.requestSelectPhoto(source.id)
         await waitUntilAppCondition("the source photo to open") {
             await MainActor.run { model.editor.photo?.id == source.id }
         }
         model.editor.updateAdjustments {
-            $0.localAdjustments = [LocalAdjustment(kind: .linearGradient)]
+            $0.localAdjustments = [sourceGradient]
             $0.brushMasks = [sourceMask]
         }
         model.copyAdjustments(groups: [.localAdjustments])
         let clipboard = try XCTUnwrap(model.adjustmentClipboard)
-        XCTAssertEqual(clipboard.localAdjustments?.count, 1)
+        XCTAssertEqual(clipboard.localAdjustments, [sourceGradient])
         XCTAssertEqual(clipboard.brushMasks, [sourceMask])
 
         model.requestSelectPhoto(target.id)
@@ -251,13 +252,7 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
             crop: NormalizedCropRect(x: 0.1, y: 0.2, width: 0.5, height: 0.5),
             cropAspectRatio: .custom(width: 3, height: 2)
         )
-        var combined = LocalAdjustment(
-            kind: .linearGradient,
-            adjustments: LocalAdjustmentPatch(
-                colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
-                clarity: 10, dehaze: 15, sharpness: 20, noiseReduction: 25
-            )
-        )
+        var combined = LocalAdjustment(kind: .linearGradient, adjustments: Self.localColorGradingPatch)
         combined.appendComponent(LocalMaskComponent(kind: .radialGradient, operation: .subtract))
         combined.appendComponent(LocalMaskComponent(kind: .luminanceRange, operation: .intersect))
         let local = [combined, LocalAdjustment(kind: .spotHeal)]
@@ -290,6 +285,13 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         }
         XCTAssertEqual(model.editor.adjustments.geometry, crop, "Explicit sync never edits its source")
     }
+
+    private static let localColorGradingPatch = LocalAdjustmentPatch(
+        colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
+        clarity: 10, dehaze: 15, sharpness: 20, noiseReduction: 25,
+        splitToning: .init(shadowHue: 234, shadowSaturation: 62, highlightHue: 32, highlightSaturation: 40, balance: 25),
+        gradientColors: .init(start: .init(hue: 31, saturation: 0.5), end: .init(hue: 232, saturation: 0.75))
+    )
 
     func testSyncSettingsOverwritesNeutralValuesOnlyInCheckedGroupsAndReportsASummary() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW", "DSC0003.ARW"])
