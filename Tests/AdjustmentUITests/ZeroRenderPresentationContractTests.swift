@@ -36,33 +36,17 @@ final class ZeroRenderPresentationContractTests: XCTestCase {
         XCTAssertFalse(source.contains("import EditorCore"))
     }
 
-    /// The Level 1 disclosure toggle itself (`expandedGroups`) must be a
-    /// plain `Set<InspectorGroup>` mutation, never a call into `model.editor`
-    /// -- collapsing/expanding a group must never render, write history, or
-    /// save. `inspectorGroup(...)` builds its own header (not a native
-    /// `DisclosureGroup`) so the toggle lives directly in a `Button`'s
-    /// action closure rather than an `isExpanded: Binding(...)` -- see
-    /// `InspectorSharedCatalogContractTests
-    /// .testLevel1ExpandedContentIsIndentedRelativeToItsOwnHeader` for why.
+    /// The Level 1 disclosure toggle must only mutate host-local expansion
+    /// state, never call into `model.editor`. T4b: Mac now binds the shared
+    /// `InspectorLevel1DisclosureGroup` to `$expandedSections.isExpanded(_:)`;
+    /// the binding's set/get behavior is covered by
+    /// `InspectorShellTests.testExpansionBindingReadsAndWritesOneSectionOnly`
+    /// and the component's lack of an `EditorSession` dependency by
+    /// `InspectorLevel1DisclosureGroupContractTests`.
     func testInspectorViewDisclosureToggleOnlyMutatesLocalExpansionState() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
-        guard let functionRange = source.range(of: "private func inspectorGroup") else {
-            XCTFail("could not locate inspectorGroup(_:sectionID:title:content:) in InspectorView.swift")
-            return
-        }
-        let afterFunction = source[functionRange.lowerBound...]
-        guard let buttonRange = afterFunction.range(of: "Button {") else {
-            XCTFail("could not locate the disclosure toggle Button in InspectorView.swift")
-            return
-        }
-        guard let labelRange = afterFunction.range(of: "} label: {", range: buttonRange.upperBound..<afterFunction.endIndex) else {
-            XCTFail("could not locate the disclosure toggle Button's label boundary in InspectorView.swift")
-            return
-        }
-        let toggleActionBlock = String(afterFunction[buttonRange.upperBound..<labelRange.lowerBound])
-        XCTAssertTrue(toggleActionBlock.contains("expandedGroups.insert"))
-        XCTAssertTrue(toggleActionBlock.contains("expandedGroups.remove"))
-        XCTAssertFalse(toggleActionBlock.contains("model.editor."), "toggling a group's disclosure must never call into EditorSession")
+        XCTAssertTrue(source.contains("@State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded"))
+        XCTAssertTrue(source.contains("isExpanded: $expandedSections.isExpanded(host)"))
     }
 
     /// The histogram's own collapse toggle must be pure local `@State` --
