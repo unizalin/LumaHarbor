@@ -477,6 +477,13 @@ enum LocalAdjustmentPatchRenderer {
         var working = image
 
         let noiseAmount = patch.noiseReduction ?? 0
+        let tone = patch.splitToning ?? .neutral
+        // Use the same shadow/highlight bands and default blending as the global panel.
+        let colorGrading = ColorGradingAdjustments(
+            shadows: ColorGradeBand(hue: tone.shadowHue, saturation: tone.shadowSaturation),
+            highlights: ColorGradeBand(hue: tone.highlightHue, saturation: tone.highlightSaturation),
+            balance: tone.balance
+        )
         let adjustments = PhotoAdjustments(
             exposure: patch.exposure ?? 0,
             contrast: patch.contrast ?? 0,
@@ -485,10 +492,10 @@ enum LocalAdjustmentPatchRenderer {
             whites: patch.whites ?? 0,
             blacks: patch.blacks ?? 0,
             saturation: patch.saturation ?? 0,
-            splitToning: patch.splitToning ?? .neutral,
             sharpening: Sharpening(amount: patch.sharpness ?? 0),
             noiseReduction: NoiseReduction(luminanceAmount: noiseAmount, colorAmount: noiseAmount),
-            presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0)
+            presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0),
+            colorGrading: colorGrading
         )
         if !adjustments.isNeutral {
             working = AdjustmentPipeline().apply(adjustments, to: working, scaleFactor: scaleFactor)

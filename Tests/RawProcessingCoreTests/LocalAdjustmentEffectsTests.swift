@@ -107,7 +107,7 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         }
     }
 
-    func testLocalSplitToningMatchesGlobalWithFullMask() throws {
+    func testLocalSplitToningMatchesGlobalColorGradingWithFullMask() throws {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
         let tone = SplitToning(shadowHue: 235, shadowSaturation: 80, highlightHue: 38, highlightSaturation: 90, balance: 12)
         for level in [0.035, 0.22, 0.75] {
@@ -115,7 +115,11 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
             let source = CIImage(color: color).cropped(to: bounds)
             let adjustment = LocalAdjustment(kind: .luminanceRange, adjustments: .init(splitToning: tone))
             let local = LocalAdjustmentRenderer.apply([adjustment], to: source)
-            let global = AdjustmentPipeline().apply(PhotoAdjustments(splitToning: tone), to: source)
+            let global = AdjustmentPipeline().apply(PhotoAdjustments(colorGrading: .init(
+                shadows: .init(hue: tone.shadowHue, saturation: tone.shadowSaturation),
+                highlights: .init(hue: tone.highlightHue, saturation: tone.highlightSaturation),
+                balance: tone.balance
+            )), to: source)
             let rendered = pixel(local, x: 24, context: context)
             for (actual, expected) in zip(rendered, pixel(global, x: 24, context: context)) {
                 XCTAssertEqual(actual, expected, accuracy: 0.002)
@@ -130,9 +134,9 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
 
     func testSplitToningRespectsGradientMaskAndOpacity() throws {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
-        let color = try XCTUnwrap(CIColor(red: 0.18, green: 0.18, blue: 0.18, colorSpace: linearSRGB))
+        let color = try XCTUnwrap(CIColor(red: 0.035, green: 0.035, blue: 0.035, colorSpace: linearSRGB))
         let source = CIImage(color: color).cropped(to: bounds)
-        var adjustment = gradient(.init(splitToning: .init(shadowHue: 240, shadowSaturation: 90)))
+        var adjustment = gradient(.init(splitToning: .init(shadowHue: 240, shadowSaturation: 90, balance: -25)))
         adjustment.appendComponent(LocalMaskComponent(kind: .luminanceRange, operation: .intersect))
         let full = LocalAdjustmentRenderer.apply([adjustment], to: source)
         adjustment.opacity = 50
@@ -140,7 +144,7 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         let original = pixel(source, x: 4, context: context)
         let outside = pixel(full, x: 4, context: context)
         let tinted = pixel(full, x: 43, context: context)
-        XCTAssertGreaterThan(tinted[2] - tinted[0], 0.01)
+        XCTAssertGreaterThan(tinted[2] - tinted[0], 0.005)
         for (channel, actual) in pixel(half, x: 43, context: context).enumerated() {
             XCTAssertEqual(actual, (tinted[channel] + original[channel]) / 2, accuracy: 0.002)
         }
