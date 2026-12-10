@@ -55,11 +55,17 @@ public actor PreviewScheduler {
     /// Submits a preview and returns the token it will be delivered under.
     @discardableResult
     public func submit(_ request: PreviewRequest) -> PreviewToken {
-        submit(request, dragTick: nil, context: nil)
+        enqueue(request, dragTick: nil, context: nil)
     }
 
-    @discardableResult
     package func submit(
+        _ request: PreviewRequest, dragTick: PreviewLatencyInterval?, context: any Sendable
+    ) {
+        guard !Task.isCancelled else { return }
+        _ = enqueue(request, dragTick: dragTick, context: context)
+    }
+
+    private func enqueue(
         _ request: PreviewRequest, dragTick: PreviewLatencyInterval?, context: (any Sendable)?
     ) -> PreviewToken {
         dragTick?.end("submitted")

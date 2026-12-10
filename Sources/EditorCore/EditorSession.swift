@@ -185,11 +185,6 @@ public final class EditorSession: ObservableObject {
     /// dozens of full renders, short enough to feel automatic.
     static let settleDelay = Duration.milliseconds(350)
     static let autosaveDelay = Duration.milliseconds(700)
-    /// Floor between interactive preview submissions while dragging. RAW decode
-    /// can't be interrupted mid-call (spec §11), so submitting faster than one
-    /// decode can finish just queues dead work; this caps the submit rate
-    /// instead of relying on cancellation to save time it can't actually save.
-    static let interactiveThrottleInterval = Duration.milliseconds(80)
     /// How many times `flushPendingEdits()` will re-save when the user keeps
     /// editing during the write. Generous enough never to be hit by a human,
     /// small enough that a stuck state can't spin forever.
@@ -359,8 +354,7 @@ public final class EditorSession: ObservableObject {
     private var autosaveTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
     private var originalRenderTask: Task<Void, Never>?
-    private var interactiveThrottleTask: Task<Void, Never>?
-    private var lastInteractiveSubmit: ContinuousClock.Instant?
+    private var previewSubmissionTask: Task<Void, Never>?
     private var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
@@ -580,7 +574,7 @@ public final class EditorSession: ObservableObject {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
-        interactiveThrottleTask?.cancel()
+        previewSubmissionTask?.cancel()
         eyedropperRefinementTask?.cancel()
     }
 
@@ -688,7 +682,7 @@ public final class EditorSession: ObservableObject {
         self.activeBrushMaskGesture = nil
         refreshUndoState()
 
-        submitInteractivePreview()
+        requestInteractivePreview()
         scheduleSettledPreview()
         renderOriginalReference()
     }
@@ -1369,13 +1363,8 @@ public final class EditorSession: ObservableObject {
     /// visual). Applied on top of the *committed* edit, not any preview
     /// already in progress, so repeated hovering over a list never compounds.
     ///
-    /// Uses `requestInteractivePreview()` (the throttled entry point every
-    /// slider-driven edit goes through), not `submitInteractivePreview()`
-    /// directly -- quickly hovering across several rows must coalesce into
-    /// one decode, not queue one un-interruptible full RAW decode per row.
-    /// The state update below is synchronous and unthrottled, so whichever
-    /// preset was hovered *last* is always what a delayed/coalesced
-    /// submission actually renders.
+    /// The preview scheduler coalesces a sweep across preset rows into the
+    /// latest pending request while the running render finishes.
     public func previewPreset(_ preset: PresetDocument, mode: PresetApplicationMode) {
         guard photo != nil else { return }
         invalidateEyedropperInteraction()
@@ -2065,18 +2054,19 @@ public final class EditorSession: ObservableObject {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
-        renderState.isRendering = true
+        if !renderState.isRendering { renderState.isRendering = true }
         // Capture the recipe and preview scope before crossing to the scheduler.
         let eyedropperPreview = previewedEyedropperAdjustments != nil
         let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
+        let adjustments = displayedAdjustments
         let request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
-            adjustments: displayedAdjustments,
+            adjustments: adjustments,
             targetPixelDimension: previewPixelDimension,
             quality: quality,
             previewOptions: previewOptions,
-            cameraProfileRequest: displayedAdjustments.rawCameraProfile.requestedName.map {
+            cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
             },
             contextID: UUID()
@@ -2085,34 +2075,16 @@ public final class EditorSession: ObservableObject {
             request: request, isPreview: isPreviewContext,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,
             continuousGestureID: eyedropperPreview ? nil : continuousEdit?.id)
-        Task {
-            guard isRelevant(frame) else { return }
+        // Coalesce calls made in the same main-actor turn. Once submitted,
+        // the scheduler owns pacing and can finish the current render.
+        previewSubmissionTask?.cancel()
+        previewSubmissionTask = Task { [weak self] in
+            guard !Task.isCancelled, self?.isRelevant(frame) == true else { return }
             await services.previewScheduler.submit(request, dragTick: dragTick, context: frame)
         }
     }
 
-    /// Submits an interactive preview, but never faster than
-    /// `interactiveThrottleInterval` — a rapid drag coalesces into the last
-    /// value instead of queueing one decode per tick (spec §11).
     private func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
-        let now = ContinuousClock.now
-        if let last = lastInteractiveSubmit,
-           now - last < Self.interactiveThrottleInterval {
-            interactiveThrottleTask?.cancel()
-            interactiveThrottleTask = Task { [weak self] in
-                try? await Task.sleep(for: Self.interactiveThrottleInterval)
-                guard !Task.isCancelled else { return }
-                self?.submitInteractivePreview(dragTick: dragTick)
-            }
-            return
-        }
-        submitInteractivePreview(dragTick: dragTick)
-    }
-
-    private func submitInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
-        interactiveThrottleTask?.cancel()
-        interactiveThrottleTask = nil
-        lastInteractiveSubmit = ContinuousClock.now
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
@@ -2390,12 +2362,11 @@ public final class EditorSession: ObservableObject {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
-        interactiveThrottleTask?.cancel()
+        previewSubmissionTask?.cancel()
         settleTask = nil
         autosaveTask = nil
         histogramTask = nil
         originalRenderTask = nil
-        interactiveThrottleTask = nil
-        lastInteractiveSubmit = nil
+        previewSubmissionTask = nil
     }
 }

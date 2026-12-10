@@ -26,20 +26,16 @@ enum AppTestImage {
     }
 }
 
-/// Records every interactive preview request the view model actually submitted
-/// to the scheduler — its exposure value and when the renderer saw it — so a
-/// test can prove a rapid drag was throttled instead of queuing one decode per
-/// tick.
+/// Records the adjustment values that reached the renderer.
 actor RecordingPreviewRenderer: PreviewRendering {
     struct Call {
         let exposure: Double
-        let time: ContinuousClock.Instant
     }
 
     private(set) var calls: [Call] = []
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
-        calls.append(Call(exposure: request.adjustments.exposure, time: .now))
+        calls.append(Call(exposure: request.adjustments.exposure))
         let image = try AppTestImage.make()
         return PreviewImage(cgImage: image, pixelSize: CGSize(width: 4, height: 4))
     }
@@ -87,6 +83,10 @@ actor GatedPreviewRenderer: PreviewRendering {
     /// Lets the render for `exposure` proceed to completion (or failure).
     func release(_ exposure: Double) async {
         await gate(for: exposure).open()
+    }
+
+    func hasStarted(_ exposure: Double) async -> Bool {
+        await gate(for: exposure).enteredCount > 0
     }
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
