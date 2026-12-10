@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import RawProcessingCore
 
@@ -49,6 +50,78 @@ final class PreviewSchedulerTests: XCTestCase {
         } else {
             XCTFail("Expected the running and latest pending frames")
         }
+    }
+
+    func testSettledRequestReplacesPendingDragAndExactInteractiveRequests() async {
+        let gate = ManualPreviewRenderer.Gate()
+        let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        await scheduler.submit(drag)
+        await waitUntil("the drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        await scheduler.submit(.stub(subject: subject, exposure: 3))
+        await scheduler.submit(.stub(subject: subject, exposure: 4, quality: .high))
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "4.0"])
+    }
+
+    func testSlowDragCanStartWithTheTickFollowingAnAgedPendingRequest() async {
+        let gate = ManualPreviewRenderer.Gate()
+        let pacing = ManualDragPacing()
+        let scheduler = pacing.scheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        let running = await scheduler.submit(drag)
+        await waitUntil("the first drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        pacing.advance(by: .milliseconds(85))
+        await gate.release("1.0")
+        await pacing.waitUntilPaused(in: self)
+        let produced = await firstProducedResult(from: scheduler)
+        XCTAssertEqual(produced?.token, running)
+
+        drag.adjustments.exposure = 3
+        await scheduler.submit(drag)
+        await pacing.resume()
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "3.0"])
+    }
+
+    func testSlowDragStartsPendingRequestWhenNoMoreTicksArrive() async {
+        let gate = ManualPreviewRenderer.Gate()
+        let pacing = ManualDragPacing()
+        let scheduler = pacing.scheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        await scheduler.submit(drag)
+        await waitUntil("the first drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        pacing.advance(by: .milliseconds(85))
+        await gate.release("1.0")
+        await pacing.waitUntilPaused(in: self)
+        let startedBeforeTimeout = await gate.started
+        XCTAssertEqual(startedBeforeTimeout, ["1.0"])
+
+        await pacing.resume()
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "2.0"])
     }
 
     func testInteractiveRenderStartsWhileSupersededHighQualityRenderIsStillBlocked() async {
@@ -280,5 +353,31 @@ final class PreviewSchedulerTests: XCTestCase {
             }
         }
         return nil
+    }
+}
+
+/// Controls both the age of a pending tick and when the scheduler's wait ends.
+private struct ManualDragPacing {
+    private let instant = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+    private let gate = ManualPreviewRenderer.Gate()
+
+    func scheduler(renderer: PreviewRendering) -> PreviewScheduler {
+        PreviewScheduler(renderer: renderer, now: { instant.withLock { $0 } }) {
+            await gate.wait(for: "fresh tick")
+        }
+    }
+
+    func advance(by duration: Duration) {
+        instant.withLock { $0 += duration }
+    }
+
+    func waitUntilPaused(in test: XCTestCase) async {
+        await test.waitUntil("the scheduler to wait for a fresh tick") {
+            await gate.started.contains("fresh tick")
+        }
+    }
+
+    func resume() async {
+        await gate.releaseAll()
     }
 }

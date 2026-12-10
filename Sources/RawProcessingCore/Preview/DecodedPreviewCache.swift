@@ -1,14 +1,13 @@
 import Foundation
+import os
 
-/// Bounded, invalidation-safe cache for decoded interactive/high-quality
-/// previews. The cache stores only the decoder result; global and local
-/// adjustments remain request-specific and are always rebuilt.
+/// Bounded cache of materialized interactive and high-quality RAW bases.
 internal actor DecodedPreviewCache {
     internal struct Key: Hashable, Sendable {
         let standardizedPath: String
-        let fileResourceIdentifier: String?
-        let fileSize: Int64?
-        let modificationTime: TimeInterval?
+        let fileResourceIdentifier: String
+        let fileSize: Int64
+        let modificationTime: TimeInterval
         let generationIdentifier: String?
         let decoderIdentifier: DecoderIdentifier
         let quality: DecodeQuality
@@ -24,25 +23,29 @@ internal actor DecodedPreviewCache {
             resolvedRecipe: ResolvedRawRenderRecipe
         ) -> Self? {
             guard request.quality.maximumPixelDimension != nil else { return nil }
-            let values: URLResourceValues?
-            values = try? request.url.resourceValues(forKeys: [
+            let path = request.url.standardizedFileURL.path
+            let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            let values = try? url.resourceValues(forKeys: [
                 .fileResourceIdentifierKey,
                 .fileSizeKey,
                 .contentModificationDateKey,
                 .generationIdentifierKey
             ])
-            let attributes = try? FileManager.default.attributesOfItem(
-                atPath: request.url.standardizedFileURL.path
-            )
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
             let attributeSize = (attributes?[.size] as? NSNumber)?.int64Value
             let attributeModificationTime = (attributes?[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate
-            let attributeGeneration = attributes?[.systemFileNumber].map { String(describing: $0) }
+            let fileIdentifier = values?.fileResourceIdentifier.map { String(describing: $0) }
+                ?? (attributes?[.systemFileNumber]).map { String(describing: $0) }
+            guard let fileIdentifier,
+                  let fileSize = attributeSize ?? values?.fileSize.map(Int64.init),
+                  let modificationTime = attributeModificationTime ?? values?.contentModificationDate?.timeIntervalSinceReferenceDate
+            else { return nil }
             return Self(
-                standardizedPath: request.url.standardizedFileURL.path,
-                fileResourceIdentifier: values?.fileResourceIdentifier.map { String(describing: $0) },
-                fileSize: attributeSize ?? values?.fileSize.map(Int64.init),
-                modificationTime: attributeModificationTime ?? values?.contentModificationDate?.timeIntervalSinceReferenceDate,
-                generationIdentifier: values?.generationIdentifier.map { String(describing: $0) } ?? attributeGeneration,
+                standardizedPath: path,
+                fileResourceIdentifier: fileIdentifier,
+                fileSize: fileSize,
+                modificationTime: modificationTime,
+                generationIdentifier: values?.generationIdentifier.map { String(describing: $0) },
                 decoderIdentifier: decoderIdentifier,
                 quality: request.quality,
                 whiteBalance: request.whiteBalance,
@@ -54,58 +57,83 @@ internal actor DecodedPreviewCache {
         }
     }
 
-    private struct Entry {
+    fileprivate final class Allocation: Sendable {
+        private let bytes: Int
+        private let budget: OSAllocatedUnfairLock<Int>
+
+        init(bytes: Int, budget: OSAllocatedUnfairLock<Int>) {
+            self.bytes = bytes
+            self.budget = budget
+            budget.withLock { $0 += bytes }
+        }
+
+        deinit {
+            budget.withLock { $0 -= bytes }
+        }
+    }
+
+    struct Base: Sendable {
         let image: DecodedRawImage
-        let cost: Int64
+        // An evicted base still uses the budget while a renderer owns it.
+        fileprivate let allocation: Allocation
+    }
+
+    private struct Entry {
+        let base: Base
         var lastUse: UInt64
     }
 
     private let maxEntries: Int
-    private let maxCost: Int64
+    nonisolated let maxBytes: Int
     private var clock: UInt64 = 0
+    private var generation: UInt64 = 0
     private var entries: [Key: Entry] = [:]
-    private var totalCost: Int64 = 0
+    private var materializing: Set<Key> = []
+    private let budget = OSAllocatedUnfairLock(initialState: 0)
 
-    init(maxEntries: Int = 4, maxCost: Int64 = 64 * 1_024 * 1_024) {
+    init(maxEntries: Int = 3, maxBytes: Int = 48 * 1_024 * 1_024) {
         self.maxEntries = max(1, maxEntries)
-        self.maxCost = max(1, maxCost)
+        self.maxBytes = max(1, maxBytes)
     }
 
-    func value(for key: Key) -> DecodedRawImage? {
-        guard var entry = entries[key] else { return nil }
+    nonisolated var allocatedBytes: Int { budget.withLock { $0 } }
+
+    func lookup(_ key: Key) -> (base: Base?, generation: UInt64) {
+        guard var entry = entries[key] else { return (nil, generation) }
         clock &+= 1
         entry.lastUse = clock
         entries[key] = entry
-        return entry.image
+        return (entry.base, generation)
     }
 
-    func insert(_ image: DecodedRawImage, for key: Key) {
-        let width = max(Int64(image.decodedPixelSize.width.rounded(.up)), 1)
-        let height = max(Int64(image.decodedPixelSize.height.rounded(.up)), 1)
-        let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
-        guard !overflow else { return }
-        let (cost, costOverflow) = pixelCount.multipliedReportingOverflow(by: 16)
-        guard !costOverflow, cost <= maxCost else { return }
+    func materializedBase(
+        for key: Key, bytes: Int, generation: UInt64,
+        materialize: @Sendable () async -> DecodedRawImage?
+    ) async -> Base? {
+        guard self.generation == generation, !materializing.contains(key),
+              bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
+        if let cached = lookup(key).base { return cached }
 
-        if let old = entries.removeValue(forKey: key) {
-            totalCost -= old.cost
+        while entries.count + materializing.count >= maxEntries || allocatedBytes > maxBytes - bytes {
+            guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
+            entries[victim] = nil
         }
-        clock &+= 1
-        entries[key] = Entry(image: image, cost: cost, lastUse: clock)
-        totalCost += cost
-        evictIfNeeded()
+        let allocation = Allocation(bytes: bytes, budget: budget)
+        materializing.insert(key)
+        let image = await materialize()
+        materializing.remove(key)
+        guard let image else { return nil }
+
+        let base = Base(image: image, allocation: allocation)
+        if self.generation == generation {
+            clock &+= 1
+            entries[key] = Entry(base: base, lastUse: clock)
+        }
+        return base
     }
 
     func removeAll() {
+        generation &+= 1
         entries.removeAll(keepingCapacity: true)
-        totalCost = 0
-    }
-
-    private func evictIfNeeded() {
-        while entries.count > maxEntries || totalCost > maxCost {
-            guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
-            totalCost -= victim.value.cost
-            entries.removeValue(forKey: victim.key)
-        }
     }
 }

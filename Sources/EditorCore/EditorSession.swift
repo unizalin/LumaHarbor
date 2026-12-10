@@ -183,7 +183,8 @@ public final class EditorSession: ObservableObject {
     /// How long the sliders must be still before the high-quality preview and
     /// the sidecar write are scheduled. Long enough that a drag doesn't queue
     /// dozens of full renders, short enough to feel automatic.
-    static let settleDelay = Duration.milliseconds(350)
+    static let settleDelay = Duration.milliseconds(120)
+    private static let interruptedGestureDelay = Duration.seconds(2)
     static let autosaveDelay = Duration.milliseconds(700)
     /// How many times `flushPendingEdits()` will re-save when the user keeps
     /// editing during the write. Generous enough never to be hit by a human,
@@ -1851,7 +1852,9 @@ public final class EditorSession: ObservableObject {
         return WhiteBalancePresentation.resolve(storedOffset: value, baselineKelvin: baseline)
     }
 
-    private func restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: Bool = false) {
+    private func restoreAuthoritativePreview(
+        rerenderOnlyDisplayedPreview: Bool = false, settleImmediately: Bool = false
+    ) {
         previewSubmissionTask?.cancel()
         previewSubmissionTask = nil
         guard let frame = displayedFrameContext, frame.recipe == history.current,
@@ -1859,8 +1862,7 @@ public final class EditorSession: ObservableObject {
             // A no-op or cancelled hover may follow a failed decode. Only
             // replace the image if a transient preview actually reached it.
             guard !rerenderOnlyDisplayedPreview || displayedFrameContext?.isPreview == true else { return }
-            requestInteractivePreview()
-            scheduleSettledPreview()
+            refreshPreview(settleImmediately: settleImmediately)
             return
         }
         displayedFrameContext = FrameContext(revision: editRevision,
@@ -1869,7 +1871,7 @@ public final class EditorSession: ObservableObject {
             continuousGestureID: nil)
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
         renderState.isRendering = previewQuality == .interactive
-        if renderState.isRendering { scheduleSettledPreview() }
+        if renderState.isRendering { scheduleSettledPreview(immediately: settleImmediately) }
     }
 
     /// Live preview for one continuous-adjustment gesture (slider drag,
@@ -1886,6 +1888,14 @@ public final class EditorSession: ObservableObject {
         transform(&updated)
         guard continuousEdit != nil || updated != history.current else { return }
         settleTask?.cancel()
+        // Some controls disappear or lose their gesture without an end callback.
+        // Refresh the timeout even when a tick snaps to the same value.
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.interruptedGestureDelay)
+            guard !Task.isCancelled, let self, self.continuousEdit != nil else { return }
+            self.commitContinuousEdit()
+            self.endAdjustmentGesture()
+        }
         if let gesture = continuousEdit {
             guard updated != gesture.adjustments else { return }
             continuousEdit = (gesture.id, updated)
@@ -1903,9 +1913,9 @@ public final class EditorSession: ObservableObject {
         continuousEdit = nil
         previewIntentVersion += 1
         if history.record(gesture.adjustments.clamped()) {
-            didChangeAdjustments()
+            didChangeAdjustments(settlePreviewImmediately: true)
         } else {
-            restoreAuthoritativePreview()
+            restoreAuthoritativePreview(settleImmediately: true)
         }
     }
 
@@ -1914,7 +1924,7 @@ public final class EditorSession: ObservableObject {
         guard continuousEdit != nil else { return }
         continuousEdit = nil
         previewIntentVersion += 1
-        restoreAuthoritativePreview()
+        restoreAuthoritativePreview(settleImmediately: true)
     }
 
     /// `CurveAdjustmentPanel`'s original entry points, kept as aliases over
@@ -1938,7 +1948,9 @@ public final class EditorSession: ObservableObject {
         invalidateBrushMaskPreviewImage()
     }
 
-    private func didChangeAdjustments(notifyAdjustmentObservers: Bool = true) {
+    private func didChangeAdjustments(
+        notifyAdjustmentObservers: Bool = true, settlePreviewImmediately: Bool = false
+    ) {
         continuousEdit = nil
         activeBrushMaskGesture = nil
         saveOperationGeneration &+= 1
@@ -1962,11 +1974,7 @@ public final class EditorSession: ObservableObject {
             // keep a visible overlay for a mask that is absent from history.
             resetBrushMaskPreviewState()
         }
-        // Interactive first so the slider keeps up (spec §11), then the good one
-        // once the user stops -- the preview always follows the sliders,
-        // dirty or not.
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        refreshPreview(settleImmediately: settlePreviewImmediately)
 
         if history.current == lastSavedAdjustments {
             // Undid or reset back to what's already on disk: nothing to write.
@@ -2006,7 +2014,7 @@ public final class EditorSession: ObservableObject {
         let eyedropperPreview = previewedEyedropperAdjustments != nil
         let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
         let adjustments = displayedAdjustments
-        let request = PreviewRequest(
+        var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
             adjustments: adjustments,
@@ -2017,6 +2025,13 @@ public final class EditorSession: ObservableObject {
                 RawCameraProfileRequest(sourceName: $0)
             }
         )
+        request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
+        if request.isContinuousGesture, comparisonSnapshot == nil,
+           adjustments.temperature != history.current.temperature || adjustments.tint != history.current.tint {
+            request.dragWhiteBalanceAnchor = AdjustmentMapping.renderParameters(for: PhotoAdjustments(
+                temperature: history.current.temperature, tint: history.current.tint
+            )).whiteBalance
+        }
         let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,
@@ -2034,8 +2049,21 @@ public final class EditorSession: ObservableObject {
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
-    private func scheduleSettledPreview() {
+    private func refreshPreview(settleImmediately: Bool) {
+        // A completed gesture can replace any queued drag tick with a single
+        // exact frame. Discrete changes still use the two-stage preview.
+        if !settleImmediately { requestInteractivePreview() }
+        scheduleSettledPreview(immediately: settleImmediately)
+    }
+
+    private func scheduleSettledPreview(immediately: Bool = false) {
+        guard continuousEdit == nil else { return }
         settleTask?.cancel()
+        if immediately {
+            settleTask = nil
+            requestPreview(quality: .high)
+            return
+        }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard !Task.isCancelled else { return }

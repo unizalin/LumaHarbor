@@ -247,13 +247,35 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
 
         editor.setPreviewOptions(.init(showHighlightClipping: true))
         editor.previewContinuousEdit { $0.exposure = 1 }
-        // Observe the active gesture past the editor's 350 ms settle delay.
+        // Observe the active gesture past the editor's settle delay.
         try await Task.sleep(for: .milliseconds(500))
         let settledDuringDrag = await settleGate.enteredCount
         await settleGate.open()
         XCTAssertEqual(settledDuringDrag, 0)
 
         editor.commitContinuousEdit()
+        await waitForFrame(in: editor, width: 11, quality: .high)
+    }
+
+    func testPausedDragDoesNotSettleAfterChangingPreviewOptions() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        let settleGate = await renderer.holdHighQualityRenders()
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+
+        editor.setPreviewOptions(.init(showHighlightClipping: true))
+        try await Task.sleep(for: .milliseconds(450))
+        let duringDrag = await settleGate.enteredCount
+        XCTAssertEqual(duringDrag, 0)
+        await settleGate.open()
+
+        editor.commitContinuousEdit()
+        await waitUntilAppCondition("the committed high-quality render to start", timeout: 0.30) {
+            await settleGate.enteredCount > duringDrag
+        }
         await waitForFrame(in: editor, width: 11, quality: .high)
     }
 
@@ -281,6 +303,30 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         XCTAssertEqual(editor.adjustments.exposure, 0)
         editor.redo()
         XCTAssertEqual(editor.adjustments.exposure, 3)
+    }
+
+    func testReleaseStartsWithTheSettledRequestAfterTheInFlightDrag() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, scheduler) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await waitUntilAppCondition("in-flight drag to start") { await renderer.hasStarted(1) }
+
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        editor.previewContinuousEdit { $0.exposure = 3 }
+        editor.commitContinuousEdit()
+        await renderer.release(1)
+        await waitUntilAppCondition("first release render to start") { await renderer.hasStarted(3) }
+
+        let nextRequests = await renderer.startedRequests.filter { $0.adjustments.exposure > 1 }
+        XCTAssertEqual(nextRequests.map(\.quality), [.high])
+        XCTAssertEqual(nextRequests.map(\.isContinuousGesture), [false])
+        XCTAssertEqual(nextRequests.map(\.adjustments.exposure), [3])
+
+        await renderer.release(2)
+        await renderer.release(3)
+        await waitForFrame(in: editor, width: 13, quality: .high)
+        await scheduler.waitUntilQuiescent()
     }
 
     func testCancellingADragRejectsItsLateFrameAndRestoresTheCommittedPreview() async throws {

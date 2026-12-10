@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import Foundation
 
 /// The production `PreviewRendering`: decode → adjust → render.
@@ -71,11 +72,13 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         try Task.checkCancellation()
 
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
+        let isDrag = request.quality == .interactive && request.isContinuousGesture
+        let decodeWhiteBalance = (isDrag ? request.dragWhiteBalanceAnchor : nil) ?? parameters.whiteBalance
         let recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(
                 policy: request.adjustments.rawRenderingCompatibility,
                 quality: request.decodeQuality,
-                whiteBalance: parameters.whiteBalance,
+                whiteBalance: decodeWhiteBalance,
                 lensCorrection: request.adjustments.lensCorrection,
                 cameraProfileRequest: request.cameraProfileRequest
             ),
@@ -84,7 +87,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         let decodeRequest = RawDecodeRequest(
             url: request.url,
             quality: request.decodeQuality,
-            whiteBalance: parameters.whiteBalance,
+            whiteBalance: decodeWhiteBalance,
             lensCorrection: request.adjustments.lensCorrection,
             rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
             cameraProfileRequest: request.cameraProfileRequest,
@@ -124,22 +127,55 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             }
             try Task.checkCancellation()
             let decodeStart = DispatchTime.now().uptimeNanoseconds
-            let decoded: DecodedRawImage
-            if let cacheKey, let cached = await decodedPreviewCache.value(for: cacheKey) {
-                decoded = cached
+            var retainedBase: DecodedPreviewCache.Base?
+            defer { withExtendedLifetime(retainedBase) {} }
+            var decoded: DecodedRawImage
+            if let cacheKey {
+                let lookup = await decodedPreviewCache.lookup(cacheKey)
+                if let cached = lookup.base {
+                    retainedBase = cached
+                    decoded = cached.image
+                } else {
+                    let fresh = try decoder.decode(decodeRequest)
+                    try Task.checkCancellation()
+                    if let layout = ImageRenderService.PreviewBaseLayout(
+                        image: fresh.image, maxBytes: decodedPreviewCache.maxBytes
+                    ) {
+                        retainedBase = await decodedPreviewCache.materializedBase(
+                            for: cacheKey, bytes: layout.bytes, generation: lookup.generation
+                        ) {
+                            guard !Task.isCancelled,
+                                  let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
+                            else { return nil }
+                            return fresh.replacingImage(image)
+                        }
+                    }
+                    decoded = retainedBase?.image ?? fresh
+                }
             } else {
                 decoded = try decoder.decode(decodeRequest)
-                if let cacheKey {
-                    await decodedPreviewCache.insert(decoded, for: cacheKey)
-                }
             }
             stageCollector.record(.rawDecode, start: decodeStart, end: DispatchTime.now().uptimeNanoseconds)
 
             try Task.checkCancellation()
             let globalStart = DispatchTime.now().uptimeNanoseconds
+            if isDrag,
+               decoded.image.extent.width >= 2, decoded.image.extent.height >= 2 {
+                let scaled = decoded.image.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+                let outputSize = GeometryRenderer.appliedPixelSize(
+                    of: scaled.extent.size, geometry: request.adjustments.geometry
+                )
+                // Keep the full base when the crop would round to zero pixels.
+                if outputSize.width >= 1, outputSize.height >= 1 {
+                    decoded = decoded.replacingImage(scaled)
+                }
+            }
+            let adjustmentInput = try Self.applyingWhiteBalanceDelta(
+                from: decodeWhiteBalance, to: parameters.whiteBalance, decoded: decoded, url: request.url
+            )
             let adjusted = pipeline.apply(
                 parameters,
-                to: decoded.image,
+                to: adjustmentInput,
                 recipe: decoded.rawRenderRecipe ?? recipe,
                 scaleFactor: decoded.scaleFactor
             )
@@ -179,5 +215,36 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 brushCoordinateMapping: brushMapping
             )
         }
+    }
+
+    private static func applyingWhiteBalanceDelta(
+        from anchor: RawWhiteBalance, to target: RawWhiteBalance, decoded: DecodedRawImage, url: URL
+    ) throws -> CIImage {
+        guard anchor != target else { return decoded.image }
+        let temperature = decoded.baselineTemperature
+        let tint = decoded.baselineTint
+        let anchored = try CoreImageRawDecoder.checkedWhiteBalance(
+            anchor, baselineTemperature: temperature, baselineTint: tint, url: url
+        )
+        let requested = try CoreImageRawDecoder.checkedWhiteBalance(
+            target, baselineTemperature: temperature, baselineTint: tint, url: url
+        )
+        guard anchored != requested else { return decoded.image }
+
+        // Simulate changing which illuminant is neutralized. A higher
+        // requested RAW temperature produces a warmer displayed image.
+        let filter = CIFilter.temperatureAndTint()
+        filter.inputImage = decoded.image
+        filter.neutral = CIVector(x: temperature + requested.temperatureOffsetKelvin, y: tint + requested.tintOffset)
+        filter.targetNeutral = CIVector(x: temperature + anchored.temperatureOffsetKelvin, y: tint + anchored.tintOffset)
+        return filter.outputImage ?? decoded.image
+    }
+}
+
+private extension DecodedRawImage {
+    func replacingImage(_ image: CIImage) -> Self {
+        Self(image: image, nativePixelSize: nativePixelSize, decodedPixelSize: image.extent.size,
+             baselineTemperature: baselineTemperature, baselineTint: baselineTint,
+             metadata: metadata, rawRenderRecipe: rawRenderRecipe)
     }
 }

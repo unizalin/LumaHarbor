@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreImage
 import Foundation
+import os
 import XCTest
 @testable import RawProcessingCore
 
@@ -61,6 +62,7 @@ private final class RequestRecorder: @unchecked Sendable {
 private struct RecordingDecoder: RawDecoding {
     let identifier = DecoderIdentifier(kind: "recording", version: "test")
     let recorder: RequestRecorder
+    var contentImage: CIImage? = nil
 
     func supportsFile(at url: URL) -> Bool { true }
 
@@ -70,9 +72,10 @@ private struct RecordingDecoder: RawDecoding {
 
     func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
         recorder.record(request)
-        let size = CGSize(width: 4, height: 4)
+        let size = contentImage?.extent.size ?? CGSize(width: 4, height: 4)
         return DecodedRawImage(
-            image: CIImage(color: CIColor(red: 0.4, green: 0.5, blue: 0.6)).cropped(to: CGRect(origin: .zero, size: size)),
+            image: contentImage ?? CIImage(color: CIColor(red: 0.4, green: 0.5, blue: 0.6))
+                .cropped(to: CGRect(origin: .zero, size: size)),
             nativePixelSize: size,
             decodedPixelSize: size,
             baselineTemperature: 5_500,
@@ -82,7 +85,265 @@ private struct RecordingDecoder: RawDecoding {
     }
 }
 
+private final class CountingDecodeGraph: CIImageProcessorKernel {
+    static let evaluations = OSAllocatedUnfairLock(initialState: 0)
+
+    override class var outputFormat: CIFormat { .RGBAf }
+
+    override class func process(
+        with inputs: [CIImageProcessorInput]?, arguments: [String: Any]?, output: CIImageProcessorOutput
+    ) throws {
+        evaluations.withLock { $0 += 1 }
+        for y in 0..<Int(output.region.height) {
+            let row = output.baseAddress.advanced(by: y * output.bytesPerRow).assumingMemoryBound(to: Float.self)
+            for x in 0..<Int(output.region.width) {
+                row[x * 4] = 0.25 * Float(x + 1)
+                row[x * 4 + 1] = 0.375 * Float(y + 1)
+                row[x * 4 + 2] = 0.25
+                row[x * 4 + 3] = 1
+            }
+        }
+    }
+}
+
 final class CoreImagePreviewRendererTests: XCTestCase {
+    func testWhiteBalanceDragReusesItsAnchorAndSettledDecodeUsesExactWhiteBalance() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder))
+        let committed = PhotoAdjustments(temperature: 8, tint: 4)
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: committed, targetPixelDimension: 256, quality: .interactive)
+        request.isContinuousGesture = true
+        request.dragWhiteBalanceAnchor = AdjustmentMapping.renderParameters(for: committed).whiteBalance
+        let initial = try await renderer.render(request)
+
+        request.adjustments.temperature = 25
+        request.adjustments.tint = -15
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(recorder.request?.whiteBalance, request.dragWhiteBalanceAnchor)
+        let initialBytes = try XCTUnwrap(initial.cgImage.dataProvider?.data) as Data
+        let dragBytes = try XCTUnwrap(drag.cgImage.dataProvider?.data) as Data
+        XCTAssertTrue(initialBytes.prefix(3) != dragBytes.prefix(3))
+
+        request.quality = .high
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 2)
+        let exact = AdjustmentMapping.renderParameters(for: request.adjustments).whiteBalance
+        XCTAssertEqual(recorder.request?.whiteBalance, exact)
+        XCTAssertEqual(recorder.request?.quality, .highQuality(maximumPixelDimension: 256))
+
+        request.quality = .full
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.request?.whiteBalance, exact)
+        XCTAssertEqual(recorder.request?.quality, .full)
+    }
+
+    func testDragDownscalesTheExistingDecodeAndSettledFrameUsesFullPreviewSize() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let extent = CGRect(x: 0, y: 0, width: 64, height: 48)
+        let content = CIImage(color: .gray).cropped(to: extent)
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder, contentImage: content))
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 64, quality: .interactive)
+
+        let original = try await renderer.render(request)
+        XCTAssertEqual(original.pixelSize, extent.size)
+        request.isContinuousGesture = true
+        request.adjustments.exposure = 1
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(drag.pixelSize, CGSize(width: 32, height: 24))
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(recorder.request?.quality, .interactive(maximumPixelDimension: 64))
+
+        request.quality = .high
+        let settled = try await renderer.render(request)
+        XCTAssertEqual(settled.pixelSize, extent.size)
+        XCTAssertEqual(recorder.request?.quality, .highQuality(maximumPixelDimension: 64))
+    }
+
+    func testDragPreservesThinCropWhenHalvingWouldRoundItToZero() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let renderer = CoreImagePreviewRenderer(
+            decoder: BaselineReportingDecoder(pixelSize: CGSize(width: 1_600, height: 80))
+        )
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.geometry.rotationDegrees = 90
+        adjustments.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.01, height: 1)
+        var request = PreviewRequest(
+            subject: PreviewSubject(UUID()), url: url,
+            adjustments: adjustments, targetPixelDimension: 1_600, quality: .interactive
+        )
+        request.isContinuousGesture = true
+
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(drag.pixelSize, CGSize(width: 1, height: 1_600))
+    }
+
+    func testWarmDecodeDoesNotEvaluateRawGraphAndMatchesUncachedPixels() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let content = try CountingDecodeGraph.apply(
+            withExtent: CGRect(x: 2, y: 3, width: 4, height: 4), inputs: nil, arguments: nil
+        )
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder, contentImage: content))
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
+        let before = CountingDecodeGraph.evaluations.withLock { $0 }
+        _ = try await renderer.render(request)
+        let afterCold = CountingDecodeGraph.evaluations.withLock { $0 }
+        XCTAssertGreaterThan(afterCold, before)
+
+        // The graph and its pixels must be reusable with different adjustments.
+        request.adjustments.exposure = -1
+        let warm = try await renderer.render(request).cgImage
+        XCTAssertEqual(CountingDecodeGraph.evaluations.withLock { $0 }, afterCold)
+        XCTAssertEqual(recorder.count, 1)
+
+        request.quality = .full
+        let uncached = try await renderer.render(request).cgImage
+        XCTAssertEqual(warm.width, uncached.width)
+        XCTAssertEqual(warm.height, uncached.height)
+        let warmBytes = try XCTUnwrap(warm.dataProvider?.data) as Data
+        let uncachedBytes = try XCTUnwrap(uncached.dataProvider?.data) as Data
+        guard warm.width == uncached.width, warm.height == uncached.height else { return }
+        for y in 0..<uncached.height {
+            for x in 0..<(uncached.width * 4) {
+                XCTAssertLessThanOrEqual(abs(Int(warmBytes[y * warm.bytesPerRow + x])
+                    - Int(uncachedBytes[y * uncached.bytesPerRow + x])), 1)
+            }
+        }
+    }
+
+    func testDecodedCacheEvictsBySurfaceAllocationRatherThanPixelCount() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = RequestRecorder()
+        let decoder = RecordingDecoder(recorder: recorder)
+        let service = ImageRenderService()
+        let decoded = try decoder.decode(RawDecodeRequest(url: url))
+        let layout = try XCTUnwrap(ImageRenderService.PreviewBaseLayout(image: decoded.image, maxBytes: 1_048_576))
+        XCTAssertGreaterThan(layout.bytes, 4 * 4 * 8, "the allocation includes surface padding")
+        let renderer = CoreImagePreviewRenderer(
+            decoder: decoder, renderService: service, brushRenderObserverFactory: { nil },
+            decodedPreviewCache: DecodedPreviewCache(maxBytes: layout.bytes)
+        )
+        let request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
+        _ = try await renderer.render(request)
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 2)
+
+        var whiteBalanced = request
+        whiteBalanced.adjustments.temperature = 20
+        _ = try await renderer.render(whiteBalanced)
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 4, "two surfaces cannot fit within a one-surface budget")
+    }
+
+    func testCacheBoundsResidentAndInFlightSurfacesAndSkipsDuplicateMaterialization() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let decoder = BaselineReportingDecoder(pixelSize: CGSize(width: 107, height: 160))
+        var request = RawDecodeRequest(url: url, quality: .interactive(maximumPixelDimension: 160))
+        let decoded = try decoder.decode(request)
+        let service = ImageRenderService()
+        let recipe = RawRenderRecipeResolver().resolve(
+            RawRenderRecipeInput(quality: request.quality),
+            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
+        )
+        let layout = try XCTUnwrap(ImageRenderService.PreviewBaseLayout(image: decoded.image, maxBytes: 1_048_576))
+        let cache = DecodedPreviewCache(maxBytes: layout.bytes * 2)
+        let makeBase: @Sendable () -> DecodedRawImage? = {
+            guard let image = try? service.materializePreviewBase(decoded.image, layout: layout) else {
+                XCTFail("Could not allocate one budgeted IOSurface")
+                return nil
+            }
+            return DecodedRawImage(
+                image: image, nativePixelSize: decoded.nativePixelSize, decodedPixelSize: decoded.decodedPixelSize,
+                baselineTemperature: decoded.baselineTemperature, baselineTint: decoded.baselineTint,
+                metadata: decoded.metadata
+            )
+        }
+        let first = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        request.quality = .interactive(maximumPixelDimension: 161)
+        let second = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        request.quality = .interactive(maximumPixelDimension: 162)
+        let third = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+
+        let generation = await cache.lookup(first).generation
+        _ = await cache.materializedBase(for: first, bytes: layout.bytes, generation: generation) { makeBase() }
+        let retained = await cache.materializedBase(for: second, bytes: layout.bytes, generation: generation) {
+            makeBase()
+        }
+        defer { withExtendedLifetime(retained) {} }
+        XCTAssertNotNil(retained)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+
+        let oversized = await cache.materializedBase(for: third, bytes: cache.maxBytes + 1, generation: generation) {
+            XCTFail("A single oversized surface should never be allocated")
+            return makeBase()
+        }
+        XCTAssertNil(oversized)
+        let unaffected = await cache.lookup(second).base
+        XCTAssertNotNil(unaffected, "An oversized request should not evict a resident entry")
+
+        let gate = ManualPreviewRenderer.Gate()
+        let materializing = Task {
+            await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+                let evicted = await cache.lookup(first).base
+                XCTAssertNil(evicted, "Eviction must happen before allocating")
+                XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The new surface must already be reserved")
+                let base = makeBase()
+                await gate.wait(for: "allocated")
+                return base
+            }
+        }
+        await waitUntil("the new surface to be allocated") { await gate.started.contains("allocated") }
+
+        let duplicate = await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+            XCTFail("A materialization for this key is already in flight")
+            return makeBase()
+        }
+        XCTAssertNil(duplicate)
+        let resident = await cache.lookup(second).base
+        XCTAssertNotNil(resident, "A duplicate should not evict a resident entry")
+        await cache.removeAll()
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The active render and in-flight surface still use the budget")
+
+        let nextGeneration = await cache.lookup(first).generation
+        let overflow = await cache.materializedBase(for: first, bytes: layout.bytes, generation: nextGeneration) {
+            XCTFail("Nothing can be reclaimed while both surfaces are in use")
+            return makeBase()
+        }
+        XCTAssertNil(overflow)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+
+        await gate.releaseAll()
+        let finished = await materializing.value
+        XCTAssertNotNil(finished)
+        let stale = await cache.lookup(third).base
+        XCTAssertNil(stale, "A surface from an old generation cannot refill the cache")
+    }
+
     func testPreviewCarriesRenderingCompatibilityIntoDecodeRequest() async throws {
         let recorder = RequestRecorder()
         let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder))

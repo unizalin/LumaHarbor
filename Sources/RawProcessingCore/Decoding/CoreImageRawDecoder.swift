@@ -95,16 +95,9 @@ public struct CoreImageRawDecoder: RawDecoding {
         }
 
         if !request.whiteBalance.isAsShot {
-            guard let resolvedWhiteBalance = Self.resolvedWhiteBalance(
-                for: request.whiteBalance,
-                baselineTemperature: baselineTemperature,
-                baselineTint: baselineTint
-            ) else {
-                throw RawDecodingError.decodeFailed(
-                    path: url.path,
-                    reason: L10n.t("The white-balance baseline is unavailable or invalid.")
-                )
-            }
+            let resolvedWhiteBalance = try Self.checkedWhiteBalance(
+                request.whiteBalance, baselineTemperature: baselineTemperature, baselineTint: baselineTint, url: url
+            )
             // Assign only the safe, baseline-relative values. This is the
             // final UI-independent defence for callers that construct a raw
             // request directly and bypass the presentation/input layer.
@@ -161,6 +154,20 @@ public struct CoreImageRawDecoder: RawDecoding {
             metadata: metadata,
             rawRenderRecipe: recipe
         )
+    }
+
+    static func checkedWhiteBalance(
+        _ whiteBalance: RawWhiteBalance, baselineTemperature: Double, baselineTint: Double, url: URL
+    ) throws -> RawWhiteBalance {
+        guard let resolved = resolvedWhiteBalance(
+            for: whiteBalance, baselineTemperature: baselineTemperature, baselineTint: baselineTint
+        ) else {
+            throw RawDecodingError.decodeFailed(
+                path: url.path,
+                reason: L10n.t("The white-balance baseline is unavailable or invalid.")
+            )
+        }
+        return resolved
     }
 
     /// Final, UI-independent white-balance validation shared by preview and
