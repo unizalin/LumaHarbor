@@ -107,6 +107,32 @@ private final class CountingDecodeGraph: CIImageProcessorKernel {
 }
 
 final class CoreImagePreviewRendererTests: XCTestCase {
+    func testDragDownscalesTheExistingDecodeAndSettledFrameUsesFullPreviewSize() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let extent = CGRect(x: 0, y: 0, width: 64, height: 48)
+        let content = CIImage(color: .gray).cropped(to: extent)
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder, contentImage: content))
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 64, quality: .interactive)
+
+        let original = try await renderer.render(request)
+        XCTAssertEqual(original.pixelSize, extent.size)
+        request.isContinuousGesture = true
+        request.adjustments.exposure = 1
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(drag.pixelSize, CGSize(width: 32, height: 24))
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(recorder.request?.quality, .interactive(maximumPixelDimension: 64))
+
+        request.quality = .high
+        let settled = try await renderer.render(request)
+        XCTAssertEqual(settled.pixelSize, extent.size)
+        XCTAssertEqual(recorder.request?.quality, .highQuality(maximumPixelDimension: 64))
+    }
+
     func testWarmDecodeDoesNotEvaluateRawGraphAndMatchesUncachedPixels() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([0x01]).write(to: url)

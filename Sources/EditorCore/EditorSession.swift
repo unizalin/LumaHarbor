@@ -2006,7 +2006,7 @@ public final class EditorSession: ObservableObject {
         let eyedropperPreview = previewedEyedropperAdjustments != nil
         let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
         let adjustments = displayedAdjustments
-        let request = PreviewRequest(
+        var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
             adjustments: adjustments,
@@ -2017,6 +2017,7 @@ public final class EditorSession: ObservableObject {
                 RawCameraProfileRequest(sourceName: $0)
             }
         )
+        request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,

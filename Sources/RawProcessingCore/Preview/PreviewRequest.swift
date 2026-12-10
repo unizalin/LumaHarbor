@@ -75,6 +75,8 @@ public struct PreviewRequest: Sendable {
     public var previewOptions: ProfessionalPreviewOptions
     public var cameraProfileRequest: RawCameraProfileRequest?
     public var contextID: UUID?
+    /// Marks frames requested while an editor continuous gesture is active.
+    package var isContinuousGesture = false
 
     public init(
         subject: PreviewSubject,

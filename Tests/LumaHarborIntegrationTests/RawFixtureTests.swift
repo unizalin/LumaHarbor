@@ -420,13 +420,15 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
                     ? PhotoAdjustments(exposure: Double(tick) / 10)
                     : PhotoAdjustments(temperature: Double(tick) * 2)
                 let start = clock.now
-                let image = try await renderer.render(PreviewRequest(
+                var request = PreviewRequest(
                     subject: subject,
                     url: url,
                     adjustments: adjustments,
                     targetPixelDimension: 1_600,
                     quality: .interactive
-                ))
+                )
+                request.isContinuousGesture = true
+                let image = try await renderer.render(request)
                 let wall = clock.now - start
                 let timing = latestTiming.withLock { $0 }
                 print(String(format: "RAWPreview %@ tick=%d rawDecode=%.3f adjustmentGraph=%.3f bitmap=%.3f total=%.3f",

@@ -146,6 +146,12 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
 
             try Task.checkCancellation()
             let globalStart = DispatchTime.now().uptimeNanoseconds
+            if request.quality == .interactive, request.isContinuousGesture,
+               decoded.image.extent.width >= 2, decoded.image.extent.height >= 2 {
+                // Halving both axes cuts the adjustment and output pixel count
+                // to one quarter. The decode and its cache key stay the same.
+                decoded = decoded.replacingImage(decoded.image.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)))
+            }
             let adjusted = pipeline.apply(
                 parameters,
                 to: decoded.image,
