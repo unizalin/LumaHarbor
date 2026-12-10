@@ -17,6 +17,8 @@ public actor PreviewScheduler {
     }
 
     private let renderer: PreviewRendering
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private let waitForFreshTick: @Sendable () async -> Void
     private var generationCounter: UInt64 = 0
     private var activeSubject: PreviewSubject?
     private var inFlight: InFlight?
@@ -39,10 +41,22 @@ public actor PreviewScheduler {
     public private(set) var failedCount = 0
 
     public init(renderer: PreviewRendering) {
+        self.init(renderer: renderer, now: { .now }) {
+            try? await Task.sleep(for: .milliseconds(12), tolerance: .zero, clock: .continuous)
+        }
+    }
+
+    init(
+        renderer: PreviewRendering,
+        now: @escaping @Sendable () -> ContinuousClock.Instant,
+        waitForFreshTick: @escaping @Sendable () async -> Void
+    ) {
         let (stream, continuation) = AsyncStream<PreviewEvent>.makeStream(
             bufferingPolicy: .unbounded
         )
         self.renderer = renderer
+        self.now = now
+        self.waitForFreshTick = waitForFreshTick
         self.events = stream
         self.continuation = continuation
     }
@@ -75,7 +89,7 @@ public actor PreviewScheduler {
         generationCounter += 1
         let token = PreviewToken(subject: request.subject, generation: generationCounter,
             contextID: request.contextID, context: context)
-        let work = Work(request: request, token: token, renderInterval: renderInterval, queuedAt: .now)
+        let work = Work(request: request, token: token, renderInterval: renderInterval, queuedAt: now())
 
         let resumesInteraction = request.quality == .interactive && inFlight?.quality == .high
         if activeSubject != request.subject || resumesInteraction {
@@ -124,7 +138,7 @@ public actor PreviewScheduler {
     private func start(_ work: Work) {
         let token = work.token
         let task = Task { [renderer] in
-            let startedAt = ContinuousClock.now
+            let startedAt = now()
             do {
                 try Task.checkCancellation()
                 let image = try await renderer.render(work.request)
@@ -148,26 +162,28 @@ public actor PreviewScheduler {
                     discardedStaleCount += 1
                 }
             }
-            finish(work, renderDuration: startedAt.duration(to: .now))
+            finish(work, startedAt: startedAt)
         }
         inFlight = InFlight(generation: token.generation, quality: work.request.quality, task: task)
         liveTasks[token.generation] = task
     }
 
-    private func finish(_ work: Work, renderDuration: Duration) {
+    private func finish(_ work: Work, startedAt: ContinuousClock.Instant) {
         let token = work.token
         liveTasks[token.generation] = nil
         // Cancelled tasks still join, but cannot change their replacement's slots.
         guard inFlight?.generation == token.generation else { return }
         inFlight = nil
         guard let pending else { return }
+        let finishedAt = now()
         if work.request.isContinuousGesture, pending.request.isContinuousGesture,
-           renderDuration >= .milliseconds(80), pending.queuedAt.duration(to: .now) >= .milliseconds(8) {
+           startedAt.duration(to: finishedAt) >= .milliseconds(80),
+           pending.queuedAt.duration(to: finishedAt) >= .milliseconds(8) {
             // A slow render already used most of the latency budget. Give an
             // imminent tick a chance to start with a fresh value. If input
             // pauses, start the saved tick after a bounded wait.
             pendingStartTask = Task {
-                try? await Task.sleep(for: .milliseconds(12), tolerance: .zero, clock: .continuous)
+                await waitForFreshTick()
                 guard !Task.isCancelled else { return }
                 startPending()
             }
