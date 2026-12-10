@@ -111,7 +111,7 @@ struct PadInspectorHost: View {
 
     private var geometryPanel: some View {
         sectionScrollView {
-            domainSection(.geometry, titleKey: "Geometry") {
+            level1Section(.geometry, titleKey: "Geometry") {
                 GeometryAdjustmentPanel(editor: editor)
             }
             .padding()
@@ -120,7 +120,7 @@ struct PadInspectorHost: View {
 
     private var localPanel: some View {
         sectionScrollView {
-            domainSection(.local, titleKey: "Local Adjustments") {
+            level1Section(.local, titleKey: "Local Adjustments") {
                 LocalAdjustmentsPanel(editor: editor, showsBrushMaskPreview: true)
             }
             .padding()
@@ -139,28 +139,22 @@ struct PadInspectorHost: View {
         }
     }
 
-    /// Geometry and Local are dedicated domains on iPad, but their content
-    /// still needs the same Level 1 hierarchy as an Adjustments page. Without
-    /// this host the panels' Level 2 groups render at the page root, so their
-    /// chevrons, titles, and 16pt inset lose the cross-platform relationship.
+    /// One Level 1 section for every iPad page. Geometry and Local are
+    /// dedicated domains, but their content still needs the same Level 1
+    /// hierarchy as an Adjustments page so chevrons, titles, and insets keep
+    /// the cross-platform relationship. `summarySections` lets "Color"
+    /// report White Balance and HSL together.
     @ViewBuilder
-    private func domainSection<Content: View>(
+    private func level1Section<Content: View>(
         _ sectionID: InspectorSectionID,
         titleKey: String,
+        summarySections: [InspectorSectionID]? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        let summary = InspectorGroupSummary.summary(for: sectionID, in: editor.adjustments)
         InspectorLevel1DisclosureGroup(
             L10n.t(titleKey),
-            summary: summary.localizedText,
-            isExpanded: Binding(
-                get: { expandedSections.contains(sectionID) },
-                set: { isExpanded in
-                    expandedSections = isExpanded
-                        ? expandedSections.union([sectionID])
-                        : expandedSections.subtracting([sectionID])
-                }
-            ),
+            summary: InspectorGroupSummary.combined(summarySections ?? [sectionID], in: editor.adjustments).localizedText,
+            isExpanded: $expandedSections.isExpanded(sectionID),
             headerAccessibilityFocus: sectionID == .local ? $isLocalHeaderFocused : nil,
             content: content
         )
@@ -211,11 +205,7 @@ struct PadInspectorHost: View {
 
     private func prepareSelection(_ request: PadInspectorSectionSelection?) {
         guard let request else { return }
-        if request.sectionID == .whiteBalance {
-            expandedSections.insert(.hsl)
-        } else {
-            expandedSections.insert(request.sectionID)
-        }
+        expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: request.sectionID))
     }
 
     // MARK: - Shared catalog toolbar (search, favorite, pin, reset)
@@ -257,22 +247,8 @@ struct PadInspectorHost: View {
     }
 
     private var catalogSearchField: some View {
-        HStack(spacing: 8) {
-            EditorTextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery,
-                            systemImage: "magnifyingglass")
-                .accessibilityIdentifier("ipad-inspector-search")
-            if !navigation.searchQuery.isEmpty {
-                Button {
-                    navigation.clearSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(Text(L10n.t("Clear Search")))
-            }
-        }
-        .frame(minHeight: 44)
+        InspectorSearchField(navigation: navigation, metrics: .touch,
+                             accessibilityIdentifier: "ipad-inspector-search")
     }
 
     // MARK: Tools and Adjusted browsers
@@ -408,19 +384,8 @@ struct PadInspectorHost: View {
                 sectionButton
             }
 
-            Button {
-                navigation.toggleFavorite(section.id)
-            } label: {
-                Image(systemName: navigation.isFavorite(section.id) ? "star.fill" : "star")
-                    .foregroundStyle(navigation.isFavorite(section.id) ? .yellow : .secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(navigation.isFavorite(section.id)
-                ? L10n.t("Remove from Favorites")
-                : L10n.t("Add to Favorites")))
-            .accessibilityIdentifier("ipad-inspector-favorite-\(section.id.rawValue)")
+            favoriteButton(section.id)
+                .buttonStyle(.plain)
         }
         .frame(minHeight: 44)
     }
@@ -446,7 +411,7 @@ struct PadInspectorHost: View {
             isLocalHeaderFocused = false
         }
         adjustedSummaryFocusRequestID = nil
-        expandedSections.insert(sectionID == .whiteBalance ? .hsl : sectionID)
+        expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: sectionID))
         selectedEntry = .domain(InspectorCatalog.section(sectionID).domain)
         navigation.select(sectionID)
         navigation.clearSearch()
@@ -457,39 +422,34 @@ struct PadInspectorHost: View {
     @ViewBuilder
     private var catalogToolbarActions: some View {
         if let sectionID = currentSectionID {
-            Button {
-                navigation.toggleFavorite(sectionID)
-            } label: {
-                Image(systemName: navigation.isFavorite(sectionID) ? "star.fill" : "star")
-                    .foregroundStyle(navigation.isFavorite(sectionID) ? .yellow : .secondary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(Text(navigation.isFavorite(sectionID) ? L10n.t("Remove from Favorites") : L10n.t("Add to Favorites")))
-            .accessibilityIdentifier("ipad-inspector-favorite-\(sectionID.rawValue)")
+            favoriteButton(sectionID)
         }
-        Button {
-            navigation.togglePin()
-        } label: {
-            Image(systemName: navigation.isPinned ? "pin.fill" : "pin")
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel(Text(navigation.isPinned ? L10n.t("Unpin Section") : L10n.t("Pin Section")))
-        .accessibilityAddTraits(navigation.isPinned ? .isSelected : [])
+        InspectorPinButton(navigation: navigation, metrics: .touch)
         if let domain = currentResetDomain {
             Button {
-                editor.updateAdjustments { adjustments in
-                    adjustments = InspectorCatalog.resetting(domain: domain, in: adjustments)
-                }
+                editor.resetInspectorDomain(domain)
             } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(editor.photo == nil || InspectorCatalog.isNeutral(domain: domain, in: editor.adjustments))
+            .disabled(!editor.canResetInspectorDomain(domain))
             .accessibilityLabel(Text(L10n.t("Reset")))
         }
+    }
+
+    private func favoriteButton(_ sectionID: InspectorSectionID) -> some View {
+        let isFavorite = navigation.isFavorite(sectionID)
+        return Button {
+            navigation.toggleFavorite(sectionID)
+        } label: {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+                .foregroundStyle(isFavorite ? .yellow : .secondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(InspectorFavoriteAction.title(isFavorite: isFavorite)))
+        .accessibilityIdentifier("ipad-inspector-favorite-\(sectionID.rawValue)")
     }
 
     /// A representative catalog section for the currently active
@@ -497,27 +457,17 @@ struct PadInspectorHost: View {
     /// domain, not one section). `nil` for Preset/Info, which the shared
     /// catalog does not cover.
     private var currentSectionID: InspectorSectionID? {
-        let active = navigation.activeSectionID
-        let activeDescriptor = InspectorCatalog.section(active)
         switch inspector.activeDomain {
         case .adjust:
-            switch inspector.adjustSubmode {
-            case .light:
-                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .light
-                    ? active
-                    : .basic
-            case .color:
-                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .color
-                    ? active
-                    : .whiteBalance
-            case .detail:
-                return activeDescriptor.domain == .adjust && activeDescriptor.submode == .detail
-                    ? active
-                    : .detail
-            }
-        case .geometry: return active == .geometry ? active : .geometry
-        case .local: return active == .local ? active : .local
-        case .preset, .info: return nil
+            let submode = inspector.adjustSubmode
+            let active = InspectorCatalog.section(navigation.activeSectionID)
+            return active.domain == .adjust && active.submode == submode
+                ? active.id
+                : InspectorCatalog.sections(in: submode).first?.id
+        case .geometry, .local:
+            return InspectorCatalog.sections(in: inspector.activeDomain).first?.id
+        case .preset, .info:
+            return nil
         }
     }
 
@@ -647,19 +597,14 @@ struct PadInspectorHost: View {
     }
 
     private var submodePicker: some View {
-        Picker(L10n.t("Adjustments"), selection: Binding(
-            get: { inspector.adjustSubmode },
-            set: { inspector.selectAdjustSubmode($0) }
-        )) {
-            Text(L10n.t("Light")).tag(PadAdjustSubmode.light)
-            Text(L10n.t("Color")).tag(PadAdjustSubmode.color)
-            Text(L10n.t("Detail")).tag(PadAdjustSubmode.detail)
-        }
-        .pickerStyle(.segmented)
-        .frame(minHeight: 44)
+        submodeChoices.pickerStyle(.segmented).frame(minHeight: 44)
     }
 
     private var submodeMenu: some View {
+        submodeChoices.pickerStyle(.menu).frame(minHeight: 44, alignment: .leading)
+    }
+
+    private var submodeChoices: some View {
         Picker(L10n.t("Adjustments"), selection: Binding(
             get: { inspector.adjustSubmode },
             set: { inspector.selectAdjustSubmode($0) }
@@ -668,8 +613,6 @@ struct PadInspectorHost: View {
             Text(L10n.t("Color")).tag(PadAdjustSubmode.color)
             Text(L10n.t("Detail")).tag(PadAdjustSubmode.detail)
         }
-        .pickerStyle(.menu)
-        .frame(minHeight: 44, alignment: .leading)
     }
 
     /// P2 (`2026-09-10-shared-professional-inspector-catalog.md` §2): field
@@ -684,18 +627,18 @@ struct PadInspectorHost: View {
     private var adjustContent: some View {
         switch inspector.adjustSubmode {
         case .light:
-            adjustmentSection(.basic, titleKey: "Basic") {
+            level1Section(.basic, titleKey: "Basic") {
                 RenderingProfilePanel(editor: editor)
                 BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.basic).adjustmentKinds)
             }
-            adjustmentSection(.presence, titleKey: "Presence") {
+            level1Section(.presence, titleKey: "Presence") {
                 PresenceAdjustmentPanel(editor: editor)
             }
-            adjustmentSection(.curve, titleKey: "Curve") {
+            level1Section(.curve, titleKey: "Curve") {
                 CurveAdjustmentPanel(editor: editor)
             }
         case .color:
-            adjustmentSection(.hsl, titleKey: "Color", summarySections: [.whiteBalance, .hsl]) {
+            level1Section(.hsl, titleKey: "Color", summarySections: [.whiteBalance, .hsl]) {
                 Level2Section(L10n.t("White Balance")) {
                     let isEyedropperActive = editor.toolMode == .whiteBalance
                     let eyedropperTitle = L10n.t(isEyedropperActive
@@ -727,50 +670,17 @@ struct PadInspectorHost: View {
                 .id(InspectorSectionID.whiteBalance)
                 ColorAdjustmentPanel(editor: editor)
             }
-            adjustmentSection(.colorGrading, titleKey: "Color Grading") {
+            level1Section(.colorGrading, titleKey: "Color Grading") {
                 ColorGradingAdjustmentPanel(editor: editor)
             }
         case .detail:
-            adjustmentSection(.detail, titleKey: "Detail") {
+            level1Section(.detail, titleKey: "Detail") {
                 DetailAdjustmentPanel(editor: editor)
             }
-            adjustmentSection(.effects, titleKey: "Effects") {
+            level1Section(.effects, titleKey: "Effects") {
                 EffectsAdjustmentPanel(editor: editor)
             }
         }
-    }
-
-    @ViewBuilder
-    private func adjustmentSection<Content: View>(
-        _ sectionID: InspectorSectionID,
-        titleKey: String,
-        summarySections: [InspectorSectionID]? = nil,
-        @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        let ids = summarySections ?? [sectionID]
-        let adjustedCount = ids.reduce(0) { partial, id in
-            switch InspectorGroupSummary.summary(for: id, in: editor.adjustments) {
-            case .notAdjusted:
-                return partial
-            case .adjusted(let count):
-                return partial + count
-            }
-        }
-        let summary: InspectorGroupSummary = adjustedCount == 0 ? .notAdjusted : .adjusted(count: adjustedCount)
-        InspectorLevel1DisclosureGroup(
-            L10n.t(titleKey),
-            summary: summary.localizedText,
-            isExpanded: Binding(
-                get: { expandedSections.contains(sectionID) },
-                set: { isExpanded in
-                    expandedSections = isExpanded
-                        ? expandedSections.union([sectionID])
-                        : expandedSections.subtracting([sectionID])
-                }
-            ),
-            content: content
-        )
-        .id(sectionID)
     }
 
     // MARK: Info domain
@@ -811,27 +721,5 @@ struct PadInspectorHost: View {
             }
             .padding()
         }
-    }
-
-    // MARK: Unavailable placeholder
-
-    private func unavailablePlaceholder(domain: String, symbol: String, note: String) -> some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: symbol)
-                .imageScale(.large)
-                .foregroundStyle(.secondary)
-            Text(domain)
-                .font(.headline)
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-        .padding()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(domain): \(note)"))
     }
 }
