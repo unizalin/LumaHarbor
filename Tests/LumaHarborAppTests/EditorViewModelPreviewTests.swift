@@ -108,6 +108,150 @@ final class EditorViewModelPreviewTests: AppViewModelTestCase {
         XCTAssertEqual(hoverCalls.map(\.exposure), [4.5])
     }
 
+    // MARK: - In-flight preview relevance
+
+    func testPhotoSwitchDiscardsAnOldPhotoRenderEvenAfterTheNewPreviewLands() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, scheduler) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        await waitUntilAppCondition("old photo render to start") { await renderer.hasStarted(2) }
+        let oldPhotoDiscardCount = await scheduler.discardedStaleCount
+
+        var publishedWidths: [Int] = []
+        let observation = editor.renderState.$previewImage.sink { image in
+            if let image { publishedWidths.append(image.width) }
+        }
+        defer { observation.cancel() }
+        await renderer.release(4)
+        openRacePhoto(in: editor, exposure: 4)
+        await waitForFrame(in: editor, width: 14, quality: .high)
+
+        await renderer.release(2)
+        await scheduler.waitUntilQuiescent()
+        let discarded = await scheduler.discardedStaleCount
+        XCTAssertEqual(discarded, oldPhotoDiscardCount + 1)
+        XCTAssertEqual(editor.previewImage?.width, 14)
+        XCTAssertFalse(publishedWidths.contains(12))
+    }
+
+    func testCancellingPresetHoverDiscardsItsLateFrameAndRestoresTheCommittedPreview() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        editor.previewPreset(makePreset(exposure: 1), mode: .merge)
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+        editor.previewPreset(makePreset(exposure: 2), mode: .merge)
+        await waitUntilAppCondition("second hover render to start") { await renderer.hasStarted(2) }
+
+        var publishedWidths: [Int] = []
+        let observation = editor.renderState.$previewImage.sink { image in
+            if let image { publishedWidths.append(image.width) }
+        }
+        defer { observation.cancel() }
+        editor.cancelPresetPreview()
+        await renderer.release(2)
+        await waitForFrame(in: editor, width: 10, quality: .high)
+
+        XCTAssertFalse(publishedWidths.contains(12))
+        XCTAssertEqual(editor.adjustments.exposure, 0)
+    }
+
+    func testDiagnosticOnlyHoverRestoresTheCommittedFrameAfterAnotherPresetWasDisplayed() async {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        editor.previewPreset(makePreset(exposure: 1), mode: .merge)
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+
+        editor.previewPreset(makeNoOpPreset(), mode: .merge)
+        await waitForFrame(in: editor, width: 10, quality: .high)
+        XCTAssertNotNil(editor.presetPreviewMessage)
+    }
+
+    func testCommittingADragRejectsItsLateFrameAndRetainsUndoAndRedo() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        await waitUntilAppCondition("old drag render to start") { await renderer.hasStarted(2) }
+
+        var publishedWidths: [Int] = []
+        let observation = editor.renderState.$previewImage.sink { image in
+            if let image { publishedWidths.append(image.width) }
+        }
+        defer { observation.cancel() }
+        editor.previewContinuousEdit { $0.exposure = 3 }
+        editor.commitContinuousEdit()
+        await renderer.release(3)
+        await renderer.release(2)
+        await waitForFrame(in: editor, width: 13, quality: .high)
+
+        XCTAssertFalse(publishedWidths.contains(12))
+        XCTAssertEqual(editor.adjustments.exposure, 3)
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.exposure, 0)
+        editor.redo()
+        XCTAssertEqual(editor.adjustments.exposure, 3)
+    }
+
+    func testCancellingADragRejectsItsLateFrameAndRestoresTheCommittedPreview() async throws {
+        let renderer = GatedPreviewRenderer()
+        let (editor, _) = await openEditorForPreviewRace(renderer)
+        defer { editor.close() }
+        await renderer.release(1)
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await waitForFrame(in: editor, width: 11, quality: .interactive)
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        await waitUntilAppCondition("second drag render to start") { await renderer.hasStarted(2) }
+
+        var publishedWidths: [Int] = []
+        let observation = editor.renderState.$previewImage.sink { image in
+            if let image { publishedWidths.append(image.width) }
+        }
+        defer { observation.cancel() }
+        editor.cancelContinuousEdit()
+        await renderer.release(2)
+        await waitForFrame(in: editor, width: 10, quality: .high)
+
+        XCTAssertFalse(publishedWidths.contains(12))
+        XCTAssertEqual(editor.adjustments.exposure, 0)
+        XCTAssertFalse(editor.canUndo)
+    }
+
+    private func openEditorForPreviewRace(
+        _ renderer: GatedPreviewRenderer
+    ) async -> (EditorSession, PreviewScheduler) {
+        let scheduler = PreviewScheduler(renderer: renderer)
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: scheduler, previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral }, saveAdjustments: { _, _ in }
+        ))
+        await renderer.release(0)
+        openRacePhoto(in: editor, exposure: 0)
+        await waitForFrame(in: editor, width: 10, quality: .high)
+        return (editor, scheduler)
+    }
+
+    private func openRacePhoto(in editor: EditorSession, exposure: Double) {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = exposure
+        editor.open(
+            photo: PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "fixture.ARW",
+                fingerprint: FileFingerprint(fileSize: 4, edgeDigest: "fixture"), status: .ready),
+            sourceURL: URL(fileURLWithPath: "fixture.ARW"), adjustments: adjustments, isReadOnly: false
+        )
+    }
+
+    private func waitForFrame(in editor: EditorSession, width: Int, quality: PreviewQuality) async {
+        await waitUntilAppCondition("preview frame \(width) at quality \(quality)") {
+            await MainActor.run { editor.previewImage?.width == width && editor.previewQuality == quality }
+        }
+    }
+
     // MARK: - Decode failure must not look like success
 
     func testAFailedDecodeClearsTheOnScreenFrameInsteadOfLeavingTheOldOneUpVisible() async throws {

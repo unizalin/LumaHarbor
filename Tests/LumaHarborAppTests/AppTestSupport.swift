@@ -10,10 +10,10 @@ import XCTest
 enum AppTestImage {
     /// A tiny opaque bitmap. These tests care about scheduling and view-model
     /// state, not pixels.
-    static func make() throws -> CGImage {
+    static func make(width: Int = 4) throws -> CGImage {
         let context = try XCTUnwrap(CGContext(
             data: nil,
-            width: 4,
+            width: width,
             height: 4,
             bitsPerComponent: 8,
             bytesPerRow: 0,
@@ -21,7 +21,7 @@ enum AppTestImage {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.setFillColor(gray: 0.5, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 4))
         return try XCTUnwrap(context.makeImage())
     }
 }
@@ -95,8 +95,10 @@ actor GatedPreviewRenderer: PreviewRendering {
         if shouldFail(exposure) {
             throw RawDecodingError.unsupportedFormat(path: request.url.path)
         }
-        let image = try AppTestImage.make()
-        return PreviewImage(cgImage: image, pixelSize: CGSize(width: 4, height: 4))
+        // Integer exposures in the scheduling tests identify published frames.
+        let width = 10 + Int(exposure)
+        let image = try AppTestImage.make(width: width)
+        return PreviewImage(cgImage: image, pixelSize: CGSize(width: width, height: 4))
     }
 }
 

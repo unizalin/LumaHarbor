@@ -469,34 +469,11 @@ public final class EditorSession: ObservableObject {
     /// meant every hover kicked off a fresh doomed decode and popped the
     /// modal `alert` used for "the photo itself can't be shown", burying the
     /// non-modal `presetPreviewMessage` underneath it and flooding the
-    /// screen with alerts as the pointer moved. The four properties below
-    /// are what let `previewPreset`/`cancelPresetPreview`/`handle(_:)` tell
-    /// "this decode was submitted while previewing, and is still the most
-    /// recent preview intent" apart from every other kind of render request,
-    /// so a preview-originated failure can be shown safely instead.
-
-    /// Bumped by every call that changes what the *current* preview intent
-    /// is -- a new hover (whether or not it actually submits a decode), or a
-    /// cancel -- independently of whether a decode was submitted. A
-    /// preview-context frame or failure tagged with an older intent must
-    /// never be applied, even if the scheduler itself still considers it
-    /// current: a no-op hover deliberately skips submitting a replacement
-    /// decode (see `previewPreset` below), so the scheduler never learns the
-    /// prior in-flight one is now stale. This is what makes "the
-    /// most-recently-hovered preset always wins" hold even across that case.
+    /// screen with alerts as the pointer moved. The intent identifies which
+    /// interaction still owns a frame or failure, even if a newer intent
+    /// deliberately skipped submitting a render. A continuous gesture
+    /// shares one intent across its ticks.
     private var previewIntentVersion: UInt64 = 0
-
-    /// True once a preview-context decode has actually landed and changed
-    /// what `previewImage` shows since the current preview started -- i.e.
-    /// the screen no longer matches the committed render. Only then does
-    /// `cancelPresetPreview()` need to submit a fresh decode to put the
-    /// committed render back; if the preview never produced a frame (still
-    /// in flight, a no-op, or itself failed and therefore never touched
-    /// `previewImage`), there is nothing on screen to restore, and
-    /// re-decoding anyway would just risk failing a second time for exactly
-    /// the photo that made the first attempt fail -- reproducing the same
-    /// alert flood one step later, on hover-*out* instead of hover-in.
-    private var previewImageReflectsAPreview = false
 
     /// The exact, safe text for a preview-context render failure -- e.g. a
     /// preset that genuinely changes the picture, hovered over a photo whose
@@ -672,7 +649,6 @@ public final class EditorSession: ObservableObject {
         self.presetPreviewDiagnostics = []
         self.previewRenderFailureMessage = nil
         self.previewIntentVersion += 1
-        self.previewImageReflectsAPreview = false
         resetBrushMaskPreviewState()
         self.toolMode = .adjust
         self.selectedLocalAdjustmentID = nil
@@ -727,7 +703,6 @@ public final class EditorSession: ObservableObject {
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
         resetBrushMaskPreviewState()
         toolMode = .adjust
         selectedLocalAdjustmentID = nil
@@ -1333,7 +1308,6 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidatePhotoID = nil
         eyedropperIssue = nil
         previewIntentVersion &+= 1
-        previewImageReflectsAPreview = false
         refreshWhiteBalanceDiagnostic()
     }
 
@@ -1373,14 +1347,12 @@ public final class EditorSession: ObservableObject {
         previewedPresetAdjustments = result.adjustments
         presetPreviewDiagnostics = result.diagnostics
         previewRenderFailureMessage = nil
-        // Round 3: nothing to render -- e.g. the only leaf this preset has
-        // was skipped for lack of a white-balance baseline, so the result is
-        // pixel-for-pixel the committed edit. Submitting a decode here would
-        // just be a second attempt at rendering something already on
-        // screen (or, against a photo whose decode fails outright, a second
-        // doomed attempt that pops another alert every time the pointer
-        // crosses this row).
-        guard result.adjustments != history.current else { return }
+        // A diagnostic-only hover needs a render only if an earlier preview
+        // is still visible. The existing committed frame can otherwise stay.
+        guard result.adjustments != history.current else {
+            if displayedFrameContext?.isPreview == true { restoreAuthoritativePreview() }
+            return
+        }
         requestInteractivePreview()
     }
 
@@ -1401,10 +1373,8 @@ public final class EditorSession: ObservableObject {
         // failing a second time against exactly the photo that made the
         // preview fail in the first place, just shifted from hover-in to
         // hover-out.
-        guard previewImageReflectsAPreview else { return }
-        previewImageReflectsAPreview = false
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        guard displayedFrameContext?.isPreview == true else { return }
+        restoreAuthoritativePreview()
     }
 
     /// Applies a preset as one undoable step, regardless of how many leaves
@@ -1424,7 +1394,6 @@ public final class EditorSession: ObservableObject {
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
         // `history.record` is a no-op (returns `false`, pushes no Undo entry,
         // leaves `current` untouched) whenever the preset's applicable
         // leaves resolve to exactly what's already committed -- e.g. a
@@ -1795,10 +1764,8 @@ public final class EditorSession: ObservableObject {
         // Same reasoning as `cancelPresetPreview()`: only submit a
         // restoring decode if the preview actually changed what's on
         // screen.
-        guard previewImageReflectsAPreview else { return }
-        previewImageReflectsAPreview = false
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        guard displayedFrameContext?.isPreview == true else { return }
+        restoreAuthoritativePreview()
     }
 
     /// Refines the released pixel against the captured frame's render recipe
@@ -1863,7 +1830,6 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
         let diagnostic = eyedropperCandidateDiagnostic
         if history.record(previewed.clamped()) {
             didChangeAdjustments()
@@ -1912,7 +1878,6 @@ public final class EditorSession: ObservableObject {
             intent: previewIntentVersion, request: frame.request, isPreview: false,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: false,
             continuousGestureID: nil)
-        previewImageReflectsAPreview = false
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
     }
 
@@ -2175,11 +2140,6 @@ public final class EditorSession: ObservableObject {
             refreshWhiteBalanceDiagnostic()
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
-            // Recomputed from this specific frame's own origin every time,
-            // rather than only ever set `true` -- a *non*-preview frame
-            // landing (e.g. `cancelPresetPreview`'s restore, or a real edit)
-            // correctly means the screen no longer reflects a preview.
-            previewImageReflectsAPreview = frame.isPreview
 
         case .failed(let token, let error):
             guard let frame = relevantFrame(for: token) else { return }
