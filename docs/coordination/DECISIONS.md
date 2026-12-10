@@ -120,3 +120,18 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: LumaHarbor 以取代使用者日常的 Lightroom Classic 流程為目標，不用訂閱。優先順序依使用者最常用的五項功能：基本調整、漸變濾鏡、AI 天空、降噪、批次同步。0.3.0 的漸變濾鏡、遮罩組合、局部顏色與選擇性批次同步已併入 main（PR #10–#16）。下一步為 0.3.x 的 AI 天空，再來是 0.4.0 的 AI 降噪。Mac 與 iPad 編輯自動同步、生成式功能、Lightroom 的 AI 助手目前為非目標。
 - Reason: 使用者要 Lightroom 常用的功能、快速的 AI（Luminar 的 AI 好用但太慢）、比 Photomator 好用的圖庫，且不用訂閱。五項功能是不再需要 Lightroom 的最低門檻。
 - Impact: 規劃新功能前先讀 [路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)。實作只用公開技術、Apple Vision／Core ML／Core Image／Metal，以及寬鬆授權的程式與模型。不逆向閉源軟體，不使用非官方散布的版本。GPL 程式只參考概念。每個模型都要核對程式碼與權重的授權，每個 AI 功能都要有可在實機量測的速度上限。
+
+## D-018 — 2026-12-10 決策批次：版本號、AI 天空、遮罩不透明度與色標
+
+- Date: 2026-12-10
+- Decision: 使用者依 [下一步機會分析](../superpowers/plans/2026-12-10-next-opportunities.md) 第 4.2 節選定：
+  1. App 版本號由 0.1.1 改為 0.3.0，依 D-011 重建並安裝 Mac 與 iPad。
+  2. AI 天空先用 Apple DETR 做離線對照，在 M1 iPad 與 Mac 實測速度與品質後，再決定是否自訓 U²-NetP。
+  3. 天空粗遮罩存入 App 快取，編輯只記參數；快取消失時重算，sidecar 不存遮罩影像。
+  4. 未偵測到天空或模型信心不足時，建立空遮罩並提示使用者，可改用筆刷補畫。
+  5. 天空邊緣細化在預覽與匯出都做，以同一份粗遮罩與參數重建，兩者結果一致。
+  6. 修正單一遮罩不透明度平方（50% 只混約 25%）。新編輯使用線性不透明度；既有編輯以文件版本號沿用舊算法，外觀不變。
+  7. 挑片色標（紅、黃、綠、藍、紫）寫入 XMP sidecar，可與 Lightroom 互通。
+  8. 放射狀雙色漸層延後。
+- Reason: 解除下一批任務（版本號落地、AI 天空 spike、`.sky` 資料模型、挑片流程）的前置決定。
+- Impact: AI 速度上限仍採暫定值（Mac 0.5 s、iPad 1 s）作為 spike 的量測門檻，以實測結果定案。修正不透明度時需新增文件版本號與舊編輯外觀不變的回歸測試，`.sky` 單一元件遮罩也套用新規則。
