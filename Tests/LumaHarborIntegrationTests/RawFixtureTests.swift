@@ -428,6 +428,7 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
                     quality: .interactive
                 )
                 request.isContinuousGesture = true
+                if control == "whiteBalance" { request.dragWhiteBalanceAnchor = .asShot }
                 let image = try await renderer.render(request)
                 let wall = clock.now - start
                 let timing = latestTiming.withLock { $0 }
@@ -445,6 +446,45 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
             let start = clock.now
             _ = try renderService.makeCGImage(decoded.image)
             print("RAWPreview decodedGraphBitmap=\(clock.now - start)")
+        }
+    }
+
+    func testInteractiveWhiteBalanceApproximationForARealPhoto() async throws {
+        let url = try firstSonyFixture()
+        let renderer = CoreImagePreviewRenderer()
+        var request = PreviewRequest(
+            subject: PreviewSubject(UUID()), url: url, adjustments: .neutral,
+            targetPixelDimension: 1_600, quality: .interactive
+        )
+        request.isContinuousGesture = true
+        for (temperature, tint) in [(10.0, 0.0), (20, 0), (-20, 0), (0, 20), (0, -20)] {
+            request.adjustments = PhotoAdjustments(temperature: temperature, tint: tint)
+            request.dragWhiteBalanceAnchor = .asShot
+            let approximate = try await renderer.render(request).cgImage
+            request.dragWhiteBalanceAnchor = nil
+            let exact = try await renderer.render(request).cgImage
+            XCTAssertEqual(approximate.width, exact.width)
+            XCTAssertEqual(approximate.height, exact.height)
+            guard approximate.width == exact.width, approximate.height == exact.height else { return }
+            XCTAssertEqual(exact.bitsPerPixel, 32)
+            XCTAssertEqual(approximate.bitsPerPixel, 32)
+            guard exact.bitsPerPixel == 32, approximate.bitsPerPixel == 32 else { return }
+            let approximateBytes = try XCTUnwrap(approximate.dataProvider?.data) as Data
+            let exactBytes = try XCTUnwrap(exact.dataProvider?.data) as Data
+            var differences: [Int] = []
+            for y in stride(from: 0, to: exact.height, by: 8) {
+                for x in stride(from: 0, to: exact.width, by: 8) {
+                    for channel in 0..<3 {
+                        let offset = 4 * x + channel
+                        differences.append(abs(Int(approximateBytes[y * approximate.bytesPerRow + offset])
+                            - Int(exactBytes[y * exact.bytesPerRow + offset])))
+                    }
+                }
+            }
+            let p95 = differences.sorted()[Int(ceil(Double(differences.count) * 0.95)) - 1]
+            let mean = Double(differences.reduce(0, +)) / Double(differences.count)
+            print(String(format: "RAWPreviewWBDifference temperature=%+.0f tint=%+.0f mean=%.2f p95=%d",
+                         temperature, tint, mean, p95))
         }
     }
 

@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import Foundation
 
 /// The production `PreviewRendering`: decode → adjust → render.
@@ -71,11 +72,13 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         try Task.checkCancellation()
 
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
+        let isDrag = request.quality == .interactive && request.isContinuousGesture
+        let decodeWhiteBalance = (isDrag ? request.dragWhiteBalanceAnchor : nil) ?? parameters.whiteBalance
         let recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(
                 policy: request.adjustments.rawRenderingCompatibility,
                 quality: request.decodeQuality,
-                whiteBalance: parameters.whiteBalance,
+                whiteBalance: decodeWhiteBalance,
                 lensCorrection: request.adjustments.lensCorrection,
                 cameraProfileRequest: request.cameraProfileRequest
             ),
@@ -84,7 +87,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         let decodeRequest = RawDecodeRequest(
             url: request.url,
             quality: request.decodeQuality,
-            whiteBalance: parameters.whiteBalance,
+            whiteBalance: decodeWhiteBalance,
             lensCorrection: request.adjustments.lensCorrection,
             rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
             cameraProfileRequest: request.cameraProfileRequest,
@@ -146,15 +149,18 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
 
             try Task.checkCancellation()
             let globalStart = DispatchTime.now().uptimeNanoseconds
-            if request.quality == .interactive, request.isContinuousGesture,
+            if isDrag,
                decoded.image.extent.width >= 2, decoded.image.extent.height >= 2 {
                 // Halving both axes cuts the adjustment and output pixel count
                 // to one quarter. The decode and its cache key stay the same.
                 decoded = decoded.replacingImage(decoded.image.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5)))
             }
+            let adjustmentInput = try Self.applyingWhiteBalanceDelta(
+                from: decodeWhiteBalance, to: parameters.whiteBalance, decoded: decoded, url: request.url
+            )
             let adjusted = pipeline.apply(
                 parameters,
-                to: decoded.image,
+                to: adjustmentInput,
                 recipe: decoded.rawRenderRecipe ?? recipe,
                 scaleFactor: decoded.scaleFactor
             )
@@ -194,6 +200,29 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 brushCoordinateMapping: brushMapping
             )
         }
+    }
+
+    private static func applyingWhiteBalanceDelta(
+        from anchor: RawWhiteBalance, to target: RawWhiteBalance, decoded: DecodedRawImage, url: URL
+    ) throws -> CIImage {
+        guard anchor != target else { return decoded.image }
+        let temperature = decoded.baselineTemperature
+        let tint = decoded.baselineTint
+        let anchored = try CoreImageRawDecoder.checkedWhiteBalance(
+            anchor, baselineTemperature: temperature, baselineTint: tint, url: url
+        )
+        let requested = try CoreImageRawDecoder.checkedWhiteBalance(
+            target, baselineTemperature: temperature, baselineTint: tint, url: url
+        )
+        guard anchored != requested else { return decoded.image }
+
+        // Simulate changing which illuminant is neutralized. A higher
+        // requested RAW temperature produces a warmer displayed image.
+        let filter = CIFilter.temperatureAndTint()
+        filter.inputImage = decoded.image
+        filter.neutral = CIVector(x: temperature + requested.temperatureOffsetKelvin, y: tint + requested.tintOffset)
+        filter.targetNeutral = CIVector(x: temperature + anchored.temperatureOffsetKelvin, y: tint + anchored.tintOffset)
+        return filter.outputImage ?? decoded.image
     }
 }
 

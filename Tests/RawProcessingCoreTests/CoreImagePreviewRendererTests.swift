@@ -107,6 +107,41 @@ private final class CountingDecodeGraph: CIImageProcessorKernel {
 }
 
 final class CoreImagePreviewRendererTests: XCTestCase {
+    func testWhiteBalanceDragReusesItsAnchorAndSettledDecodeUsesExactWhiteBalance() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder))
+        let committed = PhotoAdjustments(temperature: 8, tint: 4)
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: committed, targetPixelDimension: 256, quality: .interactive)
+        request.isContinuousGesture = true
+        request.dragWhiteBalanceAnchor = AdjustmentMapping.renderParameters(for: committed).whiteBalance
+        let initial = try await renderer.render(request)
+
+        request.adjustments.temperature = 25
+        request.adjustments.tint = -15
+        let drag = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 1)
+        XCTAssertEqual(recorder.request?.whiteBalance, request.dragWhiteBalanceAnchor)
+        let initialBytes = try XCTUnwrap(initial.cgImage.dataProvider?.data) as Data
+        let dragBytes = try XCTUnwrap(drag.cgImage.dataProvider?.data) as Data
+        XCTAssertTrue(initialBytes.prefix(3) != dragBytes.prefix(3))
+
+        request.quality = .high
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 2)
+        let exact = AdjustmentMapping.renderParameters(for: request.adjustments).whiteBalance
+        XCTAssertEqual(recorder.request?.whiteBalance, exact)
+        XCTAssertEqual(recorder.request?.quality, .highQuality(maximumPixelDimension: 256))
+
+        request.quality = .full
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.request?.whiteBalance, exact)
+        XCTAssertEqual(recorder.request?.quality, .full)
+    }
+
     func testDragDownscalesTheExistingDecodeAndSettledFrameUsesFullPreviewSize() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([0x01]).write(to: url)

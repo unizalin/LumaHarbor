@@ -2018,6 +2018,12 @@ public final class EditorSession: ObservableObject {
             }
         )
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
+        if request.isContinuousGesture, comparisonSnapshot == nil,
+           adjustments.temperature != history.current.temperature || adjustments.tint != history.current.tint {
+            request.dragWhiteBalanceAnchor = AdjustmentMapping.renderParameters(for: PhotoAdjustments(
+                temperature: history.current.temperature, tint: history.current.tint
+            )).whiteBalance
+        }
         let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,
