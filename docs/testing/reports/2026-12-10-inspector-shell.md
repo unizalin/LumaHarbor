@@ -83,7 +83,10 @@
 | `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
 | `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build/t4b-ipad-release -jobs 4 CODE_SIGNING_ALLOWED=NO build` | `PASS` | 0 |
 | `Scripts/verify-release-privacy.sh`（iPad Release app） | `PASS` | 0 |
+| `swift test`（審查修正後 `c73e27e`） | `PASS`：2,975 項、24 跳過、0 失敗 | 0 |
 | Mac 與 iPad 人工目視比對 inspector 外觀 | `NOT RUN` | — |
+
+審查修正（`17233e4`、`c73e27e`）只改測試與一個屬性名稱，Mac／iPad Release 建置與隱私掃描以 `cb1f6ff` 為準；合併後的 `main` 會再建置一次供安裝。
 
 ## 審查
 
