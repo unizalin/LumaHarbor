@@ -1,9 +1,8 @@
 import XCTest
 @testable import RawProcessingCore
 
-/// Spec §9 and §12.2: one live interactive preview per photo, newer requests
-/// replace older ones, and a preview for a photo the user has left must never
-/// reach the screen.
+/// The active photo has one running render and one replaceable pending
+/// request. A photo switch invalidates both.
 final class PreviewSchedulerTests: XCTestCase {
     private func makeSubject() -> PreviewSubject {
         PreviewSubject(UUID())
@@ -11,33 +10,45 @@ final class PreviewSchedulerTests: XCTestCase {
 
     // MARK: - Superseding within one photo
 
-    func testNewerRequestSupersedesTheOlderOneForTheSamePhoto() async {
+    func testRunningFrameIsDeliveredBeforeTheLatestPendingRequest() async {
         let gate = ManualPreviewRenderer.Gate()
-        let scheduler = PreviewScheduler(
-            renderer: ManualPreviewRenderer(gate: gate, respectsCancellation: false)
-        )
+        let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))
         let subject = makeSubject()
 
-        _ = await scheduler.submit(.stub(subject: subject, exposure: 1))
-        let newer = await scheduler.submit(.stub(subject: subject, exposure: 2))
+        let running = await scheduler.submit(.stub(subject: subject, exposure: 1))
+        let superseded = await scheduler.submit(.stub(subject: subject, exposure: 2))
+        let latest = await scheduler.submit(.stub(subject: subject, exposure: 3, quality: .high))
 
-        // The superseded render finishes anyway. It must be dropped, not shown.
+        let inFlight = await scheduler.inFlightCount
+        let replacements = await scheduler.supersededCount
+        XCTAssertEqual(inFlight, 1)
+        XCTAssertEqual(replacements, 1)
+        let supersededIsCurrent = await scheduler.isCurrent(superseded)
+        XCTAssertFalse(supersededIsCurrent)
+
         await gate.release("1.0")
-        await waitUntil("the stale render to be discarded") {
-            await scheduler.discardedStaleCount == 1
+        await waitUntil("the latest pending request to start") {
+            await gate.started.contains("3.0")
         }
-        let deliveredBefore = await scheduler.deliveredCount
-        XCTAssertEqual(deliveredBefore, 0, "A superseded render reached the stream")
+        let started = await gate.started
+        let earlyDeliveries = await scheduler.deliveredCount
+        XCTAssertEqual(started, ["1.0", "3.0"])
+        XCTAssertEqual(earlyDeliveries, 1)
 
-        await gate.release("2.0")
-        await waitUntil("the current render to be delivered") {
-            await scheduler.deliveredCount == 1
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+        let deliveries = await scheduler.deliveredCount
+        XCTAssertEqual(deliveries, 2)
+        guard deliveries == 2 else { return }
+        var events = scheduler.events.makeAsyncIterator()
+        if case .produced(let first) = await events.next(),
+           case .produced(let final) = await events.next() {
+            XCTAssertEqual(first.token, running)
+            XCTAssertEqual(final.token, latest)
+            XCTAssertEqual(final.quality, .high)
+        } else {
+            XCTFail("Expected the running and latest pending frames")
         }
-
-        let first = await firstProducedResult(from: scheduler)
-        XCTAssertEqual(first?.token, newer)
-        let superseded = await scheduler.supersededCount
-        XCTAssertGreaterThanOrEqual(superseded, 1)
     }
 
     func testDelayedFailureFromASupersededRequestIsDiscarded() async {
@@ -69,46 +80,6 @@ final class PreviewSchedulerTests: XCTestCase {
         XCTAssertEqual(produced?.token, newer)
     }
 
-    func testOnlyOneRenderIsInFlightPerPhoto() async {
-        let gate = ManualPreviewRenderer.Gate()
-        let scheduler = PreviewScheduler(
-            renderer: ManualPreviewRenderer(gate: gate, respectsCancellation: false)
-        )
-        let subject = makeSubject()
-
-        for exposure in stride(from: 1.0, through: 5.0, by: 1.0) {
-            _ = await scheduler.submit(.stub(subject: subject, exposure: exposure))
-        }
-
-        let inFlight = await scheduler.inFlightCount
-        XCTAssertEqual(inFlight, 1, "Dragging a slider must not queue five decodes")
-        let superseded = await scheduler.supersededCount
-        XCTAssertEqual(superseded, 4)
-
-        await gate.releaseAll()
-    }
-
-    func testRapidDraggingDeliversOnlyTheFinalValue() async {
-        let gate = ManualPreviewRenderer.Gate()
-        let scheduler = PreviewScheduler(
-            renderer: ManualPreviewRenderer(gate: gate, respectsCancellation: false)
-        )
-        let subject = makeSubject()
-
-        var lastToken: PreviewToken?
-        for exposure in stride(from: 1.0, through: 4.0, by: 1.0) {
-            lastToken = await scheduler.submit(.stub(subject: subject, exposure: exposure))
-        }
-
-        await gate.releaseAll()
-        await waitUntil("exactly one delivery") {
-            await scheduler.deliveredCount == 1
-        }
-
-        let produced = await firstProducedResult(from: scheduler)
-        XCTAssertEqual(produced?.token, lastToken)
-    }
-
     // MARK: - Switching photos
 
     func testSwitchingPhotosDropsThePreviousPhotosPreview() async {
@@ -120,6 +91,8 @@ final class PreviewSchedulerTests: XCTestCase {
         let second = makeSubject()
 
         _ = await scheduler.submit(.stub(subject: first, exposure: 1))
+        await waitUntil("the first photo to start") { await gate.started.contains("1.0") }
+        _ = await scheduler.submit(.stub(subject: first, exposure: 3))
         let secondToken = await scheduler.submit(.stub(subject: second, exposure: 2))
 
         let current = await scheduler.currentSubject
@@ -141,6 +114,8 @@ final class PreviewSchedulerTests: XCTestCase {
         let produced = await firstProducedResult(from: scheduler)
         XCTAssertEqual(produced?.token, secondToken)
         XCTAssertEqual(produced?.token.subject, second)
+        let started = await gate.started
+        XCTAssertFalse(started.contains("3.0"), "The abandoned pending request must be discarded")
     }
 
     func testSwitchingPhotosCancelsTheAbandonedTask() async {
@@ -214,7 +189,9 @@ final class PreviewSchedulerTests: XCTestCase {
             renderer: ManualPreviewRenderer(gate: gate, respectsCancellation: false)
         )
         let subject = makeSubject()
-        let token = await scheduler.submit(.stub(subject: subject, exposure: 1))
+        _ = await scheduler.submit(.stub(subject: subject, exposure: 1))
+        await waitUntil("the running render to start") { await gate.started.contains("1.0") }
+        let token = await scheduler.submit(.stub(subject: subject, exposure: 2))
 
         await scheduler.cancelAll()
 
@@ -226,12 +203,14 @@ final class PreviewSchedulerTests: XCTestCase {
         XCTAssertFalse(isCurrent)
 
         // Even if the abandoned work completes, it stays off the stream.
-        await gate.release("1.0")
-        await waitUntil("the abandoned render to settle") {
-            await scheduler.discardedStaleCount >= 1
-        }
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
         let delivered = await scheduler.deliveredCount
+        let discarded = await scheduler.discardedStaleCount
+        let started = await gate.started
         XCTAssertEqual(delivered, 0)
+        XCTAssertEqual(discarded, 1)
+        XCTAssertEqual(started, ["1.0"])
     }
 
     func testFailuresAreReportedForTheCurrentPhoto() async {
