@@ -433,18 +433,18 @@ public struct LocalAdjustmentsPanel: View {
         DisclosureGroup(L10n.t("Split Toning")) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.t("Shadows")).font(.subheadline).accessibilityAddTraits(.isHeader)
-                splitToningSlider(L10n.t("Hue"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
-                splitToningSlider(L10n.t("Color Saturation"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
+                splitToningSlider(L10n.t("Hue"), section: L10n.t("Shadows"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
+                splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Shadows"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
                 Text(L10n.t("Highlights")).font(.subheadline).accessibilityAddTraits(.isHeader)
-                splitToningSlider(L10n.t("Hue"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
-                splitToningSlider(L10n.t("Color Saturation"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
+                splitToningSlider(L10n.t("Hue"), section: L10n.t("Highlights"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
+                splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Highlights"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
                 splitToningSlider(L10n.t("Balance"), tone: tone, field: \.balance, range: -100...100, for: id)
             }
         }
     }
 
     private func splitToningSlider(
-        _ label: String, tone: SplitToning, field: WritableKeyPath<SplitToning, Double>,
+        _ label: String, section: String? = nil, tone: SplitToning, field: WritableKeyPath<SplitToning, Double>,
         range: ClosedRange<Double>, for id: UUID
     ) -> some View {
         func set(_ value: Double, in patch: inout LocalAdjustmentPatch) {
@@ -459,7 +459,8 @@ public struct LocalAdjustmentsPanel: View {
             onReset: { updateLocalPatch(id) { set(0, in: &$0) } },
             onPreview: { value in previewLocalAdjustment(id) { set(value, in: &$0.adjustments) } },
             onCommitPreview: { editor.commitContinuousEdit() },
-            expandsSliderAtAccessibilitySize: true
+            expandsSliderAtAccessibilitySize: true,
+            accessibilityName: section.map { "\($0) \(label)" }
         )
     }
 

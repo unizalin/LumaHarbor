@@ -286,6 +286,47 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertEqual(model.editor.adjustments.geometry, crop, "Explicit sync never edits its source")
     }
 
+    func testSyncPartialGradientColorsReplacesTargetSwatchesAndUndoRestoresThem() async throws {
+        try seedPhotos(["P1.arw", "P2.arw"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = try XCTUnwrap(model.photos.first)
+        let target = try XCTUnwrap(model.photos.last)
+        XCTAssertNotEqual(source.id, target.id)
+
+        var targetBefore = PhotoAdjustments.neutral
+        targetBefore.localAdjustments = [LocalAdjustment(kind: .linearGradient, adjustments: LocalAdjustmentPatch(
+            gradientColors: .init(start: nil, end: .init(hue: 200, saturation: 0.6))
+        ))]
+        try await services.libraryService.saveAdjustments(targetBefore, for: target)
+
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        let startOnly = [LocalAdjustment(kind: .linearGradient, adjustments: LocalAdjustmentPatch(
+            gradientColors: .init(start: .init(hue: 30, saturation: 0.5), end: nil)
+        ))]
+        model.editor.updateAdjustments { $0.localAdjustments = startOnly }
+        model.toggleMultiSelect(target.id)
+
+        let transaction = await model.syncSettings(
+            groups: [.localAdjustments], sourceID: source.id, targetIDs: model.selectedPhotoIDs
+        )
+        XCTAssertEqual(transaction?.results[target.id], .success)
+        let synced = try await services.libraryService.adjustments(for: target)
+        XCTAssertEqual(synced.localAdjustments, startOnly)
+        XCTAssertNil(synced.localAdjustments.first?.adjustments.gradientColors?.end,
+                     "Sync replaces the target's swatches; it must not merge the old end color")
+
+        let summary = await model.undoLastBatchTransaction()
+        XCTAssertEqual(summary?.affected, 1)
+        let restored = try await services.libraryService.adjustments(for: target)
+        XCTAssertEqual(restored, targetBefore)
+    }
+
     private static let localColorGradingPatch = LocalAdjustmentPatch(
         colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
         clarity: 10, dehaze: 15, sharpness: 20, noiseReduction: 25,

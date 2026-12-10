@@ -51,6 +51,9 @@ struct AdjustmentSliderRow: View {
     /// one autosave (spec §5.6: "one gesture, one edit"). No-op by default.
     var onCommitPreview: () -> Void = {}
     var expandsSliderAtAccessibilitySize = false
+    /// VoiceOver name for the slider when the visible label is ambiguous
+    /// on its own, e.g. two "Hue" rows under different section headers.
+    var accessibilityName: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -117,7 +120,7 @@ struct AdjustmentSliderRow: View {
                 sliderEditingChanged(isEditing)
             }
         )
-        .accessibilityLabel(Text(label))
+        .accessibilityLabel(Text(accessibilityName ?? label))
         .accessibilityValue(Text(BasicAdjustmentPanelModel.formatted(value, fractionDigits: fractionDigits)))
     }
 
