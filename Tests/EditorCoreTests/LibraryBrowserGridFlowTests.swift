@@ -214,7 +214,7 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         await environment.setSourcesResult(.success([]))
         let sourceID = LibraryID()
         let query = LibraryQuery(scope: .all, sort: .captureDateDescending)
-        let pageOne = (0..<LibraryBrowserSession.pageSize).map { makeGridFlowPhoto(libraryID: sourceID, name: "p1-\($0).ARW") }
+        let pageOne = (0..<LibraryQueryEngine.windowPageSize).map { makeGridFlowPhoto(libraryID: sourceID, name: "p1-\($0).ARW") }
         let pageTwo = [makeGridFlowPhoto(libraryID: sourceID, name: "p2.ARW")]
         await environment.setPages(for: query, pages: [pageOne, pageTwo])
 
