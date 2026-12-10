@@ -41,9 +41,9 @@ public struct AdjustmentPipeline: Sendable {
     /// - Parameter scaleFactor: how far `image` has already been downscaled
     ///   from the source RAW's native pixel size (1 for a full-resolution
     ///   export decode, `<1` for a downsampled interactive/preview decode —
-    ///   see `CoreImageRawDecoder.scaleFactor`). Spec §7 Gate B3: sharpening
-    ///   scales its pixel-radius knob for a downsampled preview, while Grain
-    ///   is generated in source coordinates and then mapped by this factor.
+    ///   see `CoreImageRawDecoder.scaleFactor`). Sharpening and Color Grading
+    ///   scale their pixel radii for a downsampled preview, while Grain is
+    ///   generated in source coordinates and then mapped by this factor.
     ///   Export always passes `1`, so exported output is unaffected by this
     ///   parameter's existence.
     public func apply(
@@ -154,7 +154,7 @@ public struct AdjustmentPipeline: Sendable {
             // Toning below, layered before it so a user combining both tools
             // sees Color Grading's broader strokes first.
             if !parameters.isColorGradingIdentity {
-                working = Self.applyColorGrading(parameters.colorGrading, to: working)
+                working = Self.applyColorGrading(parameters.colorGrading, to: working, scaleFactor: scaleFactor)
             }
 
             // 6.6. Monochrome (P4): an 8-band colour-to-grey mixer. Runs after
@@ -771,7 +771,9 @@ public struct AdjustmentPipeline: Sendable {
     /// spatially before deriving the weights, softening the zone boundaries
     /// (a documented simplification of Lightroom's own falloff-curve control,
     /// not a literal match).
-    private static func applyColorGrading(_ grading: ColorGradingAdjustments, to image: CIImage) -> CIImage {
+    private static func applyColorGrading(
+        _ grading: ColorGradingAdjustments, to image: CIImage, scaleFactor: Double
+    ) -> CIImage {
         let extent = image.extent
         let shadowColor = Self.flatColor(hue: grading.shadows.hue, saturation: grading.shadows.saturation, extent: extent)
         let midtoneColor = Self.flatColor(hue: grading.midtones.hue, saturation: grading.midtones.saturation, extent: extent)
@@ -782,7 +784,7 @@ public struct AdjustmentPipeline: Sendable {
         if grading.blending > 0 {
             let blur = CIFilter.gaussianBlur()
             blur.inputImage = luminance
-            blur.radius = Float(grading.blending / 100 * 30)
+            blur.radius = Float(grading.blending / 100 * 30 * scaleFactor)
             luminance = blur.outputImage?.cropped(to: extent) ?? luminance
         }
         guard let clampedLuminance = Self.clamped01(luminance) else { return image }

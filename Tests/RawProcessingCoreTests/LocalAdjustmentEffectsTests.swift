@@ -153,6 +153,43 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         }
     }
 
+    func testLocalAndGlobalColorGradingMatchAcrossDecodeScales() throws {
+        let context = CIContext(options: [.workingColorSpace: linearSRGB])
+        let dark = try XCTUnwrap(CIColor(red: 0.02, green: 0.02, blue: 0.02, colorSpace: linearSRGB))
+        let light = try XCTUnwrap(CIColor(red: 0.8, green: 0.8, blue: 0.8, colorSpace: linearSRGB))
+        func scene(width: Int) -> CIImage {
+            let extent = CGRect(x: 0, y: 0, width: width, height: width / 2)
+            let darkHalf = CIImage(color: dark).cropped(to: CGRect(x: 0, y: 0, width: width / 2, height: width / 2))
+            return darkHalf.composited(over: CIImage(color: light).cropped(to: extent))
+        }
+        let tone = SplitToning(shadowHue: 240, shadowSaturation: 100, highlightHue: 45, highlightSaturation: 100)
+        let local = LocalAdjustment(kind: .luminanceRange, adjustments: .init(splitToning: tone))
+        let global = PhotoAdjustments(colorGrading: .init(
+            shadows: .init(hue: tone.shadowHue, saturation: tone.shadowSaturation),
+            highlights: .init(hue: tone.highlightHue, saturation: tone.highlightSaturation)
+        ))
+        let pipe = AdjustmentPipeline()
+        let renderers: [(String, (CIImage, Double) -> CIImage)] = [
+            ("local", { LocalAdjustmentRenderer.apply([local], to: $0, scaleFactor: $1) }),
+            ("global", { pipe.apply(global, to: $0, scaleFactor: $1) })
+        ]
+        let full = scene(width: 1024)
+        let preview = scene(width: 256)
+        for (name, render) in renderers {
+            let fullOutput = render(full, 1)
+            let previewOutput = render(preview, 0.25)
+            for x in [123, 125, 126, 129, 130, 133, 136] {
+                let previewPixel = pixel(previewOutput, x: x, y: 64, context: context)
+                let left = pixel(fullOutput, x: x * 4 + 1, y: 256, context: context)
+                let right = pixel(fullOutput, x: x * 4 + 2, y: 256, context: context)
+                for channel in 0..<4 {
+                    XCTAssertEqual(previewPixel[channel], (left[channel] + right[channel]) / 2,
+                                   accuracy: 1.0 / 255, "\(name), x=\(x), channel \(channel)")
+                }
+            }
+        }
+    }
+
     func testDualColorGradientRendersBothEndsAndInterpolatesInBetween() throws {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
         let color = try XCTUnwrap(CIColor(red: 0.35, green: 0.35, blue: 0.35, colorSpace: linearSRGB))
@@ -312,11 +349,11 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         )
     }
 
-    private func pixel(_ image: CIImage, x: Int, context: CIContext) -> [Float] {
+    private func pixel(_ image: CIImage, x: Int, y: Int = 24, context: CIContext) -> [Float] {
         var output = [Float](repeating: 0, count: 4)
         context.render(
             image, toBitmap: &output, rowBytes: 16,
-            bounds: CGRect(x: x, y: 24, width: 1, height: 1), format: .RGBAf, colorSpace: linearSRGB
+            bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBAf, colorSpace: linearSRGB
         )
         return output
     }
