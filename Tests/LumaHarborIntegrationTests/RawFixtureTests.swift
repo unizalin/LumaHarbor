@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import os
 import XCTest
 import EditorCore
 @testable import PhotoLibraryCore
@@ -398,60 +399,49 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
 
     // MARK: - Performance (spec §11: interactive preview target ≤150ms)
 
-    /// A single interactive-quality decode+adjust+render, at the exact pixel
-    /// target `EditorViewModel.previewPixelDimension` actually requests
-    /// (1,600px). This isolates the cost the spec's 150ms target is about --
-    /// the dominant, unpreemptable cost identified in the 2026-08-17 P1
-    /// finding (docs/testing/reports/2026-08-16-mvp-acceptance-progress.md):
-    /// a RAW decode can't be interrupted mid-flight, so this is what a single
-    /// slider tick costs regardless of the submit-side throttle that was
-    /// added to fix that P1 (`EditorViewModel.interactiveThrottleInterval`,
-    /// covered separately by
-    /// `EditorViewModelPreviewTests.testRapidSliderDragCoalescesIntoTheThrottleFloorInsteadOfQueueingOnePerTick`
-    /// with a stub renderer). Together: the throttle caps submissions to at
-    /// most one per 80ms, and this test says how long each of those actually
-    /// takes on real hardware.
-    ///
-    /// No hard pass/fail threshold -- hardware varies between machines and
-    /// CI runners, and turning a measurement into a flaky gate would defeat
-    /// the point (this suite is opt-in via an environment variable for
-    /// exactly this kind of reason). The numbers are printed for a human to
-    /// read against the spec's target instead.
+    /// Measures the production preview pipeline at its interactive size.
+    /// The rawDecode stage measures graph creation or cache lookup. Core
+    /// Image evaluates the lazy RAW graph during bitmap materialization.
     func testInteractivePreviewLatencyForARealPhoto() async throws {
         let url = try firstSonyFixture()
-        let renderer = CoreImagePreviewRenderer()
+        let decoder = CoreImageRawDecoder()
+        let renderService = ImageRenderService()
+        let latestTiming = OSAllocatedUnfairLock(initialState: PreviewStageTimings())
+        let renderer = CoreImagePreviewRenderer(
+            decoder: decoder,
+            renderService: renderService,
+            stageTimingObserver: { timing in latestTiming.withLock { $0 = timing } }
+        )
         let subject = PreviewSubject(UUID())
         let clock = ContinuousClock()
+        let quality = DecodeQuality.interactive(maximumPixelDimension: 1_600)
 
-        func decodeOnce(exposure: Double) async throws -> Duration {
+        for exposure in [0.0, 0.5, 1.0, 1.5] {
             let start = clock.now
-            _ = try await renderer.render(PreviewRequest(
+            let image = try await renderer.render(PreviewRequest(
                 subject: subject,
                 url: url,
                 adjustments: PhotoAdjustments(exposure: exposure),
                 targetPixelDimension: 1_600,
                 quality: .interactive
             ))
-            return start.duration(to: clock.now)
+            let wall = clock.now - start
+            let timing = latestTiming.withLock { $0 }
+            print(String(format: "RAWPreview exposure=%.1f decodeGraph=%.2fms adjustmentGraph=%.2fms bitmap=%.2fms",
+                exposure, timing.rawDecode * 1_000, timing.globalAdjustmentGraph * 1_000, timing.finalMakeCGImage * 1_000)
+                + " wall=\(wall) pixels=\(image.cgImage.width)x\(image.cgImage.height)")
         }
 
-        // First call pays for CoreImage warming up its own internal caches;
-        // report it separately from steady-state so a human can see what a
-        // real drag actually experiences after the first tick.
-        let cold = try await decodeOnce(exposure: 0)
-        let warm = try [
-            await decodeOnce(exposure: 0.5),
-            await decodeOnce(exposure: 1.0),
-            await decodeOnce(exposure: 1.5),
-        ]
-
-        print("""
-            [Gate F performance] interactive preview decode, \(url.lastPathComponent), \
-            1600px target, spec §11 target ≤150ms:
-              cold:  \(cold)
-              warm:  \(warm.map(String.init(describing:)).joined(separator: ", "))
-            """)
+        // Also materialize the same decoded graph without the adjustment
+        // pipeline to estimate the cost of evaluating RAW through Core Image.
+        let decoded = try decoder.decode(RawDecodeRequest(url: url, quality: quality))
+        for _ in 0..<3 {
+            let start = clock.now
+            _ = try renderService.makeCGImage(decoded.image)
+            print("RAWPreview decodedGraphBitmap=\(clock.now - start)")
+        }
     }
+
 }
 
 private func XCTAssertEqual(
