@@ -7,6 +7,7 @@ public actor PreviewScheduler {
         let request: PreviewRequest
         let token: PreviewToken
         let renderInterval: PreviewLatencyInterval?
+        let queuedAt: ContinuousClock.Instant
     }
 
     private struct InFlight {
@@ -20,6 +21,7 @@ public actor PreviewScheduler {
     private var activeSubject: PreviewSubject?
     private var inFlight: InFlight?
     private var pending: Work?
+    private var pendingStartTask: Task<Void, Never>?
     /// Includes cancelled workers that have not returned to the scheduler yet.
     private var liveTasks: [UInt64: Task<Void, Never>] = [:]
     private var latestGeneration: UInt64?
@@ -73,7 +75,7 @@ public actor PreviewScheduler {
         generationCounter += 1
         let token = PreviewToken(subject: request.subject, generation: generationCounter,
             contextID: request.contextID, context: context)
-        let work = Work(request: request, token: token, renderInterval: renderInterval)
+        let work = Work(request: request, token: token, renderInterval: renderInterval, queuedAt: .now)
 
         let resumesInteraction = request.quality == .interactive && inFlight?.quality == .high
         if activeSubject != request.subject || resumesInteraction {
@@ -83,6 +85,7 @@ public actor PreviewScheduler {
         latestGeneration = token.generation
 
         if inFlight == nil {
+            discardPending(outcome: "replaced")
             start(work)
         } else {
             discardPending(outcome: "replaced")
@@ -103,7 +106,8 @@ public actor PreviewScheduler {
 
     /// Waits for running, pending and previously cancelled work to finish.
     public func waitUntilQuiescent() async {
-        while !liveTasks.isEmpty {
+        while !liveTasks.isEmpty || pendingStartTask != nil {
+            await pendingStartTask?.value
             let tasks = Array(liveTasks.values)
             for task in tasks {
                 await task.value
@@ -120,6 +124,7 @@ public actor PreviewScheduler {
     private func start(_ work: Work) {
         let token = work.token
         let task = Task { [renderer] in
+            let startedAt = ContinuousClock.now
             do {
                 try Task.checkCancellation()
                 let image = try await renderer.render(work.request)
@@ -143,21 +148,39 @@ public actor PreviewScheduler {
                     discardedStaleCount += 1
                 }
             }
-            finish(token)
+            finish(work, renderDuration: startedAt.duration(to: .now))
         }
         inFlight = InFlight(generation: token.generation, quality: work.request.quality, task: task)
         liveTasks[token.generation] = task
     }
 
-    private func finish(_ token: PreviewToken) {
+    private func finish(_ work: Work, renderDuration: Duration) {
+        let token = work.token
         liveTasks[token.generation] = nil
         // Cancelled tasks still join, but cannot change their replacement's slots.
         guard inFlight?.generation == token.generation else { return }
         inFlight = nil
-        if let pending {
-            self.pending = nil
-            start(pending)
+        guard let pending else { return }
+        if work.request.isContinuousGesture, pending.request.isContinuousGesture,
+           renderDuration >= .milliseconds(80), pending.queuedAt.duration(to: .now) >= .milliseconds(8) {
+            // A slow render already used most of the latency budget. Give an
+            // imminent tick a chance to start with a fresh value. If input
+            // pauses, start the saved tick after a bounded wait.
+            pendingStartTask = Task {
+                try? await Task.sleep(for: .milliseconds(12), tolerance: .zero, clock: .continuous)
+                guard !Task.isCancelled else { return }
+                startPending()
+            }
+        } else {
+            startPending()
         }
+    }
+
+    private func startPending() {
+        pendingStartTask = nil
+        guard let pending else { return }
+        self.pending = nil
+        start(pending)
     }
 
     private func abandonActiveWork() {
@@ -170,6 +193,8 @@ public actor PreviewScheduler {
     }
 
     private func discardPending(outcome: String) {
+        pendingStartTask?.cancel()
+        pendingStartTask = nil
         guard let pending else { return }
         pending.renderInterval?.end(outcome)
         self.pending = nil

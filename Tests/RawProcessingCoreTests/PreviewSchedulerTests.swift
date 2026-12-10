@@ -51,6 +51,48 @@ final class PreviewSchedulerTests: XCTestCase {
         }
     }
 
+    func testSlowDragCanStartWithTheTickFollowingAnAgedPendingRequest() async throws {
+        let gate = ManualPreviewRenderer.Gate()
+        let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        let running = await scheduler.submit(drag)
+        await waitUntil("the first drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        try await Task.sleep(for: .milliseconds(85))
+        await gate.release("1.0")
+        let produced = await firstProducedResult(from: scheduler)
+        XCTAssertEqual(produced?.token, running)
+
+        drag.adjustments.exposure = 3
+        await scheduler.submit(drag)
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "3.0"])
+    }
+
+    func testSlowDragStartsPendingRequestWhenNoMoreTicksArrive() async throws {
+        let gate = ManualPreviewRenderer.Gate()
+        let scheduler = PreviewScheduler(renderer: ManualPreviewRenderer(gate: gate))
+        let subject = makeSubject()
+        var drag = PreviewRequest.stub(subject: subject, exposure: 1)
+        drag.isContinuousGesture = true
+
+        await scheduler.submit(drag)
+        await waitUntil("the first drag render to start") { await gate.started.contains("1.0") }
+        drag.adjustments.exposure = 2
+        await scheduler.submit(drag)
+        try await Task.sleep(for: .milliseconds(85))
+        await gate.releaseAll()
+        await scheduler.waitUntilQuiescent()
+        let started = await gate.started
+        XCTAssertEqual(started, ["1.0", "2.0"])
+    }
+
     func testInteractiveRenderStartsWhileSupersededHighQualityRenderIsStillBlocked() async {
         let gate = ManualPreviewRenderer.Gate()
         let scheduler = PreviewScheduler(
