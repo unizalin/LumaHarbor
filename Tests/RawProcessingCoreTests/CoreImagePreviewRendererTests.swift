@@ -233,11 +233,11 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         let decoder = RecordingDecoder(recorder: recorder)
         let service = ImageRenderService()
         let decoded = try decoder.decode(RawDecodeRequest(url: url))
-        let base = try XCTUnwrap(service.materializePreviewBase(decoded.image, maxBytes: 1_048_576))
-        XCTAssertGreaterThan(base.bytes, 4 * 4 * 8, "the allocation includes surface padding")
+        let layout = try XCTUnwrap(ImageRenderService.PreviewBaseLayout(image: decoded.image, maxBytes: 1_048_576))
+        XCTAssertGreaterThan(layout.bytes, 4 * 4 * 8, "the allocation includes surface padding")
         let renderer = CoreImagePreviewRenderer(
             decoder: decoder, renderService: service, brushRenderObserverFactory: { nil },
-            decodedPreviewCache: DecodedPreviewCache(maxBytes: base.bytes)
+            decodedPreviewCache: DecodedPreviewCache(maxBytes: layout.bytes)
         )
         let request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
             adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
@@ -250,6 +250,98 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         _ = try await renderer.render(whiteBalanced)
         _ = try await renderer.render(request)
         XCTAssertEqual(recorder.count, 4, "two surfaces cannot fit within a one-surface budget")
+    }
+
+    func testCacheBoundsResidentAndInFlightSurfacesAndSkipsDuplicateMaterialization() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let decoder = BaselineReportingDecoder(pixelSize: CGSize(width: 107, height: 160))
+        var request = RawDecodeRequest(url: url, quality: .interactive(maximumPixelDimension: 160))
+        let decoded = try decoder.decode(request)
+        let service = ImageRenderService()
+        let recipe = RawRenderRecipeResolver().resolve(
+            RawRenderRecipeInput(quality: request.quality),
+            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
+        )
+        let layout = try XCTUnwrap(ImageRenderService.PreviewBaseLayout(image: decoded.image, maxBytes: 1_048_576))
+        let cache = DecodedPreviewCache(maxBytes: layout.bytes * 2)
+        let makeBase: @Sendable () -> DecodedRawImage? = {
+            guard let image = try? service.materializePreviewBase(decoded.image, layout: layout) else {
+                XCTFail("Could not allocate one budgeted IOSurface")
+                return nil
+            }
+            return DecodedRawImage(
+                image: image, nativePixelSize: decoded.nativePixelSize, decodedPixelSize: decoded.decodedPixelSize,
+                baselineTemperature: decoded.baselineTemperature, baselineTint: decoded.baselineTint,
+                metadata: decoded.metadata
+            )
+        }
+        let first = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        request.quality = .interactive(maximumPixelDimension: 161)
+        let second = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        request.quality = .interactive(maximumPixelDimension: 162)
+        let third = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+
+        let generation = await cache.lookup(first).generation
+        _ = await cache.materializedBase(for: first, bytes: layout.bytes, generation: generation) { makeBase() }
+        let retained = await cache.materializedBase(for: second, bytes: layout.bytes, generation: generation) {
+            makeBase()
+        }
+        defer { withExtendedLifetime(retained) {} }
+        XCTAssertNotNil(retained)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+
+        let oversized = await cache.materializedBase(for: third, bytes: cache.maxBytes + 1, generation: generation) {
+            XCTFail("A single oversized surface should never be allocated")
+            return makeBase()
+        }
+        XCTAssertNil(oversized)
+        let unaffected = await cache.lookup(second).base
+        XCTAssertNotNil(unaffected, "An oversized request should not evict a resident entry")
+
+        let gate = ManualPreviewRenderer.Gate()
+        let materializing = Task {
+            await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+                let evicted = await cache.lookup(first).base
+                XCTAssertNil(evicted, "Eviction must happen before allocating")
+                XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The new surface must already be reserved")
+                let base = makeBase()
+                await gate.wait(for: "allocated")
+                return base
+            }
+        }
+        await waitUntil("the new surface to be allocated") { await gate.started.contains("allocated") }
+
+        let duplicate = await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+            XCTFail("A materialization for this key is already in flight")
+            return makeBase()
+        }
+        XCTAssertNil(duplicate)
+        let resident = await cache.lookup(second).base
+        XCTAssertNotNil(resident, "A duplicate should not evict a resident entry")
+        await cache.removeAll()
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The active render and in-flight surface still use the budget")
+
+        let nextGeneration = await cache.lookup(first).generation
+        let overflow = await cache.materializedBase(for: first, bytes: layout.bytes, generation: nextGeneration) {
+            XCTFail("Nothing can be reclaimed while both surfaces are in use")
+            return makeBase()
+        }
+        XCTAssertNil(overflow)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+
+        await gate.releaseAll()
+        let finished = await materializing.value
+        XCTAssertNotNil(finished)
+        let stale = await cache.lookup(third).base
+        XCTAssertNil(stale, "A surface from an old generation cannot refill the cache")
     }
 
     func testPreviewCarriesRenderingCompatibilityIntoDecodeRequest() async throws {

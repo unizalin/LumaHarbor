@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Bounded cache of materialized interactive and high-quality RAW bases.
 internal actor DecodedPreviewCache {
@@ -56,9 +57,29 @@ internal actor DecodedPreviewCache {
         }
     }
 
-    private struct Entry {
+    fileprivate final class Allocation: Sendable {
+        private let bytes: Int
+        private let budget: OSAllocatedUnfairLock<Int>
+
+        init(bytes: Int, budget: OSAllocatedUnfairLock<Int>) {
+            self.bytes = bytes
+            self.budget = budget
+            budget.withLock { $0 += bytes }
+        }
+
+        deinit {
+            budget.withLock { $0 -= bytes }
+        }
+    }
+
+    struct Base: Sendable {
         let image: DecodedRawImage
-        let cost: Int
+        // An evicted base still uses the budget while a renderer owns it.
+        fileprivate let allocation: Allocation
+    }
+
+    private struct Entry {
+        let base: Base
         var lastUse: UInt64
     }
 
@@ -67,44 +88,52 @@ internal actor DecodedPreviewCache {
     private var clock: UInt64 = 0
     private var generation: UInt64 = 0
     private var entries: [Key: Entry] = [:]
-    private var totalCost = 0
+    private var materializing: Set<Key> = []
+    private let budget = OSAllocatedUnfairLock(initialState: 0)
 
     init(maxEntries: Int = 3, maxBytes: Int = 48 * 1_024 * 1_024) {
         self.maxEntries = max(1, maxEntries)
         self.maxBytes = max(1, maxBytes)
     }
 
-    func lookup(_ key: Key) -> (image: DecodedRawImage?, generation: UInt64) {
+    nonisolated var allocatedBytes: Int { budget.withLock { $0 } }
+
+    func lookup(_ key: Key) -> (base: Base?, generation: UInt64) {
         guard var entry = entries[key] else { return (nil, generation) }
         clock &+= 1
         entry.lastUse = clock
         entries[key] = entry
-        return (entry.image, generation)
+        return (entry.base, generation)
     }
 
-    func insert(_ image: DecodedRawImage, for key: Key, bytes: Int, generation: UInt64) {
-        guard self.generation == generation, bytes > 0, bytes <= maxBytes else { return }
+    func materializedBase(
+        for key: Key, bytes: Int, generation: UInt64,
+        materialize: @Sendable () async -> DecodedRawImage?
+    ) async -> Base? {
+        guard self.generation == generation, !materializing.contains(key),
+              bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
+        if let cached = lookup(key).base { return cached }
 
-        if let old = entries.removeValue(forKey: key) {
-            totalCost -= old.cost
+        while entries.count + materializing.count >= maxEntries || allocatedBytes > maxBytes - bytes {
+            guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
+            entries[victim] = nil
         }
-        evictForInsertion(bytes: bytes)
-        clock &+= 1
-        entries[key] = Entry(image: image, cost: bytes, lastUse: clock)
-        totalCost += bytes
+        let allocation = Allocation(bytes: bytes, budget: budget)
+        materializing.insert(key)
+        let image = await materialize()
+        materializing.remove(key)
+        guard let image else { return nil }
+
+        let base = Base(image: image, allocation: allocation)
+        if self.generation == generation {
+            clock &+= 1
+            entries[key] = Entry(base: base, lastUse: clock)
+        }
+        return base
     }
 
     func removeAll() {
         generation &+= 1
         entries.removeAll(keepingCapacity: true)
-        totalCost = 0
-    }
-
-    private func evictForInsertion(bytes: Int) {
-        while entries.count >= maxEntries || totalCost > maxBytes - bytes {
-            guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse }) else { break }
-            totalCost -= victim.value.cost
-            entries.removeValue(forKey: victim.key)
-        }
     }
 }

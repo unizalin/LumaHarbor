@@ -127,20 +127,30 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             }
             try Task.checkCancellation()
             let decodeStart = DispatchTime.now().uptimeNanoseconds
+            var retainedBase: DecodedPreviewCache.Base?
+            defer { withExtendedLifetime(retainedBase) {} }
             var decoded: DecodedRawImage
             if let cacheKey {
                 let lookup = await decodedPreviewCache.lookup(cacheKey)
-                if let cached = lookup.image {
-                    decoded = cached
+                if let cached = lookup.base {
+                    retainedBase = cached
+                    decoded = cached.image
                 } else {
-                    decoded = try decoder.decode(decodeRequest)
+                    let fresh = try decoder.decode(decodeRequest)
                     try Task.checkCancellation()
-                    let base = try? renderService.materializePreviewBase(decoded.image, maxBytes: decodedPreviewCache.maxBytes)
-                    try Task.checkCancellation()
-                    if let base {
-                        decoded = decoded.replacingImage(base.image)
-                        await decodedPreviewCache.insert(decoded, for: cacheKey, bytes: base.bytes, generation: lookup.generation)
+                    if let layout = ImageRenderService.PreviewBaseLayout(
+                        image: fresh.image, maxBytes: decodedPreviewCache.maxBytes
+                    ) {
+                        retainedBase = await decodedPreviewCache.materializedBase(
+                            for: cacheKey, bytes: layout.bytes, generation: lookup.generation
+                        ) {
+                            guard !Task.isCancelled,
+                                  let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
+                            else { return nil }
+                            return fresh.replacingImage(image)
+                        }
                     }
+                    decoded = retainedBase?.image ?? fresh
                 }
             } else {
                 decoded = try decoder.decode(decodeRequest)
