@@ -154,3 +154,79 @@ RAW 冷快取首幀仍超過 80 ms。實拍白平衡冷色方向的近似差較�
 ### 建議技能
 
 `verification-before-completion` 適用於複驗命令證據。
+
+## 審查修正
+
+獨立唯讀審查以 `6763f7c` 為基準。本輪驗證的產品提交為 `810f231c2b7e0092d4b1b97c8d949fa5cb5e9ea4`。
+
+| 提交 | 修正 | 回歸驗證 |
+| --- | --- | --- |
+| `d6c674d` | 依旋轉與裁切後的預期像素尺寸決定是否縮半。縮半後有任一軸會捨入為 0 時，沿用原解碼尺寸。 | 1,600 × 80 px 的來源旋轉 90° 後套用 1% 寬度裁切，拖曳預覽輸出 1 × 1,600 px。 |
+| `4938f56` | 最後一個輸入 tick 後 2 秒仍未收到結束事件，便提交最後的調整並收尾。即使 tick 的值相同也會重啟計時。 | 模擬控制項中途消失，手勢沒有收到結束事件，最後仍發布高品質影格，且只新增一筆 Undo。 |
+| `f7d51d3` | 放開時直接提交完整預覽尺寸與精確白平衡的 `.high`。這個要求可取代佇列中的拖曳 tick，並在在途影格返回後啟動。 | 渲染器由測試控制返回時機。放開後首個啟動的要求為最新的 `.high`。排程器層另測待處理的拖曳與精確互動要求都能由 `.high` 取代。 |
+| `3b953f5` | 先依 IOSurface 對齊後的容量保留預算，再配置表面。每個渲染器的上限仍為 48 MiB。預算涵蓋快取、在途配置及淘汰後仍被渲染持有的解碼表面。同一鍵已有配置時，其他要求可走原解碼圖。 | 用兩個實際 IOSurface 的容量受控測試。配置前先淘汰，過大、同鍵並行與空間不足的請求均跳過實體化。快取清除後仍計入在途與借用的表面，舊世代無法回填。 |
+| `810f231` | 測試可推進排程器時間並明確解除等待。產品沿用 12 ms 等候策略。 | 分別驗證等待期間有新 tick 時會採用新值，以及沒有新 tick 時會啟動原本排隊的值。 |
+
+2 秒逾時也會結束仍按住但停止送出事件的手勢。再次移動時會開始另一筆編輯。48 MiB 計算範圍是快取建立的解碼基底，Core Image 工作緩衝區與輸出影像另外占用記憶體。
+
+### 檔案身分已知限制
+
+- 在檔案系統未提供 `generationIdentifier` 的情況下，若外部工具原地改寫 RAW 並保留檔案身分、大小與修改時間，暖快取可能繼續顯示舊像素或舊 EXIF 方向。
+- 若來源在取得快取鍵後、解碼前遭到替換，替代檔案的像素與中繼資料可能入庫到原始檔案的鍵下。把原始檔案移回後仍可能命中替代檔案的預覽。
+
+### 自動驗證
+
+| 命令 | 狀態 | 出碼 | 總數 | 通過 | 跳過 | 失敗 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `swift test` | `PASS` | 0 | 2,947 | 2,923 | 24 | 0 |
+| `swift test --filter CoreImagePreviewRendererTests`（窄裁切） | `PASS` | 0 | 12 | 12 | 0 | 0 |
+| `swift test --filter 'EditorSessionPreviewFluencyTests\|EditorSessionContinuousAdjustmentTests\|EditorViewModelPreviewTests'`（中斷收尾） | `PASS` | 0 | 33 | 33 | 0 | 0 |
+| `swift test --filter 'EditorViewModelPreviewTests\|EditorSessionPreviewFluencyTests\|PreviewSchedulerTests'`（放開順序） | `PASS` | 0 | 36 | 36 | 0 | 0 |
+| `swift test --filter PreviewSchedulerTests.testSettledRequestReplacesPendingDragAndExactInteractiveRequests` | `PASS` | 0 | 1 | 1 | 0 | 0 |
+| `swift test --filter 'CoreImagePreviewRendererTests\|PreviewExportRecipeParityTests'`（配置峰值） | `PASS` | 0 | 15 | 15 | 0 | 0 |
+| `swift test --filter PreviewSchedulerTests`（受控時間） | `PASS` | 0 | 12 | 12 | 0 | 0 |
+| `LUMAHARBOR_RAW_FIXTURE_DIR=<本機素材目錄> swift test --skip-build --filter 'RawFixtureTests.testInteractive(WhiteBalanceApproximation\|PreviewLatency)ForARealPhoto'` | `PASS` | 0 | 2 | 2 | 0 | 0 |
+
+完整測試跳過 15 項需要本機 RAW、3 項需要本機 Lightroom XMP、6 項需另外啟用的效能測試。另行執行的兩項實拍測試均通過。這輪沒有修改既有原始碼字串斷言。
+
+複驗中斷與放開順序時，舊實作的定向測試均出碼 1。中斷案例等不到高品質幀，放開順序案例首先啟動了 `.interactive`。暫時移除配置前的淘汰與容量檢查時，峰值測試出碼 1，並偵測到超出預算。
+
+### 效能複測
+
+使用相同 RAW-A，拖曳輸出為 534 × 800 px。以下單位為 ms。
+
+| 滑桿 | 樣本 | `rawDecode` | `globalAdjustmentGraph` | `finalMakeCGImage` | 總耗時 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 曝光 | 首幀 | 477.258 | 0.010 | 1.614 | 478.999 |
+| 曝光 | 後十幀中位數 | 0.009 | 0.014 | 1.244 | 1.273 |
+| 白平衡 | 首幀 | 275.580 | 0.009 | 1.075 | 276.692 |
+| 白平衡 | 後十幀中位數 | 0.009 | 0.015 | 0.995 | 1.032 |
+
+實拍後十幀總耗時中位數由原始基準的 47.564／290.761 ms 降至 1.273／1.032 ms。白平衡近似的五組色差複測與原表一致。
+
+| 滑桿 | 模擬延遲（ms） | 幀數 | tick 到發布 p50（ms） | p95（ms） | 放開到高品質（ms） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 曝光 | 150 | 13 | 153.68 | 157.96 | 275.40 |
+| 曝光 | 400 | 4 | 400.55 | 403.44 | 401.74 |
+| 白平衡 | 150 | 13 | 152.09 | 157.80 | 270.36 |
+
+兩組 150 ms 的 p95 均通過 166.67 ms 門檻。本輪 400 ms 曝光的放開到高品質為 401.74 ms，前一輪三次為 803.87–807.79 ms。若放開時已有一張拖曳幀在途，等待時間仍包含該幀剩餘的渲染時間。
+
+### Release 與隱私
+
+| 命令 | 狀態 | 出碼 |
+| --- | --- | ---: |
+| `Scripts/build-app-bundle.sh release` | `PASS` | 0 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build/t3-ipad-release -jobs 4 CODE_SIGNING_ALLOWED=NO build` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh .build/t3-ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app` | `PASS` | 0 |
+| `git diff --check`、`git diff --check bbbf3d2..HEAD` | `PASS` | 0 |
+
+Mac 與未簽章 iPad Release 讀回 0.1.1（build 5）。以 `git diff --no-color bbbf3d2..HEAD` 與 `git log -p --no-color --format= bbbf3d2..HEAD` 掃描新增內容，私人路徑、私鑰標頭與簽章團隊識別的命中均為 0。兩項慢速拖曳測試以 `swift test --skip-build --filter 'PreviewSchedulerTests.testSlowDrag'` 連跑 10 次，每次出碼 0，合計 20 通過、0 跳過、0 失敗。
+
+### 審查修正交接
+
+- `DONE`。Codex 在 `codex/preview-fluency-2` 的原任務工作樹完成修正，基底為 `bbbf3d2654e92b029ce897b5bd1d1fd929cbf05b`。受驗產品提交比本機追蹤的 `origin/main` 領先 14、落後 2。工作樹外的進度檔記錄最後交接提交與變更檔案。未推送、合併或重定基底。
+- Mac／iPad 安裝與啟動、Mac 前景操作、Instruments 擷取及實體 iPad 的手勢和記憶體峰值維持 `NOT RUN`。檔案識別的兩項限制與逾時收尾行為見本節。
+- 下一步由 Claude 唯讀複核審查修正與驗證證據。產品範圍為連續調整收尾、預覽排程、幾何降尺寸與快取預算。
