@@ -15,7 +15,7 @@ import XCTest
 /// end-to-end against the real SQLite-backed index, not a mock.
 @MainActor
 final class LibraryQueryWiringTests: AppViewModelTestCase {
-    private func makePagedLibrary() async throws -> (AppServices, LibraryFolder, [PhotoID]) {
+    private func makePagedLibrary(photoCount: Int = 401) async throws -> (AppServices, LibraryFolder, [PhotoID]) {
         let services = try makeServices()
         let library = try await addLibrary(services)
         let index = await services.libraryService.indexStore
@@ -23,7 +23,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         let editableRow = 195
         let editableURLs = try seedPhotos(["IMG_\(editableRow).ARW"])
         let editableFingerprint = try FingerprintCalculator.fingerprint(forFileAt: editableURLs[0])
-        let photos = (0..<401).map { row in
+        let photos = (0..<photoCount).map { row in
             PhotoAsset(
                 id: PhotoID(),
                 libraryID: library.id,
@@ -43,7 +43,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         let model = LibraryViewModel()
         await model.attachForTesting(services: services)
         var firstPublication: [PhotoID] = []
-        let observation = model.$visiblePhotos
+        let observation = model.libraryQuery.$photos
             .first(where: { !$0.isEmpty })
             .sink { firstPublication = $0.map(\.id) }
         defer { observation.cancel() }
@@ -55,6 +55,36 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         XCTAssertEqual(firstPublication.count, 200)
         XCTAssertEqual(firstPublication, Array(expectedIDs.prefix(firstPublication.count)))
         XCTAssertEqual(model.visiblePhotos.map(\.id), expectedIDs)
+    }
+
+    func testFiftyThousandRowsPublishTheMacFirstBatchWithinBudget() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary(photoCount: 50_000)
+        let nextPage = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil { await nextPage.enter() }
+            try Task.checkCancellation()
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await nextPage.open() } }
+        await model.attachForTesting(services: services)
+        model.ratingFilter = .exact(5)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "the initial filtered result") { $0.count == 1 }
+
+        let started = ContinuousClock.now
+        var firstBatchLatency: Duration?
+        let observation = model.libraryQuery.$photos.dropFirst().first().sink { _ in
+            firstBatchLatency = started.duration(to: .now)
+        }
+        defer { observation.cancel() }
+        model.ratingFilter = nil
+
+        await waitUntilAppCondition("the next page request while the first batch is visible") {
+            await nextPage.enteredCount == 1
+        }
+        XCTAssertEqual(model.visiblePhotos.map(\.id), Array(expectedIDs.prefix(200)))
+        XCTAssertLessThan(try XCTUnwrap(firstBatchLatency), .milliseconds(250))
+        await model.selectForTesting(libraryID: nil)
     }
 
     func testGridReturnAnchorsTheLastPhotoAfterNavigatingWithoutEdits() async throws {
@@ -165,7 +195,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         model.editor.setAdjustment(.vibrance, to: 30)
 
         var offeredAnchors: [PhotoID] = []
-        let observation = model.$pendingScrollAnchor.compactMap { $0 }.sink { offeredAnchors.append($0) }
+        let observation = model.libraryQuery.$pendingScrollAnchor.compactMap { $0 }.sink { offeredAnchors.append($0) }
         defer { observation.cancel() }
         await returnToGrid(from: model)
         await waitForVisiblePhotos(model, toSatisfy: "the edited photo to drop out of the refreshed result") {
@@ -210,7 +240,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         await waitForVisiblePhotos(model, toSatisfy: "the full result to load") { $0.count == expectedIDs.count }
 
         var publishedCounts: [Int] = []
-        let observation = model.$visiblePhotos.dropFirst().sink { publishedCounts.append($0.count) }
+        let observation = model.libraryQuery.$photos.dropFirst().sink { publishedCounts.append($0.count) }
         defer { observation.cancel() }
         try await saveFirstEdit(on: editedID, in: model, library: library)
         await waitUntilAppCondition("the edit refresh's second page to be held") { await gate.enteredCount == 1 }
@@ -255,7 +285,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
             }
         }
         var publishedCounts: [Int] = []
-        let visibleObservation = model.$visiblePhotos.dropFirst().sink { publishedCounts.append($0.count) }
+        let visibleObservation = model.libraryQuery.$photos.dropFirst().sink { publishedCounts.append($0.count) }
         defer {
             scanObservation.cancel()
             visibleObservation.cancel()
@@ -319,7 +349,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
 
         let stalePublication = expectation(description: "the old refresh publishes again")
         stalePublication.isInverted = true
-        let observation = model.$visiblePhotos.dropFirst().sink { photos in
+        let observation = model.libraryQuery.$photos.dropFirst().sink { photos in
             if photos.map(\.id) != filteredIDs { stalePublication.fulfill() }
         }
         defer { observation.cancel() }
@@ -367,7 +397,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
 
         let stalePublication = expectation(description: "the old query publishes again")
         stalePublication.isInverted = true
-        let observation = model.$visiblePhotos.dropFirst().sink { photos in
+        let observation = model.libraryQuery.$photos.dropFirst().sink { photos in
             if photos.map(\.id) != filteredIDs { stalePublication.fulfill() }
         }
         defer { observation.cancel() }
@@ -569,32 +599,42 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
     }
 
     func testAdvancedCurationFiltersComposeWithFilenameSearch() async throws {
-        try seedPhotos(["Hero.ARW", "Other.ARW"])
+        let filenames = ["Hero-Edited.ARW", "Hero-Unedited.ARW", "Hero-Untagged.ARW",
+                         "Hero-Reject.ARW", "Hero-Unrated.ARW", "Other.ARW"]
+        try seedPhotos(filenames)
         let services = try makeServices()
         let library = try await addLibrary(services)
         await runScan(services, libraryID: library.id)
 
         let index = await services.libraryService.indexStore
-        let indexed = try index.photos(inLibrary: library.id)
-        let hero = try XCTUnwrap(indexed.first { $0.filename == "Hero.ARW" })
-        try index.setRating(4, for: hero.id)
-        try index.setFlag(.pick, for: hero.id)
-        try index.setKeywords(["Selects"], for: hero.id)
+        for photo in try index.photos(inLibrary: library.id) {
+            if photo.filename != "Hero-Unrated.ARW" { try index.setRating(4, for: photo.id) }
+            try index.setFlag(photo.filename == "Hero-Reject.ARW" ? .reject : .pick, for: photo.id)
+            if photo.filename != "Hero-Untagged.ARW" { try index.setKeywords(["Selects"], for: photo.id) }
+            if photo.filename == "Hero-Edited.ARW" {
+                try index.setEditState(for: photo.id, hasEdits: true, lastEditAt: Date())
+            }
+        }
 
         let model = await makeModel(services: services, libraryID: library.id)
-        await waitForVisiblePhotos(model, toSatisfy: "the unfiltered first page to load") { $0.count == 2 }
+        await waitForVisiblePhotos(model, toSatisfy: "the unfiltered result") { $0.count == 6 }
 
-        model.searchText = "Hero"
+        model.searchText = " Hero "
+        await waitForVisiblePhotos(model, toSatisfy: "the trimmed filename search") { $0.count == 5 }
         model.ratingFilter = .exact(4)
+        await waitForVisiblePhotos(model, toSatisfy: "the rating filter") { $0.count == 4 }
         model.flagFilter = .pick
+        await waitForVisiblePhotos(model, toSatisfy: "the flag filter") { $0.count == 3 }
         model.keywordFilter = "selects"
-
-        await waitForVisiblePhotos(model, toSatisfy: "all advanced filters to compose") {
-            $0.map(\.filename) == ["Hero.ARW"]
+        await waitForVisiblePhotos(model, toSatisfy: "the keyword filter") { $0.count == 2 }
+        model.hasEditsFilter = true
+        await waitForVisiblePhotos(model, toSatisfy: "all catalog filters and filename search to compose") {
+            $0.map(\.filename) == ["Hero-Edited.ARW"]
         }
 
         model.clearCatalogFilters()
+        await waitForVisiblePhotos(model, toSatisfy: "clearing filters while keeping the search") { $0.count == 5 }
         model.searchText = ""
-        await waitForVisiblePhotos(model, toSatisfy: "clearing advanced filters") { $0.count == 2 }
+        await waitForVisiblePhotos(model, toSatisfy: "clearing the filename search") { $0.count == 6 }
     }
 }

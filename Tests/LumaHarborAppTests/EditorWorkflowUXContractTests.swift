@@ -57,16 +57,12 @@ final class EditorWorkflowUXContractTests: XCTestCase {
     func testMacLibraryExposesCurationFiltersAndCellBadges() throws {
         let grid = try Self.loadSource("Sources/LumaHarborApp/Views/LibraryGridView.swift")
         let cell = try Self.loadSource("Sources/LumaHarborApp/Views/ThumbnailView.swift")
-        let model = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
 
         XCTAssertTrue(grid.contains("line.3.horizontal.decrease.circle"))
         XCTAssertTrue(grid.contains("ratingFilter"))
         XCTAssertTrue(grid.contains("flagFilter"))
         XCTAssertTrue(cell.contains("photo.rating"))
         XCTAssertTrue(cell.contains("photo.flag"))
-        XCTAssertTrue(model.contains("rating: ratingFilter"))
-        XCTAssertTrue(model.contains("flag: flagFilter"))
-        XCTAssertTrue(model.contains("hasEdits: hasEditsFilter"))
     }
 
     func testMacLibraryExposesAdvancedCatalogFiltersAndKeywordEditing() throws {
@@ -80,7 +76,6 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         XCTAssertTrue(sheets.contains("formatFilter"))
         XCTAssertTrue(sheets.contains("captureDateStartFilter"))
         XCTAssertTrue(sheets.contains("parseKeywords"))
-        XCTAssertTrue(model.contains("keyword: keywordFilter"))
         XCTAssertTrue(model.contains("setKeywordsForPhoto"))
     }
 
@@ -115,7 +110,6 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         let source = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
 
         XCTAssertTrue(source.contains("indexStore.page(matching: query, after: cursor, limit:"))
-        XCTAssertTrue(source.contains("LibraryQuery("))
         XCTAssertFalse(
             source.contains("localizedCaseInsensitiveContains"),
             "search must go through PhotoIndexStore's own filename-search contract, not a second Swift-side filter"
