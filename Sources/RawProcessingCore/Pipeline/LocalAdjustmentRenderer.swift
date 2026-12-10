@@ -512,8 +512,20 @@ enum LocalAdjustmentPatchRenderer {
             working = applyColorOverlay(swatch, to: working)
         }
 
+        // Soft-light colour grading composites opaque colour layers, which
+        // raises the alpha of semi-transparent pixels. Local effects change
+        // colour only, so keep the source alpha.
+        if working !== image, let restoreAlphaKernel,
+           let restored = restoreAlphaKernel.apply(extent: image.extent, arguments: [working, image]) {
+            working = restored
+        }
         return working
     }
+
+    private static let restoreAlphaKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localRestoreAlpha", fromMetalLibraryData: library)
+    }()
 
     private static func applyColorOverlay(_ swatch: LocalColorOverlay, to image: CIImage) -> CIImage {
         // Match the swatch's sRGB primaries, including in wide-gamut contexts.

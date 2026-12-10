@@ -80,6 +80,13 @@ float4 localGradientColors(sample_t pixel, sample_t ramp, float startHue, float 
     return float4(mix(start, end, t), pixel.a);
 }
 
+/// Keeps a local effect's colour but restores the source pixel's alpha.
+/// Both samples are premultiplied, so the colour is unpremultiplied first.
+float4 localRestoreAlpha(sample_t color, sample_t source) {
+    float3 rgb = color.a > 0.0 ? color.rgb / color.a : float3(0.0);
+    return float4(rgb * source.a, source.a);
+}
+
 /// Per-pixel 1D LUT lookup. `lut` packs three independently-composed tables
 /// into one RGBA8 texture (R = Composite∘Red, G = Composite∘Green,
 /// B = Composite∘Blue -- see `AdvancedToneCurveLUT.buildCombined` and

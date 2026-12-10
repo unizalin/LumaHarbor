@@ -132,6 +132,19 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         }
     }
 
+    func testLocalSplitToningKeepsSemiTransparentSourceAlpha() throws {
+        let context = CIContext(options: [.workingColorSpace: linearSRGB])
+        let tone = SplitToning(shadowHue: 235, shadowSaturation: 100, highlightHue: 38, highlightSaturation: 100)
+        for level in [0.03, 0.75] {
+            let color = try XCTUnwrap(CIColor(red: level, green: level, blue: level, alpha: 0.5, colorSpace: linearSRGB))
+            let source = CIImage(color: color).cropped(to: bounds)
+            let adjustment = LocalAdjustment(kind: .luminanceRange, adjustments: .init(splitToning: tone))
+            let output = pixel(LocalAdjustmentRenderer.apply([adjustment], to: source), x: 24, context: context)
+            XCTAssertEqual(output[3], 0.5, accuracy: 0.002, "level \(level)")
+            XCTAssertGreaterThan(abs(output[0] - output[2]), 0.002, "level \(level) should still be tinted")
+        }
+    }
+
     func testSplitToningRespectsGradientMaskAndOpacity() throws {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
         let color = try XCTUnwrap(CIColor(red: 0.035, green: 0.035, blue: 0.035, colorSpace: linearSRGB))
