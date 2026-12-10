@@ -37,8 +37,10 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 encoding: .utf8
             )
 
+            // T4b: one `level1Section(...)` builder now hosts Adjust, Geometry,
+            // and Local pages (previously split into domainSection/adjustmentSection).
             XCTAssertTrue(
-                source.contains("domainSection("),
+                source.contains("level1Section(.geometry") && source.contains("level1Section(.local"),
                 "\(relativePath) must host dedicated pages in a Level 1 section"
             )
             XCTAssertTrue(
@@ -46,7 +48,7 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 "\(relativePath) must expose Geometry and Local as dedicated Level 1 domains"
             )
             XCTAssertTrue(
-                source.contains("summary.localizedText"),
+                source.contains("InspectorGroupSummary.combined(") && source.contains(".localizedText"),
                 "\(relativePath) must preserve the collapsed adjusted/not-adjusted summary"
             )
         }
@@ -72,8 +74,8 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
         )
         XCTAssertTrue(
             source.contains(".onChange(of: selectedTab)") &&
-                source.contains("expandedGroups.insert(.geometry)") &&
-                source.contains("expandedGroups.insert(.local)"),
+                source.contains("expandedSections.insert(.geometry)") &&
+                source.contains("expandedSections.insert(.local)"),
             "switching to a dedicated page must reveal its page-level content"
         )
     }
@@ -194,8 +196,11 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             encoding: .utf8
         )
 
+        // T4b: the search row is the shared `InspectorSearchField`; its 44pt
+        // floor comes from `InspectorShellMetrics.touch`, asserted in
+        // `InspectorShellTests.testTouchMetricsKeepFortyFourPointTargets`.
         XCTAssertTrue(
-            source.contains("private var catalogSearchField: some View") && source.contains(".frame(minHeight: 44)"),
+            source.contains("InspectorSearchField(navigation: navigation, metrics: .touch"),
             "the iPad catalog search control must keep a stable 44pt touch height even before text is entered"
         )
         for relativePath in Self.iPadHostPaths {
@@ -204,7 +209,8 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 encoding: .utf8
             )
             XCTAssertTrue(
-                host.contains("private var submodePicker: some View") && host.contains(".pickerStyle(.segmented)\n        .frame(minHeight: 44)"),
+                host.contains("private var submodePicker: some View")
+                    && host.range(of: #"\.pickerStyle\(\.segmented\)\s*\.frame\(minHeight: 44\)"#, options: .regularExpression) != nil,
                 "\(relativePath) must keep the wide adjustment submode picker at the same 44pt height as its menu fallback"
             )
         }

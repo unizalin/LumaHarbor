@@ -4,39 +4,6 @@ import PhotoLibraryCore
 import Localization
 import SwiftUI
 
-/// Invalidates only the wrapped render surface when a preview frame changes.
-/// The surrounding editor/inspector hierarchy continues to observe
-/// `EditorSession` for semantic editing state.
-struct EditorRenderObservedContent<Content: View>: View {
-    @ObservedObject private var renderState: EditorRenderState
-    private let content: () -> Content
-
-    init(
-        renderState: EditorRenderState,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        _renderState = ObservedObject(wrappedValue: renderState)
-        self.content = content
-    }
-
-    var body: some View { content() }
-}
-
-struct EditorHistoryObservedContent<Content: View>: View {
-    @ObservedObject private var historyState: EditorHistoryState
-    private let content: () -> Content
-
-    init(
-        historyState: EditorHistoryState,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        _historyState = ObservedObject(wrappedValue: historyState)
-        self.content = content
-    }
-
-    var body: some View { content() }
-}
-
 private struct EditorHistoryControls: View {
     @ObservedObject var historyState: EditorHistoryState
     let editor: EditorSession

@@ -64,10 +64,13 @@ final class PadCatalogWiringContractTests: XCTestCase {
 
     func testPadEditorViewExposesSearchFavoritePinAndReset() throws {
         let source = try Self.padInspectorHostSource()
-        XCTAssertTrue(source.contains("navigation.searchQuery") || source.contains("inspectorNavigation.searchQuery"))
+        // T4b: search, pin, and domain reset are the shared
+        // `InspectorSearchField`, `InspectorPinButton`, and
+        // `EditorSession.resetInspectorDomain` (behavior in `InspectorShellTests`).
+        XCTAssertTrue(source.contains("InspectorSearchField(navigation: navigation"))
         XCTAssertTrue(source.contains("toggleFavorite"))
-        XCTAssertTrue(source.contains("togglePin"))
-        XCTAssertTrue(source.contains("InspectorCatalog.resetting("))
+        XCTAssertTrue(source.contains("InspectorPinButton(navigation: navigation"))
+        XCTAssertTrue(source.contains("editor.resetInspectorDomain(domain)"))
     }
 
     func testPadEditorViewFollowsCanvasToolModeChanges() throws {

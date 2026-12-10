@@ -1,58 +1,105 @@
 import Localization
 import SwiftUI
 
+/// Platform chrome for a first-level inspector section. The content
+/// hierarchy, metrics, and accessibility semantics are identical; only the
+/// surrounding presentation differs.
+public enum InspectorLevel1Style: Sendable {
+    /// iPad: baseline-aligned chevron, animated disclosure, and a light
+    /// divider drawn inside the section.
+    case standard
+    /// Mac sidebar: center-aligned chevron, no disclosure animation, and no
+    /// built-in divider. The host draws a full-strength `Divider()` as a
+    /// sibling so its stack spacing surrounds the line on both sides.
+    case sidebar
+
+    var headerAlignment: VerticalAlignment {
+        self == .standard ? .firstTextBaseline : .center
+    }
+
+    var drawsDivider: Bool { self == .standard }
+
+    var disclosureAnimation: Animation? {
+        self == .standard ? .easeOut(duration: 0.18) : nil
+    }
+}
+
 /// A deterministic first-level inspector section used by both Mac and iPad.
 /// The host owns the expansion binding so changing tabs, rotating the iPad,
 /// or resizing a Mac window never resets adjustment values or section state.
-public struct InspectorLevel1DisclosureGroup<Content: View>: View {
+///
+/// `trailing` holds header accessories such as Mac's favorite star and
+/// actions menu. They are siblings of the disclosure button, never nested
+/// inside it, so tapping an accessory keeps its own hit target and never
+/// also toggles disclosure.
+public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: View {
     private let title: String
     private let summary: String?
+    private let style: InspectorLevel1Style
     private let headerAccessibilityFocus: AccessibilityFocusState<Bool>.Binding?
     @Binding private var isExpanded: Bool
     @ScaledMetric(relativeTo: .headline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level1TitleBaseSize
     @ScaledMetric(relativeTo: .caption) private var summaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
     @ViewBuilder private let content: () -> Content
+    @ViewBuilder private let trailing: () -> Trailing
 
     public init(
         _ title: String,
         summary: String? = nil,
         isExpanded: Binding<Bool>,
+        style: InspectorLevel1Style = .standard,
         headerAccessibilityFocus: AccessibilityFocusState<Bool>.Binding? = nil,
-        @ViewBuilder content: @escaping () -> Content
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.title = title
         self.summary = summary
+        self.style = style
         self.headerAccessibilityFocus = headerAccessibilityFocus
         self._isExpanded = isExpanded
         self.content = content
+        self.trailing = trailing
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let headerAccessibilityFocus {
-                header.accessibilityFocused(headerAccessibilityFocus)
-            } else {
-                header
+            HStack(spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
+                if let headerAccessibilityFocus {
+                    header.accessibilityFocused(headerAccessibilityFocus)
+                } else {
+                    header
+                }
+                trailing()
             }
+            .frame(minHeight: InspectorHierarchyMetrics.level1MinRowHeight)
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
                     content()
                 }
                 .padding(.top, 8)
+                // Moves fields that render without their own Level 2 host to
+                // the right of the Level 1 title text. Level 2 components add
+                // only the further Level 3 relative step and must not reapply
+                // this inset.
                 .padding(.leading, InspectorHierarchyMetrics.level1ContentLeadingInset)
             }
 
-            Divider().opacity(0.45)
+            if style.drawsDivider {
+                Divider().opacity(0.45)
+            }
         }
-        .animation(.easeOut(duration: 0.18), value: isExpanded)
+        .animation(style.disclosureAnimation, value: isExpanded)
     }
 
     private var header: some View {
         Button {
             isExpanded.toggle()
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
+            HStack(alignment: style.headerAlignment, spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
+                // A fixed-width column, not the glyph's own bounding box, so
+                // `level1TitleLeadingOffset` is an exact value the content
+                // inset can rely on.
                 Image(systemName: "chevron.right")
                     .font(.system(size: InspectorHierarchyMetrics.level1ChevronSize, weight: .semibold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -68,6 +115,8 @@ public struct InspectorLevel1DisclosureGroup<Content: View>: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                // The blank gap belongs inside the button's label so tapping
+                // anywhere in it toggles disclosure.
                 Spacer(minLength: 8)
             }
             .frame(maxWidth: .infinity, minHeight: InspectorHierarchyMetrics.level1MinRowHeight, alignment: .leading)
@@ -76,5 +125,26 @@ public struct InspectorLevel1DisclosureGroup<Content: View>: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(Text(L10n.t(isExpanded ? "Expanded" : "Collapsed")))
+    }
+}
+
+public extension InspectorLevel1DisclosureGroup where Trailing == EmptyView {
+    init(
+        _ title: String,
+        summary: String? = nil,
+        isExpanded: Binding<Bool>,
+        style: InspectorLevel1Style = .standard,
+        headerAccessibilityFocus: AccessibilityFocusState<Bool>.Binding? = nil,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            title,
+            summary: summary,
+            isExpanded: isExpanded,
+            style: style,
+            headerAccessibilityFocus: headerAccessibilityFocus,
+            content: content,
+            trailing: { EmptyView() }
+        )
     }
 }

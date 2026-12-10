@@ -83,7 +83,7 @@ struct PadEditorInspectorContainer: View {
         VStack(alignment: .leading, spacing: 0) {
             if showsDomainBar && dynamicTypeSize.isAccessibilitySize {
                 compactInspectorHeader
-                PadEditorHistoryObservedContent(historyState: editor.historyState) {
+                EditorHistoryObservedContent(historyState: editor.historyState) {
                     if case .failed = editor.saveState {
                         saveStatusIndicator
                             .fixedSize(horizontal: false, vertical: true)
@@ -111,7 +111,7 @@ struct PadEditorInspectorContainer: View {
         HStack(spacing: 4) {
             inspectorPanelDragHandle
             Spacer(minLength: 0)
-            PadEditorHistoryObservedContent(historyState: editor.historyState) {
+            EditorHistoryObservedContent(historyState: editor.historyState) {
                 undoRedoButtons(iconOnly: true)
             }
             inspectorMinimizeButton
@@ -124,7 +124,7 @@ struct PadEditorInspectorContainer: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
                 inspectorPanelDragHandle
-                PadEditorHistoryObservedContent(historyState: editor.historyState) {
+                EditorHistoryObservedContent(historyState: editor.historyState) {
                     saveStatusIndicator
                     undoRedoControls
                 }
