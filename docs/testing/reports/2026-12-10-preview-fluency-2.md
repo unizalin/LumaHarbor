@@ -70,3 +70,87 @@
 | 3 | 白平衡 | 150 | 13 | 152.23 | 159.40 | 423.39 | 150.955 |
 
 150 ms 組在三輪均維持每秒 6.5 幀。曝光 p95 為 156.96–160.75 ms，白平衡為 157.24–159.40 ms，六次量測均低於 166.67 ms，記為 `PASS`。400 ms 組維持每秒 2 幀。
+
+## 驗證
+
+| 命令 | 狀態 | 出碼 | 總數 | 通過 | 跳過 | 失敗 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `swift test` | `PASS` | 0 | 2,942 | 2,918 | 24 | 0 |
+| `swift test --filter 'CoreImagePreviewRendererTests|PreviewExportRecipeParityTests'`（P2） | `PASS` | 0 | 11 | 11 | 0 | 0 |
+| `LUMAHARBOR_RAW_FIXTURE_DIR=<本機素材目錄> swift test --filter 'CoreImagePreviewRendererTests|RawFixtureTests.testInteractivePreviewLatencyForARealPhoto'`（P3a） | `PASS` | 0 | 11 | 11 | 0 | 0 |
+| `swift test --filter 'EditorViewModelPreviewTests|EditorSessionPreviewFluencyTests'`（P3b） | `PASS` | 0 | 23 | 23 | 0 | 0 |
+| `LUMAHARBOR_RAW_FIXTURE_DIR=<本機素材目錄> swift test --filter 'CoreImagePreviewRendererTests|PreviewExportRecipeParityTests|RawFixtureTests.testInteractive(WhiteBalanceApproximation|PreviewLatency)ForARealPhoto'`（P3c） | `PASS` | 0 | 15 | 15 | 0 | 0 |
+| `swift test --filter 'PreviewSchedulerTests|EditorSessionPreviewFluencyTests|EditorViewModelPreviewTests|EditorSessionContinuousAdjustmentTests|EditorSessionEyedropperRenderingTests'` | `PASS` | 0 | 47 | 47 | 0 | 0 |
+
+完整測試的 24 項 `SKIPPED` 包含 15 項需要本機 RAW 素材、3 項需要本機 Lightroom XMP、6 項需另行啟用的效能測試。本機 RAW 兩項定向量測另外執行且通過。完整測試中的 150 ms 曝光／白平衡 p95 分別為 159.88／161.14 ms。未調整或移除讀取原始碼文字的斷言。
+
+新增回歸測試先在各階段舊實作重現問題，定向命令出碼 1。P2 快取命中仍重跑解碼圖，P3a 未降尺寸，P3b 手勢暫停仍啟動高品質且放開後超時，P3c 白平衡逐幀解碼，排程則先啟動已等待一段時間的 tick。修正後的定向測試列於上表。
+
+| 命令 | 狀態 | 出碼 |
+| --- | --- | ---: |
+| `Scripts/build-app-bundle.sh release` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | `PASS` | 0 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath .build/t3-ipad-release -jobs 4 CODE_SIGNING_ALLOWED=NO build` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh .build/t3-ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app` | `PASS` | 0 |
+| `git diff --check`、`git diff --check bbbf3d2..HEAD` | `PASS` | 0 |
+
+兩端 Release 產物皆讀回 0.1.1（build 5）。分支新增內容經掃描，私人絕對路徑、私鑰標頭與簽章團隊設定均為 0 筆。Mac／iPad 安裝及啟動、Mac 前景手勢、Instruments 擷取與實體 iPad 手勢皆為 `NOT RUN`。實機目標為 11 吋 iPad Pro（第 3 代，Apple M1）。
+
+## 交接
+
+### 狀態
+
+`DONE`。指派的效能、測試與 Release 檢查已完成。
+
+### Git 狀態
+
+寫入者與工作樹持有者為 Codex。任務分支 `codex/preview-fluency-2` 追蹤 `origin/main`，基底為 `bbbf3d2654e92b029ce897b5bd1d1fd929cbf05b`。受驗產品提交為 `475b21b8bb9e780c91b19fd554764ba204e95caa`。建置時分支 HEAD 為 `059af5c32e11c7437b11ff71b62fc52f0b70423b`，相較本機 `origin/main` 領先 7、落後 2。該遠端追蹤分支已前進至 `d58048d0c9c83281ae718311606b9c7e35cec4a5`，自基底起僅新增 AI 天空模型調查文件。T3 分支維持獨立工作樹，未 push、merge 或 rebase。交接 HEAD 另記於工作樹外的進度檔。
+
+### 變更
+
+| 提交 | 內容 |
+| --- | --- |
+| `ff17393` | 補曝光與白平衡的修改前量測 |
+| `67950cf` | 以 IOSurface 實體化 RAW 預覽解碼快取 |
+| `1723204` | 拖曳兩軸減半，沿用原解碼基底 |
+| `ce6977a` | 縮短高品質防抖並處理手勢停頓 |
+| `2108090` | 白平衡拖曳近似及視覺誤差量測 |
+| `475b21b` | 改善慢速連續渲染的待處理 tick 排程 |
+| `059af5c` | 提交修改後效能與色差數字 |
+| 驗證與協作提交 | 補完整測試、Release、隱私與交接紀錄 |
+
+- `Sources/EditorCore/EditorSession.swift`
+- `Sources/RawProcessingCore/Decoding/CoreImageRawDecoder.swift`
+- `Sources/RawProcessingCore/Pipeline/ImageRenderService.swift`
+- `Sources/RawProcessingCore/Preview/CoreImagePreviewRenderer.swift`
+- `Sources/RawProcessingCore/Preview/DecodedPreviewCache.swift`
+- `Sources/RawProcessingCore/Preview/PreviewRequest.swift`
+- `Sources/RawProcessingCore/Preview/PreviewScheduler.swift`
+- `Tests/EditorCoreTests/EditorSessionPreviewFluencyTests.swift`
+- `Tests/LumaHarborAppTests/EditorViewModelPreviewTests.swift`
+- `Tests/LumaHarborIntegrationTests/RawFixtureTests.swift`
+- `Tests/RawProcessingCoreTests/CoreImagePreviewRendererTests.swift`
+- `Tests/RawProcessingCoreTests/PreviewSchedulerTests.swift`
+- `docs/coordination/CURRENT.md`
+- `docs/testing/reports/2026-12-10-preview-fluency-2.md`
+
+### 證據
+
+完整測試、定向測試，以及實拍與合成量測的命令和出碼見前述各節。建置產物和原始記錄留在本機。
+
+### 未提交變更
+
+無。
+
+### 風險與待驗事項
+
+RAW 冷快取首幀仍超過 80 ms。實拍白平衡冷色方向的近似差較大，RAW-A 在色溫 −20 時的 RGB 通道 p95 差為 40／255。實體 iPad 的拖曳手感、記憶體峰值與色彩跳動仍待實機複驗。
+
+### 下一步
+
+由 Claude 唯讀審查 RAW cache 的容量和失效、白平衡兩條路徑、以及慢速手勢的排程，並核對本報告的測試與 Release 證據。推送與整合依既有授權流程處理。
+
+### 建議技能
+
+`verification-before-completion` 適用於複驗命令證據。
