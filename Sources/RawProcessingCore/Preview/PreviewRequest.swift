@@ -39,10 +39,29 @@ public struct PreviewToken: Hashable, Sendable {
     /// be rejected even when the scheduler generation is still monotonic.
     public let contextID: UUID?
 
+    /// Private-to-the-package metadata returned with either outcome. This
+    /// travels with the work so consumers do not retain superseded contexts.
+    package let context: (any Sendable)?
+
     public init(subject: PreviewSubject, generation: UInt64, contextID: UUID? = nil) {
+        self.init(subject: subject, generation: generation, contextID: contextID, context: nil)
+    }
+
+    package init(subject: PreviewSubject, generation: UInt64, contextID: UUID?, context: (any Sendable)?) {
         self.subject = subject
         self.generation = generation
         self.contextID = contextID
+        self.context = context
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.subject == rhs.subject && lhs.generation == rhs.generation && lhs.contextID == rhs.contextID
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(subject)
+        hasher.combine(generation)
+        hasher.combine(contextID)
     }
 }
 
@@ -136,6 +155,7 @@ public struct PreviewResult: @unchecked Sendable {
     public let token: PreviewToken
     public let quality: PreviewQuality
     public let image: PreviewImage
+    package var displayInterval: PreviewLatencyInterval?
 
     public init(token: PreviewToken, quality: PreviewQuality, image: PreviewImage) {
         self.token = token

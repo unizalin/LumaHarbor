@@ -1,44 +1,38 @@
 import Foundation
 
-/// Serialises interactive preview work and drops stale results.
-///
-/// Spec §9 states two rules this type exists to enforce:
-///   - only one live interactive preview per photo; a newer request cancels and
-///     replaces the older one,
-///   - when the user switches photos, an in-flight preview for the previous
-///     photo must never reach the screen.
-///
-/// Both are enforced here rather than in the view model, so the guarantee holds
-/// no matter which UI drives it — including the future iPadOS one.
+/// Keeps one active render and one replaceable pending request for the photo.
+/// Interactive work can preempt a settled render. Switching photos cancels both slots.
 public actor PreviewScheduler {
+    private struct Work {
+        let request: PreviewRequest
+        let token: PreviewToken
+        let renderInterval: PreviewLatencyInterval?
+    }
+
     private struct InFlight {
         let generation: UInt64
+        let quality: PreviewQuality
         let task: Task<Void, Never>
     }
 
     private let renderer: PreviewRendering
     private var generationCounter: UInt64 = 0
     private var activeSubject: PreviewSubject?
-    private var inFlight: [PreviewSubject: InFlight] = [:]
-    /// Every render task that has started but has not returned yet, including
-    /// superseded work removed from `inFlight`. Lifecycle diagnostics and
-    /// teardown must not mistake the latest-request dictionary for a join.
+    private var inFlight: InFlight?
+    private var pending: Work?
+    /// Includes cancelled workers that have not returned to the scheduler yet.
     private var liveTasks: [UInt64: Task<Void, Never>] = [:]
-    private var latestGeneration: [PreviewSubject: UInt64] = [:]
-    /// `nonisolated` so `deinit` can finish the stream without hopping onto the
-    /// actor, which it can't do.
+    private var latestGeneration: UInt64?
     private nonisolated let continuation: AsyncStream<PreviewEvent>.Continuation
 
-    /// Results and failures, in delivery order. Stale work never appears here.
+    /// Successful frames from the active photo, in generation order, and
+    /// failures from its latest request. Consumers check their own edit intent.
     public nonisolated let events: AsyncStream<PreviewEvent>
 
-    // MARK: Diagnostics
-    //
-    // Counters rather than logs, so tests can assert that cancellation actually
-    // happened instead of inferring it from timing.
-
+    /// Requests whose pending slots were replaced or whose running work was cancelled.
     public private(set) var supersededCount = 0
     public private(set) var deliveredCount = 0
+    /// Started work that returned after cancellation, or failed after supersession.
     public private(set) var discardedStaleCount = 0
     public private(set) var failedCount = 0
 
@@ -55,71 +49,59 @@ public actor PreviewScheduler {
         continuation.finish()
     }
 
-    /// The subject the scheduler currently considers on screen.
     public var currentSubject: PreviewSubject? { activeSubject }
-
-    public var inFlightCount: Int { inFlight.count }
+    public var inFlightCount: Int { inFlight == nil ? 0 : 1 }
 
     /// Submits a preview and returns the token it will be delivered under.
     @discardableResult
     public func submit(_ request: PreviewRequest) -> PreviewToken {
+        enqueue(request, dragTick: nil, context: nil)
+    }
+
+    package func submit(
+        _ request: PreviewRequest, dragTick: PreviewLatencyInterval?, context: any Sendable
+    ) {
+        guard !Task.isCancelled else { return }
+        _ = enqueue(request, dragTick: dragTick, context: context)
+    }
+
+    private func enqueue(
+        _ request: PreviewRequest, dragTick: PreviewLatencyInterval?, context: (any Sendable)?
+    ) -> PreviewToken {
+        dragTick?.end("submitted")
+        let renderInterval = PreviewLatencyInterval.begin("Submit to Render Done", id: dragTick?.id)
         generationCounter += 1
         let token = PreviewToken(subject: request.subject, generation: generationCounter,
-            contextID: request.contextID)
+            contextID: request.contextID, context: context)
+        let work = Work(request: request, token: token, renderInterval: renderInterval)
 
-        // Switching photos: everything queued for other photos is now pointless
-        // work competing for the same GPU. Cancel it before starting the new one.
-        if activeSubject != request.subject {
-            cancelInFlight(excluding: request.subject)
+        let resumesInteraction = request.quality == .interactive && inFlight?.quality == .high
+        if activeSubject != request.subject || resumesInteraction {
+            abandonActiveWork()
             activeSubject = request.subject
         }
+        latestGeneration = token.generation
 
-        // Same photo, newer parameters: the older render can only produce a
-        // frame the user has already scrolled past.
-        if let existing = inFlight[request.subject] {
-            existing.task.cancel()
-            supersededCount += 1
+        if inFlight == nil {
+            start(work)
+        } else {
+            discardPending(outcome: "replaced")
+            pending = work
         }
-
-        latestGeneration[request.subject] = token.generation
-
-        let task = Task { [renderer] in
-            do {
-                let image = try await renderer.render(request)
-                try Task.checkCancellation()
-                self.deliver(
-                    PreviewResult(token: token, quality: request.quality, image: image)
-                )
-            } catch is CancellationError {
-                self.discard(token)
-            } catch {
-                self.fail(token, error: error)
-            }
-        }
-
-        inFlight[request.subject] = InFlight(generation: token.generation, task: task)
-        liveTasks[token.generation] = task
         return token
     }
 
-    /// Cancels everything and forgets which photo is on screen. Called when the
-    /// editor closes or the library goes offline.
+    /// Cancels everything and forgets which photo is on screen.
     public func cancelAll() {
-        let tasks = Array(liveTasks.values)
-        for (_, entry) in inFlight {
-            entry.task.cancel()
-            supersededCount += 1
-        }
-        for task in tasks {
+        abandonActiveWork()
+        for task in liveTasks.values {
             task.cancel()
         }
-        inFlight.removeAll()
-        latestGeneration.removeAll()
+        latestGeneration = nil
         activeSubject = nil
     }
 
-    /// Waits until every render that has actually started has returned,
-    /// including superseded work no longer represented by `inFlight`.
+    /// Waits for running, pending and previously cancelled work to finish.
     public func waitUntilQuiescent() async {
         while !liveTasks.isEmpty {
             let tasks = Array(liveTasks.values)
@@ -129,57 +111,68 @@ public actor PreviewScheduler {
         }
     }
 
-    /// True when `token` still describes the preview that belongs on screen.
-    ///
-    /// Consumers should re-check this before applying a result they held onto,
-    /// which is the second half of the stale-result guarantee.
+    /// True when `token` identifies the newest submission for the active photo.
+    /// An earlier successful frame may still be delivered before this one.
     public func isCurrent(_ token: PreviewToken) -> Bool {
-        activeSubject == token.subject && latestGeneration[token.subject] == token.generation
+        activeSubject == token.subject && latestGeneration == token.generation
     }
 
-    // MARK: - Private
-
-    private func cancelInFlight(excluding subject: PreviewSubject) {
-        for (key, entry) in inFlight where key != subject {
-            entry.task.cancel()
-            supersededCount += 1
-            inFlight[key] = nil
+    private func start(_ work: Work) {
+        let token = work.token
+        let task = Task { [renderer] in
+            do {
+                try Task.checkCancellation()
+                let image = try await renderer.render(work.request)
+                try Task.checkCancellation()
+                work.renderInterval?.end("rendered")
+                var result = PreviewResult(token: token, quality: work.request.quality, image: image)
+                result.displayInterval = PreviewLatencyInterval.begin(
+                    "Render Done to Display", id: work.renderInterval?.id
+                )
+                deliveredCount += 1
+                continuation.yield(.produced(result))
+            } catch is CancellationError {
+                work.renderInterval?.end("cancelled")
+                discardedStaleCount += 1
+            } catch {
+                work.renderInterval?.end("failed")
+                if isCurrent(token) {
+                    failedCount += 1
+                    continuation.yield(.failed(token, error))
+                } else {
+                    discardedStaleCount += 1
+                }
+            }
+            finish(token)
         }
+        inFlight = InFlight(generation: token.generation, quality: work.request.quality, task: task)
+        liveTasks[token.generation] = task
     }
 
-    private func deliver(_ result: PreviewResult) {
-        clearInFlight(result.token)
-        // A renderer that ignores cancellation still can't put a stale frame on
-        // screen: the token is checked at the moment of delivery, not at submit.
-        guard isCurrent(result.token) else {
-            discardedStaleCount += 1
-            return
-        }
-        deliveredCount += 1
-        continuation.yield(.produced(result))
-    }
-
-    private func discard(_ token: PreviewToken) {
-        clearInFlight(token)
-        discardedStaleCount += 1
-    }
-
-    private func fail(_ token: PreviewToken, error: Error) {
-        clearInFlight(token)
-        guard isCurrent(token) else {
-            discardedStaleCount += 1
-            return
-        }
-        failedCount += 1
-        continuation.yield(.failed(token, error))
-    }
-
-    /// Only clears the slot if it still holds *this* attempt — a late-finishing
-    /// older task must not evict the newer one that replaced it.
-    private func clearInFlight(_ token: PreviewToken) {
+    private func finish(_ token: PreviewToken) {
         liveTasks[token.generation] = nil
-        if inFlight[token.subject]?.generation == token.generation {
-            inFlight[token.subject] = nil
+        // Cancelled tasks still join, but cannot change their replacement's slots.
+        guard inFlight?.generation == token.generation else { return }
+        inFlight = nil
+        if let pending {
+            self.pending = nil
+            start(pending)
         }
+    }
+
+    private func abandonActiveWork() {
+        if let inFlight {
+            inFlight.task.cancel()
+            supersededCount += 1
+            self.inFlight = nil
+        }
+        discardPending(outcome: "cancelled")
+    }
+
+    private func discardPending(outcome: String) {
+        guard let pending else { return }
+        pending.renderInterval?.end(outcome)
+        self.pending = nil
+        supersededCount += 1
     }
 }

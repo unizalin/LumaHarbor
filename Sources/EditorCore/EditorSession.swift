@@ -185,11 +185,6 @@ public final class EditorSession: ObservableObject {
     /// dozens of full renders, short enough to feel automatic.
     static let settleDelay = Duration.milliseconds(350)
     static let autosaveDelay = Duration.milliseconds(700)
-    /// Floor between interactive preview submissions while dragging. RAW decode
-    /// can't be interrupted mid-call (spec §11), so submitting faster than one
-    /// decode can finish just queues dead work; this caps the submit rate
-    /// instead of relying on cancellation to save time it can't actually save.
-    static let interactiveThrottleInterval = Duration.milliseconds(80)
     /// How many times `flushPendingEdits()` will re-save when the user keeps
     /// editing during the write. Generous enough never to be hit by a human,
     /// small enough that a stuck state can't spin forever.
@@ -359,8 +354,7 @@ public final class EditorSession: ObservableObject {
     private var autosaveTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
     private var originalRenderTask: Task<Void, Never>?
-    private var interactiveThrottleTask: Task<Void, Never>?
-    private var lastInteractiveSubmit: ContinuousClock.Instant?
+    private var previewSubmissionTask: Task<Void, Never>?
     private var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
@@ -397,16 +391,17 @@ public final class EditorSession: ObservableObject {
     }
     private var eyedropperRefinementTask: Task<Void, Never>?
     private var requiresFreshEyedropperGesture = false
-    private struct FrameContext {
+    private struct FrameContext: Sendable {
         let revision: UInt64
         let intent: UInt64
         let request: PreviewRequest
         let isPreview: Bool
         let eyedropperGestureID: UUID?
+        let isEyedropperPreview: Bool
+        let continuousGestureID: UUID?
 
         var recipe: PhotoAdjustments { request.adjustments }
     }
-    private var frameContexts: [UUID: FrameContext] = [:]
     private var displayedFrameContext: FrameContext?
 
     private struct ActiveBrushMaskGesture {
@@ -448,7 +443,7 @@ public final class EditorSession: ObservableObject {
     /// generalized by the 2026-09-14 inspector hierarchy/preview spec §5.6
     /// from what was originally curve-only state under the name
     /// `previewedCurveAdjustments`).
-    private var previewedContinuousAdjustments: PhotoAdjustments?
+    private var continuousEdit: (id: UUID, adjustments: PhotoAdjustments)?
 
     /// What `previewPreset(_:mode:)` reported about the *currently previewed*
     /// preset -- e.g. a contextual leaf skipped for lack of a white-balance
@@ -474,39 +469,11 @@ public final class EditorSession: ObservableObject {
     /// meant every hover kicked off a fresh doomed decode and popped the
     /// modal `alert` used for "the photo itself can't be shown", burying the
     /// non-modal `presetPreviewMessage` underneath it and flooding the
-    /// screen with alerts as the pointer moved. The four properties below
-    /// are what let `previewPreset`/`cancelPresetPreview`/`handle(_:)` tell
-    /// "this decode was submitted while previewing, and is still the most
-    /// recent preview intent" apart from every other kind of render request,
-    /// so a preview-originated failure can be shown safely instead.
-
-    /// Bumped by every call that changes what the *current* preview intent
-    /// is -- a new hover (whether or not it actually submits a decode), or a
-    /// cancel -- independently of whether a decode was submitted. A
-    /// preview-context frame or failure tagged with an older intent must
-    /// never be applied, even if the scheduler itself still considers it
-    /// current: a no-op hover deliberately skips submitting a replacement
-    /// decode (see `previewPreset` below), so the scheduler never learns the
-    /// prior in-flight one is now stale. This is what makes "the
-    /// most-recently-hovered preset always wins" hold even across that case.
+    /// screen with alerts as the pointer moved. The intent identifies which
+    /// interaction still owns a frame or failure, even if a newer intent
+    /// deliberately skipped submitting a render. A continuous gesture
+    /// shares one intent across its ticks.
     private var previewIntentVersion: UInt64 = 0
-
-    /// Which (scheduler generation, intent version) pair the most recently
-    /// *submitted* preview-context decode belongs to. `nil` whenever nothing
-    /// preview-related is in flight or expected.
-    private var previewRequestGeneration: (schedulerGeneration: UInt64, intentVersion: UInt64)?
-
-    /// True once a preview-context decode has actually landed and changed
-    /// what `previewImage` shows since the current preview started -- i.e.
-    /// the screen no longer matches the committed render. Only then does
-    /// `cancelPresetPreview()` need to submit a fresh decode to put the
-    /// committed render back; if the preview never produced a frame (still
-    /// in flight, a no-op, or itself failed and therefore never touched
-    /// `previewImage`), there is nothing on screen to restore, and
-    /// re-decoding anyway would just risk failing a second time for exactly
-    /// the photo that made the first attempt fail -- reproducing the same
-    /// alert flood one step later, on hover-*out* instead of hover-in.
-    private var previewImageReflectsAPreview = false
 
     /// The exact, safe text for a preview-context render failure -- e.g. a
     /// preset that genuinely changes the picture, hovered over a photo whose
@@ -540,7 +507,7 @@ public final class EditorSession: ObservableObject {
         if let comparisonSnapshot {
             return comparisonSnapshot.adjustments
         }
-        var adjustments = previewedEyedropperAdjustments ?? previewedContinuousAdjustments ?? previewedPresetAdjustments ?? history.current
+        var adjustments = previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current
         if toolMode == .crop {
             adjustments.geometry.crop = nil
         }
@@ -584,7 +551,7 @@ public final class EditorSession: ObservableObject {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
-        interactiveThrottleTask?.cancel()
+        previewSubmissionTask?.cancel()
         eyedropperRefinementTask?.cancel()
     }
 
@@ -673,18 +640,15 @@ public final class EditorSession: ObservableObject {
         self.activeEyedropperContext = nil
         self.requiresFreshEyedropperGesture = false
         self.displayedFrameContext = nil
-        self.frameContexts.removeAll()
         self.committedWhiteBalanceDiagnostic = .none
         self.eyedropperCandidateRevision = nil
         self.eyedropperCandidatePhotoID = nil
         self.previewedPresetAdjustments = nil
         self.previewedEyedropperAdjustments = nil
-        self.previewedContinuousAdjustments = nil
+        self.continuousEdit = nil
         self.presetPreviewDiagnostics = []
         self.previewRenderFailureMessage = nil
         self.previewIntentVersion += 1
-        self.previewRequestGeneration = nil
-        self.previewImageReflectsAPreview = false
         resetBrushMaskPreviewState()
         self.toolMode = .adjust
         self.selectedLocalAdjustmentID = nil
@@ -694,7 +658,7 @@ public final class EditorSession: ObservableObject {
         self.activeBrushMaskGesture = nil
         refreshUndoState()
 
-        submitInteractivePreview()
+        requestInteractivePreview()
         scheduleSettledPreview()
         renderOriginalReference()
     }
@@ -728,20 +692,17 @@ public final class EditorSession: ObservableObject {
         eyedropperIssue = nil
         previewedPresetAdjustments = nil
         previewedEyedropperAdjustments = nil
-        previewedContinuousAdjustments = nil
+        continuousEdit = nil
         editRevision &+= 1
         activeEyedropperContext = nil
         requiresFreshEyedropperGesture = true
         displayedFrameContext = nil
-        frameContexts.removeAll()
         committedWhiteBalanceDiagnostic = .none
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        previewRequestGeneration = nil
-        previewImageReflectsAPreview = false
         resetBrushMaskPreviewState()
         toolMode = .adjust
         selectedLocalAdjustmentID = nil
@@ -1347,7 +1308,6 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidatePhotoID = nil
         eyedropperIssue = nil
         previewIntentVersion &+= 1
-        previewImageReflectsAPreview = false
         refreshWhiteBalanceDiagnostic()
     }
 
@@ -1377,13 +1337,8 @@ public final class EditorSession: ObservableObject {
     /// visual). Applied on top of the *committed* edit, not any preview
     /// already in progress, so repeated hovering over a list never compounds.
     ///
-    /// Uses `requestInteractivePreview()` (the throttled entry point every
-    /// slider-driven edit goes through), not `submitInteractivePreview()`
-    /// directly -- quickly hovering across several rows must coalesce into
-    /// one decode, not queue one un-interruptible full RAW decode per row.
-    /// The state update below is synchronous and unthrottled, so whichever
-    /// preset was hovered *last* is always what a delayed/coalesced
-    /// submission actually renders.
+    /// The preview scheduler coalesces a sweep across preset rows into the
+    /// latest pending request while the running render finishes.
     public func previewPreset(_ preset: PresetDocument, mode: PresetApplicationMode) {
         guard photo != nil else { return }
         invalidateEyedropperInteraction()
@@ -1392,14 +1347,10 @@ public final class EditorSession: ObservableObject {
         previewedPresetAdjustments = result.adjustments
         presetPreviewDiagnostics = result.diagnostics
         previewRenderFailureMessage = nil
-        // Round 3: nothing to render -- e.g. the only leaf this preset has
-        // was skipped for lack of a white-balance baseline, so the result is
-        // pixel-for-pixel the committed edit. Submitting a decode here would
-        // just be a second attempt at rendering something already on
-        // screen (or, against a photo whose decode fails outright, a second
-        // doomed attempt that pops another alert every time the pointer
-        // crosses this row).
-        guard result.adjustments != history.current else { return }
+        guard result.adjustments != history.current else {
+            restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
+            return
+        }
         requestInteractivePreview()
     }
 
@@ -1411,19 +1362,7 @@ public final class EditorSession: ObservableObject {
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        // Round 3: only submit a restoring decode if the preview actually
-        // got as far as changing what's on screen. If it never did --
-        // still in flight, itself a no-op, or the preview's own decode
-        // failed (never applied to `previewImage`, see `handle(_:)`) --
-        // `previewImage` already shows the committed render (or the same
-        // nothing it always showed), and re-decoding here would risk
-        // failing a second time against exactly the photo that made the
-        // preview fail in the first place, just shifted from hover-in to
-        // hover-out.
-        guard previewImageReflectsAPreview else { return }
-        previewImageReflectsAPreview = false
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
     }
 
     /// Applies a preset as one undoable step, regardless of how many leaves
@@ -1443,7 +1382,6 @@ public final class EditorSession: ObservableObject {
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
         // `history.record` is a no-op (returns `false`, pushes no Undo entry,
         // leaves `current` untouched) whenever the preset's applicable
         // leaves resolve to exactly what's already committed -- e.g. a
@@ -1811,13 +1749,7 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidatePhotoID = nil
         refreshWhiteBalanceDiagnostic()
         previewIntentVersion += 1
-        // Same reasoning as `cancelPresetPreview()`: only submit a
-        // restoring decode if the preview actually changed what's on
-        // screen.
-        guard previewImageReflectsAPreview else { return }
-        previewImageReflectsAPreview = false
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true)
     }
 
     /// Refines the released pixel against the captured frame's render recipe
@@ -1882,7 +1814,6 @@ public final class EditorSession: ObservableObject {
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
         let diagnostic = eyedropperCandidateDiagnostic
         if history.record(previewed.clamped()) {
             didChangeAdjustments()
@@ -1920,18 +1851,25 @@ public final class EditorSession: ObservableObject {
         return WhiteBalancePresentation.resolve(storedOffset: value, baselineKelvin: baseline)
     }
 
-    private func restoreAuthoritativePreview() {
+    private func restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: Bool = false) {
+        previewSubmissionTask?.cancel()
+        previewSubmissionTask = nil
         guard let frame = displayedFrameContext, frame.recipe == history.current,
               let image = previewImage else {
+            // A no-op or cancelled hover may follow a failed decode. Only
+            // replace the image if a transient preview actually reached it.
+            guard !rerenderOnlyDisplayedPreview || displayedFrameContext?.isPreview == true else { return }
             requestInteractivePreview()
             scheduleSettledPreview()
             return
         }
         displayedFrameContext = FrameContext(revision: editRevision,
             intent: previewIntentVersion, request: frame.request, isPreview: false,
-            eyedropperGestureID: activeEyedropperContext?.id)
-        previewImageReflectsAPreview = false
+            eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: false,
+            continuousGestureID: nil)
         scheduleHistogramComputation(for: image, generation: lastDisplayedGeneration)
+        renderState.isRendering = previewQuality == .interactive
+        if renderState.isRendering { scheduleSettledPreview() }
     }
 
     /// Live preview for one continuous-adjustment gesture (slider drag,
@@ -1944,45 +1882,46 @@ public final class EditorSession: ObservableObject {
     /// (inspector hierarchy/preview spec §5.6: "one gesture, one edit").
     public func previewContinuousEdit(_ transform: (inout PhotoAdjustments) -> Void) {
         guard photo != nil else { return }
-        previewIntentVersion += 1
         var updated = history.current
         transform(&updated)
-        previewedContinuousAdjustments = updated
-        guard updated != history.current else { return }
-        requestInteractivePreview()
+        guard continuousEdit != nil || updated != history.current else { return }
+        settleTask?.cancel()
+        if let gesture = continuousEdit {
+            guard updated != gesture.adjustments else { return }
+            continuousEdit = (gesture.id, updated)
+        } else {
+            previewIntentVersion += 1
+            continuousEdit = (UUID(), updated)
+        }
+        let dragTick = PreviewLatencyInterval.begin("Drag Tick to Submit")
+        requestInteractivePreview(dragTick: dragTick)
     }
 
-    /// Commits the current continuous-adjustment preview as one undoable
-    /// step. A no-op if nothing is being previewed, or if the gesture
-    /// resolved to exactly the current value (`history.record` itself is
-    /// the no-op guard, same as every other edit path in this class).
+    /// Commits the current continuous-adjustment preview as one undoable step.
     public func commitContinuousEdit() {
-        guard let previewed = previewedContinuousAdjustments else { return }
-        previewedContinuousAdjustments = nil
+        guard let gesture = continuousEdit else { return }
+        continuousEdit = nil
         previewIntentVersion += 1
-        previewImageReflectsAPreview = false
-        guard history.record(previewed.clamped()) else { return }
-        didChangeAdjustments()
+        if history.record(gesture.adjustments.clamped()) {
+            didChangeAdjustments()
+        } else {
+            restoreAuthoritativePreview()
+        }
     }
 
-    /// Cancels the current continuous-adjustment preview, restoring the
-    /// display to the committed baseline without adding a history entry
-    /// (spec §5.6 "cancel"). Safe to call even if no preview is active.
+    /// Restores the committed preview without adding a history entry.
     public func cancelContinuousEdit() {
-        guard previewedContinuousAdjustments != nil else { return }
-        previewedContinuousAdjustments = nil
+        guard continuousEdit != nil else { return }
+        continuousEdit = nil
         previewIntentVersion += 1
-        guard previewImageReflectsAPreview else { return }
-        previewImageReflectsAPreview = false
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        restoreAuthoritativePreview()
     }
 
     /// `CurveAdjustmentPanel`'s original entry points, kept as aliases over
     /// the generalized lifecycle above (2026-09-14 inspector hierarchy/
     /// preview spec §5.6) so existing call sites and tests keep compiling
     /// and behaving identically -- both names share the same underlying
-    /// `previewedContinuousAdjustments` slot.
+    /// `continuousEdit` slot.
     public func previewCurveEdit(_ transform: (inout PhotoAdjustments) -> Void) {
         previewContinuousEdit(transform)
     }
@@ -2000,6 +1939,7 @@ public final class EditorSession: ObservableObject {
     }
 
     private func didChangeAdjustments(notifyAdjustmentObservers: Bool = true) {
+        continuousEdit = nil
         activeBrushMaskGesture = nil
         saveOperationGeneration &+= 1
         editRevision &+= 1
@@ -2059,70 +1999,39 @@ public final class EditorSession: ObservableObject {
 
     // MARK: - Preview
 
-    private func requestPreview(quality: PreviewQuality) {
+    private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
-        renderState.isRendering = true
-        // Captured synchronously, before the `await` below -- this is
-        // exactly what distinguishes "a decode requested while a preset or
-        // eyedropper preview is active" from a normal/committed one,
-        // regardless of how this call was reached (directly, or via the
-        // interactive-preview throttle's delayed `Task`, by which point a
-        // hover may have already been cancelled or replaced -- either way,
-        // whatever `previewedPresetAdjustments`/`previewedEyedropperAdjustments`/
-        // `previewIntentVersion` are *right now* is the truth for this
-        // submission).
-        let isPreviewContext = previewedPresetAdjustments != nil || previewedEyedropperAdjustments != nil || previewedContinuousAdjustments != nil
-        let intentVersion = previewIntentVersion
-        let contextID = UUID()
+        if !renderState.isRendering { renderState.isRendering = true }
+        // Capture the recipe and preview scope before crossing to the scheduler.
+        let eyedropperPreview = previewedEyedropperAdjustments != nil
+        let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
+        let adjustments = displayedAdjustments
         let request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
-            adjustments: displayedAdjustments,
+            adjustments: adjustments,
             targetPixelDimension: previewPixelDimension,
             quality: quality,
             previewOptions: previewOptions,
-            cameraProfileRequest: displayedAdjustments.rawCameraProfile.requestedName.map {
+            cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
-            },
-            contextID: contextID
+            }
         )
-        let frame = FrameContext(revision: editRevision, intent: intentVersion,
+        let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,
-            eyedropperGestureID: activeEyedropperContext?.id)
-        frameContexts = frameContexts.filter { $0.value.revision == editRevision && $0.value.intent == intentVersion }
-        frameContexts[contextID] = frame
-        Task {
-            guard frame.revision == editRevision, frame.intent == previewIntentVersion else { return }
-            let token = await services.previewScheduler.submit(request)
-            if isPreviewContext {
-                previewRequestGeneration = (schedulerGeneration: token.generation, intentVersion: intentVersion)
-            }
+            eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,
+            continuousGestureID: eyedropperPreview ? nil : continuousEdit?.id)
+        // Coalesce calls made in the same main-actor turn. Once submitted,
+        // the scheduler owns pacing and can finish the current render.
+        previewSubmissionTask?.cancel()
+        previewSubmissionTask = Task { [weak self] in
+            guard !Task.isCancelled, self?.isRelevant(frame) == true else { return }
+            await services.previewScheduler.submit(request, dragTick: dragTick, context: frame)
         }
     }
 
-    /// Submits an interactive preview, but never faster than
-    /// `interactiveThrottleInterval` — a rapid drag coalesces into the last
-    /// value instead of queueing one decode per tick (spec §11).
-    private func requestInteractivePreview() {
-        let now = ContinuousClock.now
-        if let last = lastInteractiveSubmit,
-           now - last < Self.interactiveThrottleInterval {
-            interactiveThrottleTask?.cancel()
-            interactiveThrottleTask = Task { [weak self] in
-                try? await Task.sleep(for: Self.interactiveThrottleInterval)
-                guard !Task.isCancelled else { return }
-                self?.submitInteractivePreview()
-            }
-            return
-        }
-        submitInteractivePreview()
-    }
-
-    private func submitInteractivePreview() {
-        interactiveThrottleTask?.cancel()
-        interactiveThrottleTask = nil
-        lastInteractiveSubmit = ContinuousClock.now
-        requestPreview(quality: .interactive)
+    private func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
+        requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
     private func scheduleSettledPreview() {
@@ -2169,42 +2078,30 @@ public final class EditorSession: ObservableObject {
         }
     }
 
-    /// Whether `token` belongs to the decode most recently submitted while a
-    /// preset preview was active, *and* no newer preview intent (another
-    /// hover, a no-op hover, or a cancel) has superseded it since -- see the
-    /// doc comment on `previewIntentVersion`. `nil` means "not preview
-    /// context at all" (a normal/committed request); `false` means "was
-    /// preview context, but it's stale now and must be silently ignored".
-    private func previewContextRelevance(for token: PreviewToken) -> Bool? {
-        guard let id = token.contextID else { return nil }
-        guard let frame = frameContexts[id],
-              frame.revision == editRevision, frame.intent == previewIntentVersion else {
-            return false
-        }
-        return frame.isPreview ? true : nil
+    /// A drag holds one intent through its ticks. Other preview interactions
+    /// and edit revisions still invalidate all older intents.
+    private func isRelevant(_ frame: FrameContext) -> Bool {
+        guard frame.revision == editRevision, frame.intent == previewIntentVersion else { return false }
+        if let gesture = frame.continuousGestureID, gesture != continuousEdit?.id { return false }
+        return !frame.isEyedropperPreview || frame.eyedropperGestureID == activeEyedropperContext?.id
+    }
+
+    private func relevantFrame(for token: PreviewToken) -> FrameContext? {
+        guard token.subject.rawValue == photo?.id.rawValue,
+              token.generation > lastDisplayedGeneration,
+              let frame = token.context as? FrameContext, isRelevant(frame) else { return nil }
+        return frame
     }
 
     private func handle(_ event: PreviewEvent) {
         switch event {
         case .produced(let result):
-            // The scheduler already dropped stale work; this is the second half
-            // of the guarantee — the view model refuses anything that isn't the
-            // photo currently open (spec §9).
-            guard let photo, result.token.subject.rawValue == photo.id.rawValue else { return }
-            guard result.token.generation > lastDisplayedGeneration else { return }
-            switch previewContextRelevance(for: result.token) {
-            case .some(false):
-                // A newer preview intent (possibly a no-op with nothing to
-                // render) has since superseded this frame -- applying it now
-                // would show a stale preset preview instead of whatever the
-                // user is actually hovering/focusing right now.
-                return
-            case .some(true), .none:
-                break
-            }
+            defer { result.displayInterval?.end("discarded") }
+            guard let frame = relevantFrame(for: result.token) else { return }
             lastDisplayedGeneration = result.token.generation
-            displayedFrameContext = result.token.contextID.flatMap { frameContexts[$0] }
+            displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
+            result.displayInterval?.end("displayed")
             renderState.latestRawRenderRecipe = result.image.rawRenderRecipe
             renderState.decodeFailed = false
             scheduleHistogramComputation(for: result.image.cgImage, generation: result.token.generation)
@@ -2224,33 +2121,14 @@ public final class EditorSession: ObservableObject {
             refreshWhiteBalanceDiagnostic()
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
-            // Recomputed from this specific frame's own origin every time,
-            // rather than only ever set `true` -- a *non*-preview frame
-            // landing (e.g. `cancelPresetPreview`'s restore, or a real edit)
-            // correctly means the screen no longer reflects a preview.
-            previewImageReflectsAPreview = previewContextRelevance(for: result.token) == true
 
         case .failed(let token, let error):
-            guard let photo, token.subject.rawValue == photo.id.rawValue else { return }
-            guard token.generation > lastDisplayedGeneration else { return }
+            guard let frame = relevantFrame(for: token) else { return }
             renderState.isRendering = false
             renderState.latestRawRenderRecipe = nil
-            switch previewContextRelevance(for: token) {
-            case .some(true):
-                // Round 3: a preset preview that genuinely changes the
-                // picture, but the RAW decode it needed failed -- shown
-                // non-modally, right next to `presetPreviewMessage`, instead
-                // of the modal `alert` that would otherwise cover it and
-                // fire again on every hover.
+            if frame.isPreview {
                 previewRenderFailureMessage = Self.previewFailureMessage(for: error)
                 return
-            case .some(false):
-                // Stale: a newer preview intent already replaced this one:
-                // nothing to show, the newer intent's own outcome (or lack
-                // of one yet) is what's relevant now.
-                return
-            case .none:
-                break
             }
             // A failed decode must not leave the previous photo's frame on
             // screen looking like a successful one (Gate E: no fake success).
@@ -2282,7 +2160,7 @@ public final class EditorSession: ObservableObject {
     /// `histogramTask` here is best-effort only -- `HistogramComputer`'s
     /// tight per-pixel loop has no cancellation checkpoints of its own, so
     /// the real staleness guard is the `generation` comparison below, the
-    /// same pattern `previewContextRelevance` already establishes for
+    /// same pattern `relevantFrame` already establishes for
     /// preset previews: an already-in-flight computation for a frame the
     /// user has since moved on from must never overwrite what's actually
     /// displayed now, regardless of which one happens to finish last.
@@ -2425,12 +2303,11 @@ public final class EditorSession: ObservableObject {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
-        interactiveThrottleTask?.cancel()
+        previewSubmissionTask?.cancel()
         settleTask = nil
         autosaveTask = nil
         histogramTask = nil
         originalRenderTask = nil
-        interactiveThrottleTask = nil
-        lastInteractiveSubmit = nil
+        previewSubmissionTask = nil
     }
 }

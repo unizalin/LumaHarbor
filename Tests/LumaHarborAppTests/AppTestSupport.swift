@@ -10,10 +10,10 @@ import XCTest
 enum AppTestImage {
     /// A tiny opaque bitmap. These tests care about scheduling and view-model
     /// state, not pixels.
-    static func make() throws -> CGImage {
+    static func make(width: Int = 4) throws -> CGImage {
         let context = try XCTUnwrap(CGContext(
             data: nil,
-            width: 4,
+            width: width,
             height: 4,
             bitsPerComponent: 8,
             bytesPerRow: 0,
@@ -21,25 +21,22 @@ enum AppTestImage {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         context.setFillColor(gray: 0.5, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: 4))
         return try XCTUnwrap(context.makeImage())
     }
 }
 
-/// Records every interactive preview request the view model actually submitted
-/// to the scheduler — its exposure value and when the renderer saw it — so a
-/// test can prove a rapid drag was throttled instead of queuing one decode per
-/// tick.
+/// Records the adjustment values and quality that reached the renderer.
 actor RecordingPreviewRenderer: PreviewRendering {
     struct Call {
         let exposure: Double
-        let time: ContinuousClock.Instant
+        let quality: PreviewQuality
     }
 
     private(set) var calls: [Call] = []
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
-        calls.append(Call(exposure: request.adjustments.exposure, time: .now))
+        calls.append(Call(exposure: request.adjustments.exposure, quality: request.quality))
         let image = try AppTestImage.make()
         return PreviewImage(cgImage: image, pixelSize: CGSize(width: 4, height: 4))
     }
@@ -71,9 +68,13 @@ actor SelectivelyFailingPreviewRenderer: PreviewRendering {
 /// superseded it (round 3, `EditorViewModel.previewIntentVersion`).
 actor GatedPreviewRenderer: PreviewRendering {
     private var gates: [Double: AsyncGate] = [:]
+    private var highQualityGate: AsyncGate?
     private let shouldFail: @Sendable (Double) -> Bool
+    private let whiteBalanceBaseline: RawWhiteBalanceBaseline?
 
-    init(shouldFail: @escaping @Sendable (Double) -> Bool = { _ in false }) {
+    init(whiteBalanceBaseline: RawWhiteBalanceBaseline? = nil,
+         shouldFail: @escaping @Sendable (Double) -> Bool = { _ in false }) {
+        self.whiteBalanceBaseline = whiteBalanceBaseline
         self.shouldFail = shouldFail
     }
 
@@ -89,14 +90,28 @@ actor GatedPreviewRenderer: PreviewRendering {
         await gate(for: exposure).open()
     }
 
+    func hasStarted(_ exposure: Double) async -> Bool {
+        await gate(for: exposure).enteredCount > 0
+    }
+
+    func holdHighQualityRenders() -> AsyncGate {
+        let gate = AsyncGate()
+        highQualityGate = gate
+        return gate
+    }
+
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
         let exposure = request.adjustments.exposure
         await gate(for: exposure).enter()
+        if request.quality == .high { await highQualityGate?.enter() }
         if shouldFail(exposure) {
             throw RawDecodingError.unsupportedFormat(path: request.url.path)
         }
-        let image = try AppTestImage.make()
-        return PreviewImage(cgImage: image, pixelSize: CGSize(width: 4, height: 4))
+        // Exposure and a nonzero temperature let tests identify published frames.
+        let width = 10 + Int(exposure) + (request.adjustments.temperature == 0 ? 0 : 1)
+        let image = try AppTestImage.make(width: width)
+        return PreviewImage(cgImage: image, pixelSize: CGSize(width: width, height: 4),
+                            whiteBalanceBaseline: whiteBalanceBaseline)
     }
 }
 

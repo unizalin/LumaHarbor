@@ -32,6 +32,7 @@
 | --- | --- | --- | --- |
 | `codex/library-query-unify` | `8a9efa785712567c09d4586b43c845eeb2db11b8`（驗證提交） | Codex → Claude | T2 審查修正已提交，待 Claude 複驗。完整 `swift test` 2,924 項，2,901 通過、23 跳過、0 失敗。Mac 與未簽章 iPad Release 建置、Mac 簽章驗證及雙端隱私掃描 `PASS`。追蹤檔內容與交接 HEAD 一致，沙箱限制使預設 index 仍顯示本輪已提交的檔案差異。[審查修正與證據](../testing/reports/2026-12-10-library-query-unify.md#審查修正) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
+| `codex/preview-fluency` | `fa0ab9dd7fa967e888e439e7c6ff956fe05906e3`（審查修正受驗提交） | Codex，待 Claude 複驗 | T1 獨立工作樹，基底 `a15b4fa`。完整 `swift test` 出碼 0，2,926 項、2,903 通過、23 跳過、0 失敗。Mac Release、簽章與隱私掃描 `PASS`。拖曳時 150／400 ms 合成組仍為每秒 6.5／2 幀。150 ms 組 p95 168.54–172.05 ms，超過 166.67 ms 目標，記為 `FAIL`。Mac 前景與實體 iPad 拖曳 `NOT RUN`。驗證期間本機 `origin/main` 前進至 `999af49`。[T1 審查修正驗證](../testing/reports/2026-12-10-preview-fluency.md#審查修正) |
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -120,6 +121,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
+- Claude 複驗 T1 審查修正，核對取消後的高品質還原、重新拖曳的優先順序及前景驗測範圍。[T1 審查修正驗證](../testing/reports/2026-12-10-preview-fluency.md#審查修正)
 - T2 交由 Claude 在保留的 20,000 張合成圖庫複驗 Mac 捲動、搜尋、全選、Shift 範圍與編輯器返回格線。T2 實體 iPad 安裝與互動為 `NOT RUN`。
 - 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
