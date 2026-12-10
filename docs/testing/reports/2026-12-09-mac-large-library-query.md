@@ -173,3 +173,39 @@ Release 仍有 `AdjustmentNativeTextField.swift` 的 actor 隔離警告及 `Loca
 - 狀態 `DONE_WITH_CONCERNS`。Codex 寫入 `codex/mac-grid-return-position`，起點為本機 `origin/main` `f66a65f05ff8949dc2b0185e745ff860bd568dee`。遠端即時核對出碼 128，GitHub 網域無法解析。
 - 受驗產品提交為 `d94d5a101a744250e3a68f18ee33022dadf11fde`。測試與建置使用提交前的相同程式樹。變更為 `Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift`、`Sources/LumaHarborApp/Views/LibraryGridView.swift`、`Tests/LumaHarborAppTests/LibraryQueryWiringTests.swift`、`Tests/LumaHarborAppTests/EditorWorkflowUXContractTests.swift`。本報告與 `docs/coordination/CURRENT.md` 另存一筆文件提交。兩筆提交均在本機，交接工作樹乾淨。
 - Mac 20,000 張合成圖庫的修正後介面複驗為 `NOT RUN`。下一步由 Claude 審查並用該圖庫複驗首次編輯後、未編輯及切圖後返回時的格線位置。
+
+## PR #48 介面複驗
+
+2026-12-10，Codex 以 `origin/codex/mac-grid-return-position` 的 `6907223aa7bc11704a4eaf5f8fcdabe47e43af2c` 為受驗版本，建立獨立 worktree 與 `codex/mac-grid-return-recheck` 分支。整合基準為 `origin/main` `1c42b53f538bbe34c5f8ab99b1730d5f35999ff1`。Mac Release 版本為 0.1.1（build 5），測試環境為 macOS 26.7.4（arm64）。
+
+### 建置、隔離與掃描 `PASS`
+
+- `Scripts/build-app-bundle.sh release` 出碼 0，耗時 56.39 秒。`codesign --verify --deep --strict build/LumaHarbor.app` 與 `Scripts/verify-release-privacy.sh build/LumaHarbor.app` 均出碼 0。建置仍有 `AdjustmentNativeTextField.swift` 的 actor 隔離警告與 `LocalAdjustmentsPanel.swift` 的 capture 警告。
+- 測試副本採用獨立 bundle ID、顯示名稱與 ad-hoc 簽章，簽章和隱私檢查均通過。`diff -qr` 與 `cmp -s` 確認資源及去除簽章後的可執行檔與建置產物一致，出碼均為 0。以 `CFFIXED_USER_HOME` 使用新建的隔離 HOME，啟動與掃描完成後重開時，`lsof` 均確認程序開啟的是隔離的 `library.sqlite`。
+- 從 App 加入合成圖庫，從台灣時間 11:33:15.403 到 `library.last_scan_at` 記錄的 12:22:39.803，耗時 **49 分 24.4 秒**。以 `sqlite3 -readonly` 執行 `SELECT status, COUNT(*), COUNT(DISTINCT edge_digest) FROM photo GROUP BY status`，出碼 0，結果為 `ready|20000|20000`。掃描完重開後，介面操作曾因 macOS 鎖定暫停。使用者解鎖後沿用同一個隔離索引，開始以下操作。原圖庫目錄及 SQLite 檔案的修改時間、大小與 inode 於複驗前後一致。
+
+### A. 首次編輯後返回 `PASS`
+
+依檔名 A–Z 排序，從格線末端（捲軸 `1`）開啟 `SYN19989.ARW`。這張合成照片有前次複驗留下的 `+0.1` 曝光，先重設為 `0.0` 並等「已儲存」，再加到 `+0.1`。看到「已儲存」後按「回到相片庫」。約 **2.30 秒**取得第一份無障礙快照，捲軸約 `0.99963`，可讀範圍為 `SYN19978.ARW` 至 `SYN19993.ARW`。畫面也確認 `SYN19989.ARW` 位於可視範圍，沒有觀察到回到開頭。時間從送出返回操作量到第一份可讀快照，包含工具等待與擷取時間。複驗後的唯讀索引查詢回傳 `has_edits = 1`。
+
+### B. 未編輯直接返回 `PASS`
+
+捲到格線約 75% 處，開啟 `SYN15000.ARW`。不調整任何數值，直接按「回到相片庫」。返回後的捲軸約 `0.75016`，目標出現在 `SYN14990.ARW` 至 `SYN15011.ARW` 的讀值範圍內。
+
+### C. 編輯器換圖後返回 `PASS`
+
+在完整圖庫開啟 `SYN19000.ARW`。以相片選單的「下一張照片」快捷鍵 `⌘]` 換圖，核對視窗標題為 `SYN19010.ARW` 再點「回到相片庫」。返回後的捲軸約 `0.95073`，可讀範圍為 `SYN19000.ARW` 至 `SYN19021.ARW`，目標在這個範圍中間。
+
+### D. 返回錨點只使用一次 `PASS`
+
+接續 C，將格線捲軸從約 `0.95073` 捲到 `0.93`，再捲到 `0.92`。第一份快照移到 `SYN18586.ARW` 至 `SYN18607.ARW`，第二份移到 `SYN18386.ARW` 至 `SYN18407.ARW`。兩次捲動後都保持在新位置，沒有回到 `SYN19010.ARW`。
+
+### E. 被篩掉的照片不觸發返回捲動 `PASS`
+
+編輯器的搜尋欄用於搜尋調整工具。採用評分案例，在格線先套用「未評分」，從末端開啟 `SYN19996.ARW`，在編輯器用相片選單評為五星，使它落出作用中的篩選。返回後第一份快照的捲軸為 `0`，讀到 `SYN00000.ARW` 至 `SYN00013.ARW`。再手動捲到底，仍可見 `SYN19999.ARW`，未出現 `SYN19996.ARW`。另一輪以 `SYN19997` 精確搜尋和「未評分」測試，改評五星後返回顯示「找不到符合搜尋條件的照片」。解除篩選後，兩張測試照重現五星標記。測試後將兩張照片還原為未評分，唯讀索引確認評分均為 0。
+
+### F. 複掃期間全選回歸 `PASS`
+
+清空搜尋與評分篩選，開始重新掃描。進入選取模式後點 `SYN00000.ARW`，格線顯示 `1 已選取`，同時掃描中有 416 張。按 `⌘A`，下一份快照在「掃描中── 480 張照片」時已顯示 `20000 已選取`。記錄結果後停止複掃。
+
+本輪介面 A 至 F 共 6 項 `PASS`，`FAIL` 與 `NOT RUN` 均為 0。本輪重新建置並執行 Mac 介面複驗，`swift test` 為 `NOT RUN`，前一節保留 PR #48 的完整自動測試結果。測試 App 已關閉，測試副本與隔離 HOME 已移到垃圾桶，20,000 張合成 RAW 皆保留。此次提交僅更新本報告與 `docs/coordination/CURRENT.md`。
