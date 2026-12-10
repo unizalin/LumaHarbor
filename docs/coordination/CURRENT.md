@@ -124,9 +124,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-- 使用者在實體 iPad 與 Mac 實際拖動滑桿，確認 T1 拖動手感。
-- Claude 唯讀複核 T3 的五項審查修正、兩項檔案身分限制，以及本輪自動測試與 Release 證據。T4（局部雙色漸層、分離色調與共用調整面板外殼）在 T3 合併後進行。[T3 審查修正](../testing/reports/2026-12-10-preview-fluency-2.md#審查修正)
-- Claude 與獨立 Codex 唯讀審查 T4a 的遮罩混合、v5 持久化、預覽與匯出對照，以及 Release 證據。[T4a 驗證報告](../testing/reports/2026-12-10-local-color-grading.md)
+- 使用者在實體 iPad 與 Mac 實際拖動滑桿，確認 T1 與 T3 的拖動手感，並目視檢查 T4a 的局部分離色調與雙色漸層。
+- T4b（共用調整面板外殼，Mac 與 iPad 重構）為下一個派工。放射狀雙色漸層，以及單一遮罩不透明度平方的既有行為，待使用者決定。
 - 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
