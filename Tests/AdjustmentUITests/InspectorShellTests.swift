@@ -89,12 +89,10 @@ final class InspectorShellTests: XCTestCase {
     func testTouchMetricsKeepFortyFourPointTargets() {
         XCTAssertEqual(InspectorShellMetrics.touch.clearButtonSide, 44)
         XCTAssertEqual(InspectorShellMetrics.touch.minimumControlSide, 44)
-        XCTAssertFalse(InspectorShellMetrics.touch.fixesClearButtonSize)
     }
 
     func testPointerMetricsKeepTheCompactMacSidebarControls() {
         XCTAssertEqual(InspectorShellMetrics.pointer.clearButtonSide, 28)
-        XCTAssertTrue(InspectorShellMetrics.pointer.fixesClearButtonSize)
         XCTAssertNil(InspectorShellMetrics.pointer.minimumControlSide)
         XCTAssertTrue(InspectorShellMetrics.pointer.usesPlainButtons)
     }

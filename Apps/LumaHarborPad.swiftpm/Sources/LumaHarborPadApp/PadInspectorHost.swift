@@ -689,13 +689,13 @@ struct PadInspectorHost: View {
     private var infoPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PadEditorRenderObservedContent(renderState: editor.renderState) {
+                EditorRenderObservedContent(renderState: editor.renderState) {
                     PadHistogramBlock(histogram: editor.histogram)
                 }
                 Divider()
                 if let photo = editor.photo {
                     let curationPhoto = library.photos.first(where: { $0.id == photo.id }) ?? photo
-                    PadEditorRenderObservedContent(renderState: editor.renderState) {
+                    EditorRenderObservedContent(renderState: editor.renderState) {
                         PadMetadataBlock(
                             snapshot: EditorMetadataSnapshot(photo: curationPhoto),
                             photo: curationPhoto,
@@ -711,7 +711,7 @@ struct PadInspectorHost: View {
                         .padding()
                 }
                 Divider()
-                PadEditorHistoryObservedContent(historyState: editor.historyState) {
+                EditorHistoryObservedContent(historyState: editor.historyState) {
                     PadSaveStateBlock(saveState: editor.saveState)
                 }
                 Divider()

@@ -3,52 +3,27 @@ import Localization
 import RawProcessingCore
 import SwiftUI
 
-/// Pointer and touch sizing for the inspector shell controls shared by the
-/// Mac `InspectorView` and the iPad `PadInspectorHost`. Platform differences
-/// are passed in as values instead of compiled behind `#if os` branches.
+/// Pointer and touch sizing for the shell controls shared by Mac
+/// `InspectorView` and iPad `PadInspectorHost`. Platform differences are
+/// passed in as values instead of `#if os` branches.
 public struct InspectorShellMetrics: Equatable, Sendable {
-    /// Side of the search field's clear button hit area.
+    /// Minimum side of the search field's clear button.
     public let clearButtonSide: CGFloat
-    /// `true` pins the clear button to exactly `clearButtonSide`; `false`
-    /// uses it as a minimum so a larger Dynamic Type glyph can grow.
-    public let fixesClearButtonSize: Bool
-    /// Minimum height of the search row and pin button, or `nil` to keep the
+    /// Minimum height of the search row and pin button; `nil` keeps the
     /// platform's own compact control size.
     public let minimumControlSide: CGFloat?
     public let searchSpacing: CGFloat
     /// `true` removes the platform button chrome from the clear button.
     public let usesPlainButtons: Bool
 
-    public init(
-        clearButtonSide: CGFloat,
-        fixesClearButtonSize: Bool,
-        minimumControlSide: CGFloat?,
-        searchSpacing: CGFloat,
-        usesPlainButtons: Bool
-    ) {
-        self.clearButtonSide = clearButtonSide
-        self.fixesClearButtonSize = fixesClearButtonSize
-        self.minimumControlSide = minimumControlSide
-        self.searchSpacing = searchSpacing
-        self.usesPlainButtons = usesPlainButtons
-    }
-
     /// Mac sidebar: compact 28pt clear button and small system controls.
     public static let pointer = InspectorShellMetrics(
-        clearButtonSide: 28,
-        fixesClearButtonSize: true,
-        minimumControlSide: nil,
-        searchSpacing: 6,
-        usesPlainButtons: true
+        clearButtonSide: 28, minimumControlSide: nil, searchSpacing: 6, usesPlainButtons: true
     )
 
     /// iPad: every shell control keeps a 44x44pt touch target.
     public static let touch = InspectorShellMetrics(
-        clearButtonSide: 44,
-        fixesClearButtonSize: false,
-        minimumControlSide: 44,
-        searchSpacing: 8,
-        usesPlainButtons: false
+        clearButtonSide: 44, minimumControlSide: 44, searchSpacing: 8, usesPlainButtons: false
     )
 }
 
@@ -95,14 +70,7 @@ public struct InspectorSearchField: View {
             navigation.clearSearch()
         } label: {
             Image(systemName: "xmark.circle.fill")
-                .frame(
-                    width: metrics.fixesClearButtonSize ? metrics.clearButtonSide : nil,
-                    height: metrics.fixesClearButtonSize ? metrics.clearButtonSide : nil
-                )
-                .frame(
-                    minWidth: metrics.fixesClearButtonSize ? nil : metrics.clearButtonSide,
-                    minHeight: metrics.fixesClearButtonSize ? nil : metrics.clearButtonSide
-                )
+                .frame(minWidth: metrics.clearButtonSide, minHeight: metrics.clearButtonSide)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Clear Search")))
