@@ -34,6 +34,7 @@
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
 | `codex/preview-fluency-2` | `810f231c2b7e0092d4b1b97c8d949fa5cb5e9ea4`（受驗產品提交） | Codex，待 Claude 複核 | T3 基底 `bbbf3d2`。五項審查修正已驗證。完整 `swift test` 出碼 0，2,947 項、2,923 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。150 ms 組曝光／白平衡 p95 為 157.96／157.80 ms，Mac 實拍 RAW 後十幀中位數為 1.273／1.032 ms。工作樹乾淨。雙端安裝、啟動、前景拖曳與實體 iPad 記憶體峰值 `NOT RUN`。[T3 審查修正](../testing/reports/2026-12-10-preview-fluency-2.md#審查修正) |
+| `codex/local-color-grading` | `99f010bf8c7e8ebe2e9f56bc175bdbb2e5c58a41`（受驗產品提交） | Codex，待 Claude 與獨立 Codex 審查 | T4a 基底 `f8b7709`。線性雙色漸層與局部分離色調已接上 Mac／iPad 共用面板。完整 `swift test` 重跑出碼 0，2,954 項、2,930 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。工作檔與提交一致，預設 Git 索引因沙箱限制停留在基底。雙端人工視覺、安裝與啟動 `NOT RUN`。[T4a 驗證報告](../testing/reports/2026-12-10-local-color-grading.md) |
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -124,6 +125,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 - 使用者在實體 iPad 與 Mac 實際拖動滑桿，確認 T1 拖動手感。
 - Claude 唯讀複核 T3 的五項審查修正、兩項檔案身分限制，以及本輪自動測試與 Release 證據。T4（局部雙色漸層、分離色調與共用調整面板外殼）在 T3 合併後進行。[T3 審查修正](../testing/reports/2026-12-10-preview-fluency-2.md#審查修正)
+- Claude 與獨立 Codex 唯讀審查 T4a 的遮罩混合、v5 持久化、預覽與匯出對照，以及 Release 證據。[T4a 驗證報告](../testing/reports/2026-12-10-local-color-grading.md)
 - Claude 在保留的 20,000 張合成圖庫複驗 T2 的 Mac 捲動、搜尋、全選、Shift 範圍與編輯器返回格線。
 - 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
