@@ -63,15 +63,17 @@ public actor PreviewScheduler {
     /// Submits a preview and returns the token it will be delivered under.
     @discardableResult
     public func submit(_ request: PreviewRequest) -> PreviewToken {
-        submit(request, dragTick: nil)
+        submit(request, dragTick: nil, context: nil)
     }
 
-    package func submit(_ request: PreviewRequest, dragTick: PreviewLatencyInterval?) -> PreviewToken {
+    package func submit(
+        _ request: PreviewRequest, dragTick: PreviewLatencyInterval?, context: (any Sendable)?
+    ) -> PreviewToken {
         dragTick?.end("submitted")
         let renderInterval = PreviewLatencyInterval.begin("Submit to Render Done", id: dragTick?.id)
         generationCounter += 1
         let token = PreviewToken(subject: request.subject, generation: generationCounter,
-            contextID: request.contextID)
+            contextID: request.contextID, context: context)
 
         // Switching photos: everything queued for other photos is now pointless
         // work competing for the same GPU. Cancel it before starting the new one.
