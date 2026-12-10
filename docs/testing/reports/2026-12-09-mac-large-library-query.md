@@ -107,3 +107,36 @@ Release 建置仍回報 `AdjustmentNativeTextField.swift` 的 actor 隔離警告
 - 修正提交 `4531625d2aa63425c33c6ce27317bdb9a49676e2` 包含 `Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift` 與 `Tests/LumaHarborAppTests/LibraryQueryWiringTests.swift`。本報告與 `docs/coordination/CURRENT.md` 另存本機文件提交。兩筆提交皆留在本機，未執行 push、merge 或 rebase。交接工作樹乾淨。
 - `NOT RUN` Mac Release 安裝、啟動、實際縮圖顯示及互動驗收。
 - 下一步由 Claude 在本機建置產物上複驗大型圖庫互動。先開啟第一頁以外的照片，首次編輯並觸發掃描刷新的情境，確認格線捲動位置、底片列、全選與 Shift 選取。再查驗首批縮圖、分頁中切換搜尋／排序／篩選／來源、方向鍵、錨點與空圖庫。分支維持唯讀審查。
+
+## Mac 大型圖庫互動複驗（2026-12-09）
+
+Codex 從複驗開始時的 `origin/main` `cbe7b612b5ebb038366a18e184058b148270e378` 建立獨立 worktree 與 `codex/mac-large-library-ui-recheck`。起始工作樹乾淨。提交文件前，分支快轉至 `origin/main` `f66a65f05ff8949dc2b0185e745ff860bd568dee`。兩個 main 基準之間只有路線圖與協作文件變更。安裝版為 Mac Release 0.1.1（build 5），執行於 macOS 26.7.4（arm64）。安裝紀錄指向產品提交 `6a1950cc286edd59cde457498c57ce4f283b4523`，與受驗 main 之間只有協作文件差異。`codesign --verify --deep --strict` 驗證安裝版與測試副本，兩次出碼均為 0。
+
+### 隔離與掃描 `PASS`
+
+- 以 `CFFIXED_USER_HOME` 指向隔離 HOME，直接啟動安裝版。`lsof` 確認該程序開啟隔離的 `library.sqlite`。為避免 Computer Use 選到已開著一般圖庫的同名程序，實際介面操作使用本機測試副本。副本採獨立的 bundle ID、顯示名稱及 ad-hoc 簽章。`diff -qr` 核對資源，`cmp -s` 比對移除簽章的兩份執行檔，均出碼 0。測試副本啟動及重開後均再次核對開啟的隔離索引。
+- 由 App 加入合成圖庫，介面確認加入時間為 22:26:46.747，SQLite 的 `library.last_scan_at` 為 23:13:25.271，均為台灣時間。首次掃描耗時 **46 分 38.5 秒**。`sqlite3 -readonly` 查詢出碼 0。`SELECT status, COUNT(*), COUNT(DISTINCT edge_digest) FROM photo GROUP BY status` 回傳 `ready|20000|20000`。
+- 首次掃描期間及完成後，Computer Use 曾回報 `timeoutReached`。掃描完成後重開同一個隔離索引，介面顯示「20000 張照片」與「就緒」，再執行以下操作。複驗結束時，原圖庫目錄和 SQLite、WAL、SHM 的修改時間、大小及 inode 與複驗前一致。
+
+### A. 首頁以外首次編輯後回到圖庫 `FAIL`
+
+1. 使用檔名 A–Z 排序，捲到格線末端。無障礙快照讀到 `SYN19984.ARW` 至 `SYN19999.ARW`，格線捲軸為 `1`。
+2. 開啟 `SYN19989.ARW`，首次將曝光從 `0.0` 加到 `+0.1`。等待顯示「已儲存」。視窗標題在調整前後均為 `SYN19989.ARW`，底片列的水平捲動區仍存在。無障礙快照中的底片列縮圖未標示檔名，無法獨立確認縮圖順序或目前照片在列內的位置。以 `sqlite3 -readonly` 讀回 `has_edits = 1`，出碼 0。
+3. 按「回到相片庫」。預期仍在 `SYN19989.ARW` 附近。實際捲軸由 `1` 變成 `0`，可見的檔名變為 `SYN00000.ARW` 至 `SYN00013.ARW`，剛編輯的照片離開可視範圍。
+
+### B. 刷新期間全選與跨頁 Shift 選取 `PASS`
+
+- **⌘A**。以 A–Z 排序啟動重新掃描。選取模式中，尚未點入格線時第一個 ⌘A 快照為 `0 已選取`。點選格線內的 `SYN00000.ARW` 作為起點，再按 ⌘A。下一份快照同時顯示「掃描中── 864 張照片」及 `20000 已選取`。
+- **跨頁 Shift**。另一次重新掃描中，清除選取並單擊 `SYN00000.ARW`，確認 `1 已選取`。捲到格線末端後，用 macOS CGEvent 按住左 Shift 並點擊 `SYN19997.ARW`。事件送出前核對前景為隔離測試程序，且 macOS 的 session、HID 與 AppKit 均讀到 Shift。下一份快照同時顯示「掃描中── 3872 張照片」及 `19998 已選取`，符合首尾均計入的區間。畫面上 `SYN19995.ARW` 至 `SYN19997.ARW` 有選取標記。
+- Computer Use 的帶修飾鍵點擊在同頁控制組只選到兩個端點，⌘ 點擊控制組則直接開啟照片。Shift 結論採用上述經驗證的 CGEvent 結果。兩個選取結果均在各自操作後的第一份可讀快照出現，當時掃描仍在進行。未量測毫秒級反應時間。
+
+### C. 首批分頁期間切換搜尋、排序與評分 `PASS`
+
+1. 搜尋欄輸入 `SYN`，以檔名 A–Z 排序並捲到底，確認可見 `SYN19999.ARW`，捲軸為 `1`。切到 Z–A。約 0.79 秒與 0.90 秒的畫面都顯示 `SYN19807.ARW` 至 `SYN19800.ARW` 附近，兩張截圖間捲軸滑塊上移，顯示格線仍在補頁。約 0.90 秒送出 `1`，搜尋欄成為 `SYN1`。補頁後捲到底，最後一張為 `SYN10000.ARW`。舊查詢中的 `SYN0` 檔名未出現在結果末端。
+2. 保留 `SYN1`，切換成 A–Z 後約 0.64 秒套用五星篩選。第一份可讀快照顯示「找不到符合搜尋條件的照片」，後續快照仍為空清單。`sqlite3 -readonly` 出碼 0，確認 20,000 筆中有 0 筆五星。解除評分篩選後，頂端依序為 `SYN10000.ARW`、`SYN10001.ARW`、`SYN10002.ARW`，搜尋欄維持 `SYN1`。觀察期間未見舊排序或搜出來的舊列回填。時間為操作工具的事件時間，未讀取 App 內部查詢的完成時刻。
+
+### 次要項目 `NOT RUN`
+
+首批縮圖顯示、切換來源、方向鍵移動、獨立的選取錨點驗收與空圖庫。此輪只執行 Mac 實機互動驗收，未重跑 `swift test`。
+
+測試 App 已關閉，隔離 HOME 的內容已移到垃圾桶，合成圖庫已保留。此次只更新本報告與 `docs/coordination/CURRENT.md`。狀態 `DONE_WITH_CONCERNS`，等待使用者指示後再處理 A 的格線位置問題。
