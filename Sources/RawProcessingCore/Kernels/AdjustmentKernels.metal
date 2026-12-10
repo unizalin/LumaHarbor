@@ -82,6 +82,8 @@ float4 localGradientColors(sample_t pixel, sample_t ramp, float startHue, float 
 
 /// Keeps a local effect's colour but restores the source pixel's alpha.
 /// Both samples are premultiplied, so the colour is unpremultiplied first.
+/// Callers guarantee the effect alpha is not below the source alpha, so a
+/// zero effect alpha only occurs where the source is fully transparent.
 float4 localRestoreAlpha(sample_t color, sample_t source) {
     float3 rgb = color.a > 0.0 ? color.rgb / color.a : float3(0.0);
     return float4(rgb * source.a, source.a);

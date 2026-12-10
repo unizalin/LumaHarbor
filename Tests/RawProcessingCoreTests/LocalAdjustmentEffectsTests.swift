@@ -179,8 +179,10 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
         let local = LocalAdjustment(kind: .luminanceRange, adjustments: .init(splitToning: tone))
         let global = PhotoAdjustments(colorGrading: .init(
             shadows: .init(hue: tone.shadowHue, saturation: tone.shadowSaturation),
-            highlights: .init(hue: tone.highlightHue, saturation: tone.highlightSaturation)
+            highlights: .init(hue: tone.highlightHue, saturation: tone.highlightSaturation),
+            blending: 50 // The local path uses the same default; the blur must run.
         ))
+        XCTAssertEqual(ColorGradingAdjustments().blending, 50, "Local split toning relies on this default")
         let pipe = AdjustmentPipeline()
         let renderers: [(String, (CIImage, Double) -> CIImage)] = [
             ("local", { LocalAdjustmentRenderer.apply([local], to: $0, scaleFactor: $1) }),
