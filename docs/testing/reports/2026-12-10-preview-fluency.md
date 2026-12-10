@@ -60,3 +60,79 @@
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | `swift test --skip-build --filter 'EditorViewModelPreviewTests\|PreviewSchedulerTests'`（P1c） | `PASS` | 0 | 18 | 18 | 0 | 0 |
 | `swift test --filter 'EditorViewModelPreviewTests\|EditorSessionContinuousAdjustmentTests\|EditorSessionEyedropperRenderingTests\|PreviewSchedulerTests'` | `PASS` | 0 | 36 | 36 | 0 | 0 |
+
+## 完整驗證
+
+受驗提交為 `12a5fa9b489ead1af4e2fddad0d5d122a3a112c3`，使用 Apple Silicon Mac 與 Swift 6.4.2。
+
+| 命令 | 狀態 | 出碼 | 總數 | 通過 | 跳過 | 失敗 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `swift test` | `PASS` | 0 | 2,921 | 2,898 | 23 | 0 |
+
+23 項 `SKIPPED` 包含 14 項私人 RAW fixture、3 項私人 Lightroom XMP 樣本，以及 6 項需另行啟用的筆刷或全解析度效能驗收。
+
+完整測試中的合成拖曳也各出 13／4 幀。150 ms 組 p50／p95 為 156.04／167.62 ms，放開至高品質 501.25 ms。400 ms 組為 403.36／421.12 ms，放開至高品質 807.19 ms。
+
+| 命令 | 狀態 | 出碼 |
+| --- | --- | ---: |
+| `Scripts/build-app-bundle.sh release` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | `PASS` | 0 |
+| `git diff --check`、`git diff --check origin/main..HEAD` | `PASS` | 0 |
+
+分支提交新增內容另經掃描，未找到私人絕對路徑、私鑰標頭或 signing team 設定。Mac 前景拖曳、Instruments 實際擷取和實體 iPad 拖曳為 `NOT RUN`。本次 Mac Release 僅建置、驗簽及掃描。
+
+## 交接
+
+### 狀態
+
+`DONE_WITH_CONCERNS`。拖曳期間出圖與回歸測試已通過，150 ms 組的 p95 四次均未達目標。
+
+### Git 狀態
+
+Codex 持有工作樹 `codex/preview-fluency`，上游和任務基準為本機 `origin/main` 的 `a15b4fa701a26c5c57a352d17ec73981d3322f4b`。驗證時 HEAD 為 `12a5fa9b489ead1af4e2fddad0d5d122a3a112c3`，領先 7 筆、落後 0 筆。後續提交只補驗證與協作文件。分支維持獨立，尚未 push、merge 或 rebase。
+
+### 變更
+
+| 提交 | 內容 |
+| --- | --- |
+| `f5b3803` | 記錄合成拖曳與真實 RAW 基準 |
+| `3f1d9ea` | 加入預覽延遲 signpost |
+| `bddfe2a` | 以手勢為單位檢查預覽影格 |
+| `3bf107d` | 保留在途渲染並合併待處理要求 |
+| `ea428f6` | 移除固定節流並更新測試 |
+| `11f7475` | 修正預設還原，加入切圖與手勢回歸測試 |
+| `12a5fa9` | 記錄修正後合成量測 |
+| 本報告所在的提交 | 補齊完整驗證與交接紀錄 |
+
+- `Sources/EditorCore/EditorSession.swift`
+- `Sources/RawProcessingCore/Preview/PreviewLatencyInterval.swift`
+- `Sources/RawProcessingCore/Preview/PreviewRequest.swift`
+- `Sources/RawProcessingCore/Preview/PreviewScheduler.swift`
+- `Tests/EditorCoreTests/EditorSessionPreviewFluencyTests.swift`
+- `Tests/LumaHarborAppTests/AppTestSupport.swift`
+- `Tests/LumaHarborAppTests/EditorViewModelPreviewTests.swift`
+- `Tests/LumaHarborIntegrationTests/RawFixtureTests.swift`
+- `Tests/RawProcessingCoreTests/PreviewSchedulerTests.swift`
+- `docs/coordination/CURRENT.md`
+- `docs/testing/reports/2026-12-10-preview-fluency.md`
+
+### 驗證
+
+命令、出碼、測試數與 `SKIPPED`／`NOT RUN` 項目見上節完整驗證。合成、真實 RAW 基準及受控回歸證據見各量測節。
+
+### 未提交變更
+
+無。建置產物與執行記錄留在本機。
+
+### 風險與待驗事項
+
+150 ms 組 p95 為 167.62–170.88 ms，門檻 166.67 ms。400 ms 組在途渲染可能拉長放開到高品質的時間。實際顯示流暢度仍待 Mac 前景與實體 iPad 驗證。
+
+### 下一步
+
+由 Claude 審查 `EditorSession` 的影格還原及 `PreviewScheduler` 的取消順序，並核對完整測試、Release、隱私掃描與 p95 差距。審查時維持本工作樹唯讀，Git 整合依專案流程及使用者授權。
+
+### 建議使用的技能
+
+`verification-before-completion` 適用於獨立重跑驗證。

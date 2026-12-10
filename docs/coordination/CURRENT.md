@@ -31,6 +31,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
+| `codex/preview-fluency` | `12a5fa9b489ead1af4e2fddad0d5d122a3a112c3`（受驗提交） | Codex，待 Claude 審查 | T1 獨立工作樹，從 `origin/main` `a15b4fa` 分出，交接時無未提交變更。完整 `swift test` 出碼 0，2,921 項、2,898 通過、23 跳過、0 失敗。Mac Release、簽章與隱私掃描 `PASS`。拖曳時 150／400 ms 合成組分別為每秒 6.5／2 幀。150 ms 組 p95 167.62–170.88 ms，目標 166.67 ms，記為 `FAIL`。Mac 前景與實體 iPad 拖曳 `NOT RUN`。[T1 驗證與交接](../testing/reports/2026-12-10-preview-fluency.md) |
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -119,6 +120,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
+- Claude 審查 T1 預覽排程與晚到影格回歸，核對 p95 差距及前景驗測範圍。[T1 交接](../testing/reports/2026-12-10-preview-fluency.md#交接)
 - 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x，先做 AI 天空模型調查（授權、Core ML 轉換、速度）。App 版本號是否改為 0.3.0 待使用者決定。
 - Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
