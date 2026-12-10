@@ -14,14 +14,12 @@ struct InspectorView: View {
     /// presentation, expand only Basic." User-driven expansion of any other
     /// group is preserved for the rest of this view's lifetime (switching
     /// tabs, resizing, or selecting an HSL band never resets this set).
-    @State private var expandedGroups: Set<InspectorGroup> = [.basic]
+    /// Keys are each group's host section
+    /// (`InspectorSectionExpansionPolicy.hostSection(for:)`), the same
+    /// vocabulary the iPad host uses.
+    @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
-    /// Shared hierarchy sizes are read through `@ScaledMetric` so Mac and
-    /// iPad still grow with the user's text-size setting instead of using
-    /// flat, unscaled literals.
-    @ScaledMetric(relativeTo: .headline) private var level1TitleFontSize: CGFloat = InspectorHierarchyMetrics.level1TitleBaseSize
-    @ScaledMetric(relativeTo: .caption) private var level1SummaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,14 +39,14 @@ struct InspectorView: View {
                     PresetBrowserView()
                 case .geometry:
                     ScrollView {
-                        inspectorGroup(.geometry, sectionID: .geometry, title: L10n.t("Geometry")) {
+                        inspectorGroup(.geometry, title: L10n.t("Geometry")) {
                             GeometryAdjustmentPanel(editor: model.editor)
                         }
                         .padding(12)
                     }
                 case .local:
                     ScrollView {
-                        inspectorGroup(.local, sectionID: .local, title: L10n.t("Local Adjustments")) {
+                        inspectorGroup(.local, title: L10n.t("Local Adjustments")) {
                             LocalAdjustmentsPanel(editor: model.editor)
                         }
                         .padding(12)
@@ -64,7 +62,7 @@ struct InspectorView: View {
         }
         .onChange(of: navigation.activeSectionID) { _, newValue in
             selectedTab = macTab(for: newValue)
-            expandedGroups.insert(macGroup(for: newValue))
+            expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: newValue))
         }
         .onChange(of: selectedTab) { _, newValue in
             // Dedicated pages should open with their page-level content
@@ -73,9 +71,9 @@ struct InspectorView: View {
             // untouched.
             switch newValue {
             case .geometry:
-                expandedGroups.insert(.geometry)
+                expandedSections.insert(.geometry)
             case .local:
-                expandedGroups.insert(.local)
+                expandedSections.insert(.local)
             case .adjustments, .presets, .info:
                 break
             }
@@ -140,28 +138,8 @@ struct InspectorView: View {
         .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
 
-    /// P2 (`2026-09-10-shared-professional-inspector-catalog.md` §5): Mac keeps
-    /// its existing seven `DisclosureGroup`s (unchanged headers/panels, so the
-    /// pre-existing `InspectorAdjustmentGroupsContractTests` literal-text
-    /// contract still holds) but every group's field vocabulary, search
-    /// hit-testing, favorite state, and reset behavior now come from the
-    /// shared `InspectorCatalog` -- a `.whiteBalance`/`.hsl` catalog hit still
-    /// maps onto the single `.color` `DisclosureGroup`, since Mac visually
-    /// keeps White Balance and HSL together (unchanged from before P2).
-    private func macGroup(for sectionID: InspectorSectionID) -> InspectorGroup {
-        switch sectionID {
-        case .basic: return .basic
-        case .whiteBalance, .hsl: return .color
-        case .curve: return .curve
-        case .presence: return .presence
-        case .colorGrading: return .colorGrading
-        case .detail: return .detail
-        case .effects: return .effects
-        case .geometry: return .geometry
-        case .local: return .local
-        }
-    }
-
+    /// Search hits on `.whiteBalance` or `.hsl` land in the single Mac
+    /// "Color" group, which keeps White Balance and HSL together.
     private func macTab(for sectionID: InspectorSectionID) -> InspectorTab {
         switch sectionID {
         case .geometry:
@@ -184,12 +162,12 @@ struct InspectorView: View {
                         EditorRenderObservedContent(renderState: model.editor.renderState) {
                             HistogramPanel(histogram: model.editor.histogram)
                         }
-                        inspectorGroup(.basic, sectionID: .basic, title: L10n.t("Basic")) {
+                        inspectorGroup(.basic, title: L10n.t("Basic")) {
                             RenderingProfilePanel(editor: model.editor)
                             BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
                         }
                         inspectorGroup(
-                            .color, sectionID: .whiteBalance, title: L10n.t("Color"),
+                            .whiteBalance, title: L10n.t("Color"),
                             summarySections: [.whiteBalance, .hsl]
                         ) {
                             Level2Section(L10n.t("White Balance"), trailing: {
@@ -201,25 +179,25 @@ struct InspectorView: View {
                             ColorAdjustmentPanel(editor: model.editor)
                                 .id(InspectorSectionID.hsl)
                         }
-                        inspectorGroup(.curve, sectionID: .curve, title: L10n.t("Curve")) {
+                        inspectorGroup(.curve, title: L10n.t("Curve")) {
                             CurveAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.presence, sectionID: .presence, title: L10n.t("Presence")) {
+                        inspectorGroup(.presence, title: L10n.t("Presence")) {
                             PresenceAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.colorGrading, sectionID: .colorGrading, title: L10n.t("Color Grading")) {
+                        inspectorGroup(.colorGrading, title: L10n.t("Color Grading")) {
                             ColorGradingAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.detail, sectionID: .detail, title: L10n.t("Detail")) {
+                        inspectorGroup(.detail, title: L10n.t("Detail")) {
                             DetailAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.effects, sectionID: .effects, title: L10n.t("Effects")) {
+                        inspectorGroup(.effects, title: L10n.t("Effects")) {
                             EffectsAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.geometry, sectionID: .geometry, title: L10n.t("Geometry")) {
+                        inspectorGroup(.geometry, title: L10n.t("Geometry")) {
                             GeometryAdjustmentPanel(editor: model.editor)
                         }
-                        inspectorGroup(.local, sectionID: .local, title: L10n.t("Local Adjustments")) {
+                        inspectorGroup(.local, title: L10n.t("Local Adjustments")) {
                             LocalAdjustmentsPanel(editor: model.editor)
                         }
                     }
@@ -231,11 +209,12 @@ struct InspectorView: View {
                 // Let the expanded sections mount after the search results disappear.
                 await Task.yield()
                 guard !Task.isCancelled, pendingScrollRequest == request else { return }
-                let group = macGroup(for: request.sectionID)
-                if group == .color {
+                let host = InspectorSectionExpansionPolicy.hostSection(for: request.sectionID)
+                if host == .hsl {
+                    // Color's White Balance and HSL panels carry their own ids.
                     proxy.scrollTo(request.sectionID, anchor: .top)
                 } else {
-                    proxy.scrollTo(group, anchor: .top)
+                    proxy.scrollTo(GroupAnchor(host: host), anchor: .top)
                 }
                 pendingScrollRequest = nil
             }
@@ -247,21 +226,7 @@ struct InspectorView: View {
     /// tab is showing -- Presets and Metadata already have their own
     /// search/browse affordances.
     private var searchField: some View {
-        HStack(spacing: 6) {
-            EditorTextField(L10n.t("Search Adjustments"), text: $navigation.searchQuery,
-                            systemImage: "magnifyingglass")
-            if !navigation.searchQuery.isEmpty {
-                Button {
-                    navigation.clearSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(L10n.t("Clear Search")))
-            }
-        }
+        InspectorSearchField(navigation: navigation, metrics: .pointer)
     }
 
     private var searchResultsList: some View {
@@ -297,7 +262,7 @@ struct InspectorView: View {
 
     private func showSearchResult(_ sectionID: InspectorSectionID) {
         let tab = macTab(for: sectionID)
-        expandedGroups.insert(macGroup(for: sectionID))
+        expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: sectionID))
         // Let the field editor finish before clearing its bound text.
         NSApp.keyWindow?.endFieldEditing()
         navigation.clearSearch()
@@ -334,175 +299,66 @@ struct InspectorView: View {
         }
     }
 
-    /// Level 1 feature group (inspector hierarchy/typography spec §5.1's
-    /// hierarchy table): full-width row, an explicit scaled 18pt semibold
-    /// title,
-    /// a neutral/modified summary caption, and the strongest divider/
-    /// leading inset of the three levels -- deliberately the most visually
-    /// distinct from the Level 2 subsections a group's own content builds
-    /// (`Level2DisclosureGroup`), which use a smaller custom chevron,
-    /// `.callout.weight(.semibold)`, and a lighter divider.
+    /// Level 1 feature group (inspector hierarchy/typography spec §5.1),
+    /// rendered by the shared `InspectorLevel1DisclosureGroup` in its Mac
+    /// `.sidebar` style. `summarySections` lets one visual group (e.g.
+    /// "Color", which bundles `.whiteBalance` and `.hsl`) report a combined
+    /// modified count and reset every bundled section, while `sectionID`
+    /// still targets the favorite action.
     ///
-    /// `summarySections` lets one visual group (e.g. "Color", which bundles
-    /// the `.whiteBalance` and `.hsl` catalog sections) report a combined
-    /// modified count while `sectionID` still targets the one section its
-    /// own reset/favorite actions apply to, unchanged from before this
-    /// spec.
-    ///
-    /// This builds its own header instead of a native `DisclosureGroup`
-    /// (mirroring `Level2DisclosureGroup`) so the expanded-content leading
-    /// inset, the single disclosure chevron, and the header's hit target
-    /// are all under this view's own deterministic control rather than an
-    /// opaque native-control layout the app cannot verify or adjust -- see
-    /// `InspectorHierarchyMetrics.level1ContentLeadingInset`'s doc comment
-    /// for the user-visible bug this replaced.
+    /// The `Divider()` is a sibling of the group, so `adjustmentContent`'s
+    /// 12pt stack spacing sits on both sides of it in either disclosure
+    /// state instead of gluing it to the last content row.
     @ViewBuilder
     private func inspectorGroup<Content: View>(
-        _ group: InspectorGroup,
-        sectionID: InspectorSectionID,
+        _ sectionID: InspectorSectionID,
         title: String,
         summarySections: [InspectorSectionID]? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         let sections = summarySections ?? [sectionID]
-        let modifiedCount = sections.reduce(0) { partial, id in
-            switch InspectorGroupSummary.summary(for: id, in: model.editor.adjustments) {
-            case .notAdjusted: return partial
-            case .adjusted(let count): return partial + count
+        let host = InspectorSectionExpansionPolicy.hostSection(for: sectionID)
+        InspectorLevel1DisclosureGroup(
+            title,
+            summary: InspectorGroupSummary.combined(sections, in: model.editor.adjustments).localizedText,
+            isExpanded: $expandedSections.isExpanded(host),
+            style: .sidebar,
+            content: content
+        ) {
+            if navigation.isFavorite(sectionID) {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(.yellow)
+                    .accessibilityHidden(true)
             }
+            groupActionsMenu(sectionID, actionSectionIDs: sections, title: title)
         }
-        let summary: InspectorGroupSummary = modifiedCount == 0 ? .notAdjusted : .adjusted(count: modifiedCount)
-        let isExpanded = expandedGroups.contains(group)
-
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
-                Button {
-                    if isExpanded {
-                        expandedGroups.remove(group)
-                    } else {
-                        expandedGroups.insert(group)
-                    }
-                } label: {
-                    HStack(spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
-                        // A fixed-width column (not the glyph's own
-                        // bounding box) so `InspectorHierarchyMetrics
-                        // .level1TitleLeadingOffset` is an exact value the
-                        // content padding below can rely on.
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: InspectorHierarchyMetrics.level1ChevronSize, weight: .semibold))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .foregroundStyle(.secondary)
-                            .frame(width: InspectorHierarchyMetrics.level1ChevronColumnWidth, alignment: .center)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title)
-                                .font(.system(size: level1TitleFontSize, weight: .semibold))
-                            if !isExpanded {
-                                Text(summary.localizedText)
-                                    .font(.system(size: level1SummaryFontSize))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        // The blank gap belongs inside the button's own
-                        // label so tapping anywhere in it -- not just the
-                        // chevron or title text -- toggles disclosure.
-                        Spacer(minLength: 8)
-                    }
-                    .frame(minHeight: InspectorHierarchyMetrics.level1MinRowHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                // Favorite star and the actions menu are siblings of the
-                // toggle button, not nested inside it, so tapping either
-                // keeps its own independent hit target and never also
-                // toggles disclosure (spec §5.1: "Clicking a group
-                // title...must never reset an adjustment"; this session's
-                // acceptance pass additionally requires the actions menu
-                // keep an independent 44x44 hit area of its own).
-                if navigation.isFavorite(sectionID) {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
-                        .accessibilityHidden(true)
-                }
-                groupActionsMenu(
-                    sectionID,
-                    actionSectionIDs: sections,
-                    title: title
-                )
-            }
-            .frame(minHeight: InspectorHierarchyMetrics.level1MinRowHeight)
-
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    content()
-                }
-                .padding(.top, 8)
-                // See `InspectorHierarchyMetrics.level1ContentLeadingInset`:
-                // this is what actually moves Basic/Presence/Curve/...
-                // fields (which render directly with no `Level2Section`/
-                // `Level2DisclosureGroup` of their own) `level2Inset` to
-                // the right of the Level 1 title text specifically, not an
-                // unrelated origin. `Level2Section`/`Level2DisclosureGroup`
-                // only add the further Level 3 *relative* step on top of
-                // this, so they must not reapply `level2Inset` themselves
-                // (see `InspectorHierarchyMetricsTests
-                // .testLevel2ComponentsDoNotReapplyTheLevel1HostsLeadingInset`).
-                .padding(.leading, InspectorHierarchyMetrics.level1ContentLeadingInset)
-            }
-        }
-        .id(group)
-        // `Divider()` is deliberately a *sibling* of the header/content
-        // `VStack` above, not its last child: `adjustmentContent`'s outer
-        // `VStack(alignment: .leading, spacing: 12)` then supplies the same
-        // 12pt rhythm on both sides of it automatically -- a consistent gap
-        // between a group's own content and this divider, and between this
-        // divider and the next group's header, in both the collapsed and
-        // expanded state. Keeping the divider inside the `spacing: 0` stack
-        // (the previous layout) glued it directly to the last content row
-        // with zero gap, and could sit flush against a nested subsection's
-        // own lighter `Divider().opacity(0.4)` (`Level2DisclosureGroup`/
-        // `Level2Section`), reading as one doubled-up line.
+        .id(GroupAnchor(host: host))
         Divider()
     }
 
-    /// Reset and favorite move into a trailing menu by default (spec §5.1);
-    /// a selected favorite still shows as a filled star next to the menu
-    /// (handled by the caller, above) so it stays visible without opening
-    /// the menu.
-    ///
-    /// `.menuIndicator(.hidden)` suppresses `Menu`'s own automatic caret --
-    /// without it, the borderless menu button renders both the ellipsis
-    /// icon *and* a second chevron next to it, which a 2026-09-14 user
-    /// acceptance pass flagged as looking like a second, competing section
-    /// disclosure toggle. The left-side chevron built in `inspectorGroup`
-    /// above remains the row's only disclosure indicator. The explicit
-    /// `level1MinRowHeight`-square frame gives this button its own
-    /// independent 44x44 hit target, distinct from the disclosure toggle
-    /// button it sits beside.
+    /// Reset and favorite live in a trailing menu (spec §5.1).
+    /// `.menuIndicator(.hidden)` suppresses the automatic caret that read as
+    /// a second disclosure chevron. The square frame keeps the menu's own
+    /// independent 44x44 hit target beside the disclosure button.
     private func groupActionsMenu(
         _ sectionID: InspectorSectionID,
         actionSectionIDs: [InspectorSectionID],
         title: String
     ) -> some View {
         let isFavorite = navigation.isFavorite(sectionID)
-        let isNeutral = InspectorCatalog.isNeutral(actionSectionIDs, in: model.editor.adjustments)
         return Menu {
             Button {
                 navigation.toggleFavorite(sectionID)
             } label: {
-                Label(
-                    isFavorite ? L10n.t("Remove from Favorites") : L10n.t("Add to Favorites"),
-                    systemImage: isFavorite ? "star.slash" : "star"
-                )
+                Label(InspectorFavoriteAction.title(isFavorite: isFavorite),
+                      systemImage: isFavorite ? "star.slash" : "star")
             }
             Button {
-                model.editor.updateAdjustments { adjustments in
-                    adjustments = InspectorCatalog.resetting(actionSectionIDs, in: adjustments)
-                }
+                model.editor.resetInspectorSections(actionSectionIDs)
             } label: {
                 Label(L10n.t("Reset"), systemImage: "arrow.counterclockwise")
             }
-            .disabled(isNeutral)
+            .disabled(InspectorCatalog.isNeutral(actionSectionIDs, in: model.editor.adjustments))
         } label: {
             Image(systemName: "ellipsis.circle")
                 .foregroundStyle(.secondary)
@@ -535,19 +391,10 @@ struct InspectorView: View {
         .padding(.vertical, 10)
     }
 
-    /// P2: pinning suspends Smart Follow (`InspectorNavigationModel.follow`)
-    /// so the user can keep working in one section while trying different
-    /// canvas tools without the Inspector jumping away underneath them.
     private var pinButton: some View {
-        Button {
-            navigation.togglePin()
-        } label: {
-            Image(systemName: navigation.isPinned ? "pin.fill" : "pin")
-        }
-        .controlSize(.small)
-        .disabled(selectedTab != .adjustments)
-        .accessibilityLabel(Text(navigation.isPinned ? L10n.t("Unpin Section") : L10n.t("Pin Section")))
-        .accessibilityAddTraits(navigation.isPinned ? .isSelected : [])
+        InspectorPinButton(navigation: navigation, metrics: .pointer)
+            .controlSize(.small)
+            .disabled(selectedTab != .adjustments)
     }
 
     private var adjustmentActionsMenu: some View {
@@ -577,11 +424,9 @@ struct InspectorView: View {
     /// other two domains alone.
     private func domainResetButton(_ domain: PadInspectorDomain, title: String) -> some View {
         Button(title) {
-            model.editor.updateAdjustments { adjustments in
-                adjustments = InspectorCatalog.resetting(domain: domain, in: adjustments)
-            }
+            model.editor.resetInspectorDomain(domain)
         }
-        .disabled(model.editor.photo == nil || InspectorCatalog.isNeutral(domain: domain, in: model.editor.adjustments))
+        .disabled(!model.editor.canResetInspectorDomain(domain))
     }
 }
 
@@ -615,8 +460,10 @@ private enum InspectorTab: String, CaseIterable, Identifiable {
     }
 }
 
-private enum InspectorGroup: Hashable {
-    case basic, color, curve, presence, colorGrading, detail, effects, geometry, local
+/// Scroll anchor for a whole Level 1 group. A distinct type keeps it from
+/// colliding with the White Balance and HSL panel ids inside "Color".
+private struct GroupAnchor: Hashable {
+    let host: InspectorSectionID
 }
 
 /// P2 (`2026-09-10-shared-professional-inspector-catalog.md`): both arrays are
