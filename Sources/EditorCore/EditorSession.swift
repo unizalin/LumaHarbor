@@ -1944,12 +1944,13 @@ public final class EditorSession: ObservableObject {
     /// (inspector hierarchy/preview spec §5.6: "one gesture, one edit").
     public func previewContinuousEdit(_ transform: (inout PhotoAdjustments) -> Void) {
         guard photo != nil else { return }
+        let dragTick = PreviewLatencyInterval.begin("Drag Tick to Submit")
         previewIntentVersion += 1
         var updated = history.current
         transform(&updated)
         previewedContinuousAdjustments = updated
         guard updated != history.current else { return }
-        requestInteractivePreview()
+        requestInteractivePreview(dragTick: dragTick)
     }
 
     /// Commits the current continuous-adjustment preview as one undoable
@@ -2059,7 +2060,7 @@ public final class EditorSession: ObservableObject {
 
     // MARK: - Preview
 
-    private func requestPreview(quality: PreviewQuality) {
+    private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
         renderState.isRendering = true
         // Captured synchronously, before the `await` below -- this is
@@ -2093,7 +2094,7 @@ public final class EditorSession: ObservableObject {
         frameContexts[contextID] = frame
         Task {
             guard frame.revision == editRevision, frame.intent == previewIntentVersion else { return }
-            let token = await services.previewScheduler.submit(request)
+            let token = await services.previewScheduler.submit(request, dragTick: dragTick)
             if isPreviewContext {
                 previewRequestGeneration = (schedulerGeneration: token.generation, intentVersion: intentVersion)
             }
@@ -2103,7 +2104,7 @@ public final class EditorSession: ObservableObject {
     /// Submits an interactive preview, but never faster than
     /// `interactiveThrottleInterval` — a rapid drag coalesces into the last
     /// value instead of queueing one decode per tick (spec §11).
-    private func requestInteractivePreview() {
+    private func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
         let now = ContinuousClock.now
         if let last = lastInteractiveSubmit,
            now - last < Self.interactiveThrottleInterval {
@@ -2111,18 +2112,18 @@ public final class EditorSession: ObservableObject {
             interactiveThrottleTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.interactiveThrottleInterval)
                 guard !Task.isCancelled else { return }
-                self?.submitInteractivePreview()
+                self?.submitInteractivePreview(dragTick: dragTick)
             }
             return
         }
-        submitInteractivePreview()
+        submitInteractivePreview(dragTick: dragTick)
     }
 
-    private func submitInteractivePreview() {
+    private func submitInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
         interactiveThrottleTask?.cancel()
         interactiveThrottleTask = nil
         lastInteractiveSubmit = ContinuousClock.now
-        requestPreview(quality: .interactive)
+        requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
     private func scheduleSettledPreview() {
@@ -2187,6 +2188,7 @@ public final class EditorSession: ObservableObject {
     private func handle(_ event: PreviewEvent) {
         switch event {
         case .produced(let result):
+            defer { result.displayInterval?.end("discarded") }
             // The scheduler already dropped stale work; this is the second half
             // of the guarantee — the view model refuses anything that isn't the
             // photo currently open (spec §9).
@@ -2205,6 +2207,7 @@ public final class EditorSession: ObservableObject {
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = result.token.contextID.flatMap { frameContexts[$0] }
             renderState.previewImage = result.image.cgImage
+            result.displayInterval?.end("displayed")
             renderState.latestRawRenderRecipe = result.image.rawRenderRecipe
             renderState.decodeFailed = false
             scheduleHistogramComputation(for: result.image.cgImage, generation: result.token.generation)

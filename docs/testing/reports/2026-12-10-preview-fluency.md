@@ -31,3 +31,9 @@
 另以同一份解碼圖直接生成 bitmap 三次，耗時 191.57、43.41、40.31 ms。快取存放 `CIRAWFilter` 產生的惰性 `CIImage`，`CIContext` 設定 `.cacheIntermediates: false`。暖機後每次仍有約 40 ms 的解碼圖求值與輸出成本。此探針包含 Core Image 其他內部工作與 bitmap 輸出，無法單獨歸因到 demosaic。這份 RAW 在本 Mac 暖機後約 46–49 ms，每輪合成的 150／400 ms 延遲用於重現慢渲染條件。
 
 兩個量測都在產品程式碼維持基準版本時執行。
+
+## Instruments 追蹤
+
+加入 `LumaHarbor` subsystem 的 `PreviewLatency` 類別。三段 interval 依序為 `Drag Tick to Submit`、`Submit to Render Done`、`Render Done to Display`，同次要求共用 signpost ID。結束事件可區分顯示、捨棄、取消與失敗。發布終點為設定 `renderState.previewImage`，不含 SwiftUI／顯示硬體呈現時間。
+
+只加入 signpost 後重跑合成測試，出碼 1，兩組仍為 0 幀、2 項預期失敗，確認量測插入時尚未修正行為。

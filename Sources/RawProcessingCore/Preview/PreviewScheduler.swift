@@ -63,6 +63,12 @@ public actor PreviewScheduler {
     /// Submits a preview and returns the token it will be delivered under.
     @discardableResult
     public func submit(_ request: PreviewRequest) -> PreviewToken {
+        submit(request, dragTick: nil)
+    }
+
+    package func submit(_ request: PreviewRequest, dragTick: PreviewLatencyInterval?) -> PreviewToken {
+        dragTick?.end("submitted")
+        let renderInterval = PreviewLatencyInterval.begin("Submit to Render Done", id: dragTick?.id)
         generationCounter += 1
         let token = PreviewToken(subject: request.subject, generation: generationCounter,
             contextID: request.contextID)
@@ -87,12 +93,16 @@ public actor PreviewScheduler {
             do {
                 let image = try await renderer.render(request)
                 try Task.checkCancellation()
+                renderInterval?.end("rendered")
                 self.deliver(
-                    PreviewResult(token: token, quality: request.quality, image: image)
+                    PreviewResult(token: token, quality: request.quality, image: image),
+                    renderInterval: renderInterval
                 )
             } catch is CancellationError {
+                renderInterval?.end("cancelled")
                 self.discard(token)
             } catch {
+                renderInterval?.end("failed")
                 self.fail(token, error: error)
             }
         }
@@ -147,7 +157,7 @@ public actor PreviewScheduler {
         }
     }
 
-    private func deliver(_ result: PreviewResult) {
+    private func deliver(_ result: PreviewResult, renderInterval: PreviewLatencyInterval?) {
         clearInFlight(result.token)
         // A renderer that ignores cancellation still can't put a stale frame on
         // screen: the token is checked at the moment of delivery, not at submit.
@@ -156,6 +166,8 @@ public actor PreviewScheduler {
             return
         }
         deliveredCount += 1
+        var result = result
+        result.displayInterval = PreviewLatencyInterval.begin("Render Done to Display", id: renderInterval?.id)
         continuation.yield(.produced(result))
     }
 

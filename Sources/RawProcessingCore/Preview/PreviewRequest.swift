@@ -136,6 +136,7 @@ public struct PreviewResult: @unchecked Sendable {
     public let token: PreviewToken
     public let quality: PreviewQuality
     public let image: PreviewImage
+    package var displayInterval: PreviewLatencyInterval?
 
     public init(token: PreviewToken, quality: PreviewQuality, image: PreviewImage) {
         self.token = token
