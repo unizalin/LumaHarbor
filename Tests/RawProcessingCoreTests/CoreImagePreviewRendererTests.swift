@@ -1,6 +1,7 @@
 import CoreGraphics
 import CoreImage
 import Foundation
+import os
 import XCTest
 @testable import RawProcessingCore
 
@@ -61,6 +62,7 @@ private final class RequestRecorder: @unchecked Sendable {
 private struct RecordingDecoder: RawDecoding {
     let identifier = DecoderIdentifier(kind: "recording", version: "test")
     let recorder: RequestRecorder
+    var contentImage: CIImage? = nil
 
     func supportsFile(at url: URL) -> Bool { true }
 
@@ -70,9 +72,10 @@ private struct RecordingDecoder: RawDecoding {
 
     func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
         recorder.record(request)
-        let size = CGSize(width: 4, height: 4)
+        let size = contentImage?.extent.size ?? CGSize(width: 4, height: 4)
         return DecodedRawImage(
-            image: CIImage(color: CIColor(red: 0.4, green: 0.5, blue: 0.6)).cropped(to: CGRect(origin: .zero, size: size)),
+            image: contentImage ?? CIImage(color: CIColor(red: 0.4, green: 0.5, blue: 0.6))
+                .cropped(to: CGRect(origin: .zero, size: size)),
             nativePixelSize: size,
             decodedPixelSize: size,
             baselineTemperature: 5_500,
@@ -82,7 +85,92 @@ private struct RecordingDecoder: RawDecoding {
     }
 }
 
+private final class CountingDecodeGraph: CIImageProcessorKernel {
+    static let evaluations = OSAllocatedUnfairLock(initialState: 0)
+
+    override class var outputFormat: CIFormat { .RGBAf }
+
+    override class func process(
+        with inputs: [CIImageProcessorInput]?, arguments: [String: Any]?, output: CIImageProcessorOutput
+    ) throws {
+        evaluations.withLock { $0 += 1 }
+        for y in 0..<Int(output.region.height) {
+            let row = output.baseAddress.advanced(by: y * output.bytesPerRow).assumingMemoryBound(to: Float.self)
+            for x in 0..<Int(output.region.width) {
+                row[x * 4] = 0.25 * Float(x + 1)
+                row[x * 4 + 1] = 0.375 * Float(y + 1)
+                row[x * 4 + 2] = 0.25
+                row[x * 4 + 3] = 1
+            }
+        }
+    }
+}
+
 final class CoreImagePreviewRendererTests: XCTestCase {
+    func testWarmDecodeDoesNotEvaluateRawGraphAndMatchesUncachedPixels() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let content = try CountingDecodeGraph.apply(
+            withExtent: CGRect(x: 2, y: 3, width: 4, height: 4), inputs: nil, arguments: nil
+        )
+        let recorder = RequestRecorder()
+        let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder, contentImage: content))
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
+        let before = CountingDecodeGraph.evaluations.withLock { $0 }
+        _ = try await renderer.render(request)
+        let afterCold = CountingDecodeGraph.evaluations.withLock { $0 }
+        XCTAssertGreaterThan(afterCold, before)
+
+        // The graph and its pixels must be reusable with different adjustments.
+        request.adjustments.exposure = -1
+        let warm = try await renderer.render(request).cgImage
+        XCTAssertEqual(CountingDecodeGraph.evaluations.withLock { $0 }, afterCold)
+        XCTAssertEqual(recorder.count, 1)
+
+        request.quality = .full
+        let uncached = try await renderer.render(request).cgImage
+        XCTAssertEqual(warm.width, uncached.width)
+        XCTAssertEqual(warm.height, uncached.height)
+        let warmBytes = try XCTUnwrap(warm.dataProvider?.data) as Data
+        let uncachedBytes = try XCTUnwrap(uncached.dataProvider?.data) as Data
+        guard warm.width == uncached.width, warm.height == uncached.height else { return }
+        for y in 0..<uncached.height {
+            for x in 0..<(uncached.width * 4) {
+                XCTAssertLessThanOrEqual(abs(Int(warmBytes[y * warm.bytesPerRow + x])
+                    - Int(uncachedBytes[y * uncached.bytesPerRow + x])), 1)
+            }
+        }
+    }
+
+    func testDecodedCacheEvictsBySurfaceAllocationRatherThanPixelCount() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let recorder = RequestRecorder()
+        let decoder = RecordingDecoder(recorder: recorder)
+        let service = ImageRenderService()
+        let decoded = try decoder.decode(RawDecodeRequest(url: url))
+        let base = try XCTUnwrap(service.materializePreviewBase(decoded.image, maxBytes: 1_048_576))
+        XCTAssertGreaterThan(base.bytes, 4 * 4 * 8, "the allocation includes surface padding")
+        let renderer = CoreImagePreviewRenderer(
+            decoder: decoder, renderService: service, brushRenderObserverFactory: { nil },
+            decodedPreviewCache: DecodedPreviewCache(maxBytes: base.bytes)
+        )
+        let request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
+        _ = try await renderer.render(request)
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 2)
+
+        var whiteBalanced = request
+        whiteBalanced.adjustments.temperature = 20
+        _ = try await renderer.render(whiteBalanced)
+        _ = try await renderer.render(request)
+        XCTAssertEqual(recorder.count, 4, "two surfaces cannot fit within a one-surface budget")
+    }
+
     func testPreviewCarriesRenderingCompatibilityIntoDecodeRequest() async throws {
         let recorder = RequestRecorder()
         let renderer = CoreImagePreviewRenderer(decoder: RecordingDecoder(recorder: recorder))

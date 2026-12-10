@@ -124,14 +124,23 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             }
             try Task.checkCancellation()
             let decodeStart = DispatchTime.now().uptimeNanoseconds
-            let decoded: DecodedRawImage
-            if let cacheKey, let cached = await decodedPreviewCache.value(for: cacheKey) {
-                decoded = cached
+            var decoded: DecodedRawImage
+            if let cacheKey {
+                let lookup = await decodedPreviewCache.lookup(cacheKey)
+                if let cached = lookup.image {
+                    decoded = cached
+                } else {
+                    decoded = try decoder.decode(decodeRequest)
+                    try Task.checkCancellation()
+                    let base = try? renderService.materializePreviewBase(decoded.image, maxBytes: decodedPreviewCache.maxBytes)
+                    try Task.checkCancellation()
+                    if let base {
+                        decoded = decoded.replacingImage(base.image)
+                        await decodedPreviewCache.insert(decoded, for: cacheKey, bytes: base.bytes, generation: lookup.generation)
+                    }
+                }
             } else {
                 decoded = try decoder.decode(decodeRequest)
-                if let cacheKey {
-                    await decodedPreviewCache.insert(decoded, for: cacheKey)
-                }
             }
             stageCollector.record(.rawDecode, start: decodeStart, end: DispatchTime.now().uptimeNanoseconds)
 
@@ -179,5 +188,13 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 brushCoordinateMapping: brushMapping
             )
         }
+    }
+}
+
+private extension DecodedRawImage {
+    func replacingImage(_ image: CIImage) -> Self {
+        Self(image: image, nativePixelSize: nativePixelSize, decodedPixelSize: image.extent.size,
+             baselineTemperature: baselineTemperature, baselineTint: baselineTint,
+             metadata: metadata, rawRenderRecipe: rawRenderRecipe)
     }
 }

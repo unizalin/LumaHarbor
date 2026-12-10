@@ -1,8 +1,10 @@
 import CoreGraphics
 import Localization
 import CoreImage
+import CoreVideo
 import Foundation
 import ImageIO
+import IOSurface
 import Metal
 
 public enum ImageRenderError: Error, Equatable, Sendable {
@@ -112,6 +114,37 @@ public final class ImageRenderService: @unchecked Sendable {
             throw ImageRenderError.renderFailed
         }
         return cgImage
+    }
+
+    /// Evaluates the RAW graph in the pipeline's extended linear working space.
+    /// The returned image owns a surface and has no dependency on the RAW graph.
+    func materializePreviewBase(_ image: CIImage, maxBytes: Int) throws -> (image: CIImage, bytes: Int)? {
+        let extent = image.extent.integral
+        guard !extent.isEmpty, !extent.isInfinite,
+              extent.width <= CGFloat(maxBytes / 8), extent.height <= CGFloat(maxBytes / 8) else { return nil }
+        let width = Int(extent.width)
+        let height = Int(extent.height)
+        let rowBytes = IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, width * 8)
+        guard rowBytes <= maxBytes / height,
+              let surface = IOSurface(properties: [
+                .width: width,
+                .height: height,
+                .bytesPerElement: 8,
+                .bytesPerRow: rowBytes,
+                .pixelFormat: kCVPixelFormatType_64RGBAHalf
+              ]), surface.allocationSize <= maxBytes else { return nil }
+
+        let colorSpace = RawColorSpaceCatalog.workingColorSpace(for: workingColorSpaceID)
+        let destination = CIRenderDestination(ioSurface: surface)
+        destination.colorSpace = colorSpace
+        let translated = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        let task = try context.startTask(toRender: translated, to: destination)
+        _ = try task.waitUntilCompleted()
+
+        let base = CIImage(ioSurface: surface, options: [.colorSpace: colorSpace])
+            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+            .cropped(to: image.extent)
+        return (base, surface.allocationSize)
     }
 
     public func jpegData(from image: CIImage, quality: Double) throws -> Data {
