@@ -27,6 +27,8 @@
 
 400 ms 組的放開至高品質出圖比基準多約 53–56 ms。同一張照片的在途互動渲染先完成，高品質要求在 350 ms 後進入最新待處理欄位。
 
+[審查修正後的量測](#審查修正)接續記錄同一測試的三輪結果。
+
 ## Mac 真實 RAW 基準
 
 以 `LUMAHARBOR_RAW_FIXTURE_DIR=<本機素材目錄> swift test --skip-build --filter RawFixtureTests.testInteractivePreviewLatencyForARealPhoto` 執行。出碼 0，1 項通過、0 跳過、0 失敗。單份 Sony ARW 匿名記為 RAW-A，長邊目標 1,600 px，輸出 1,067 × 1,600 px。依序渲染中性與三次不同曝光，單位為 ms。
@@ -136,3 +138,48 @@ Codex 持有工作樹 `codex/preview-fluency`，上游和任務基準為本機 `
 ### 建議使用的技能
 
 `verification-before-completion` 適用於獨立重跑驗證。
+
+## 審查修正
+
+受驗提交為 `fa0ab9dd7fa967e888e439e7c6ff956fe05906e3`，分支為 `codex/preview-fluency`，共用基底為 `a15b4fa701a26c5c57a352d17ec73981d3322f4b`。驗證期間本機 `origin/main` 前進至 `999af493758b9319f0b26b3528474d47616a3be9`，新增圖庫查詢相關變更。驗證使用原任務分支，分支未經推送、合併或變基。
+
+- 已在畫面的影格符合已提交調整時，`restoreAuthoritativePreview()` 取消過期提交並依畫面品質同步 `isRendering`。畫面若為 `.interactive`，以目前意圖重新排程 `.high`。預設集、滴管與連續調整共用同一個還原流程。
+- 同張照片有新的 `.interactive` 請求時，`PreviewScheduler` 取消在途的 `.high` 並計入 superseded，立即啟動互動渲染。在途 `.interactive` 仍可完成，後續要求合併到最新的待處理欄位。
+- 拖曳期間每個 tick 都會取消可能由預覽選項等操作排入的 settle，即使數值重複也會取消。`Drag Tick to Submit` 只在確定要提交渲染時啟動。兩個 burst 測試都以 `.interactive` 篩選渲染紀錄。
+- 全庫搜尋涵蓋 `Sources/`、`Apps/` 和 `Tests/`。`BrushMaskCancellationTests` 會傳入 `contextID`，`BrushMaskPerformanceTests` 還會比對結果 token 的 `contextID`。保留 `PreviewRequest` 與 `PreviewToken` 的公開欄位，移除 `EditorSession` 的 UUID 配置。
+
+新增五個回歸案例。修正前測試出碼 1，五項皆失敗。診斷型預設集及中性滴管取消後各自無法收到 `.high`，在送出前取消預設集時渲染狀態仍為啟用，重複拖曳 tick 後仍送出 `.high`，互動畫面也無法在高品質渲染閘門釋放前出圖。修正後五項皆通過。送出前取消的案例檢查渲染狀態和 renderer 呼叫，未強制控制提交已等待進入 scheduler actor 的交錯順序。
+
+修正前重現命令如下。
+
+```sh
+swift test --filter 'EditorViewModelPreviewTests.test(CancellingDiagnosticOnlyHoverReschedulesTheSettledFrame|CancellingNeutralEyedropperReschedulesTheSettledFrame|CancellingPresetBeforeSubmissionClearsRenderingOnTheSettledFrame|AnUnchangedDragTickCancelsSettleScheduledByPreviewOptions)|PreviewSchedulerTests.testInteractiveRenderStartsWhileSupersededHighQualityRenderIsStillBlocked'
+```
+
+| 命令 | 狀態 | 出碼 | 總數 | 通過 | 跳過 | 失敗 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `swift test --filter 'EditorViewModelPreviewTests\|EditorSessionContinuousAdjustmentTests\|EditorSessionEyedropperRenderingTests\|PreviewSchedulerTests'` | `PASS` | 0 | 41 | 41 | 0 | 0 |
+| `swift test` | `PASS` | 0 | 2,926 | 2,903 | 23 | 0 |
+| `swift test --skip-build --filter EditorSessionPreviewFluencyTests`（每輪） | `PASS` | 0 | 2 | 2 | 0 | 0 |
+
+| 審查修正後 | 渲染延遲 | 拖曳出圖 | 每秒出圖 | tick 到發布 p50 | p95 | 放開到高品質 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 第 1 輪 | 150 ms | 13 | 6.5 | 153.91 ms | 168.73 ms | 504.12 ms |
+| 第 2 輪 | 150 ms | 13 | 6.5 | 157.07 ms | 168.54 ms | 503.11 ms |
+| 第 3 輪 | 150 ms | 13 | 6.5 | 164.02 ms | 172.05 ms | 504.73 ms |
+| 第 1 輪 | 400 ms | 4 | 2.0 | 400.28 ms | 405.65 ms | 802.05 ms |
+| 第 2 輪 | 400 ms | 4 | 2.0 | 402.72 ms | 416.88 ms | 807.83 ms |
+| 第 3 輪 | 400 ms | 4 | 2.0 | 404.52 ms | 422.16 ms | 810.02 ms |
+
+150 ms 組三輪都達到每秒 5 幀門檻，400 ms 組三輪均持續出圖。150 ms 組 p95 為 168.54–172.05 ms，三輪均高於 166.67 ms，延遲目標記為 `FAIL`。完整測試中的 150／400 ms 組分別出 13／4 幀，p50 為 161.98／405.59 ms，p95 為 169.86／424.97 ms，放開至高品質為 502.71／810.58 ms。
+
+| 命令 | 狀態 | 出碼 |
+| --- | --- | ---: |
+| `Scripts/build-app-bundle.sh release` | `PASS` | 0 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` | 0 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | `PASS` | 0 |
+| `git diff --check`、`git diff --check a15b4fa..HEAD` | `PASS` | 0 |
+
+Mac Release 安裝與啟動、Mac 前景拖曳、Instruments 實際擷取、實體 iPad 部署與拖曳均為 `NOT RUN`。本輪重跑合成量測，真實 RAW 的數字沿用最初的基準。
+
+`fa0ab9d` 更新 `EditorSession.swift`、`PreviewScheduler.swift`、`AppTestSupport.swift`、`EditorViewModelPreviewTests.swift` 和 `PreviewSchedulerTests.swift`。本報告與 `docs/coordination/CURRENT.md` 另行提交。受驗產品提交後工作樹乾淨，相較當時本機 `origin/main` 領先 9 筆、落後 8 筆。後續交由 Claude 複驗審查修正，核對指定基底與主線的差異及仍待驗證的前景拖曳。
