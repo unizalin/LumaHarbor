@@ -399,37 +399,41 @@ final class RawFixtureTests: TemporaryDirectoryTestCase {
 
     // MARK: - Performance (spec §11: interactive preview target ≤150ms)
 
-    /// Measures the production preview pipeline at its interactive size.
-    /// The rawDecode stage measures graph creation or cache lookup. Core
-    /// Image evaluates the lazy RAW graph during bitmap materialization.
+    /// Measures a cold frame and successive slider values for each drag.
     func testInteractivePreviewLatencyForARealPhoto() async throws {
         let url = try firstSonyFixture()
         let decoder = CoreImageRawDecoder()
         let renderService = ImageRenderService()
         let latestTiming = OSAllocatedUnfairLock(initialState: PreviewStageTimings())
-        let renderer = CoreImagePreviewRenderer(
-            decoder: decoder,
-            renderService: renderService,
-            stageTimingObserver: { timing in latestTiming.withLock { $0 = timing } }
-        )
         let subject = PreviewSubject(UUID())
         let clock = ContinuousClock()
         let quality = DecodeQuality.interactive(maximumPixelDimension: 1_600)
 
-        for exposure in [0.0, 0.5, 1.0, 1.5] {
-            let start = clock.now
-            let image = try await renderer.render(PreviewRequest(
-                subject: subject,
-                url: url,
-                adjustments: PhotoAdjustments(exposure: exposure),
-                targetPixelDimension: 1_600,
-                quality: .interactive
-            ))
-            let wall = clock.now - start
-            let timing = latestTiming.withLock { $0 }
-            print(String(format: "RAWPreview exposure=%.1f decodeGraph=%.2fms adjustmentGraph=%.2fms bitmap=%.2fms",
-                exposure, timing.rawDecode * 1_000, timing.globalAdjustmentGraph * 1_000, timing.finalMakeCGImage * 1_000)
-                + " wall=\(wall) pixels=\(image.cgImage.width)x\(image.cgImage.height)")
+        for control in ["exposure", "whiteBalance"] {
+            let renderer = CoreImagePreviewRenderer(
+                decoder: decoder,
+                renderService: renderService,
+                stageTimingObserver: { timing in latestTiming.withLock { $0 = timing } }
+            )
+            for tick in 0...10 {
+                let adjustments = control == "exposure"
+                    ? PhotoAdjustments(exposure: Double(tick) / 10)
+                    : PhotoAdjustments(temperature: Double(tick) * 2)
+                let start = clock.now
+                let image = try await renderer.render(PreviewRequest(
+                    subject: subject,
+                    url: url,
+                    adjustments: adjustments,
+                    targetPixelDimension: 1_600,
+                    quality: .interactive
+                ))
+                let wall = clock.now - start
+                let timing = latestTiming.withLock { $0 }
+                print(String(format: "RAWPreview %@ tick=%d rawDecode=%.3f adjustmentGraph=%.3f bitmap=%.3f total=%.3f",
+                    control, tick, timing.rawDecode * 1_000, timing.globalAdjustmentGraph * 1_000,
+                    timing.finalMakeCGImage * 1_000, timing.totalMaterialized * 1_000)
+                    + " wall=\(wall) pixels=\(image.cgImage.width)x\(image.cgImage.height)")
+            }
         }
 
         // Also materialize the same decoded graph without the adjustment

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 import XCTest
 @testable import EditorCore
 import PhotoLibraryCore
@@ -20,8 +21,13 @@ final class EditorSessionPreviewFluencyTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(measurement.dragLatencies.count, 3)
     }
 
-    private func measureDrag(renderDelay: Duration) async throws -> Measurement {
-        let renderer = DelayedPreviewRenderer(delay: renderDelay)
+    func testWhiteBalanceDragDisplaysFramesWith150MillisecondRenderer() async throws {
+        let measurement = try await measureDrag(renderDelay: .milliseconds(150), control: .whiteBalance)
+        XCTAssertGreaterThanOrEqual(measurement.dragLatencies.count, 10)
+    }
+
+    private func measureDrag(renderDelay: Duration, control: DragControl = .exposure) async throws -> Measurement {
+        let renderer = DelayedPreviewRenderer(delay: renderDelay, control: control)
         let editor = EditorSession()
         editor.attach(dependencies: EditorDependencies(
             previewScheduler: PreviewScheduler(renderer: renderer),
@@ -59,7 +65,12 @@ final class EditorSessionPreviewFluencyTests: XCTestCase {
         let start = ContinuousClock.now
         for tick in 1...120 {
             tickTimes[tick] = .now
-            editor.previewContinuousEdit { $0.exposure = Double(tick) / 100 }
+            editor.previewContinuousEdit {
+                switch control {
+                case .exposure: $0.exposure = Double(tick) / 100
+                case .whiteBalance: $0.temperature = Double(tick) / 2
+                }
+            }
             try await ContinuousClock().sleep(
                 until: start + .nanoseconds(Int64(tick) * 1_000_000_000 / 60), tolerance: .zero
             )
@@ -68,9 +79,9 @@ final class EditorSessionPreviewFluencyTests: XCTestCase {
         editor.commitContinuousEdit()
         try await waitUntil { measurement.releaseToHigh != nil }
 
-        print("PreviewFluency delay=\(milliseconds(renderDelay))ms frames=\(measurement.dragLatencies.count)"
+        print("PreviewFluency control=\(control) delay=\(milliseconds(renderDelay))ms frames=\(measurement.dragLatencies.count)"
             + " p50=\(formatted(measurement.percentile(0.50)))ms p95=\(formatted(measurement.percentile(0.95)))ms"
-            + " releaseToHigh=\(formatted(measurement.releaseToHigh))ms")
+            + " releaseToHigh=\(formatted(measurement.releaseToHigh))ms \(renderer.stageSummary())")
         return measurement
     }
 
@@ -106,19 +117,37 @@ final class EditorSessionPreviewFluencyTests: XCTestCase {
     }
 }
 
+private enum DragControl: Sendable { case exposure, whiteBalance }
+
 private struct DelayedPreviewRenderer: PreviewRendering {
     let delay: Duration
+    let control: DragControl
+    private let renderTimes = OSAllocatedUnfairLock(initialState: [Duration]())
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        let start = ContinuousClock.now
         try await Task.sleep(for: delay, tolerance: .zero, clock: .continuous)
         // Encode the input tick and quality so measurements match the image
         // published by the editor to the exact tick that requested it.
-        let width = 1 + Int((request.adjustments.exposure * 100).rounded())
+        let tick = control == .exposure ? request.adjustments.exposure * 100 : request.adjustments.temperature * 2
+        let width = 1 + Int(tick.rounded())
         let height = request.quality == .high ? 2 : 1
         let context = try XCTUnwrap(CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
-        return try PreviewImage(cgImage: XCTUnwrap(context.makeImage()), pixelSize: CGSize(width: width, height: height))
+        let image = try XCTUnwrap(context.makeImage())
+        if request.quality == .interactive && tick > 0 {
+            renderTimes.withLock { $0.append(start.duration(to: .now)) }
+        }
+        return PreviewImage(cgImage: image, pixelSize: CGSize(width: width, height: height))
+    }
+
+    func stageSummary() -> String {
+        let times = renderTimes.withLock { $0.sorted() }
+        guard !times.isEmpty else { return "syntheticTotal=n/a" }
+        let median = times[(times.count - 1) / 2].components
+        let milliseconds = Double(median.seconds) * 1_000 + Double(median.attoseconds) / 1e15
+        return String(format: "rawDecode=n/a adjustmentGraph=n/a bitmap=n/a syntheticTotalP50=%.3fms", milliseconds)
     }
 }
