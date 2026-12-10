@@ -906,6 +906,9 @@
 "Sunset" = "日落";
 "Color Saturation" = "色票飽和度";
 "Clear Color" = "清除色票";
+"Gradient Colors" = "漸層顏色";
+"Start Color" = "起點顏色";
+"End Color" = "終點顏色";
 
 /* Selective adjustment sync */
 "Sync Settings" = "同步設定";

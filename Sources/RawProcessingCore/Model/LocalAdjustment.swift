@@ -530,6 +530,19 @@ public struct LocalColorOverlay: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Colors at the two ends of a base linear gradient. An unset end has no tint.
+public struct LinearGradientColors: Codable, Equatable, Hashable, Sendable {
+    public var start: LocalColorOverlay?
+    public var end: LocalColorOverlay?
+
+    public init(start: LocalColorOverlay? = nil, end: LocalColorOverlay? = nil) {
+        self.start = start
+        self.end = end
+    }
+
+    public var isIdentity: Bool { (start?.saturation ?? 0) == 0 && (end?.saturation ?? 0) == 0 }
+}
+
 /// Adjustments shared by the components of one local mask.
 /// Unset fields decode as `nil` and leave the corresponding adjustment at identity.
 public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
@@ -547,6 +560,9 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
     public var dehaze: Double?
     public var sharpness: Double?
     public var noiseReduction: Double?
+    public var splitToning: SplitToning?
+    /// Only the base linear gradient supplies the direction and transition.
+    public var gradientColors: LinearGradientColors?
 
     public init(
         exposure: Double? = nil,
@@ -562,7 +578,9 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
         clarity: Double? = nil,
         dehaze: Double? = nil,
         sharpness: Double? = nil,
-        noiseReduction: Double? = nil
+        noiseReduction: Double? = nil,
+        splitToning: SplitToning? = nil,
+        gradientColors: LinearGradientColors? = nil
     ) {
         self.exposure = exposure
         self.contrast = contrast
@@ -578,13 +596,19 @@ public struct LocalAdjustmentPatch: Codable, Equatable, Hashable, Sendable {
         self.dehaze = dehaze
         self.sharpness = sharpness
         self.noiseReduction = noiseReduction
+        self.splitToning = splitToning
+        self.gradientColors = gradientColors
     }
 
     public var isEmpty: Bool {
+        isMaskedPatchEmpty && (gradientColors?.isIdentity ?? true)
+    }
+
+    var isMaskedPatchEmpty: Bool {
         exposure == nil && contrast == nil && highlights == nil && shadows == nil
             && whites == nil && blacks == nil && saturation == nil
             && temperature == nil && tint == nil
             && colorOverlay == nil && clarity == nil && dehaze == nil
-            && sharpness == nil && noiseReduction == nil
+            && sharpness == nil && noiseReduction == nil && (splitToning?.isIdentity ?? true)
     }
 }

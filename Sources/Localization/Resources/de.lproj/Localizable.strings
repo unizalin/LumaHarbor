@@ -906,6 +906,9 @@
 "Sunset" = "Sonnenuntergang";
 "Color Saturation" = "Farbfeldsättigung";
 "Clear Color" = "Farbfeld zurücksetzen";
+"Gradient Colors" = "Verlaufsfarben";
+"Start Color" = "Startfarbe";
+"End Color" = "Endfarbe";
 
 /* Selective adjustment sync */
 "Sync Settings" = "Einstellungen synchronisieren";

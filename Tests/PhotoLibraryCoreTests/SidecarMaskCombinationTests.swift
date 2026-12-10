@@ -40,13 +40,17 @@ final class SidecarMaskCombinationTests: XCTestCase {
         XCTAssertNil(mask.adjustments.dehaze)
         XCTAssertNil(mask.adjustments.sharpness)
         XCTAssertNil(mask.adjustments.noiseReduction)
+        XCTAssertNil(mask.adjustments.splitToning)
+        XCTAssertNil(mask.adjustments.gradientColors)
     }
 
     func testV5RoundTripsLocalColorAndDetail() throws {
         var sidecar = try SidecarCoding.decode(PhotoSidecar.self, from: Data(legacyJSON.utf8))
         let patch = LocalAdjustmentPatch(
             exposure: 0.5, colorOverlay: LocalColorOverlay(hue: 215, saturation: 0.4),
-            clarity: -10, dehaze: 15, sharpness: 40, noiseReduction: 20
+            clarity: -10, dehaze: 15, sharpness: 40, noiseReduction: 20,
+            splitToning: .init(shadowHue: 235, shadowSaturation: 62, highlightHue: 38, highlightSaturation: 55, balance: -15),
+            gradientColors: .init(start: .init(hue: 45, saturation: 0.6), end: .init(hue: 237, saturation: 0.35))
         )
         sidecar.adjustments.localAdjustments[0].adjustments = patch
 

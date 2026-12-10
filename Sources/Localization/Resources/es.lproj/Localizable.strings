@@ -906,6 +906,9 @@
 "Sunset" = "Atardecer";
 "Color Saturation" = "Saturación de la muestra";
 "Clear Color" = "Borrar color";
+"Gradient Colors" = "Colores del degradado";
+"Start Color" = "Color inicial";
+"End Color" = "Color final";
 
 /* Selective adjustment sync */
 "Sync Settings" = "Sincronizar ajustes";

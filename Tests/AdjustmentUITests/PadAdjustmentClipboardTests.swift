@@ -56,7 +56,10 @@ final class PadAdjustmentClipboardTests: XCTestCase {
 
     func testLocalOptInClipboardCarriesLegacyAndNewBrushCollectionsIndependently() {
         var adjustments = PhotoAdjustments.neutral
-        let legacy = LocalAdjustment(kind: .brush)
+        let legacy = LocalAdjustment(kind: .linearGradient, adjustments: .init(
+            splitToning: .init(shadowHue: 240, shadowSaturation: 50, highlightHue: 30, highlightSaturation: 65, balance: 12),
+            gradientColors: .init(start: .init(hue: 32, saturation: 0.5), end: .init(hue: 230, saturation: 0.3))
+        ))
         let brushMask = BrushMask(name: "new")
         adjustments.localAdjustments = [legacy]
         adjustments.brushMasks = [brushMask]

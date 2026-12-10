@@ -127,13 +127,17 @@ final class PhotoDocumentStoreTests: TemporaryDirectoryTestCase {
 
     func testReopeningLoadsTheSavedAdjustments() async throws {
         let sourceURL = try makeSourceFile()
-        let (store, _) = makeStore()
+        let (store, rootURL) = makeStore()
 
         let document = try await store.openInPlace(sourceURL, bookmarkData: nil).document
-        let edited = PhotoAdjustments.neutral.setting(.contrast, to: 25)
+        var edited = PhotoAdjustments.neutral.setting(.contrast, to: 25)
+        edited.localAdjustments = [LocalAdjustment(kind: .linearGradient, adjustments: .init(
+            splitToning: .init(shadowHue: 207, shadowSaturation: 55, highlightHue: 38, highlightSaturation: 30, balance: -25),
+            gradientColors: .init(start: .init(hue: 52, saturation: 0.3), end: .init(hue: 218, saturation: 0.7))
+        ))]
         try await store.saveAdjustments(edited, documentID: document.id)
 
-        let reloaded = try await store.loadAdjustments(documentID: document.id)
+        let reloaded = try await PhotoDocumentStore(rootURL: rootURL).loadAdjustments(documentID: document.id)
         XCTAssertEqual(reloaded, edited)
     }
 

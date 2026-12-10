@@ -26,15 +26,19 @@ public enum LocalAdjustmentRenderer {
                 working = applySpotHeal(adjustment, to: working)
                 continue
             }
-            guard !adjustment.adjustments.isEmpty,
-                  working.extent.width > 0, working.extent.height > 0 else { continue }
-
-            if adjustment.components?.isEmpty == false {
-                guard let mask = combinedMask(for: adjustment, in: working) else { continue }
-                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, scaleFactor: scaleFactor, isCombined: true)
-            } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
-                let mask = makeMask(kind, geometry: adjustment.geometry, in: working)
-                working = applyMaskedAdjustment(adjustment, mask: mask, to: working, scaleFactor: scaleFactor)
+            guard working.extent.width > 0, working.extent.height > 0 else { continue }
+            let original = working
+            if !adjustment.adjustments.isMaskedPatchEmpty {
+                if adjustment.components?.isEmpty == false {
+                    guard let mask = combinedMask(for: adjustment, in: original) else { continue }
+                    working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor, isCombined: true)
+                } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
+                    let mask = makeMask(kind, geometry: adjustment.geometry, in: original)
+                    working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor)
+                }
+            }
+            if adjustment.kind == .linearGradient, let colors = adjustment.adjustments.gradientColors, !colors.isIdentity {
+                working = applyGradientColors(colors, for: adjustment, to: working, maskSource: original)
             }
         }
         return working
@@ -56,15 +60,22 @@ public enum LocalAdjustmentRenderer {
             finalMask = invert.outputImage?.cropped(to: extent) ?? finalMask
         }
 
-        // Handle opacity (0...100)
-        let opacity = Swift.min(Swift.max(adjustment.opacity, 0), 100) / 100.0
+        return blend(adjustedImage, over: image, mask: finalMask, opacity: adjustment.opacity, opaqueMask: isCombined)
+    }
+
+    private static func blend(
+        _ adjustedImage: CIImage, over image: CIImage, mask: CIImage, opacity percent: Double, opaqueMask: Bool
+    ) -> CIImage {
+        let extent = image.extent
+        var finalMask = mask
+        let opacity = Swift.min(Swift.max(percent, 0), 100) / 100.0
         if opacity < 0.999 {
             let matrix = CIFilter.colorMatrix()
             matrix.inputImage = finalMask
             matrix.rVector = CIVector(x: CGFloat(opacity), y: 0, z: 0, w: 0)
             matrix.gVector = CIVector(x: 0, y: CGFloat(opacity), z: 0, w: 0)
             matrix.bVector = CIVector(x: 0, y: 0, z: CGFloat(opacity), w: 0)
-            matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: isCombined ? 1 : CGFloat(opacity))
+            matrix.aVector = CIVector(x: 0, y: 0, z: 0, w: opaqueMask ? 1 : CGFloat(opacity))
             finalMask = matrix.outputImage?.cropped(to: extent) ?? finalMask
         }
 
@@ -73,6 +84,28 @@ public enum LocalAdjustmentRenderer {
         blend.backgroundImage = image
         blend.maskImage = finalMask
         return blend.outputImage?.cropped(to: extent) ?? image
+    }
+
+    private static func applyGradientColors(
+        _ colors: LinearGradientColors, for adjustment: LocalAdjustment, to image: CIImage, maskSource: CIImage
+    ) -> CIImage {
+        guard adjustment.opacity > 0 else { return image }
+        let extent = image.extent
+        let ramp = linearGradientMask(adjustment.geometry, extent: extent)
+        let start = adjustment.isInverted ? colors.end : colors.start
+        let end = adjustment.isInverted ? colors.start : colors.end
+        let tinted = LocalAdjustmentPatchRenderer.applyGradientColors(start: start, end: end, ramp: ramp, to: image)
+        guard tinted !== image else { return image }
+
+        // The two ends cover the frame together. Use the gradient's ramp to
+        // mix tints, and start the coverage stack at 1 for this effect alone.
+        let white = CIImage(color: .white).cropped(to: extent)
+        if (adjustment.components?.count ?? 0) > 1 {
+            guard let mask = combinedMask(for: adjustment, in: maskSource, baseWeight: white) else { return image }
+            return blend(tinted, over: image, mask: mask, opacity: adjustment.opacity, opaqueMask: true)
+        }
+        if adjustment.opacity >= 100 { return tinted }
+        return blend(tinted, over: image, mask: white, opacity: adjustment.opacity, opaqueMask: true)
     }
 
     private static let maskWeightKernel: CIColorKernel? = {
@@ -85,7 +118,7 @@ public enum LocalAdjustmentRenderer {
         return try? CIColorKernel(functionName: "combineLocalMaskWeights", fromMetalLibraryData: library)
     }()
 
-    static func combinedMask(for adjustment: LocalAdjustment, in image: CIImage) -> CIImage? {
+    static func combinedMask(for adjustment: LocalAdjustment, in image: CIImage, baseWeight: CIImage? = nil) -> CIImage? {
         guard let components = adjustment.components, let base = components.first else { return nil }
         let extent = image.extent
         var foreground: CIImage?
@@ -104,7 +137,7 @@ public enum LocalAdjustmentRenderer {
             return maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
         }
 
-        guard var result = weights(for: base) else { return nil }
+        guard var result = baseWeight ?? weights(for: base) else { return nil }
         for component in components.dropFirst() {
             guard let next = weights(for: component),
                   let combined = combine(result, next, using: component.operation, extent: extent) else { return nil }
@@ -435,10 +468,22 @@ enum LocalAdjustmentPatchRenderer {
         return try? CIColorKernel(functionName: "localColorOverlay", fromMetalLibraryData: library)
     }()
 
+    private static let gradientColorsKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localGradientColors", fromMetalLibraryData: library)
+    }()
+
     static func apply(_ patch: LocalAdjustmentPatch, to image: CIImage, scaleFactor: Double) -> CIImage {
         var working = image
 
         let noiseAmount = patch.noiseReduction ?? 0
+        let tone = patch.splitToning ?? .neutral
+        // Use the same shadow/highlight bands and default blending as the global panel.
+        let colorGrading = ColorGradingAdjustments(
+            shadows: ColorGradeBand(hue: tone.shadowHue, saturation: tone.shadowSaturation),
+            highlights: ColorGradeBand(hue: tone.highlightHue, saturation: tone.highlightSaturation),
+            balance: tone.balance
+        )
         let adjustments = PhotoAdjustments(
             exposure: patch.exposure ?? 0,
             contrast: patch.contrast ?? 0,
@@ -449,7 +494,8 @@ enum LocalAdjustmentPatchRenderer {
             saturation: patch.saturation ?? 0,
             sharpening: Sharpening(amount: patch.sharpness ?? 0),
             noiseReduction: NoiseReduction(luminanceAmount: noiseAmount, colorAmount: noiseAmount),
-            presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0)
+            presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0),
+            colorGrading: colorGrading
         )
         if !adjustments.isNeutral {
             working = AdjustmentPipeline().apply(adjustments, to: working, scaleFactor: scaleFactor)
@@ -466,8 +512,20 @@ enum LocalAdjustmentPatchRenderer {
             working = applyColorOverlay(swatch, to: working)
         }
 
+        // Soft-light colour grading composites opaque colour layers, which
+        // raises the alpha of semi-transparent pixels. Local effects change
+        // colour only, so keep the source alpha.
+        if working !== image, let restoreAlphaKernel,
+           let restored = restoreAlphaKernel.apply(extent: image.extent, arguments: [working, image]) {
+            working = restored
+        }
         return working
     }
+
+    private static let restoreAlphaKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localRestoreAlpha", fromMetalLibraryData: library)
+    }()
 
     private static func applyColorOverlay(_ swatch: LocalColorOverlay, to image: CIImage) -> CIImage {
         // Match the swatch's sRGB primaries, including in wide-gamut contexts.
@@ -478,6 +536,20 @@ enum LocalAdjustmentPatchRenderer {
                   extent: image.extent,
                   arguments: [linearImage, Float(swatch.hue / 360), Float(swatch.saturation)]
               ) else { return image }
+        return tinted.matchedToWorkingSpace(from: linearSRGB) ?? image
+    }
+
+    static func applyGradientColors(
+        start: LocalColorOverlay?, end: LocalColorOverlay?, ramp: CIImage, to image: CIImage
+    ) -> CIImage {
+        let linearSRGB = ImageRenderService.workingColorSpace
+        guard let gradientColorsKernel,
+              let linearImage = image.matchedFromWorkingSpace(to: linearSRGB),
+              let tinted = gradientColorsKernel.apply(extent: image.extent, arguments: [
+                  linearImage, ramp,
+                  Float((start?.hue ?? 0) / 360), Float(start?.saturation ?? 0),
+                  Float((end?.hue ?? 0) / 360), Float(end?.saturation ?? 0)
+              ]) else { return image }
         return tinted.matchedToWorkingSpace(from: linearSRGB) ?? image
     }
 

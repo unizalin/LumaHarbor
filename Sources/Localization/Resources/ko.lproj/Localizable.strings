@@ -906,6 +906,9 @@
 "Sunset" = "일몰";
 "Color Saturation" = "색상 견본 채도";
 "Clear Color" = "색상 견본 지우기";
+"Gradient Colors" = "그라디언트 색상";
+"Start Color" = "시작 색상";
+"End Color" = "끝 색상";
 
 /* Selective adjustment sync */
 "Sync Settings" = "설정 동기화";
