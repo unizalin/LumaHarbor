@@ -35,6 +35,10 @@ struct SyntheticSonyTIFF {
     var makerNoteHeader = false
     var exifIFDOffset: UInt32 = 96
     var exifPointerType: UInt16 = 4
+    var exifPointerCount: UInt32 = 1
+    var makerNoteType: UInt16 = 7
+    /// A second `0x2027` entry after the first one, with its value at 264.
+    var duplicateFocusLocation: [UInt16]?
     var makerNoteOffset: UInt32 = 128
     var makerNoteByteCount: UInt32 = 128
     var ifd0EntryCountOverride: UInt16?
@@ -93,7 +97,7 @@ struct SyntheticSonyTIFF {
             }
         }
         entries.append { putInlineShort(at: $0, tag: 0x0112, value: orientation) }
-        entries.append { putEntry(at: $0, tag: 0x8769, type: exifPointerType, count: 1, value: exifIFDOffset) }
+        entries.append { putEntry(at: $0, tag: 0x8769, type: exifPointerType, count: exifPointerCount, value: exifIFDOffset) }
         put16(ifd0EntryCountOverride ?? UInt16(entries.count), at: 8)
         for (index, write) in entries.enumerated() {
             write(10 + index * 12)
@@ -102,7 +106,7 @@ struct SyntheticSonyTIFF {
 
         // Exif IFD.
         put16(1, at: 96)
-        putEntry(at: 98, tag: 0x927C, type: 7, count: makerNoteByteCount, value: makerNoteOffset)
+        putEntry(at: 98, tag: 0x927C, type: makerNoteType, count: makerNoteByteCount, value: makerNoteOffset)
         put32(0, at: 110)
 
         // MakerNote.
@@ -117,6 +121,9 @@ struct SyntheticSonyTIFF {
             makerEntries.append {
                 putEntry(at: $0, tag: 0x2027, type: focusType, count: focusCount, value: focusValueOffset)
             }
+        }
+        if duplicateFocusLocation != nil {
+            makerEntries.append { putEntry(at: $0, tag: 0x2027, type: 3, count: 4, value: 264) }
         }
         if let frameBytes {
             let count = frameCount ?? UInt32(frameBytes.count)
@@ -139,6 +146,9 @@ struct SyntheticSonyTIFF {
 
         if let focusLocation {
             for (index, value) in focusLocation.enumerated() { put16(value, at: 256 + index * 2) }
+        }
+        if let duplicateFocusLocation {
+            for (index, value) in duplicateFocusLocation.enumerated() { put16(value, at: 264 + index * 2) }
         }
         if let frameBytes {
             for (index, byte) in frameBytes.enumerated() where 272 + index < bytes.count {
@@ -186,6 +196,21 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertNil(SonyFocusLocationReader.read(data: data))
     }
 
+    func testIFD0OffsetOutsideFileReturnsNil() {
+        let valid = SyntheticSonyTIFF().build()
+        for offset: UInt32 in [0xFFFF_FFFF, UInt32(valid.count), UInt32(valid.count - 1)] {
+            var data = valid
+            for index in 0..<4 { data[4 + index] = UInt8((offset >> (8 * UInt32(index))) & 0xFF) }
+            XCTAssertNil(SonyFocusLocationReader.read(data: data), "IFD0 offset \(offset)")
+        }
+    }
+
+    func testZeroEntryIFD0ReturnsNil() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.ifd0EntryCountOverride = 0
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+    }
+
     func testTruncatedAndEmptyInputReturnNil() {
         XCTAssertNil(SonyFocusLocationReader.read(data: Data()))
         XCTAssertNil(SonyFocusLocationReader.read(data: SyntheticSonyTIFF().build().prefix(6)))
@@ -202,6 +227,20 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         var tiff = SyntheticSonyTIFF()
         tiff.make = "NIKON"
         XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+    }
+
+    /// Only the exact Make `SONY` (with trailing NUL or space padding) counts.
+    func testMakeMustBeExactlySony() {
+        for make in ["SONYXYZ", "sony", "Sony", "SON", "XSONY", " SONY", "SONY\u{0}X", "SONY\u{0} ", ""] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.make = make
+            XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()), "make \(make)")
+        }
+        for make in ["SONY", "SONY ", "SONY   ", "SONY\u{0}\u{0}", "SONY  \u{0}"] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.make = make
+            XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected, "make \(make.debugDescription)")
+        }
     }
 
     func testMissingMakeReturnsNil() {
@@ -226,16 +265,33 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         }
     }
 
-    func testFrameSizeWithWrongTypeReturnsNil() {
-        var tiff = SyntheticSonyTIFF()
-        tiff.frameType = 3
-        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+    /// A malformed `FocusFrameSize` drops only the frame, like an all-zero
+    /// frame does. The location itself was validated on its own.
+    private func assertKeepsLocationWithoutFrame(
+        _ tiff: SyntheticSonyTIFF, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertEqual(
+            SonyFocusLocationReader.read(data: tiff.build()),
+            SonyFocusLocation(
+                imageWidth: expected.imageWidth, imageHeight: expected.imageHeight,
+                x: expected.x, y: expected.y, frameSize: nil
+            ),
+            file: file, line: line
+        )
     }
 
-    func testFrameSizeWithTooFewBytesReturnsNil() {
+    func testFrameSizeWithWrongTypeKeepsLocationWithoutFrame() {
+        for type: UInt16 in [1, 3, 4] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.frameType = type
+            assertKeepsLocationWithoutFrame(tiff)
+        }
+    }
+
+    func testFrameSizeWithTooFewBytesKeepsLocationWithoutFrame() {
         var tiff = SyntheticSonyTIFF()
         tiff.frameBytes = [153, 0, 154]
-        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        assertKeepsLocationWithoutFrame(tiff)
     }
 
     func testFrameSizeWithFourInlineBytesIsRead() {
@@ -267,10 +323,10 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         }
     }
 
-    func testFrameValueOffsetPastEndOfFileReturnsNil() {
+    func testFrameValueOffsetPastEndOfFileKeepsLocationWithoutFrame() {
         var tiff = SyntheticSonyTIFF()
         tiff.frameValueOffset = 0xFFFF_FFF0
-        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        assertKeepsLocationWithoutFrame(tiff)
     }
 
     func testExifIFDOffsetPastEndOfFileReturnsNil() {
@@ -342,6 +398,36 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
     }
 
+    func testExifPointerWithCountOtherThanOneReturnsNil() {
+        for count: UInt32 in [0, 2] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.exifPointerCount = count
+            XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()), "count \(count)")
+        }
+    }
+
+    func testMakerNoteWithTypeOtherThanUndefinedReturnsNil() {
+        for type: UInt16 in [1, 2, 4] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.makerNoteType = type
+            XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()), "type \(type)")
+        }
+    }
+
+    /// Offset 0 points at the TIFF header; its byte-order mark reads as an
+    /// entry count far above the cap.
+    func testMakerNoteOffsetZeroReturnsNil() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.makerNoteOffset = 0
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+    }
+
+    func testFirstOfDuplicateFocusLocationTagsWins() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.duplicateFocusLocation = [6000, 4000, 10, 20]
+        XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected)
+    }
+
     // MARK: - Loops
 
     func testExifIFDPointingBackToIFD0ReturnsNil() {
@@ -409,13 +495,16 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertNil(location?.frameSize)
     }
 
-    func testFrameSizeAboveValueLengthCapReturnsNil() {
+    func testFrameSizeAboveValueLengthCapKeepsLocationWithoutFrame() {
         var tiff = SyntheticSonyTIFF()
         tiff.frameCount = 4_097
         tiff.totalSize = 10_000 // the value fits in the file; only the cap rejects it
-        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        assertKeepsLocationWithoutFrame(tiff)
         tiff.frameCount = 4_096
-        XCTAssertNotNil(SonyFocusLocationReader.read(data: tiff.build()), "control: at the cap")
+        XCTAssertEqual(
+            SonyFocusLocationReader.read(data: tiff.build())?.frameSize, expected.frameSize,
+            "control: at the cap the frame is read"
+        )
     }
 
     func testAllZeroFrameSizeIsTreatedAsNoFrame() {
@@ -565,9 +654,11 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: directory, isDirectory: true)
         let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        var arwFiles = 0
         var checked = 0
         while let url = enumerator?.nextObject() as? URL {
             guard url.pathExtension.lowercased() == "arw" else { continue }
+            arwFiles += 1
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
             else { continue }
@@ -577,7 +668,12 @@ final class SonyFocusLocationReaderTests: XCTestCase {
             XCTAssertEqual(location.imageWidth, metadata.pixelWidth, "sample \(checked)")
             XCTAssertEqual(location.imageHeight, metadata.pixelHeight, "sample \(checked)")
         }
-        guard checked > 0 else { throw XCTSkip("Private RAW fixture directory has no Sony focus data") }
+        // The directory was configured on purpose, so an empty result means it
+        // points at the wrong place. Fail instead of skipping.
+        XCTAssertGreaterThan(
+            checked, 0,
+            "LUMAHARBOR_RAW_FIXTURE_DIR is set but yielded no focus data (ARW files seen: \(arwFiles))"
+        )
     }
 }
 

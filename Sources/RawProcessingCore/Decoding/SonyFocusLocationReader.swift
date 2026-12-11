@@ -124,9 +124,12 @@ final class FileHandleByteSource: TIFFByteSource {
 
 /// Reads `SonyFocusLocation` from a Sony ARW (TIFF) file.
 ///
-/// Every failure -- wrong header, BigTIFF, wrong type or count, out-of-range
-/// offset, revisited IFD, invalid value -- yields `nil`. The reader never
-/// throws and never guesses.
+/// Every failure in the path to `FocusLocation` -- wrong header, BigTIFF,
+/// wrong type or count, out-of-range offset, revisited IFD, invalid value --
+/// yields `nil`. A malformed `FocusFrameSize` only drops the frame: the
+/// location was already validated on its own, and an all-zero frame is
+/// treated the same way. The reader never throws, never traps on input, and
+/// never guesses.
 public enum SonyFocusLocationReader {
     static let maximumEntryCount = 1_024
 
@@ -168,19 +171,21 @@ public enum SonyFocusLocationReader {
         }
         let reader = Reader(source: source, littleEndian: littleEndian)
         // 42 is classic TIFF. BigTIFF (43) and anything else are rejected.
-        guard reader.uint16(header, at: 2) == 42 else { return nil }
-        let ifd0Offset = UInt64(reader.uint32(header, at: 4))
+        guard reader.uint16(header, at: 2) == 42,
+              let ifd0Offset = reader.uint32(header, at: 4).map(UInt64.init)
+        else { return nil }
 
         var visited: Set<UInt64> = []
         guard let ifd0 = reader.entries(at: ifd0Offset, visited: &visited),
               let make = ifd0[Tag.make],
               make.type == FieldType.ascii,
               let makeBytes = reader.value(of: make, elementSize: 1),
-              String(decoding: makeBytes.prefix(4), as: UTF8.self).uppercased() == "SONY",
+              isSonyMake(makeBytes),
               let exifPointer = ifd0[Tag.exifIFD],
               exifPointer.type == FieldType.long || exifPointer.type == FieldType.ifd,
               exifPointer.count == 1,
-              let exif = reader.entries(at: UInt64(reader.uint32(exifPointer.valueField, at: 0)), visited: &visited),
+              let exifOffset = reader.uint32(exifPointer.valueField, at: 0),
+              let exif = reader.entries(at: UInt64(exifOffset), visited: &visited),
               let makerNote = exif[Tag.makerNote],
               makerNote.type == FieldType.undefined,
               // An IFD with one entry needs at least 2 + 12 bytes. This also
@@ -191,7 +196,8 @@ public enum SonyFocusLocationReader {
         // The MakerNote blob must lie inside the file, and its IFD table must
         // lie inside the blob. Value offsets inside the MakerNote are
         // relative to the TIFF header, not to the blob.
-        var makerNoteOffset = UInt64(reader.uint32(makerNote.valueField, at: 0))
+        guard let rawMakerNoteOffset = reader.uint32(makerNote.valueField, at: 0) else { return nil }
+        var makerNoteOffset = UInt64(rawMakerNoteOffset)
         guard makerNoteOffset <= source.size,
               UInt64(makerNote.count) <= source.size - makerNoteOffset
         else { return nil }
@@ -204,32 +210,48 @@ public enum SonyFocusLocationReader {
               let focusEntry = sony[Tag.focusLocation],
               focusEntry.type == FieldType.short,
               focusEntry.count == 4,
-              let focusBytes = reader.value(of: focusEntry, elementSize: 2)
+              let focusBytes = reader.value(of: focusEntry, elementSize: 2),
+              let width = reader.uint16(focusBytes, at: 0).map(Int.init),
+              let height = reader.uint16(focusBytes, at: 2).map(Int.init),
+              let x = reader.uint16(focusBytes, at: 4).map(Int.init),
+              let y = reader.uint16(focusBytes, at: 6).map(Int.init),
+              width > 0, height > 0, (0...width).contains(x), (0...height).contains(y)
         else { return nil }
 
-        let width = Int(reader.uint16(focusBytes, at: 0))
-        let height = Int(reader.uint16(focusBytes, at: 2))
-        let x = Int(reader.uint16(focusBytes, at: 4))
-        let y = Int(reader.uint16(focusBytes, at: 6))
-        guard width > 0, height > 0, (0...width).contains(x), (0...height).contains(y) else { return nil }
-
-        var frameSize: SonyFocusLocation.FrameSize?
-        if let frameEntry = sony[Tag.focusFrameSize] {
-            guard frameEntry.type == FieldType.undefined,
-                  frameEntry.count >= 4,
-                  let frameBytes = reader.value(of: frameEntry, elementSize: 1)
-            else { return nil }
-            // `undef` bytes are not byte-swapped by TIFF. Sample files store
-            // the width and height as little-endian `UInt16`.
-            let start = frameBytes.startIndex
-            let frameWidth = Int(frameBytes[start]) | Int(frameBytes[start + 1]) << 8
-            let frameHeight = Int(frameBytes[start + 2]) | Int(frameBytes[start + 3]) << 8
-            if frameWidth > 0, frameHeight > 0 {
-                frameSize = .init(width: frameWidth, height: frameHeight)
-            }
-        }
-
+        let frameSize = sony[Tag.focusFrameSize].flatMap { frameSize(of: $0, reader: reader) }
         return SonyFocusLocation(imageWidth: width, imageHeight: height, x: x, y: y, frameSize: frameSize)
+    }
+
+    /// Accepts only the exact Make that Sony bodies write, `SONY`. Trailing
+    /// NUL terminators are dropped first, then trailing space padding, so a
+    /// string such as `SONY\0 ` (text after the terminator) is rejected. A
+    /// prefix match would also accept other makers' strings that start with
+    /// `SONY`.
+    static func isSonyMake(_ bytes: Data) -> Bool {
+        var trimmed = bytes[...]
+        while trimmed.last == 0 { trimmed = trimmed.dropLast() }
+        while trimmed.last == 0x20 { trimmed = trimmed.dropLast() }
+        return trimmed.elementsEqual("SONY".utf8)
+    }
+
+    /// Decodes `FocusFrameSize`, or returns `nil` for a missing, malformed,
+    /// or zero-sized frame. The caller keeps the location either way.
+    private static func frameSize(
+        of entry: Entry,
+        reader: Reader<some TIFFByteSource>
+    ) -> SonyFocusLocation.FrameSize? {
+        guard entry.type == FieldType.undefined,
+              entry.count >= 4,
+              let bytes = reader.value(of: entry, elementSize: 1),
+              bytes.count >= 4
+        else { return nil }
+        // `undef` bytes are not byte-swapped by TIFF. Sample files store the
+        // width and height as little-endian `UInt16`.
+        let start = bytes.startIndex
+        let width = Int(bytes[start]) | Int(bytes[start + 1]) << 8
+        let height = Int(bytes[start + 2]) | Int(bytes[start + 3]) << 8
+        guard width > 0, height > 0 else { return nil }
+        return .init(width: width, height: height)
     }
 
     private struct Entry {
@@ -243,16 +265,21 @@ public enum SonyFocusLocationReader {
         let source: Source
         let littleEndian: Bool
 
-        func uint16(_ data: Data, at offset: Int) -> UInt16 {
+        /// Returns `nil` instead of trapping when the range is outside `data`.
+        func uint16(_ data: Data, at offset: Int) -> UInt16? {
+            guard offset >= 0, offset <= data.count - 2 else { return nil }
             let a = UInt16(data[data.startIndex + offset])
             let b = UInt16(data[data.startIndex + offset + 1])
             return littleEndian ? a | b << 8 : a << 8 | b
         }
 
-        func uint32(_ data: Data, at offset: Int) -> UInt32 {
-            let high = UInt32(uint16(data, at: littleEndian ? offset + 2 : offset))
-            let low = UInt32(uint16(data, at: littleEndian ? offset : offset + 2))
-            return high << 16 | low
+        /// Returns `nil` instead of trapping when the range is outside `data`.
+        func uint32(_ data: Data, at offset: Int) -> UInt32? {
+            guard offset >= 0, offset <= data.count - 4,
+                  let high = uint16(data, at: littleEndian ? offset + 2 : offset),
+                  let low = uint16(data, at: littleEndian ? offset : offset + 2)
+            else { return nil }
+            return UInt32(high) << 16 | UInt32(low)
         }
 
         /// Reads one IFD. Returns `nil` for a revisited offset, an entry count
@@ -260,23 +287,24 @@ public enum SonyFocusLocationReader {
         /// Later duplicates of a tag are ignored.
         func entries(at offset: UInt64, limit: UInt64? = nil, visited: inout Set<UInt64>) -> [UInt16: Entry]? {
             guard visited.insert(offset).inserted,
-                  let countBytes = source.bytes(at: offset, length: 2)
+                  let countBytes = source.bytes(at: offset, length: 2),
+                  let rawCount = uint16(countBytes, at: 0)
             else { return nil }
-            let count = Int(uint16(countBytes, at: 0))
+            let count = Int(rawCount)
             guard count <= SonyFocusLocationReader.maximumEntryCount else { return nil }
             if let limit, offset > limit || 2 + UInt64(count * 12) > limit - offset { return nil }
             guard let table = source.bytes(at: offset + 2, length: count * 12) else { return nil }
             var result: [UInt16: Entry] = [:]
             for index in 0..<count {
                 let base = index * 12
-                let tag = uint16(table, at: base)
+                guard let tag = uint16(table, at: base),
+                      let type = uint16(table, at: base + 2),
+                      let valueCount = uint32(table, at: base + 4),
+                      base + 12 <= table.count
+                else { return nil }
                 guard result[tag] == nil else { continue }
                 let start = table.startIndex + base + 8
-                result[tag] = Entry(
-                    type: uint16(table, at: base + 2),
-                    count: uint32(table, at: base + 4),
-                    valueField: Data(table[start..<(start + 4)])
-                )
+                result[tag] = Entry(type: type, count: valueCount, valueField: Data(table[start..<(start + 4)]))
             }
             return result
         }
@@ -289,7 +317,8 @@ public enum SonyFocusLocationReader {
             if length <= 4 {
                 return entry.valueField.prefix(Int(length))
             }
-            return source.bytes(at: UInt64(uint32(entry.valueField, at: 0)), length: Int(length))
+            guard let offset = uint32(entry.valueField, at: 0) else { return nil }
+            return source.bytes(at: UInt64(offset), length: Int(length))
         }
     }
 }

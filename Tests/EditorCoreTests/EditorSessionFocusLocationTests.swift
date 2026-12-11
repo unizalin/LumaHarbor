@@ -105,7 +105,7 @@ final class EditorSessionFocusLocationTests: XCTestCase {
 
         editor.open(photo: makePhoto(), sourceURL: other, adjustments: .neutral, isReadOnly: false)
         XCTAssertNil(editor.focusLocation, "the previous photo's focus location must not linger")
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitUntil { editor.focusLocationLoadsSettled == 2 }
         XCTAssertNil(editor.focusLocation, "a non-Sony file has no focus location")
     }
 
@@ -129,7 +129,9 @@ final class EditorSessionFocusLocationTests: XCTestCase {
 
         gate.open()
         try await waitUntil { gate.hasFinished }
-        try await Task.sleep(for: .milliseconds(100)) // let the stale result reach the main actor
+        // Both loads have run to the end, so the stale one has had its chance
+        // to publish and must have dropped the result.
+        try await waitUntil { editor.focusLocationLoadsSettled == 2 }
         XCTAssertEqual(editor.focusLocation, fast, "the stale read must be dropped")
     }
 
@@ -148,7 +150,7 @@ final class EditorSessionFocusLocationTests: XCTestCase {
 
         gate.open()
         try await waitUntil { gate.hasFinished }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitUntil { editor.focusLocationLoadsSettled == 1 }
         XCTAssertNil(editor.focusLocation, "a read that finishes after close() must not publish")
     }
 
@@ -168,7 +170,7 @@ final class EditorSessionFocusLocationTests: XCTestCase {
         editor.open(photo: makePhoto(), sourceURL: secondURL, adjustments: .neutral, isReadOnly: false)
         try await waitUntil { reads.urls.contains(secondURL) }
         editor.close()
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitUntil { editor.focusLocationLoadsSettled == 2 }
         XCTAssertEqual(reads.urls, [secondURL])
     }
 }

@@ -202,6 +202,9 @@ public final class EditorSession: ObservableObject {
     /// whenever the MakerNote is missing or invalid. Not persisted.
     @Published public private(set) var focusLocation: SonyFocusLocation?
     private var focusLocationTask: Task<Void, Never>?
+    /// Counts focus-location loads that have run to the end, published or
+    /// dropped. Tests wait on it instead of sleeping.
+    internal private(set) var focusLocationLoadsSettled = 0
     /// Replaceable so tests can control when a read finishes.
     internal var focusLocationCache: SonyFocusLocationCache = .shared
     public var previewQuality: PreviewQuality { renderState.previewQuality }
@@ -687,6 +690,7 @@ public final class EditorSession: ObservableObject {
         focusLocationTask?.cancel()
         let cache = focusLocationCache
         focusLocationTask = Task { [weak self] in
+            defer { self?.focusLocationLoadsSettled &+= 1 }
             // Cancellation happens only on the main actor, so after this check
             // nothing can cancel the outer task before the handler below is
             // installed.
