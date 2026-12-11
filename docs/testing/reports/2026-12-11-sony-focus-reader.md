@@ -95,13 +95,16 @@ Mutation 檢查（暫改後還原）：
 | 編輯器測試（最終） | `swift test --filter EditorSessionFocusLocationTests` | `PASS`：5 項；重跑 20 次 0 失敗 |
 | 完整測試（第一版） | `swift test` | `PASS`：出碼 0 |
 | 完整測試（`aa1d538`） | `swift test` | `PASS`：出碼 0，3,074 項，3,049 通過、25 跳過、0 失敗（新增的跳過為私有樣本測試） |
-| Mac Release（`aa1d538`） | `Scripts/build-app-bundle.sh release` | `PASS`：出碼 0，0.3.0（build 6），`codesign --verify --deep --strict` `PASS` |
-| Mac 隱私 | `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS` |
-| iPad Release（`aa1d538`） | `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' build`（簽章團隊只在命令列傳入） | `PASS`：`BUILD SUCCEEDED`，0.3.0（build 6），codesign `PASS` |
-| iPad 隱私 | `Scripts/verify-release-privacy.sh <LumaHarborPad.app>` | `PASS` |
+| 完整測試（`abe99e6`，最終產品程式） | `swift test` | `PASS`：出碼 0，3,076 項，3,051 通過、25 跳過、0 失敗 |
+| Mac Release（`aa1d538`、`abe99e6` 各一次） | `Scripts/build-app-bundle.sh release` | `PASS`：出碼 0，0.3.0（build 6），`codesign --verify --deep --strict` `PASS` |
+| Mac 隱私 | `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | `PASS`（兩次） |
+| iPad Release（`aa1d538`、`abe99e6` 各一次） | `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' build`（簽章團隊只在命令列傳入） | `PASS`：`BUILD SUCCEEDED`，0.3.0（build 6），codesign `PASS` |
+| iPad 隱私 | `Scripts/verify-release-privacy.sh <LumaHarborPad.app>` | `PASS`（兩次） |
 | agy 審查第一輪（`03f1701`） | `agy --model gemini-4-neon-high --mode plan`（只讀差異檔） | No blocker；4 項 SHOULD-FIX、5 項 NIT，處理見下節 |
 | agy 審查第二輪（`aa1d538`） | 同上 | No blocker；3 項 SHOULD-FIX、3 項 NIT，處理見下節 |
 | UI 目視 | — | 不適用（本項沒有 UI）；F2 疊加顯示與 F3 驗收屬 W2-4 |
+
+合併後依 `AGENTS.md` 從 `main` 重建並安裝 Mac 與 iPad，安裝結果記在 PR 留言與協調工作階段。
 
 ## 審查紀錄
 
