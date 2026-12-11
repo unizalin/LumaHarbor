@@ -197,6 +197,11 @@ public final class EditorSession: ObservableObject {
     public let renderState = EditorRenderState()
     public var previewImage: CGImage? { renderState.previewImage }
     @Published public private(set) var originalImage: CGImage?
+    /// The Sony AF position for the open photo, read once per file into an
+    /// in-memory cache (D-019). `nil` while loading, for non-Sony files, and
+    /// whenever the MakerNote is missing or invalid. Not persisted.
+    @Published public private(set) var focusLocation: SonyFocusLocation?
+    private var focusLocationTask: Task<Void, Never>?
     public var previewQuality: PreviewQuality { renderState.previewQuality }
     public var isRendering: Bool { renderState.isRendering }
     /// Provenance for the frame currently displayed. Cleared on photo changes
@@ -665,10 +670,27 @@ public final class EditorSession: ObservableObject {
         self.brushMaskGestureSettings = BrushMaskGestureSettings()
         self.activeBrushMaskGesture = nil
         refreshUndoState()
+        self.focusLocation = nil
 
         requestInteractivePreview()
         scheduleSettledPreview()
         renderOriginalReference()
+        loadFocusLocation(photoID: photo.id, url: sourceURL)
+    }
+
+    /// Reads the focus location off the main actor. A result for a photo
+    /// that is no longer open is dropped.
+    private func loadFocusLocation(photoID: PhotoID, url: URL) {
+        focusLocationTask?.cancel()
+        focusLocationTask = Task { [weak self] in
+            let location = await Task.detached(priority: .utility) {
+                SonyFocusLocationCache.shared.focusLocation(for: url)
+            }.value
+            guard let self, !Task.isCancelled,
+                  self.photo?.id == photoID, self.sourceURL == url
+            else { return }
+            self.focusLocation = location
+        }
     }
 
     /// Tears the editor down.
@@ -680,6 +702,7 @@ public final class EditorSession: ObservableObject {
         saveOperationGeneration &+= 1
         photo = nil
         sourceURL = nil
+        focusLocation = nil
         renderState.previewImage = nil
         renderState.latestRawRenderRecipe = nil
         renderState.decodeFailed = false
@@ -2357,6 +2380,8 @@ public final class EditorSession: ObservableObject {
         histogramTask?.cancel()
         originalRenderTask?.cancel()
         previewSubmissionTask?.cancel()
+        focusLocationTask?.cancel()
+        focusLocationTask = nil
         settleTask = nil
         autosaveTask = nil
         histogramTask = nil
