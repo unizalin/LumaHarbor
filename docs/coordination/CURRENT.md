@@ -2,7 +2,9 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-11，已驗證的產品基準為 `63b32e4`（[PR #69](https://github.com/unizalin/LumaHarbor/pull/69)）。Mac 與實體 iPad 均安裝此提交建置的 0.3.0（build 6）。
+截至 2026-12-11，`origin/main` 為 `0362b11`（[PR #72](https://github.com/unizalin/LumaHarbor/pull/72)，自動測試 `PASS`）。Mac 與實體 iPad 仍安裝 `63b32e4`（[PR #69](https://github.com/unizalin/LumaHarbor/pull/69)）建置的 0.3.0（build 6），尚未更新到 `0362b11`。
+
+- 2026-12-11 以 merge commit 合併 [PR #72](https://github.com/unizalin/LumaHarbor/pull/72)（G1：筆刷座標換算與渲染一致）。`origin/main` 為 `0362b11`，產品提交 `4199f51`。只改 `GeometryRenderer.makeBrushGeometryTransform`：拉直改在像素比例空間旋轉，透視改用 90°／270° 旋轉後的畫布寬高。新增 `BrushCoordinateMappingRealExtentTests`，在 6000×4000 與 4000×6000 上比對實際 `GeometryRenderer.apply` 的標記質心，容差 1 px。修正前 6 項中 5 項 `FAIL`（偏差約 19–155 px）。G1 session 在 `4199f51` 執行完整 `swift test`：出碼 0，3,006 項，2,982 通過、24 跳過、0 失敗。Claude 在 `4199f51` 重跑 `swift test --filter BrushCoordinateMapping`：13 項 `PASS`。影響：筆刷效果位置不變（先在來源空間點陣化）；改變的是畫面上的筆劃輪廓與手指輸入換算，拉直或旋轉後透視的照片上，舊筆劃輪廓會移到效果實際所在處。Mac 與 iPad Release 建置、安裝與手繪目視為 `NOT RUN`。
 
 - 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。0.1.1 的產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
 - Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
@@ -138,7 +140,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 4. **實機與效能量測**：M1 iPad 拖動幀率與記憶體峰值、Mac 冷啟與縮圖解碼、開 RAW 是否重複解碼、20,000 張切換排序與篩選的等待。
 5. **字串測試轉換第一批**：指向 `EditorSession.swift`、預設集、匯出檔的原始碼字串測試改為行為測試。
 
-另有 [PR #68](https://github.com/unizalin/LumaHarbor/pull/68)（Sony ARW 對焦點讀取調查，僅文件，已合併，`main` `e33ac8b`）：結論可行，需自寫 MakerNote 讀取器，估 M。使用者確認 clean-room 讀取公開標籤符合 D-017，記為 [D-019](DECISIONS.md#d-019--clean-room-reading-of-public-sony-makernote-tags-complies-with-d-017)。調查同時發現既有筆刷座標換算在拉直與 90°／270° 後透視時會偏移（另案 G1，只經程式碼與手算確認，實際渲染量測 `NOT RUN`）。
+另有 [PR #68](https://github.com/unizalin/LumaHarbor/pull/68)（Sony ARW 對焦點讀取調查，僅文件，已合併，`main` `e33ac8b`）：結論可行，需自寫 MakerNote 讀取器，估 M。使用者確認 clean-room 讀取公開標籤符合 D-017，記為 [D-019](DECISIONS.md#d-019--clean-room-reading-of-public-sony-makernote-tags-complies-with-d-017)。調查同時發現的筆刷座標換算偏移（G1）已由 [PR #72](https://github.com/unizalin/LumaHarbor/pull/72) 修正並合併（`0362b11`），兩端安裝待做。
 
 之後接續：
 
