@@ -149,18 +149,18 @@ final class CropOverlayContractTests: XCTestCase {
         )
     }
 
-    /// W1-5: this used to load each crop file by path, which breaks when
-    /// W2-3 moves `CropDragMath` into a shared module even though nothing
-    /// changes. A type contract keeps the intent (the crop types exist and
+    /// W1-5: formerly `testEveryNewCropSourceFileExists`, which loaded each
+    /// crop file by path and broke when W2-3 moves `CropDragMath` into a
+    /// shared module even though nothing changes. A type contract keeps the intent (the crop types exist and
     /// have the shapes `EditorView` uses) without pinning file locations.
     /// Their math is covered by `AspectFitRectTests` and `CropDragMathTests`.
     @MainActor
-    func testEveryNewCropSourceFileExists() {
+    func testCropTypesKeepTheShapesEditorViewUses() {
         let fitted = AspectFitRect.fitting(
             imageSize: CGSize(width: 200, height: 100),
             in: CGSize(width: 400, height: 400)
         )
-        XCTAssertEqual(fitted.size, CGSize(width: 400, height: 200))
+        XCTAssertEqual(fitted, CGRect(x: 0, y: 100, width: 400, height: 200))
 
         let updateCrop: (NormalizedCropRect, CropHandle, CGSize, CGSize, Double?) -> NormalizedCropRect =
             CropDragMath.updatedCrop(base:handle:translation:imageFrameSize:normalizedAspectRatio:)

@@ -307,6 +307,13 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         let editor = EditorSession()
         XCTAssertEqual(editor.compareMode, .single)
         let setCompareMode: (EditorSession.CompareMode) -> Void = editor.setCompareMode
+        setCompareMode(.sideBySide)
+        XCTAssertEqual(
+            editor.compareMode, .single,
+            "with no photo there is nothing to compare, so only .single is allowed"
+        )
+        setCompareMode(.verticalWipe)
+        XCTAssertEqual(editor.compareMode, .single)
         setCompareMode(.single)
         XCTAssertEqual(editor.compareMode, .single)
 

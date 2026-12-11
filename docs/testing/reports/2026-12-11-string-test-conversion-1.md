@@ -17,7 +17,7 @@
 對後續重構的影響：
 
 - W3-3（`EditorSession` 拆檔）：唯一讀 `Sources/EditorCore/EditorSession.swift` 的測試已轉換。拆檔後不會再因檔案位置失敗。
-- W2-3（`CropDragMath` 搬到共用模組）：唯一以路徑讀 `CropDragMath.swift` 的測試已改為型別契約。搬移後只需在測試補 `import`，屬編譯期錯誤，不會靜默失敗。`CropOverlayView` 仍有一個字串測試檢查 `CropDragMath.updatedCrop(`；只要 W2-3 保留型別與方法名稱就不受影響。`PadCropOverlayView` 的 44 pt 與 L10n 字串測試，只要 W2-3 不改這兩段文字就不受影響。
+- W2-3（`CropDragMath` 搬到共用模組）：唯一以路徑讀 `CropDragMath.swift` 的測試已改為型別契約（改名為 `testCropTypesKeepTheShapesEditorViewUses`）。搬移後這個測試只需補 `import`，屬編譯期錯誤，不會靜默失敗。另外 `testCropOverlayViewRoutesEveryDragThroughEditorSessionUpdateAdjustments` 仍是字串測試，讀 `CropOverlayView.swift` 檢查呼叫端文字 `CropDragMath.updatedCrop(`：補 `import` 對它無效；W2-3 若保留型別與方法名稱、且呼叫不改寫成模組限定名稱（例如 `SharedModule.CropDragMath.updatedCrop(`），它才會繼續通過，否則需同步改這個字串。`PadCropOverlayView` 的 44 pt 與 L10n 字串測試，只要 W2-3 不改這兩段文字就不受影響。
 
 ## 盤點方法
 
@@ -40,8 +40,8 @@
 
 | 原測試 | 新測試 | 保護的行為 |
 | --- | --- | --- |
-| `EditorWorkflowUXContractTests.testEditorSessionExposesCompareModeAndClampedWipePosition`：讀 `EditorSession.swift`，找 `enum CompareMode`、三個 `case`、`func setCompareMode`、`func setWipePosition`、`minimumWipePosition`、`maximumWipePosition` 字串 | 同名，型別與行為契約：對 `EditorSession.CompareMode` 做窮舉 `switch`（增減 case 會編譯失敗）；新 `EditorSession` 預設 `.single`；`setCompareMode` 以函式參照固定簽章；`0 < minimumWipePosition < maximumWipePosition < 1`；`setWipePosition(0.3)` 保持 0.3、`-1` 夾到最小、`2` 夾到最大 | 比較模式剛好三種，比較 API 存在，分隔線位置會被夾在合理範圍。進入並排與分割比較的正向路徑仍由 `EditorSessionCompareModeTests` 覆蓋 |
-| `CropOverlayContractTests.testEveryNewCropSourceFileExists`：以路徑讀 `AspectFitRect.swift`、`CropDragMath.swift`、`CropOverlayView.swift`，只檢查非空 | 同名，型別契約：呼叫 `AspectFitRect.fitting`（200×100 放進 400×400 得 400×200）；以函式參照固定 `CropDragMath.updatedCrop(base:handle:translation:imageFrameSize:normalizedAspectRatio:)` 簽章並驗證零位移 `.move` 不改裁切；以 `editor:imageFrame:` 建立 `CropOverlayView` | 裁切三個型別存在，且具備 `EditorView` 使用的形狀；不再綁定檔案位置 |
+| `EditorWorkflowUXContractTests.testEditorSessionExposesCompareModeAndClampedWipePosition`：讀 `EditorSession.swift`，找 `enum CompareMode`、三個 `case`、`func setCompareMode`、`func setWipePosition`、`minimumWipePosition`、`maximumWipePosition` 字串 | 同名，型別與行為契約：對 `EditorSession.CompareMode` 做窮舉 `switch`（增減 case 會編譯失敗）；新 `EditorSession` 預設 `.single`；`setCompareMode` 以函式參照固定簽章，沒有照片時切到 `.sideBySide`／`.verticalWipe` 會被拒絕、維持 `.single`；`0 < minimumWipePosition < maximumWipePosition < 1`；`setWipePosition(0.3)` 保持 0.3、`-1` 夾到最小、`2` 夾到最大 | 比較模式剛好三種，比較 API 存在，分隔線位置會被夾在合理範圍。進入並排與分割比較的正向路徑仍由 `EditorSessionCompareModeTests` 覆蓋 |
+| `CropOverlayContractTests.testEveryNewCropSourceFileExists`：以路徑讀 `AspectFitRect.swift`、`CropDragMath.swift`、`CropOverlayView.swift`，只檢查非空 | 改名為 `testCropTypesKeepTheShapesEditorViewUses`（舊名描述的是檔案存在，已不符內容），型別契約：呼叫 `AspectFitRect.fitting`（200×100 放進 400×400 得完整矩形 `(0, 100, 400, 200)`）；以函式參照固定 `CropDragMath.updatedCrop(base:handle:translation:imageFrameSize:normalizedAspectRatio:)` 簽章並驗證零位移 `.move` 不改裁切；以 `editor:imageFrame:` 建立 `CropOverlayView` | 裁切三個型別存在，且具備 `EditorView` 使用的形狀；不再綁定檔案位置 |
 | `PresetBrowserFoundationContractTests.testCopyDestinationNeverOffersBuiltInAsATarget`：找 `case .builtIn: return .mine` 字串 | 同名，行為：對 `hasLibraryScope` 兩種值，`PresetCopyDestination.destination(for: .builtIn, …)` 都是 `.mine`；對 `PresetScopeKind.allCases` 每一種來源都不會回傳 `.builtIn` | 內建預設集只能複製到「我的預設集」；任何範圍都不會把「內建」當成複製目的地 |
 | `EditorWorkflowUXContractTests.testBatchExportMakesRejectInclusionAnExplicitChoice`：讀 `BatchExportSheet.swift` 與 `LibraryViewModel.swift`，其中模型端找 `includeRejected \|\| $0.flag != .reject` 字串 | 部分轉換：移除 `LibraryViewModel.swift` 字串斷言；新增 `testBatchExportExcludesRejectedPhotosByDefault`（新 `LibraryViewModel` 的 `includeRejectedInBatchExport` 為 `false`）；篩選行為本來就由 `ExportOptionsWiringTests.testBatchExportExcludesRejectedPhotosUnlessExplicitlyIncluded` 實際跑批次匯出驗證。表單上的 `Include rejected photos` 開關仍是字串檢查 | 批次匯出預設排除退件照片，只有使用者明確開啟才包含 |
 
@@ -80,14 +80,26 @@
 - 若要再降低 B 類，需要產品端把邏輯抽成可測的 `internal` 型別，例如把 `MacExportOptions` 的組裝與浮水印防護抽成 `ExportSheetOptionsModel`，兩張 Mac 匯出表單共用；這正好也是 next-opportunities 3.1 節「Mac 兩張表單約 140 行逐字重複」的整理方向。
 - A 類要轉換，需要把 iPad 的資料層（例如 `PadPresetLibrary`）搬到根套件的共用模組，與 3.1 節「預設集資料層抽到共用 view model」同一件事。
 
+## Muse 審查
+
+結論 No blocker，沒有 SHOULD-FIX，6 項 NIT，處理如下：
+
+1. 裁切型別契約測試改名為 `testCropTypesKeepTheShapesEditorViewUses`，註解保留舊名以便追溯。
+2. `AspectFitRect.fitting` 改為斷言完整矩形（含原點）。
+3. 比較模式：`EditorSessionCompareModeTests` 已測切到 `.sideBySide`／`.verticalWipe`（有可比內容時）；本測試另補沒有照片時這兩種模式會被拒絕的斷言，空實作不再能通過。
+4. `includeRejectedInBatchExport` 是 `LibraryViewModel` 的 `@Published var`，不是 `@AppStorage` 或 `UserDefaults`，不會受其他測試殘留狀態影響。
+5. 以 `grep -rn` 重新核對：`Tests/` 中 `EditorSession.swift` 只剩新測試的註解；`CropDragMath.swift` 與 `PresetLibraryViewModel.swift` 都沒有出現。三句說法成立。
+6. 已修正 W2-3 段落：補 `import` 只適用於型別契約測試，`CropOverlayView` 的呼叫端字串測試另需注意。
+
 ## 驗證
 
 | 項目 | 命令 | 出碼 | 結果 |
 | --- | --- | ---: | --- |
 | 前測（`0b01ec0`，未改動） | `swift test` | 0 | 3,025 項：3,001 通過、24 跳過、0 失敗 |
-| 後測（本分支） | `swift test` | 0 | 3,026 項：3,002 通過、24 跳過、0 失敗 |
+| 後測 `d770f3c` | `swift test` | 0 | 3,026 項：3,002 通過、24 跳過、0 失敗 |
+| 後測（處理 Muse NIT 後） | `swift test` | 0 | 3,026 項：3,002 通過、24 跳過、0 失敗 |
 
-- 測試總數 +1：新增 `testBatchExportExcludesRejectedPhotosByDefault`；其餘轉換都保留原方法名稱，數量不變。
+- 測試總數 +1：新增 `testBatchExportExcludesRejectedPhotosByDefault`；`testEveryNewCropSourceFileExists` 改名，其餘轉換保留原方法名稱，數量不變。
 - 24 個跳過與前測相同，都不在本次改動的檔案內。
 - 已確認轉換後的 3 個方法不再讀任何原始碼檔；`Tests/` 中已沒有測試讀 `Sources/EditorCore/EditorSession.swift`，也沒有測試以路徑讀 `CropDragMath.swift`。
 - 只改測試，依合併規則不需重建或安裝 Mac／iPad App。
