@@ -37,7 +37,9 @@ public enum VectorscopeComputer {
                       space: space,
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else { return false }
-            context.interpolationQuality = .medium
+            // Nearest-neighbor sampling: every sample is a real image color,
+            // never a blend of two neighbors that would invent new hues.
+            context.interpolationQuality = .none
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
@@ -46,22 +48,28 @@ public enum VectorscopeComputer {
         return vectorscope(rgbaPixels: pixels, gridSize: gridSize)
     }
 
-    /// Bins premultiplied 8-bit RGBA pixels. Fully transparent pixels are
+    /// Pixels below this alpha are skipped: un-premultiplying them amplifies
+    /// 8-bit rounding into false, fully saturated colors.
+    public static let minimumAlpha: UInt8 = 16
+
+    /// Bins premultiplied 8-bit RGBA pixels. Nearly transparent pixels are
     /// skipped; an empty buffer gives an all-zero grid with `sampleCount` 0.
     public static func vectorscope(
         rgbaPixels pixels: [UInt8],
         gridSize: Int = VectorscopeData.defaultGridSize
     ) -> VectorscopeData {
+        precondition(gridSize > 0)
         var counts = [Int](repeating: 0, count: gridSize * gridSize)
         var samples = 0
         let pixelCount = pixels.count / 4
         for index in 0..<pixelCount {
             let offset = index * 4
+            guard pixels[offset + 3] >= minimumAlpha else { continue }
             let alpha = Double(pixels[offset + 3])
-            guard alpha > 0 else { continue }
-            let red = Double(pixels[offset]) / alpha
-            let green = Double(pixels[offset + 1]) / alpha
-            let blue = Double(pixels[offset + 2]) / alpha
+            // Clamp: input that is not truly premultiplied must not leave 0...1.
+            let red = min(Double(pixels[offset]) / alpha, 1)
+            let green = min(Double(pixels[offset + 1]) / alpha, 1)
+            let blue = min(Double(pixels[offset + 2]) / alpha, 1)
             let point = VectorscopeMath.chroma(red: red, green: green, blue: blue)
             let cell = VectorscopeData.bin(cb: point.cb, cr: point.cr, gridSize: gridSize)
             counts[(cell.row * gridSize) + cell.column] += 1

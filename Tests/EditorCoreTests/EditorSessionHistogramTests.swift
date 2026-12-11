@@ -69,6 +69,16 @@ private struct DistinctColorPerExposureRenderer: PreviewRendering {
     }
 }
 
+/// Renders a gray frame for neutral exposure and fails for any other value,
+/// so a test can move from a displayed frame to a decode failure.
+private struct FailsAfterFirstEditRenderer: PreviewRendering {
+    struct Failure: Error {}
+    func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        guard request.adjustments.exposure == 0 else { throw Failure() }
+        return try await DistinctColorPerExposureRenderer().render(request)
+    }
+}
+
 @MainActor
 final class EditorSessionHistogramTests: XCTestCase {
     private func makePhoto() -> PhotoAsset {
@@ -236,13 +246,12 @@ final class EditorSessionHistogramTests: XCTestCase {
             previewRenderer: renderer,
             loadAdjustments: { _ in .neutral },
             saveAdjustments: { _, _ in },
-            computeVectorscope: { image in
+            computeVectorscope: { _ in
+                // Tag each result with its call order, taken before waiting,
+                // so the stale (call 0) and current (call 1) results differ.
+                let callIndex = await gate.arrivedCount
                 await gate.enter()
-                return VectorscopeData(
-                    gridSize: 1,
-                    counts: [image.width],
-                    sampleCount: await gate.arrivedCount
-                )
+                return VectorscopeData(gridSize: 1, counts: [0], sampleCount: callIndex)
             }
         ))
         editor.open(
@@ -257,10 +266,39 @@ final class EditorSessionHistogramTests: XCTestCase {
 
         await gate.release(1)
         try await waitUntilCondition { editor.vectorscope != nil }
-        let current = editor.vectorscope
+        XCTAssertEqual(editor.vectorscope?.sampleCount, 1, "the current frame's result (call 1) is shown")
 
         await gate.release(0)
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(editor.vectorscope, current)
+        XCTAssertEqual(
+            editor.vectorscope?.sampleCount, 1,
+            "the stale result (call 0) must not overwrite the current one"
+        )
+    }
+
+    /// A decode failure clears both scopes; neither may keep describing a
+    /// frame that is no longer on screen.
+    func testScopesClearWhenTheNextRenderFails() async throws {
+        let renderer = FailsAfterFirstEditRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in }
+        ))
+        editor.open(
+            photo: makePhoto(),
+            sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: .neutral,
+            isReadOnly: false
+        )
+        try await waitUntilCondition { editor.vectorscope != nil && editor.histogram != nil }
+
+        editor.setAdjustment(.exposure, to: 1.0)
+        try await waitUntilCondition { editor.decodeFailed }
+
+        XCTAssertNil(editor.histogram)
+        XCTAssertNil(editor.vectorscope)
     }
 }

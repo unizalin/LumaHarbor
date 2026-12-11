@@ -7,16 +7,19 @@ import SwiftUI
 /// hue wheel, with the skin-tone line and 75% primary/secondary target boxes.
 /// Shared by the Mac inspector and the iPad Info domain through
 /// `HistogramPanel`; it only draws the data it is given.
+///
+/// The density raster is built off the main actor and cached per data value,
+/// so redraws caused by other preview-state changes never rebuild it.
 public struct VectorscopeView: View {
     let vectorscope: VectorscopeData
+    @State private var density: CGImage?
 
     public init(vectorscope: VectorscopeData) {
         self.vectorscope = vectorscope
     }
 
     public var body: some View {
-        let density = VectorscopePresentation.densityImage(vectorscope)
-        Canvas { context, size in
+        Canvas { [density] context, size in
             let side = min(size.width, size.height)
             guard side > 4 else { return }
             let square = CGRect(
@@ -34,6 +37,14 @@ public struct VectorscopeView: View {
             Self.drawGraticule(in: &context, square: square)
         }
         .aspectRatio(1, contentMode: .fit)
+        .task(id: vectorscope) {
+            let data = vectorscope
+            let image = await Task.detached(priority: .utility) {
+                VectorscopePresentation.densityImage(data)
+            }.value
+            guard !Task.isCancelled else { return }
+            density = image
+        }
         .accessibilityElement()
         .accessibilityLabel(Text(L10n.t("Vectorscope")))
     }
@@ -48,8 +59,10 @@ public struct VectorscopeView: View {
         let line = Color.white.opacity(0.22)
 
         context.stroke(Path(ellipseIn: square.insetBy(dx: 0.5, dy: 0.5)), with: .color(line), lineWidth: 1)
-        let half = square.insetBy(dx: radius / 2, dy: radius / 2)
-        context.stroke(Path(ellipseIn: half), with: .color(line.opacity(0.6)), lineWidth: 0.5)
+        // Reference ring at chroma 0.5, the per-axis limit of BT.709.
+        let ring = radius * CGFloat(0.5 / VectorscopeData.chromaExtent)
+        let ringRect = CGRect(x: center.x - ring, y: center.y - ring, width: ring * 2, height: ring * 2)
+        context.stroke(Path(ellipseIn: ringRect), with: .color(line.opacity(0.6)), lineWidth: 0.5)
 
         var cross = Path()
         cross.move(to: CGPoint(x: square.minX, y: center.y))
@@ -77,18 +90,21 @@ public struct VectorscopeView: View {
 /// Pure geometry and rasterization for `VectorscopeView`, kept separate so
 /// tests can check placement without rendering SwiftUI.
 public enum VectorscopePresentation {
-    /// Maps chroma (`-0.5...0.5` on each axis) into a circle of `radius`
-    /// around `center`. +Cb points right and +Cr points up.
+    /// Maps chroma into a circle of `radius` around `center`, with
+    /// `VectorscopeData.chromaExtent` on the rim. +Cb points right and +Cr
+    /// points up.
     public static func point(cb: Double, cr: Double, center: CGPoint, radius: CGFloat) -> CGPoint {
-        CGPoint(
-            x: center.x + CGFloat(cb / 0.5) * radius,
-            y: center.y - CGFloat(cr / 0.5) * radius
+        let extent = VectorscopeData.chromaExtent
+        return CGPoint(
+            x: center.x + CGFloat(cb / extent) * radius,
+            y: center.y - CGFloat(cr / extent) * radius
         )
     }
 
     public static func skinToneLineEnd(center: CGPoint, radius: CGFloat) -> CGPoint {
         let radians = VectorscopeMath.skinToneAngleDegrees * .pi / 180
-        return point(cb: 0.5 * cos(radians), cr: 0.5 * sin(radians), center: center, radius: radius)
+        let extent = VectorscopeData.chromaExtent
+        return point(cb: extent * cos(radians), cr: extent * sin(radians), center: center, radius: radius)
     }
 
     /// RGBA pixels, `gridSize` square, row 0 at the top (+Cr). Empty cells
@@ -109,13 +125,14 @@ public enum VectorscopePresentation {
                 let strength = log1p(Double(count)) / logPeak
                 let chroma = VectorscopeData.chroma(column: column, row: dataRow, gridSize: size)
                 let color = hueColor(cb: chroma.cb, cr: chroma.cr)
-                let alpha = 0.3 + (0.7 * strength)
+                let alpha = UInt8(((0.3 + (0.7 * strength)) * 255).rounded())
                 let offset = ((imageRow * size) + column) * 4
-                // Premultiplied RGBA.
-                pixels[offset] = UInt8((color.red * alpha * 255).rounded())
-                pixels[offset + 1] = UInt8((color.green * alpha * 255).rounded())
-                pixels[offset + 2] = UInt8((color.blue * alpha * 255).rounded())
-                pixels[offset + 3] = UInt8((alpha * 255).rounded())
+                // Premultiplied RGBA; color is in 0...1, so channel <= alpha.
+                let scale = Double(alpha)
+                pixels[offset] = UInt8((color.red * scale).rounded(.down))
+                pixels[offset + 1] = UInt8((color.green * scale).rounded(.down))
+                pixels[offset + 2] = UInt8((color.blue * scale).rounded(.down))
+                pixels[offset + 3] = alpha
             }
         }
         return pixels
@@ -136,6 +153,7 @@ public enum VectorscopePresentation {
                       bytesPerRow: size * 4,
                       space: space,
                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                          | CGBitmapInfo.byteOrder32Big.rawValue
                   ) else { return nil }
             return context.makeImage()
         }
@@ -149,11 +167,12 @@ public enum VectorscopePresentation {
         let red = luma + (2 * (1 - VectorscopeMath.lumaRed) * cr)
         let blue = luma + (2 * (1 - VectorscopeMath.lumaBlue) * cb)
         let green = (luma - (VectorscopeMath.lumaRed * red) - (VectorscopeMath.lumaBlue * blue)) / VectorscopeMath.lumaGreen
-        let clamped = [red, green, blue].map { min(max($0, 0), 1) }
-        let peak = max(clamped.max() ?? 1, 0.001)
-        let vivid = clamped.map { $0 / peak }
+        let r = min(max(red, 0), 1)
+        let g = min(max(green, 0), 1)
+        let b = min(max(blue, 0), 1)
+        let peak = max(r, g, b, 0.001)
         let saturation = min(1, ((cb * cb) + (cr * cr)).squareRoot() / 0.15)
-        let mixed = vivid.map { 1 - saturation + (saturation * $0) }
-        return (mixed[0], mixed[1], mixed[2])
+        func mix(_ channel: Double) -> Double { 1 - saturation + (saturation * channel / peak) }
+        return (mix(r), mix(g), mix(b))
     }
 }

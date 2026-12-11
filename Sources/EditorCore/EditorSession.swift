@@ -2209,16 +2209,26 @@ public final class EditorSession: ObservableObject {
         let revision = editRevision
         let intent = previewIntentVersion
         histogramTask = Task { [weak self] in
-            // Both scopes read the same frame; run them side by side and
-            // publish them together so they never describe different frames.
-            async let histogram = compute(image)
-            async let vectorscope = computeScope(image)
-            let computed = (await histogram, await vectorscope)
-            guard let self, !Task.isCancelled else { return }
-            guard generation == self.lastDisplayedGeneration else { return }
-            guard revision == self.editRevision, intent == self.previewIntentVersion else { return }
-            self.renderState.histogram = computed.0
-            self.renderState.vectorscope = computed.1
+            // Both scopes read the same frame and run side by side. Each one
+            // publishes as soon as it is ready, behind the same guards, so a
+            // slower vectorscope never delays the histogram.
+            enum Scope: Sendable {
+                case histogram(HistogramData?)
+                case vectorscope(VectorscopeData?)
+            }
+            await withTaskGroup(of: Scope.self) { group in
+                group.addTask { .histogram(await compute(image)) }
+                group.addTask { .vectorscope(await computeScope(image)) }
+                for await scope in group {
+                    guard let self, !Task.isCancelled else { return }
+                    guard generation == self.lastDisplayedGeneration else { return }
+                    guard revision == self.editRevision, intent == self.previewIntentVersion else { return }
+                    switch scope {
+                    case .histogram(let computed): self.renderState.histogram = computed
+                    case .vectorscope(let computed): self.renderState.vectorscope = computed
+                    }
+                }
+            }
         }
     }
 

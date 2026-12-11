@@ -10,11 +10,12 @@ final class VectorscopePresentationTests: XCTestCase {
         let origin = VectorscopePresentation.point(cb: 0, cr: 0, center: center, radius: 50)
         XCTAssertEqual(origin, center)
 
-        let right = VectorscopePresentation.point(cb: 0.5, cr: 0, center: center, radius: 50)
+        let extent = VectorscopeData.chromaExtent
+        let right = VectorscopePresentation.point(cb: extent, cr: 0, center: center, radius: 50)
         XCTAssertEqual(right.x, 150, accuracy: 0.001)
         XCTAssertEqual(right.y, 100, accuracy: 0.001)
 
-        let up = VectorscopePresentation.point(cb: 0, cr: 0.5, center: center, radius: 50)
+        let up = VectorscopePresentation.point(cb: 0, cr: extent, center: center, radius: 50)
         XCTAssertEqual(up.x, 100, accuracy: 0.001)
         XCTAssertEqual(up.y, 50, accuracy: 0.001, "+Cr must point up on screen")
     }
@@ -62,7 +63,29 @@ final class VectorscopePresentationTests: XCTestCase {
         XCTAssertEqual(color.blue, 1, accuracy: 0.001)
     }
 
-    func testVectorscopeIsAHistogramPanelMode() {
-        XCTAssertTrue(HistogramDisplayMode.allCases.contains(.vectorscope))
+    /// Every fully saturated sRGB color must stay inside the drawn circle;
+    /// green and magenta reach a chroma radius of about 0.6.
+    func testFullySaturatedColorsStayInsideTheCircle() {
+        let corners: [(Double, Double, Double)] = [
+            (1, 0, 0), (1, 0, 1), (0, 0, 1), (0, 1, 1), (0, 1, 0), (1, 1, 0),
+        ]
+        for (red, green, blue) in corners {
+            let chroma = VectorscopeMath.chroma(red: red, green: green, blue: blue)
+            let point = VectorscopePresentation.point(cb: chroma.cb, cr: chroma.cr, center: center, radius: 50)
+            XCTAssertLessThanOrEqual(
+                hypot(point.x - center.x, point.y - center.y), 50,
+                "(\(red), \(green), \(blue)) must not fall outside the plot"
+            )
+        }
+    }
+
+    func testDensityImageHasTheGridSize() throws {
+        var counts = Array(repeating: 0, count: 9)
+        counts[4] = 1
+        let image = try XCTUnwrap(VectorscopePresentation.densityImage(
+            VectorscopeData(gridSize: 3, counts: counts, sampleCount: 1)
+        ))
+        XCTAssertEqual(image.width, 3)
+        XCTAssertEqual(image.height, 3)
     }
 }

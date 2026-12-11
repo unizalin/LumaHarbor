@@ -5,9 +5,6 @@ import SwiftUI
 public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
     case rgb
     case luminance
-    /// Shows the Cb/Cr vectorscope of the same preview frame instead of a
-    /// histogram curve.
-    case vectorscope
 
     public var id: Self { self }
 
@@ -15,7 +12,6 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rgb: return "RGB"
         case .luminance: return "Luminance"
-        case .vectorscope: return "Vectorscope"
         }
     }
 }
@@ -33,6 +29,9 @@ public struct HistogramPanel: View {
     let histogram: HistogramData?
     let vectorscope: VectorscopeData?
     @State private var mode: HistogramDisplayMode = .rgb
+    /// Local view choice: shows the Cb/Cr vectorscope instead of the curve.
+    /// Like `isCollapsed`, flipping it never submits a preview.
+    @State private var showsVectorscope = false
     @State private var isCollapsed = false
 
     public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil) {
@@ -44,10 +43,10 @@ public struct HistogramPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if isCollapsed {
-                if mode != .vectorscope, let histogram {
+                if !showsVectorscope, let histogram {
                     clippingSummary(histogram)
                 }
-            } else if mode == .vectorscope {
+            } else if showsVectorscope {
                 vectorscopeContent
             } else if let histogram {
                 Canvas { context, size in
@@ -76,8 +75,8 @@ public struct HistogramPanel: View {
             VectorscopeView(vectorscope: vectorscope)
                 // Square plot; capped so it never dominates the inspector.
                 .frame(maxWidth: 220, maxHeight: 220)
+                .padding(6)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
         } else {
             Text(L10n.t("No vectorscope available yet"))
@@ -93,16 +92,46 @@ public struct HistogramPanel: View {
             HStack {
                 headerButton
                 Spacer(minLength: 8)
-                modePicker
-                    .frame(maxWidth: 260)
+                if !showsVectorscope {
+                    modePicker
+                        .frame(maxWidth: 190)
+                }
+                scopeToggle
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                headerButton
-                modePicker
-                    .frame(maxWidth: .infinity)
+                HStack {
+                    headerButton
+                    Spacer(minLength: 8)
+                    scopeToggle
+                }
+                if !showsVectorscope {
+                    modePicker
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
+    }
+
+    /// Icon-only toggle between the histogram curve and the vectorscope, so
+    /// the RGB / Luminance picker keeps its two segments on a narrow column.
+    private var scopeToggle: some View {
+        Button {
+            showsVectorscope.toggle()
+        } label: {
+            Image(systemName: "circle.circle")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(showsVectorscope ? Color.accentColor : Color.secondary)
+                .frame(
+                    minWidth: AdjustmentControlMetrics.actionMinimumHeight,
+                    minHeight: AdjustmentControlMetrics.actionMinimumHeight
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(L10n.t("Vectorscope")))
+        .accessibilityAddTraits(showsVectorscope ? .isSelected : [])
+        .help(L10n.t("Vectorscope"))
     }
 
     private var headerButton: some View {
@@ -170,8 +199,6 @@ public struct HistogramPanel: View {
         size: CGSize
     ) {
         switch mode {
-        case .vectorscope:
-            return
         case .rgb:
             draw(histogram.red, color: .red, in: &context, size: size)
             draw(histogram.green, color: .green, in: &context, size: size)
