@@ -54,7 +54,7 @@ LumaHarbor 的目標是取代使用者日常的 Lightroom Classic 修圖流程�
 - **Lightroom 的 AI 助手。** 輔助 Lightroom 會讓使用者繼續依賴訂閱制軟體，與定位相反。
 - **逆向第三方軟體。** 不反編譯、不抽取 Lightroom、Luminar 或其他閉源軟體的程式碼與模型，也不使用非官方散布的版本。
 
-ChatGPT 照片分析候選分支建議凍結（[漂移評估](../../testing/reports/2026-12-09-chatgpt-candidate-drift.md)），不列入本路線。
+ChatGPT 照片分析候選已結案，移出路線（[D-020](../../coordination/DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線)、[漂移評估](../../testing/reports/2026-12-09-chatgpt-candidate-drift.md)）。
 
 ## 開發方式
 
