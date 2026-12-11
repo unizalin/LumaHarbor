@@ -27,20 +27,28 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
 /// there is nothing in this type that could do either.
 public struct HistogramPanel: View {
     let histogram: HistogramData?
+    let vectorscope: VectorscopeData?
     @State private var mode: HistogramDisplayMode = .rgb
+    /// Local view choice: shows the Cb/Cr vectorscope instead of the curve.
+    /// Like `isCollapsed`, flipping it never submits a preview.
+    @State private var showsVectorscope = false
     @State private var isCollapsed = false
 
-    public init(histogram: HistogramData?) {
+    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil) {
         self.histogram = histogram
+        self.vectorscope = vectorscope
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if isCollapsed {
+                // The clipping readout stays visible in both scope modes.
                 if let histogram {
                     clippingSummary(histogram)
                 }
+            } else if showsVectorscope {
+                vectorscopeContent
             } else if let histogram {
                 Canvas { context, size in
                     draw(histogram, mode: mode, in: &context, size: size)
@@ -62,21 +70,69 @@ public struct HistogramPanel: View {
         }
     }
 
+    @ViewBuilder
+    private var vectorscopeContent: some View {
+        if let vectorscope {
+            VectorscopeView(vectorscope: vectorscope)
+                // Square plot; capped so it never dominates the inspector.
+                .frame(maxWidth: 220, maxHeight: 220)
+                .padding(6)
+                .frame(maxWidth: .infinity)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        } else {
+            Text(L10n.t("No vectorscope available yet"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 headerButton
                 Spacer(minLength: 8)
-                modePicker
-                    .frame(maxWidth: 190)
+                if !showsVectorscope {
+                    modePicker
+                        .frame(maxWidth: 190)
+                }
+                scopeToggle
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                headerButton
-                modePicker
-                    .frame(maxWidth: .infinity)
+                HStack {
+                    headerButton
+                    Spacer(minLength: 8)
+                    scopeToggle
+                }
+                if !showsVectorscope {
+                    modePicker
+                        .frame(maxWidth: .infinity)
+                }
             }
         }
+    }
+
+    /// Icon-only toggle between the histogram curve and the vectorscope, so
+    /// the RGB / Luminance picker keeps its two segments on a narrow column.
+    private var scopeToggle: some View {
+        Button {
+            showsVectorscope.toggle()
+        } label: {
+            Image(systemName: "circle.circle")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(showsVectorscope ? Color.accentColor : Color.secondary)
+                .frame(
+                    minWidth: AdjustmentControlMetrics.actionMinimumHeight,
+                    minHeight: AdjustmentControlMetrics.actionMinimumHeight
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(L10n.t("Vectorscope")))
+        .accessibilityAddTraits(showsVectorscope ? .isSelected : [])
+        .help(L10n.t("Vectorscope"))
     }
 
     private var headerButton: some View {

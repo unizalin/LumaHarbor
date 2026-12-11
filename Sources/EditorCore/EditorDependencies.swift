@@ -16,6 +16,9 @@ public struct EditorDependencies: Sendable {
     /// histogram computation must stay cheap enough not to block slider
     /// interaction).
     public let computeHistogram: @Sendable (CGImage) async -> HistogramData?
+    /// Computes the Cb/Cr vectorscope for the same preview frame. Runs in the
+    /// same task as `computeHistogram`, so it shares its staleness guards.
+    public let computeVectorscope: @Sendable (CGImage) async -> VectorscopeData?
     /// Fires with `history.current` the instant `EditorSession.beginAdjustmentGesture()`
     /// is called -- Phase 3 Task 3.3's own seam for a caller that supports
     /// thumbnail multi-select (`LibraryViewModel`, in practice) to snapshot
@@ -38,6 +41,9 @@ public struct EditorDependencies: Sendable {
         computeHistogram: @escaping @Sendable (CGImage) async -> HistogramData? = { image in
             (try? await runOffActor(priority: .utility) { HistogramComputer.histogram(for: image) }) ?? nil
         },
+        computeVectorscope: @escaping @Sendable (CGImage) async -> VectorscopeData? = { image in
+            (try? await runOffActor(priority: .utility) { VectorscopeComputer.vectorscope(for: image) }) ?? nil
+        },
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
@@ -48,6 +54,7 @@ public struct EditorDependencies: Sendable {
         self.loadAdjustments = loadAdjustments
         self.saveAdjustments = saveAdjustments
         self.computeHistogram = computeHistogram
+        self.computeVectorscope = computeVectorscope
         self.onBeginAdjustmentGesture = onBeginAdjustmentGesture
         self.onEndAdjustmentGesture = onEndAdjustmentGesture
         self.loadSnapshots = loadSnapshots
@@ -69,6 +76,7 @@ public struct EditorDependencies: Sendable {
             loadAdjustments: loadAdjustments,
             saveAdjustments: saveAdjustments,
             computeHistogram: computeHistogram,
+            computeVectorscope: computeVectorscope,
             onBeginAdjustmentGesture: onBegin,
             onEndAdjustmentGesture: onEnd,
             loadSnapshots: loadSnapshots,

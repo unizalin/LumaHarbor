@@ -690,7 +690,7 @@ struct PadInspectorHost: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 EditorRenderObservedContent(renderState: editor.renderState) {
-                    PadHistogramBlock(histogram: editor.histogram)
+                    PadHistogramBlock(histogram: editor.histogram, vectorscope: editor.vectorscope)
                 }
                 Divider()
                 if let photo = editor.photo {

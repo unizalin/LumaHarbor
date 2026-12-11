@@ -147,6 +147,7 @@ public final class EditorRenderState: ObservableObject {
     @Published public internal(set) var latestRawRenderRecipe: ResolvedRawRenderRecipe?
     @Published public internal(set) var decodeFailed = false
     @Published public internal(set) var histogram: HistogramData?
+    @Published public internal(set) var vectorscope: VectorscopeData?
 
     public init() {}
 }
@@ -225,6 +226,11 @@ public final class EditorSession: ObservableObject {
     /// left over from a previous photo or a superseded frame (see
     /// `scheduleHistogramComputation(for:generation:)`).
     public var histogram: HistogramData? { renderState.histogram }
+
+    /// The Cb/Cr vectorscope of the same displayed preview frame. It follows
+    /// the same lifecycle as `histogram`: `nil` before a render, after a
+    /// decode failure, and once the photo closes.
+    public var vectorscope: VectorscopeData? { renderState.vectorscope }
 
     public let historyState = EditorHistoryState()
     public var saveState: SaveState { historyState.saveState }
@@ -626,6 +632,7 @@ public final class EditorSession: ObservableObject {
         renderState.latestRawRenderRecipe = nil
         renderState.decodeFailed = false
         renderState.histogram = nil
+        renderState.vectorscope = nil
         self.originalImage = nil
         self.isShowingOriginal = false
         self.compareMode = .single
@@ -677,6 +684,7 @@ public final class EditorSession: ObservableObject {
         renderState.latestRawRenderRecipe = nil
         renderState.decodeFailed = false
         renderState.histogram = nil
+        renderState.vectorscope = nil
         originalImage = nil
         compareMode = .single
         wipePosition = 0.5
@@ -2169,6 +2177,7 @@ public final class EditorSession: ObservableObject {
             renderState.decodeFailed = true
             histogramTask?.cancel()
             renderState.histogram = nil
+            renderState.vectorscope = nil
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't show this photo"), for: error)
         }
     }
@@ -2182,7 +2191,7 @@ public final class EditorSession: ObservableObject {
 
     // MARK: - Histogram
 
-    /// Kicks off the histogram computation for a just-accepted preview frame
+    /// Kicks off the histogram and vectorscope computation for a just-accepted preview frame
     /// off the main actor (`EditorDependencies.computeHistogram`'s own
     /// default already hops off it). Cancelling the previous
     /// `histogramTask` here is best-effort only -- `HistogramComputer`'s
@@ -2196,14 +2205,30 @@ public final class EditorSession: ObservableObject {
         guard let services else { return }
         histogramTask?.cancel()
         let compute = services.computeHistogram
+        let computeScope = services.computeVectorscope
         let revision = editRevision
         let intent = previewIntentVersion
         histogramTask = Task { [weak self] in
-            let computed = await compute(image)
-            guard let self, !Task.isCancelled else { return }
-            guard generation == self.lastDisplayedGeneration else { return }
-            guard revision == self.editRevision, intent == self.previewIntentVersion else { return }
-            self.renderState.histogram = computed
+            // Both scopes read the same frame and run side by side. Each one
+            // publishes as soon as it is ready, behind the same guards, so a
+            // slower vectorscope never delays the histogram.
+            enum Scope: Sendable {
+                case histogram(HistogramData?)
+                case vectorscope(VectorscopeData?)
+            }
+            await withTaskGroup(of: Scope.self) { group in
+                group.addTask { .histogram(await compute(image)) }
+                group.addTask { .vectorscope(await computeScope(image)) }
+                for await scope in group {
+                    guard let self, !Task.isCancelled else { return }
+                    guard generation == self.lastDisplayedGeneration else { return }
+                    guard revision == self.editRevision, intent == self.previewIntentVersion else { return }
+                    switch scope {
+                    case .histogram(let computed): self.renderState.histogram = computed
+                    case .vectorscope(let computed): self.renderState.vectorscope = computed
+                    }
+                }
+            }
         }
     }
 

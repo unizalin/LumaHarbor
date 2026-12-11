@@ -34,7 +34,7 @@ final class InspectorHistogramContractTests: XCTestCase {
         )
 
         XCTAssertTrue(
-            source.contains("HistogramPanel(histogram: model.editor.histogram)"),
+            source.contains("HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)"),
             "InspectorView must render EditorSession.histogram, not a separately re-derived value"
         )
         XCTAssertTrue(

@@ -285,6 +285,8 @@
 "No capture time" = "촬영 시간 없음";
 "No files were selected." = "선택된 파일이 없습니다.";
 "No histogram available yet" = "아직 사용할 수 있는 히스토그램이 없습니다";
+"Vectorscope" = "벡터스코프";
+"No vectorscope available yet" = "아직 사용할 수 있는 벡터스코프가 없습니다";
 "No photos match this search" = "이 검색에 일치하는 사진이 없습니다";
 "No presets yet" = "아직 프리셋이 없습니다";
 "Nothing to restore." = "복원할 항목이 없습니다.";

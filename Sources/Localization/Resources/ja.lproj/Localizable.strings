@@ -285,6 +285,8 @@
 "No capture time" = "撮影時刻なし";
 "No files were selected." = "ファイルが選択されていません。";
 "No histogram available yet" = "まだヒストグラムを利用できません";
+"Vectorscope" = "ベクトルスコープ";
+"No vectorscope available yet" = "まだベクトルスコープを利用できません";
 "No photos match this search" = "この検索に一致する写真はありません";
 "No presets yet" = "プリセットはまだありません";
 "Nothing to restore." = "復元する内容がありません。";

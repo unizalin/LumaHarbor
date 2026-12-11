@@ -285,6 +285,8 @@
 "No capture time" = "Sin hora de captura";
 "No files were selected." = "No se seleccionó ningún archivo.";
 "No histogram available yet" = "Aún no hay histograma disponible";
+"Vectorscope" = "Vectorscopio";
+"No vectorscope available yet" = "Aún no hay vectorscopio disponible";
 "No photos match this search" = "Ninguna foto coincide con esta búsqueda";
 "No presets yet" = "Aún no hay ajustes preestablecidos";
 "Nothing to restore." = "No hay nada que restaurar.";

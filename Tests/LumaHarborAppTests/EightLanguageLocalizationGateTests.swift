@@ -62,7 +62,7 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
         "fr": [
             "1 photo", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Luminance", "Magenta",
             "Mode", "OK", "Orange", "Orientation", "Original", "Perspective", "PNG", "Photo", "Portrait", "Saturation", "Sources",
-            "Standard", "Texture", "TIFF", "Vertical", "Vibrance", "photos", "sRGB",
+            "Standard", "Texture", "TIFF", "Vectorscope", "Vertical", "Vibrance", "photos", "sRGB",
         ],
         "es": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Color", "Display P3", "EXIF", "HEIC", "Horizontal", "ISO", "JPEG", "Magenta", "Manual", "Original", "PNG", "RGB", "TIFF", "Vertical", "sRGB"],
     ]
