@@ -202,6 +202,8 @@ public final class EditorSession: ObservableObject {
     /// whenever the MakerNote is missing or invalid. Not persisted.
     @Published public private(set) var focusLocation: SonyFocusLocation?
     private var focusLocationTask: Task<Void, Never>?
+    /// Replaceable so tests can control when a read finishes.
+    internal var focusLocationCache: SonyFocusLocationCache = .shared
     public var previewQuality: PreviewQuality { renderState.previewQuality }
     public var isRendering: Bool { renderState.isRendering }
     /// Provenance for the frame currently displayed. Cleared on photo changes
@@ -679,13 +681,21 @@ public final class EditorSession: ObservableObject {
     }
 
     /// Reads the focus location off the main actor. A result for a photo
-    /// that is no longer open is dropped.
+    /// that is no longer open is dropped. Cancelling skips a read that has
+    /// not started yet.
     private func loadFocusLocation(photoID: PhotoID, url: URL) {
         focusLocationTask?.cancel()
+        let cache = focusLocationCache
         focusLocationTask = Task { [weak self] in
-            let location = await Task.detached(priority: .utility) {
-                SonyFocusLocationCache.shared.focusLocation(for: url)
-            }.value
+            let read = Task.detached(priority: .utility) { () -> SonyFocusLocation? in
+                guard !Task.isCancelled else { return nil }
+                return cache.focusLocation(for: url)
+            }
+            let location = await withTaskCancellationHandler {
+                await read.value
+            } onCancel: {
+                read.cancel()
+            }
             guard let self, !Task.isCancelled,
                   self.photo?.id == photoID, self.sourceURL == url
             else { return }

@@ -113,6 +113,7 @@ final class FileHandleByteSource: TIFFByteSource {
 
     func bytes(at offset: UInt64, length: Int) -> Data? {
         guard length >= 0, offset <= size, UInt64(length) <= size - offset else { return nil }
+        if length == 0 { return Data() }
         guard (try? handle.seek(toOffset: offset)) != nil,
               let data = try? handle.read(upToCount: length),
               data.count == length
@@ -146,6 +147,7 @@ public enum SonyFocusLocationReader {
     }
 
     private static let sonyMakerNoteHeader = Data("SONY DSC ".utf8) + Data([0, 0, 0])
+    private static let minimumMakerNoteIFDLength: UInt32 = 14
 
     public static func read(contentsOf url: URL) -> SonyFocusLocation? {
         guard let source = FileHandleByteSource(url: url) else { return nil }
@@ -181,20 +183,24 @@ public enum SonyFocusLocationReader {
               let exif = reader.entries(at: UInt64(reader.uint32(exifPointer.valueField, at: 0)), visited: &visited),
               let makerNote = exif[Tag.makerNote],
               makerNote.type == FieldType.undefined,
-              makerNote.count >= 2
+              // An IFD with one entry needs at least 2 + 12 bytes. This also
+              // rules out values of 4 bytes or fewer, which TIFF stores inline.
+              makerNote.count >= minimumMakerNoteIFDLength
         else { return nil }
 
-        // The MakerNote blob must lie inside the file. Its IFD offsets are
+        // The MakerNote blob must lie inside the file, and its IFD table must
+        // lie inside the blob. Value offsets inside the MakerNote are
         // relative to the TIFF header, not to the blob.
         var makerNoteOffset = UInt64(reader.uint32(makerNote.valueField, at: 0))
         guard makerNoteOffset <= source.size,
               UInt64(makerNote.count) <= source.size - makerNoteOffset
         else { return nil }
-        if makerNote.count >= 14,
-           source.bytes(at: makerNoteOffset, length: 12) == sonyMakerNoteHeader {
-            makerNoteOffset += 12
+        let makerNoteEnd = makerNoteOffset + UInt64(makerNote.count)
+        if makerNote.count >= UInt32(sonyMakerNoteHeader.count) + minimumMakerNoteIFDLength,
+           source.bytes(at: makerNoteOffset, length: sonyMakerNoteHeader.count) == sonyMakerNoteHeader {
+            makerNoteOffset += UInt64(sonyMakerNoteHeader.count)
         }
-        guard let sony = reader.entries(at: makerNoteOffset, visited: &visited),
+        guard let sony = reader.entries(at: makerNoteOffset, limit: makerNoteEnd, visited: &visited),
               let focusEntry = sony[Tag.focusLocation],
               focusEntry.type == FieldType.short,
               focusEntry.count == 4,
@@ -250,16 +256,16 @@ public enum SonyFocusLocationReader {
         }
 
         /// Reads one IFD. Returns `nil` for a revisited offset, an entry count
-        /// above the cap, or any range outside the file. Later duplicates of a
-        /// tag are ignored.
-        func entries(at offset: UInt64, visited: inout Set<UInt64>) -> [UInt16: Entry]? {
+        /// above the cap, or any range outside the file or past `limit`.
+        /// Later duplicates of a tag are ignored.
+        func entries(at offset: UInt64, limit: UInt64? = nil, visited: inout Set<UInt64>) -> [UInt16: Entry]? {
             guard visited.insert(offset).inserted,
                   let countBytes = source.bytes(at: offset, length: 2)
             else { return nil }
             let count = Int(uint16(countBytes, at: 0))
-            guard count <= SonyFocusLocationReader.maximumEntryCount,
-                  let table = source.bytes(at: offset + 2, length: count * 12)
-            else { return nil }
+            guard count <= SonyFocusLocationReader.maximumEntryCount else { return nil }
+            if let limit, offset + 2 + UInt64(count * 12) > limit { return nil }
+            guard let table = source.bytes(at: offset + 2, length: count * 12) else { return nil }
             var result: [UInt16: Entry] = [:]
             for index in 0..<count {
                 let base = index * 12
@@ -328,7 +334,7 @@ public final class SonyFocusLocationCache: @unchecked Sendable {
     }
 
     private func store(_ value: SonyFocusLocation?, for key: String) {
-        if values[key] == nil, values.count >= capacity, let oldest = order.first {
+        if values.index(forKey: key) == nil, values.count >= capacity, let oldest = order.first {
             values.removeValue(forKey: oldest)
             order.removeFirst()
         }

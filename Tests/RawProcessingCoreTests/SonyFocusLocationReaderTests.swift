@@ -34,6 +34,7 @@ struct SyntheticSonyTIFF {
     var frameValueOffset: UInt32 = 272
     var makerNoteHeader = false
     var exifIFDOffset: UInt32 = 96
+    var exifPointerType: UInt16 = 4
     var makerNoteOffset: UInt32 = 128
     var makerNoteByteCount: UInt32 = 128
     var ifd0EntryCountOverride: UInt16?
@@ -92,7 +93,7 @@ struct SyntheticSonyTIFF {
             }
         }
         entries.append { putInlineShort(at: $0, tag: 0x0112, value: orientation) }
-        entries.append { putEntry(at: $0, tag: 0x8769, type: 4, count: 1, value: exifIFDOffset) }
+        entries.append { putEntry(at: $0, tag: 0x8769, type: exifPointerType, count: 1, value: exifIFDOffset) }
         put16(ifd0EntryCountOverride ?? UInt16(entries.count), at: 8)
         for (index, write) in entries.enumerated() {
             write(10 + index * 12)
@@ -296,6 +297,51 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
     }
 
+    /// The file is large enough to hold the table, so only the entry-count
+    /// cap can reject it.
+    func testEntryCountAboveCapReturnsNilEvenWhenTheFileHoldsTheTable() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.ifd0EntryCountOverride = UInt16(SonyFocusLocationReader.maximumEntryCount + 1)
+        tiff.totalSize = 20_000
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        tiff.ifd0EntryCountOverride = nil
+        XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected, "control: same buffer reads")
+    }
+
+    func testMakerNoteOfFourBytesOrFewerReturnsNil() {
+        for count: UInt32 in [2, 4, 13] {
+            var tiff = SyntheticSonyTIFF()
+            tiff.makerNoteByteCount = count
+            XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()), "count \(count)")
+        }
+    }
+
+    /// Two entries need 2 + 24 bytes; a 20-byte MakerNote cannot hold them.
+    func testMakerNoteIFDTablePastMakerNoteEndReturnsNil() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.makerNoteByteCount = 20
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        tiff.makerNoteByteCount = 26
+        XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected, "control: table just fits")
+    }
+
+    func testMakerNoteIFDTablePastMakerNoteEndAfterSonyHeaderReturnsNil() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.makerNoteHeader = true
+        tiff.makerNoteByteCount = 30
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        tiff.makerNoteByteCount = 38
+        XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected, "control: table just fits")
+    }
+
+    func testExifPointerOfTypeIFDIsFollowedAndOtherTypesAreRejected() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.exifPointerType = 13
+        XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected)
+        tiff.exifPointerType = 3
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+    }
+
     // MARK: - Loops
 
     func testExifIFDPointingBackToIFD0ReturnsNil() {
@@ -355,6 +401,23 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertNil(location?.frameSize)
     }
 
+    func testFrameSizeWithOneZeroSideIsTreatedAsNoFrame() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.frameBytes = [153, 0, 0, 0, 1, 0]
+        let location = SonyFocusLocationReader.read(data: tiff.build())
+        XCTAssertNotNil(location)
+        XCTAssertNil(location?.frameSize)
+    }
+
+    func testFrameSizeAboveValueLengthCapReturnsNil() {
+        var tiff = SyntheticSonyTIFF()
+        tiff.frameCount = 4_097
+        tiff.totalSize = 10_000 // the value fits in the file; only the cap rejects it
+        XCTAssertNil(SonyFocusLocationReader.read(data: tiff.build()))
+        tiff.frameCount = 4_096
+        XCTAssertNotNil(SonyFocusLocationReader.read(data: tiff.build()), "control: at the cap")
+    }
+
     func testAllZeroFrameSizeIsTreatedAsNoFrame() {
         var tiff = SyntheticSonyTIFF()
         tiff.frameBytes = [0, 0, 0, 0, 0, 0]
@@ -380,17 +443,20 @@ final class SonyFocusLocationReaderTests: XCTestCase {
     }
 
     func testOrientedNormalizedPointCoversAllEightOrientations() throws {
-        let point = CGPoint(x: 0.75, y: 0.25)
+        // u, v, 1 − u and 1 − v all differ, so every orientation has a
+        // distinct expected result.
+        let point = CGPoint(x: 0.2, y: 0.3)
         let expected: [Int: CGPoint] = [
-            1: CGPoint(x: 0.75, y: 0.25),
-            2: CGPoint(x: 0.25, y: 0.25),
-            3: CGPoint(x: 0.25, y: 0.75),
-            4: CGPoint(x: 0.75, y: 0.75),
-            5: CGPoint(x: 0.25, y: 0.75),
-            6: CGPoint(x: 0.75, y: 0.75),
-            7: CGPoint(x: 0.75, y: 0.25),
-            8: CGPoint(x: 0.25, y: 0.25)
+            1: CGPoint(x: 0.2, y: 0.3),
+            2: CGPoint(x: 0.8, y: 0.3),
+            3: CGPoint(x: 0.8, y: 0.7),
+            4: CGPoint(x: 0.2, y: 0.7),
+            5: CGPoint(x: 0.3, y: 0.2),
+            6: CGPoint(x: 0.7, y: 0.2),
+            7: CGPoint(x: 0.7, y: 0.8),
+            8: CGPoint(x: 0.3, y: 0.8)
         ]
+        XCTAssertEqual(Set(expected.values.map { "\($0.x),\($0.y)" }).count, 8)
         for orientation in 1...8 {
             let result = try XCTUnwrap(SonyFocusLocation.orientedNormalizedPoint(point, orientation: orientation))
             XCTAssertEqual(result.x, expected[orientation]!.x, accuracy: 1e-12, "orientation \(orientation)")
@@ -457,19 +523,36 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertEqual(counter.value, 2)
     }
 
-    func testCacheEvictsOldestEntryAtCapacity() {
+    func testCacheEvictsLeastRecentlyUsedEntryAtCapacity() {
         let counter = ReadCounter()
         let cache = SonyFocusLocationCache(capacity: 2) { _ in
             counter.increment()
             return nil
         }
         let urls = (0..<3).map { URL(fileURLWithPath: "/fixture/\($0).ARW") }
-        for url in urls { _ = cache.focusLocation(for: url) }
-        XCTAssertEqual(counter.value, 3)
-        _ = cache.focusLocation(for: urls[2])
-        XCTAssertEqual(counter.value, 3, "most recent entry stays cached")
         _ = cache.focusLocation(for: urls[0])
-        XCTAssertEqual(counter.value, 4, "oldest entry was evicted")
+        _ = cache.focusLocation(for: urls[1])
+        _ = cache.focusLocation(for: urls[0]) // hit: 0 becomes most recent
+        XCTAssertEqual(counter.value, 2)
+        _ = cache.focusLocation(for: urls[2]) // evicts 1, not 0
+        XCTAssertEqual(counter.value, 3)
+        _ = cache.focusLocation(for: urls[0])
+        XCTAssertEqual(counter.value, 3, "recently used entry stays cached")
+        _ = cache.focusLocation(for: urls[1])
+        XCTAssertEqual(counter.value, 4, "least recently used entry was evicted")
+    }
+
+    func testCacheIsSafeUnderConcurrentAccess() {
+        let expected = self.expected
+        let cache = SonyFocusLocationCache(capacity: 16) { url in
+            url.lastPathComponent.hasPrefix("hit") ? expected : nil
+        }
+        let urls = (0..<64).map { URL(fileURLWithPath: "/fixture/\($0 % 2 == 0 ? "hit" : "miss")-\($0 % 32).ARW") }
+        DispatchQueue.concurrentPerform(iterations: 2_000) { index in
+            let url = urls[index % urls.count]
+            let value = cache.focusLocation(for: url)
+            XCTAssertEqual(value, url.lastPathComponent.hasPrefix("hit") ? expected : nil)
+        }
     }
 
     // MARK: - Private corpus (optional)

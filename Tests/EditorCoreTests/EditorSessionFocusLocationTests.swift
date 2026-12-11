@@ -106,4 +106,47 @@ final class EditorSessionFocusLocationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(editor.focusLocation, "a non-Sony file has no focus location")
     }
+
+    /// A read for the previous photo that finishes late must not overwrite
+    /// the photo that is open now, and must not reappear after `close()`.
+    func testLateResultForAPreviousPhotoIsDropped() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let slowURL = URL(fileURLWithPath: "/fixture/slow.ARW")
+        let fastURL = URL(fileURLWithPath: "/fixture/fast.ARW")
+        let slow = SonyFocusLocation(imageWidth: 100, imageHeight: 100, x: 1, y: 1, frameSize: nil)
+        let fast = SonyFocusLocation(imageWidth: 100, imageHeight: 100, x: 50, y: 50, frameSize: nil)
+        let started = DispatchSemaphore(value: 0)
+        let editor = makeEditor()
+        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { url in
+            if url == slowURL {
+                started.signal()
+                gate.wait()
+                return slow
+            }
+            return fast
+        }
+
+        editor.open(photo: makePhoto(), sourceURL: slowURL, adjustments: .neutral, isReadOnly: false)
+        await Task.detached { started.wait() }.value
+        editor.open(photo: makePhoto(), sourceURL: fastURL, adjustments: .neutral, isReadOnly: false)
+        try await waitUntil { editor.focusLocation == fast }
+
+        gate.signal()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(editor.focusLocation, fast, "the stale read must be dropped")
+
+        // Same race against close().
+        let slowURL2 = URL(fileURLWithPath: "/fixture/slow2.ARW")
+        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { _ in
+            started.signal()
+            gate.wait()
+            return slow
+        }
+        editor.open(photo: makePhoto(), sourceURL: slowURL2, adjustments: .neutral, isReadOnly: false)
+        await Task.detached { started.wait() }.value
+        editor.close()
+        gate.signal()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(editor.focusLocation, "a read that finishes after close() must not publish")
+    }
 }
