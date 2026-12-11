@@ -109,6 +109,20 @@ final class EditorSessionPasteAdjustmentsTests: XCTestCase {
         XCTAssertEqual(editor.adjustments.localAdjustments, localAdjustments)
     }
 
+    func testPasteAdjustmentsKeepsEachLocalAdjustmentsBlendVersion() {
+        let editor = makeOpenEditor()
+        var legacy = LocalAdjustment(kind: .radialGradient, opacity: 50, adjustments: .init(exposure: 1))
+        legacy.blendVersion = LocalAdjustment.legacyBlendVersion
+        let linear = LocalAdjustment(kind: .brush, opacity: 50)
+
+        editor.pasteAdjustments(patch: AdjustmentPatch(), geometry: nil, localAdjustments: [legacy, linear])
+
+        XCTAssertEqual(
+            editor.adjustments.localAdjustments.map(\.blendVersion),
+            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion]
+        )
+    }
+
     func testPasteAdjustmentsLeavesLocalAdjustmentsUntouchedWhenNotProvided() {
         let editor = makeOpenEditor()
         let existing = [LocalAdjustment(kind: .linearGradient)]
