@@ -2,7 +2,7 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-10，已驗證的產品基準為 `f92246e`。Mac 與實體 iPad 均安裝此提交建置的 0.1.1（build 5）。[PR #61](https://github.com/unizalin/LumaHarbor/pull/61)。之後 `origin/main` 只增加文件提交，目前為 `84fbe44`。
+截至 2026-12-10，已驗證的產品基準為 `138d275`（[PR #66](https://github.com/unizalin/LumaHarbor/pull/66)）。Mac 與實體 iPad 均安裝此提交建置的 0.3.0（build 6）。
 
 - 2026-12-03 將 [PR #3](https://github.com/unizalin/LumaHarbor/pull/3) squash 合併至 `origin/main`。0.1.1 的產品提交為 `3b2fe57fec077c4e4f8ebdc1c5f361296c1f0c3d`。
 - Mac 與實體 iPad 均從該提交建置、驗證本機簽章、安裝並啟動 0.1.1（build 5）。實體 iPad 快照冷啟驗收為 `PASS`。[0.1.1 驗測報告](../testing/reports/2026-12-03-ipad-snapshot-persistence.md)
@@ -24,6 +24,7 @@
 - 2026-12-09 使用者就 [決策提案](../superpowers/specs/2026-12-09-files-handoff-and-exact-zoom-decisions.md) 決策 1 選擇選項 B，登錄為 D-016：0.2.0 不實作 Files 直接交件，`UI-SIM-01` 改以「開啟 RAW…」或「加入來源」從 Files 取檔驗收（兩條路徑已實機驗證）。Files「打開方式」直接交件列為正式發行前的功能待辦。PR #2 Files 交件 gate 因此關閉。
 - 2026-12-09 依序以 merge commit 合併 [PR #42](https://github.com/unizalin/LumaHarbor/pull/42)（Codex 任務計畫與 [ChatGPT 候選漂移評估](../testing/reports/2026-12-09-chatgpt-candidate-drift.md)，建議凍結）、[#43](https://github.com/unizalin/LumaHarbor/pull/43)（Mac 圖庫可見查詢先發布首批 200 筆，同查詢刷新一次換入；50,000 筆首批由 5.12 s 降至約 40 ms，[驗測報告](../testing/reports/2026-12-09-mac-large-library-query.md)）、[#44](https://github.com/unizalin/LumaHarbor/pull/44)（XMP 113 欄互通矩陣與匯入摘要，[驗測報告](../testing/reports/2026-12-09-xmp-interop-matrix.md)）。`origin/main` 為 `6a1950c`。Claude 審查兩個 Codex 分支各發現一項 `FAIL`（XMP 匯入預覽 AttributeGraph 循環卡死、圖庫刷新截短清單），均由 Codex 修正後複驗。Claude 在 `6a1950c` 執行完整 `swift test`：出碼 0，2,912 項，2,889 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），與建置產物逐檔一致，啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動後程序存續，冒煙 `PASS`。Mac 與 iPad 均與 `6a1950c` 一致。Mac 介面複驗：XMP 匯入預覽與欄位明細 `PASS`（取消匯入，未寫入預設集）；圖庫格狀檢視、全選、搜尋於 81 張圖庫 `PASS`。數萬張圖庫的實際捲動、XMP 確認匯入後結果畫面、iPad 模擬器為 `NOT RUN`。
 - 2026-12-10 依序以 merge commit 合併 [PR #47](https://github.com/unizalin/LumaHarbor/pull/47)（Mac 20,000 張合成圖庫互動複驗，2 項 `PASS`、格線返回 `FAIL`）、[#48](https://github.com/unizalin/LumaHarbor/pull/48)（Codex 修正：回到圖庫時捲到編輯器最後開啟的照片）、[#49](https://github.com/unizalin/LumaHarbor/pull/49)（#48 介面複驗 A–F 共 6 項 `PASS`）。`origin/main` 為 `c8da6d0`。Claude 在該提交執行完整 `swift test`：出碼 0，2,917 項，2,894 通過、23 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後換成 0.1.1（build 5），與建置產物逐檔一致，安裝後簽章 `PASS`，啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動後程序存續，冒煙 `PASS`。Mac 與 iPad 均與 `c8da6d0` 一致。[Mac 大型圖庫報告](../testing/reports/2026-12-09-mac-large-library-query.md#pr-48-介面複驗)
+- 2026-12-10 以 merge commit 合併 [PR #64](https://github.com/unizalin/LumaHarbor/pull/64)（CURRENT.md）、[#65](https://github.com/unizalin/LumaHarbor/pull/65)（[D-018](DECISIONS.md#d-018--2026-12-10-決策批次版本號ai-天空遮罩不透明度與色標) 決策批次，僅文件）與 [#66](https://github.com/unizalin/LumaHarbor/pull/66)（產品版本 0.1.1（build 5）改為 0.3.0（build 6），只改版本欄位）。`origin/main` 為 `138d275`，樹與受驗提交 `e8439cb` 相同。Claude 在 `e8439cb` 執行完整 `swift test`：出碼 0，2,975 項，2,951 通過、24 跳過、0 失敗。從 `138d275` 建置 Mac Release 與簽章 iPad Release，出碼 0，`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`，兩端產物讀回 0.3.0（build 6）。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後替換，與建置產物逐檔一致，安裝後簽章 `PASS`，啟動後程序存續（冒煙 `PASS`，僅確認程序）。實體 iPad（11 吋 iPad Pro 第 3 代）覆蓋安裝出碼 0，讀回 0.3.0（build 6），啟動出碼 0 且程序存續（冒煙 `PASS`）。
 - 2026-12-10 以 merge commit 合併 [PR #63](https://github.com/unizalin/LumaHarbor/pull/63)（下一步機會分析，僅文件）。`origin/main` 為 `84fbe44`，產品程式與 `f92246e` 相同，不需重建安裝。報告比對 Lightroom Classic 功能差距（含 LrC 16 新功能）、效能量測與推測、Mac／iPad 重複與待決事項，列出前 10 項任務。Claude 撰寫，Antigravity `agy` 唯讀審查（6 個 blocker）與 Muse 審查（無 blocker）的意見均已處理並記在報告。[下一步機會分析](../superpowers/plans/2026-12-10-next-opportunities.md)
 - 2026-12-10 以 merge commit 合併 [PR #61](https://github.com/unizalin/LumaHarbor/pull/61)（T4b：Mac `InspectorView` 與 iPad `PadInspectorHost` 的重複外殼抽成 `AdjustmentUI` 共用元件，產品碼淨減 54 行，不改行為、外觀與演算法）。`origin/main` 為 `f92246e`。T4b 由 Claude 撰寫；Antigravity `agy` 唯讀審查與 Muse 審查均無 blocker，合理的 should-fix 已修，其餘附證據說明。Claude 在 `c73e27e`（樹與 `f92246e` 相同）執行完整 `swift test`：出碼 0，2,975 項，2,951 通過、24 跳過、0 失敗。從 `f92246e` 建置 Mac Release 與簽章 iPad Release，出碼 0，驗簽與隱私掃描 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後替換，逐檔一致，簽章與啟動冒煙 `PASS`。實體 iPad 覆蓋安裝後讀回 0.1.1（build 5），啟動冒煙 `PASS`。Mac 與 iPad inspector 人工目視比對為 `NOT RUN`。[T4b 報告](../testing/reports/2026-12-10-inspector-shell.md)
 - 2026-12-10 以 merge commit 合併 [PR #57](https://github.com/unizalin/LumaHarbor/pull/57)（T2 的 Mac 20,000 張合成圖庫介面複驗：6 項 `PASS`，Shift 跨頁範圍、排序與評分篩選切換、實體 iPad 為 `NOT RUN`，僅文件）與 [#58](https://github.com/unizalin/LumaHarbor/pull/58)（T4a：局部分離色調與線性雙色漸層，Mac 與 iPad 共用面板）。T4a 由 Codex 撰寫，Claude 接手審查修正。獨立唯讀 Codex 審查的 blocker（色彩分級模糊半徑未隨解析度縮放）已修；全域色彩分級的預覽外觀因此改變，匯出不變。修正部分由 Muse 審查，無 blocker。Claude 完整 `swift test`：出碼 0，2,957 項，2,933 通過、24 跳過、0 失敗。Mac Release 與簽章 iPad Release 建置出碼 0，驗簽與隱私掃描 `PASS`。`/Applications/LumaHarbor.app` 舊版移到垃圾桶後替換，逐檔一致，簽章與啟動冒煙 `PASS`。實體 iPad 讀回 0.1.1（build 5），啟動冒煙 `PASS`。T4a 的人工目視與實體 iPad 操作為 `NOT RUN`。[T4a 報告](../testing/reports/2026-12-10-local-color-grading.md)
@@ -126,11 +127,26 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-- 使用者在實體 iPad 與 Mac 實際拖動滑桿，確認 T1 與 T3 的拖動手感，並目視檢查 T4a 的局部分離色調與雙色漸層。
-- 使用者目視比對 T4b 後的 Mac 與 iPad 調整面板（標題列、搜尋、釘選、收藏、重設），確認外觀未變。放射狀雙色漸層延後，單一遮罩不透明度平方將修正並保留舊編輯外觀（D-018）。
-- 產品方向與版本路線見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。0.3.0 功能已併入 main；下一個版本是 0.3.x 的 AI 天空，模型調查已完成（PR #54）。
-- 下一批任務依 [下一步機會分析](../superpowers/plans/2026-12-10-next-opportunities.md) 第 5 節排序。決策批次已完成，見 [D-018](DECISIONS.md#d-018--2026-12-10-決策批次版本號ai-天空遮罩不透明度與色標)。可開始：版本號改 0.3.0 並重建安裝兩端、AI 天空 Apple DETR spike、`.sky` 資料模型與內嵌天空遮罩、AI 降噪模型調查、實機效能量測、字串測試轉換。
-- Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
+產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。任務排序見 [下一步機會分析](../superpowers/plans/2026-12-10-next-opportunities.md) 第 5 節，決策見 [D-018](DECISIONS.md#d-018--2026-12-10-決策批次版本號ai-天空遮罩不透明度與色標)。0.3.0 已發布到兩端；下一個版本是 0.3.x 的 AI 天空。
+
+可立即開始（彼此不依賴）：
+
+1. **AI 天空 spike**：Apple DETR `F16P8` 離線推論，在 M1 iPad 與 Mac 計時，確認能否達到暫定上限（Mac 0.5 s、iPad 1 s），並記錄遮罩解析度與邊緣特性。
+2. **AI 天空 `.sky` 資料模型與內嵌天空遮罩**：遮罩存 App 快取、無天空時空遮罩加提示（D-018）。
+3. **AI 降噪模型與授權調查**：沿用天空調查的格式，只產出文件。
+4. **實機與效能量測**：M1 iPad 拖動幀率與記憶體峰值、Mac 冷啟與縮圖解碼、開 RAW 是否重複解碼、20,000 張切換排序與篩選的等待。
+5. **字串測試轉換第一批**：指向 `EditorSession.swift`、預設集、匯出檔的原始碼字串測試改為行為測試。
+
+之後接續：
+
+- 單一遮罩不透明度修正（新編輯線性、舊編輯以文件版本號保留外觀），在 `.sky` 接入前完成。
+- RAW 冷開首幀（依第 4 項量測）、裁切拖動數學共用（依第 5 項）、色標寫入 XMP 與多張照片比較。
+- AI 天空全解析度細化管線與模型接入（L，依第 1、2 項）；AI 降噪實作（0.4.0）。
+
+待使用者操作或硬體：
+
+- 在 Mac 與實體 iPad 拖動滑桿確認 T1／T3 手感，目視檢查 T4a 的局部分離色調與雙色漸層，以及 T4b 後的調整面板外觀。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
+- Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
 - Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。ChatGPT 候選由使用者決定是否續驗。

@@ -2,7 +2,7 @@
 
 LumaHarbor 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RAW 相片編輯器。專案以 SwiftUI、Core Image、CryptoKit 與 SQLite 獨立實作，屬於參考 AwayPhotoRawEditor 功能方向的二次開發專案。
 
-> **目前狀態：**發布前 Alpha，產品版本 0.1.1。0.2.0 自用穩定版的自動測試與主要實機驗收已完成：Mac 與實體 iPad 的批次匯出、局部預設、放大後平移、分割比較與裁切操作均已通過。實體鍵盤、Apple Pencil、VoiceOver、外接 SD 卡來源、Lightroom 對等與灰卡色彩仍待驗證。最新結果見 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。測試時請使用相片副本或已有完整備份的圖庫。
+> **目前狀態：**發布前 Alpha，產品版本 0.3.0（build 6）。LumaHarbor 的目標是取代日常的 Lightroom Classic 修圖流程。0.3.0 已完成漸變濾鏡與遮罩組合、局部色票與參數擴充、局部雙色漸層與分離色調、選擇性批次同步，以及外接來源的可攜 sidecar，Mac 與實體 iPad 均已安裝。下一個版本 0.3.x 是 AI 天空遮罩，之後是 0.4.0 的 AI 降噪。實體鍵盤、Apple Pencil、VoiceOver、外接 SD 卡來源、Lightroom 對等與灰卡色彩仍待驗證。最新結果見 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。測試時請使用相片副本或已有完整備份的圖庫。
 
 ## 功能重點
 
@@ -10,7 +10,9 @@ LumaHarbor 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RA
 - **全方位專業調光**：四通道獨立色調曲線（Composite／Red／Green／Blue）、Presence（紋理／清晰度／去朦朧）、三向色調分割（Color Grading）及相機風格渲染設定檔。
 - **白平衡與調整筆刷**：白平衡支援精確數值輸入與滴管取樣；有順序的調整筆刷遮罩支援 paint／erase 與筆畫層級 Undo／Redo。既有局部調整筆刷與新調整筆刷獨立共存，不會自動互相轉換。
 - **光學與幾何校正**：鏡頭變形、暗角、色差修正，水平／垂直透視校正與四角透視（Corner Pins）。
-- **進階局部調整與離線 AI 遮罩**：線性與放射狀漸層、自由筆刷、亮度／色彩範圍遮罩、Apple Vision 離線前景／背景主體辨識，支援遮罩反轉、不透明度調節與去紅眼修復。
+- **進階局部調整與離線 AI 遮罩**：線性與放射狀漸層、自由筆刷、亮度／色彩範圍遮罩、Apple Vision 離線前景／背景主體辨識，支援遮罩增加／減去／交集組合、反轉、不透明度調節與去紅眼修復。局部調整含自選色票、清晰度、去朦朧、銳利化、降噪、線性雙色漸層與局部分離色調。
+- **選擇性批次同步**：同步、複製與貼上時可選擇要套用的設定群組，Mac 與 iPad 都能一次復原整批同步。
+- **Lightroom XMP 預設匯入**：匯入前顯示逐欄互通摘要，標示可完整套用與有限制的欄位。
 - **版本快照與專業預覽**：儲存多版本快照（支援單次 Compound Undo 還原與 A/B 比較）、高光／陰影溢出標記、目標色域超出警示，以及 sRGB／Display P3／Adobe RGB 軟體打樣。
 - **可攜式 Sidecar v5**：保留中繼資料、curation（評分、旗標與關鍵字）、調光參數與 snapshots，並新增有順序的 adjustment brush masks。可讀取現有測試涵蓋的舊版格式；舊版 App 不保證能完整保存 v5 資料。
 - 支援單張及批次匯出，可設定 JPEG／PNG／HEIC／TIFF、品質、位元深度、尺寸、DPI、EXIF、中繼資料、檔名與檔案衝突處理。
@@ -166,6 +168,12 @@ Scripts/verify-release-privacy.sh build/LumaHarbor.app
 - 實體鍵盤、Apple Pencil、VoiceOver、Stage Manager 與外接 SD 卡來源的 iPad 實機驗收仍待執行。
 - iPad 不支援從「檔案」App 以「打開方式」直接交給 LumaHarbor；請在 App 內使用「加入來源」或「開啟 RAW…」（[D-016](docs/coordination/DECISIONS.md)）。
 - Lightroom 色彩對等（Gate 2）尚未通過，Adobe 相容 renderer 預設關閉。
+
+## 路線圖
+
+- 產品方向與版本規劃：[Lightroom 替代路線圖](docs/superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](docs/coordination/DECISIONS.md)）。
+- 下一批任務的排序與功能差距分析：[下一步機會分析](docs/superpowers/plans/2026-12-10-next-opportunities.md)。
+- 2026-12-10 的決策批次（版本號、AI 天空、遮罩不透明度、色標）：[D-018](docs/coordination/DECISIONS.md)。
 
 ## 資料與隱私
 
