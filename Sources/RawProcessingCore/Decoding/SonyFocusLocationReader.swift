@@ -264,7 +264,7 @@ public enum SonyFocusLocationReader {
             else { return nil }
             let count = Int(uint16(countBytes, at: 0))
             guard count <= SonyFocusLocationReader.maximumEntryCount else { return nil }
-            if let limit, offset + 2 + UInt64(count * 12) > limit { return nil }
+            if let limit, offset > limit || 2 + UInt64(count * 12) > limit - offset { return nil }
             guard let table = source.bytes(at: offset + 2, length: count * 12) else { return nil }
             var result: [UInt16: Entry] = [:]
             for index in 0..<count {

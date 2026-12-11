@@ -308,7 +308,7 @@ final class SonyFocusLocationReaderTests: XCTestCase {
         XCTAssertEqual(SonyFocusLocationReader.read(data: tiff.build()), expected, "control: same buffer reads")
     }
 
-    func testMakerNoteOfFourBytesOrFewerReturnsNil() {
+    func testMakerNoteShorterThanMinimumIFDReturnsNil() {
         for count: UInt32 in [2, 4, 13] {
             var tiff = SyntheticSonyTIFF()
             tiff.makerNoteByteCount = count

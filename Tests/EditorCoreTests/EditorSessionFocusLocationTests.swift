@@ -58,6 +58,8 @@ final class EditorSessionFocusLocationTests: XCTestCase {
             loadAdjustments: { _ in .neutral },
             saveAdjustments: { _, _ in }
         ))
+        // A private cache with the real reader keeps the shared cache clean.
+        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8)
         return editor
     }
 
@@ -108,45 +110,100 @@ final class EditorSessionFocusLocationTests: XCTestCase {
     }
 
     /// A read for the previous photo that finishes late must not overwrite
-    /// the photo that is open now, and must not reappear after `close()`.
+    /// the photo that is open now.
     func testLateResultForAPreviousPhotoIsDropped() async throws {
-        let gate = DispatchSemaphore(value: 0)
         let slowURL = URL(fileURLWithPath: "/fixture/slow.ARW")
         let fastURL = URL(fileURLWithPath: "/fixture/fast.ARW")
-        let slow = SonyFocusLocation(imageWidth: 100, imageHeight: 100, x: 1, y: 1, frameSize: nil)
         let fast = SonyFocusLocation(imageWidth: 100, imageHeight: 100, x: 50, y: 50, frameSize: nil)
-        let started = DispatchSemaphore(value: 0)
+        let gate = ReadGate()
+        defer { gate.open() }
         let editor = makeEditor()
         editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { url in
-            if url == slowURL {
-                started.signal()
-                gate.wait()
-                return slow
-            }
-            return fast
+            url == slowURL ? gate.blockingRead() : fast
         }
 
         editor.open(photo: makePhoto(), sourceURL: slowURL, adjustments: .neutral, isReadOnly: false)
-        await Task.detached { started.wait() }.value
+        try await waitUntil { gate.hasStarted }
         editor.open(photo: makePhoto(), sourceURL: fastURL, adjustments: .neutral, isReadOnly: false)
         try await waitUntil { editor.focusLocation == fast }
 
-        gate.signal()
-        try await Task.sleep(for: .milliseconds(100))
+        gate.open()
+        try await waitUntil { gate.hasFinished }
+        try await Task.sleep(for: .milliseconds(100)) // let the stale result reach the main actor
         XCTAssertEqual(editor.focusLocation, fast, "the stale read must be dropped")
+    }
 
-        // Same race against close().
-        let slowURL2 = URL(fileURLWithPath: "/fixture/slow2.ARW")
-        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { _ in
-            started.signal()
-            gate.wait()
-            return slow
-        }
-        editor.open(photo: makePhoto(), sourceURL: slowURL2, adjustments: .neutral, isReadOnly: false)
-        await Task.detached { started.wait() }.value
+    func testLateResultAfterCloseIsDropped() async throws {
+        let gate = ReadGate()
+        defer { gate.open() }
+        let editor = makeEditor()
+        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { _ in gate.blockingRead() }
+
+        editor.open(
+            photo: makePhoto(), sourceURL: URL(fileURLWithPath: "/fixture/slow.ARW"),
+            adjustments: .neutral, isReadOnly: false
+        )
+        try await waitUntil { gate.hasStarted }
         editor.close()
-        gate.signal()
+
+        gate.open()
+        try await waitUntil { gate.hasFinished }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(editor.focusLocation, "a read that finishes after close() must not publish")
     }
+
+    /// Opening another photo (or closing) right away cancels the first load
+    /// before it starts, so the first file is never read.
+    func testImmediatelySupersededLoadNeverReadsTheFile() async throws {
+        let firstURL = URL(fileURLWithPath: "/fixture/first.ARW")
+        let secondURL = URL(fileURLWithPath: "/fixture/second.ARW")
+        let reads = ReadLog()
+        let editor = makeEditor()
+        editor.focusLocationCache = SonyFocusLocationCache(capacity: 8) { url in
+            reads.append(url)
+            return nil
+        }
+
+        editor.open(photo: makePhoto(), sourceURL: firstURL, adjustments: .neutral, isReadOnly: false)
+        editor.open(photo: makePhoto(), sourceURL: secondURL, adjustments: .neutral, isReadOnly: false)
+        try await waitUntil { reads.urls.contains(secondURL) }
+        editor.close()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(reads.urls, [secondURL])
+    }
+}
+
+/// Blocks one reader call until `open()`; state is polled, never awaited on
+/// a semaphore from the cooperative pool.
+private final class ReadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let release = DispatchSemaphore(value: 0)
+    private var started = false
+    private var finished = false
+    private var opened = false
+
+    var hasStarted: Bool { lock.withLock { started } }
+    var hasFinished: Bool { lock.withLock { finished } }
+
+    func blockingRead() -> SonyFocusLocation? {
+        lock.withLock { started = true }
+        release.wait()
+        lock.withLock { finished = true }
+        return SonyFocusLocation(imageWidth: 100, imageHeight: 100, x: 1, y: 1, frameSize: nil)
+    }
+
+    func open() {
+        let shouldSignal = lock.withLock { () -> Bool in
+            defer { opened = true }
+            return !opened
+        }
+        if shouldSignal { release.signal() }
+    }
+}
+
+private final class ReadLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [URL] = []
+    var urls: [URL] { lock.withLock { values } }
+    func append(_ url: URL) { lock.withLock { values.append(url) } }
 }

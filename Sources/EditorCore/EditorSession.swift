@@ -687,6 +687,10 @@ public final class EditorSession: ObservableObject {
         focusLocationTask?.cancel()
         let cache = focusLocationCache
         focusLocationTask = Task { [weak self] in
+            // Cancellation happens only on the main actor, so after this check
+            // nothing can cancel the outer task before the handler below is
+            // installed.
+            guard self != nil, !Task.isCancelled else { return }
             let read = Task.detached(priority: .utility) { () -> SonyFocusLocation? in
                 guard !Task.isCancelled else { return nil }
                 return cache.focusLocation(for: url)
