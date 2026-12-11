@@ -47,6 +47,7 @@ public struct VectorscopeView: View {
         }
         .accessibilityElement()
         .accessibilityLabel(Text(L10n.t("Vectorscope")))
+        .accessibilityValue(Text(L10n.t(VectorscopePresentation.dominantCastKey(vectorscope))))
     }
 
     private static func drawGraticuleBackground(in context: inout GraphicsContext, square: CGRect) {
@@ -111,6 +112,50 @@ public enum VectorscopePresentation {
     /// are transparent. Each occupied cell takes its own hue so the plot
     /// reads like a color wheel, and its opacity follows a log-scaled count
     /// so a dominant color does not hide sparse ones.
+    /// A localization key naming the overall color cast, for VoiceOver: the
+    /// sample-weighted mean chroma, named by the nearest of the six hues, or
+    /// "Neutral" when that mean is close to the center.
+    public static func dominantCastKey(_ data: VectorscopeData) -> String {
+        guard data.sampleCount > 0 else { return "Neutral" }
+        var sumCb = 0.0
+        var sumCr = 0.0
+        var total = 0.0
+        for row in 0..<data.gridSize {
+            for column in 0..<data.gridSize {
+                let count = data.count(column: column, row: row)
+                guard count > 0 else { continue }
+                let chroma = VectorscopeData.chroma(column: column, row: row, gridSize: data.gridSize)
+                sumCb += chroma.cb * Double(count)
+                sumCr += chroma.cr * Double(count)
+                total += Double(count)
+            }
+        }
+        guard total > 0 else { return "Neutral" }
+        let meanCb = sumCb / total
+        let meanCr = sumCr / total
+        guard ((meanCb * meanCb) + (meanCr * meanCr)).squareRoot() >= neutralCastRadius else { return "Neutral" }
+
+        let angle = VectorscopeMath.angleDegrees(cb: meanCb, cr: meanCr)
+        let hues: [(key: String, red: Double, green: Double, blue: Double)] = [
+            ("Red", 1, 0, 0), ("Magenta", 1, 0, 1), ("Blue", 0, 0, 1),
+            ("Aqua", 0, 1, 1), ("Green", 0, 1, 0), ("Yellow", 1, 1, 0),
+        ]
+        func distance(_ a: Double, _ b: Double) -> Double {
+            let raw = abs(a - b).truncatingRemainder(dividingBy: 360)
+            return min(raw, 360 - raw)
+        }
+        let nearest = hues.min { lhs, rhs in
+            let left = VectorscopeMath.chroma(red: lhs.red, green: lhs.green, blue: lhs.blue)
+            let right = VectorscopeMath.chroma(red: rhs.red, green: rhs.green, blue: rhs.blue)
+            return distance(angle, VectorscopeMath.angleDegrees(cb: left.cb, cr: left.cr))
+                < distance(angle, VectorscopeMath.angleDegrees(cb: right.cb, cr: right.cr))
+        }
+        return nearest?.key ?? "Neutral"
+    }
+
+    /// Mean chroma below this radius counts as no cast.
+    public static let neutralCastRadius = 0.02
+
     public static func densityPixels(_ data: VectorscopeData) -> [UInt8] {
         let size = data.gridSize
         var pixels = [UInt8](repeating: 0, count: size * size * 4)

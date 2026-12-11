@@ -88,4 +88,20 @@ final class VectorscopePresentationTests: XCTestCase {
         XCTAssertEqual(image.width, 3)
         XCTAssertEqual(image.height, 3)
     }
+
+    func testDominantCastNamesTheNearestHueOrNeutral() {
+        func data(_ pixels: [UInt8]) -> VectorscopeData {
+            VectorscopeComputer.vectorscope(rgbaPixels: pixels)
+        }
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(.empty()), "Neutral")
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(data([128, 128, 128, 255])), "Neutral")
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(data([230, 150, 120, 255])), "Red")
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(data([60, 160, 60, 255])), "Green")
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(data([80, 120, 230, 255])), "Blue")
+        // A small warm cast in mostly gray pixels is still reported.
+        var mostlyGray: [UInt8] = []
+        for _ in 0..<9 { mostlyGray += [128, 128, 128, 255] }
+        mostlyGray += [255, 200, 0, 255]
+        XCTAssertEqual(VectorscopePresentation.dominantCastKey(data(mostlyGray)), "Yellow")
+    }
 }

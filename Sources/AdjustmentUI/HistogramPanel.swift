@@ -43,7 +43,8 @@ public struct HistogramPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if isCollapsed {
-                if !showsVectorscope, let histogram {
+                // The clipping readout stays visible in both scope modes.
+                if let histogram {
                     clippingSummary(histogram)
                 }
             } else if showsVectorscope {

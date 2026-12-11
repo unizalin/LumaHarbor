@@ -301,4 +301,41 @@ final class EditorSessionHistogramTests: XCTestCase {
         XCTAssertNil(editor.histogram)
         XCTAssertNil(editor.vectorscope)
     }
+
+    /// A scope computation still running when the photo closes must not
+    /// publish afterwards: `close()` cancels the task before clearing.
+    func testASlowScopeResultAfterCloseIsNotPublished() async throws {
+        let gate = HistogramCallGate()
+        let renderer = DistinctColorPerExposureRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in },
+            computeHistogram: { image in
+                await gate.enter()
+                return HistogramComputer.histogram(for: image)
+            },
+            computeVectorscope: { image in
+                await gate.enter()
+                return VectorscopeComputer.vectorscope(for: image)
+            }
+        ))
+        editor.open(
+            photo: makePhoto(),
+            sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: .neutral,
+            isReadOnly: false
+        )
+        try await waitUntilCondition { await gate.arrivedCount >= 2 }
+
+        editor.close()
+        await gate.release(0)
+        await gate.release(1)
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertNil(editor.histogram, "a histogram finishing after close must not be published")
+        XCTAssertNil(editor.vectorscope, "a vectorscope finishing after close must not be published")
+    }
 }

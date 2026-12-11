@@ -12,6 +12,12 @@ import Foundation
 public enum VectorscopeComputer {
     public static let maxSampleDimension = 256
 
+    /// The scope is measured in sRGB. Editor previews are already RGBA8 sRGB
+    /// (`RawColorSpaceCatalog.outputColorSpace`), so drawing them here is a
+    /// plain copy. A wider-gamut image passed in directly (such as Display P3)
+    /// is converted to sRGB first, so colors outside sRGB pile up on the sRGB
+    /// edge and their chroma reads low.
+    ///
     /// `nil` only when the pixels cannot be read into an 8-bit RGBA buffer.
     public static func vectorscope(
         for image: CGImage,
