@@ -1,5 +1,8 @@
+import EditorCore
 import Foundation
+import RawProcessingCore
 import XCTest
+@testable import LumaHarborApp
 
 /// Same source-parsing approach as `InspectorAdjustmentGroupsContractTests`
 /// -- see that file's own header comment for why. Phase 2 Task 2.3: the
@@ -146,14 +149,25 @@ final class CropOverlayContractTests: XCTestCase {
         )
     }
 
-    func testEveryNewCropSourceFileExists() throws {
-        for path in [
-            "Sources/LumaHarborApp/Views/AspectFitRect.swift",
-            "Sources/LumaHarborApp/Views/CropDragMath.swift",
-            "Sources/LumaHarborApp/Views/CropOverlayView.swift"
-        ] {
-            let source = try Self.loadSource(path)
-            XCTAssertFalse(source.isEmpty)
-        }
+    /// W1-5: formerly `testEveryNewCropSourceFileExists`, which loaded each
+    /// crop file by path and broke when W2-3 moves `CropDragMath` into a
+    /// shared module even though nothing changes. A type contract keeps the intent (the crop types exist and
+    /// have the shapes `EditorView` uses) without pinning file locations.
+    /// Their math is covered by `AspectFitRectTests` and `CropDragMathTests`.
+    @MainActor
+    func testCropTypesKeepTheShapesEditorViewUses() {
+        let fitted = AspectFitRect.fitting(
+            imageSize: CGSize(width: 200, height: 100),
+            in: CGSize(width: 400, height: 400)
+        )
+        XCTAssertEqual(fitted, CGRect(x: 0, y: 100, width: 400, height: 200))
+
+        let updateCrop: (NormalizedCropRect, CropHandle, CGSize, CGSize, Double?) -> NormalizedCropRect =
+            CropDragMath.updatedCrop(base:handle:translation:imageFrameSize:normalizedAspectRatio:)
+        let full = NormalizedCropRect.full
+        XCTAssertEqual(updateCrop(full, .move, .zero, CGSize(width: 100, height: 100), nil), full)
+
+        let overlay = CropOverlayView(editor: EditorSession(), imageFrame: fitted)
+        XCTAssertEqual(overlay.imageFrame, fitted)
     }
 }
