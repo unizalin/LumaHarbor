@@ -181,7 +181,7 @@ public final class SkyMaskStore: @unchecked Sendable {
     private let memoryCapacity: Int
     private let diskCapacity: Int
     private let lock = NSLock()
-    private var memory: [String: SkyCoarseMask?] = [:]
+    private var memory: [String: MemoryEntry] = [:]
     private var order: [String] = []
 
     public init(
@@ -196,22 +196,40 @@ public final class SkyMaskStore: @unchecked Sendable {
         self.diskCapacity = max(1, diskCapacity)
     }
 
+    /// A memory-cache entry. `image` is built once, so repeated preview
+    /// renders do not copy the pixels again.
+    private struct MemoryEntry {
+        let mask: SkyCoarseMask?
+        let image: CIImage?
+
+        init(_ mask: SkyCoarseMask?) {
+            self.mask = mask
+            self.image = mask.flatMap { $0.hasSky ? $0.makeImage() : nil }
+        }
+    }
+
     /// The coarse mask for `url`, or `nil` when no source can build one.
     public func coarseMask(for url: URL) -> SkyCoarseMask? {
+        entry(for: url).mask
+    }
+
+    private func entry(for url: URL) -> MemoryEntry {
         guard let key = cacheKey(for: url) else {
-            return compute(url)
+            return MemoryEntry(compute(url))
         }
         if let hit = lock.withLock({ lookup(key) }) {
             return hit
         }
+        let entry: MemoryEntry
         if let cached = readDisk(key) {
-            lock.withLock { remember(cached, for: key) }
-            return cached
+            entry = MemoryEntry(cached)
+        } else {
+            let computed = compute(url)
+            if let computed { writeDisk(computed, key: key) }
+            entry = MemoryEntry(computed)
         }
-        let computed = compute(url)
-        if let computed { writeDisk(computed, key: key) }
-        lock.withLock { remember(computed, for: key) }
-        return computed
+        lock.withLock { remember(entry, for: key) }
+        return entry
     }
 
     public func availability(for url: URL) -> SkyMaskAvailability {
@@ -224,9 +242,10 @@ public final class SkyMaskStore: @unchecked Sendable {
     /// coarse mask is stretched over it, then sent through the same
     /// `GeometryRenderer` pass as the photo, so preview and export match.
     public func renderMask(for url: URL, sourceExtent: CGRect, geometry: GeometryAdjustments) -> CIImage? {
-        guard sourceExtent.width > 0, sourceExtent.height > 0,
-              let mask = coarseMask(for: url), mask.hasSky else { return nil }
-        let image = mask.makeImage().samplingLinear().clampedToExtent()
+        guard sourceExtent.width > 0, sourceExtent.height > 0 else { return nil }
+        let entry = entry(for: url)
+        guard let mask = entry.mask, let maskImage = entry.image else { return nil }
+        let image = maskImage.samplingLinear().clampedToExtent()
         let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
             .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
         let stretched = image.transformed(by: transform).cropped(to: sourceExtent)
@@ -262,19 +281,19 @@ public final class SkyMaskStore: @unchecked Sendable {
         return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func lookup(_ key: String) -> SkyCoarseMask?? {
+    private func lookup(_ key: String) -> MemoryEntry? {
         guard let value = memory[key] else { return nil }
         order.removeAll { $0 == key }
         order.append(key)
-        return .some(value)
+        return value
     }
 
-    private func remember(_ value: SkyCoarseMask?, for key: String) {
+    private func remember(_ value: MemoryEntry, for key: String) {
         if memory.index(forKey: key) == nil, memory.count >= memoryCapacity, let oldest = order.first {
             memory.removeValue(forKey: oldest)
             order.removeFirst()
         }
-        memory[key] = .some(value)
+        memory[key] = value
         order.removeAll { $0 == key }
         order.append(key)
     }
