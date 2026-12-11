@@ -142,3 +142,10 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: 使用者確認，依 [對焦點調查](../reference/2026-12-11-focus-point-survey.md) 第 2.1 節的 clean-room 規則讀取 Sony ARW 的明文 MakerNote 標籤，符合 D-017 的「不逆向閉源軟體」與 GPL 限制。規則為：只使用公開文件中的標籤編號與資料格式（例如 `FocusLocation` `0x2027`、`FocusFrameSize` `0x2037`）；不反組譯任何軟體；不閱讀、不複製 ExifTool 的原始碼、對照表與文件說明文字；不解密 Sony 加密子表（`0x9050`、`0x94xx`、`0x2010`）。
 - Reason: 標籤編號與格式屬互通所需的事實資料。對焦點顯示能直接幫助大量挑片，而 Apple Image I/O 與 `CIRAWFilter` 不提供 Sony 的對焦資料。
 - Impact: 對焦點功能可依調查報告實作自有的 TIFF／MakerNote 讀取器。之後新增其他相機廠或其他標籤時，沿用同一組 clean-room 規則；超出規則的做法需另立決策。
+
+## D-020 — ChatGPT 照片分析候選結案，移出路線
+
+- Date: 2026-12-11
+- Decision: 使用者決定結案 ChatGPT 照片分析候選（`codex/chatgpt-subscription-design`，`236d12f`），不再續驗，也不列入任何版本路線。`origin/main` 的 `Sources`、`Apps`、`Tests` 與 `Package.swift` 都沒有這個候選的程式碼，不需要搬移。本機分支保留為歷史快照，沒有遠端分支；刪除需使用者另行明確同意。
+- Reason: 候選依賴 ChatGPT 訂閱與雲端上傳，與路線圖的「不用訂閱、完全本機」定位衝突。[漂移評估](../testing/reports/2026-12-09-chatgpt-candidate-drift.md) 也已建議凍結。使用者要先完成已排定的工作。
+- Impact: `CURRENT.md` 中「ChatGPT 候選的真實登入與方案……」這列 `BLOCKED` gate 不再追蹤，於下次更新 `CURRENT.md` 時移除或標為已結案。之後若要重新評估雲端 AI 功能，需另立決策。
