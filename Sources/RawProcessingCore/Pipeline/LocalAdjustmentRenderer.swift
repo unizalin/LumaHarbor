@@ -60,9 +60,13 @@ public enum LocalAdjustmentRenderer {
             finalMask = invert.outputImage?.cropped(to: extent) ?? finalMask
         }
 
-        return blend(adjustedImage, over: image, mask: finalMask, opacity: adjustment.opacity, opaqueMask: isCombined)
+        // Legacy single masks scale the mask's alpha too, which applies
+        // opacity twice (D-018 item 6). Keep that only for old entries.
+        let linear = isCombined || adjustment.blendVersion >= LocalAdjustment.linearBlendVersion
+        return blend(adjustedImage, over: image, mask: finalMask, opacity: adjustment.opacity, opaqueMask: linear)
     }
 
+    /// `opaqueMask` keeps the mask's alpha, so opacity scales the mix once.
     private static func blend(
         _ adjustedImage: CIImage, over image: CIImage, mask: CIImage, opacity percent: Double, opaqueMask: Bool
     ) -> CIImage {
@@ -156,7 +160,7 @@ public enum LocalAdjustmentRenderer {
         return combineKernel?.apply(extent: extent, arguments: [a, b, mode])
     }
 
-    private static func makeMask(_ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage) -> CIImage {
+    static func makeMask(_ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage) -> CIImage {
         let extent = image.extent
         switch kind {
         case .linearGradient: return linearGradientMask(geometry, extent: extent)

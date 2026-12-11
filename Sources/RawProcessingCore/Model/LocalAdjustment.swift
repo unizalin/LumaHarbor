@@ -38,6 +38,21 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     }
     public var adjustments: LocalAdjustmentPatch
 
+    /// The single-mask blend algorithm this entry was made with (D-018 item 6).
+    ///
+    /// `legacyBlendVersion` applies `opacity` twice, so 50% mixes about 25%.
+    /// Entries saved before the fix have no version key and decode as legacy,
+    /// so they keep their look. New entries use `currentBlendVersion`.
+    /// Combined masks and gradient colors always blend linearly.
+    public var blendVersion: Int
+
+    /// Opacity applied to both the mask value and its alpha.
+    public static let legacyBlendVersion = 1
+    /// Opacity applied once: 50% mixes half of the effect.
+    public static let linearBlendVersion = 2
+    /// The version a newly created entry uses.
+    public static let currentBlendVersion = linearBlendVersion
+
     /// The first component is the base. Its operation is ignored.
     /// A missing or empty list uses the legacy single mask.
     public var components: [LocalMaskComponent]? {
@@ -66,9 +81,11 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         isInverted: Bool = false,
         geometry: LocalAdjustmentGeometry? = nil,
         adjustments: LocalAdjustmentPatch = LocalAdjustmentPatch(),
-        components: [LocalMaskComponent]? = nil
+        components: [LocalMaskComponent]? = nil,
+        blendVersion: Int = LocalAdjustment.currentBlendVersion
     ) {
         self.id = id
+        self.blendVersion = blendVersion
         self.baseKind = kind
         self.isEnabled = isEnabled
         self.name = name
@@ -112,12 +129,13 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, isEnabled, name, opacity, isInverted, geometry, adjustments, components
+        case id, kind, isEnabled, name, opacity, isInverted, geometry, adjustments, components, blendVersion
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(UUID.self, forKey: .id)
+        self.blendVersion = try container.decodeIfPresent(Int.self, forKey: .blendVersion) ?? Self.legacyBlendVersion
         self.baseKind = try container.decode(LocalAdjustmentKind.self, forKey: .kind)
         self.isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
@@ -147,6 +165,10 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
         try container.encode(adjustments, forKey: .adjustments)
         if kind != .spotHeal {
             try container.encodeIfPresent(components, forKey: .components)
+        }
+        // A missing key means legacy, so a legacy entry saves the same bytes as before.
+        if blendVersion != Self.legacyBlendVersion {
+            try container.encode(blendVersion, forKey: .blendVersion)
         }
     }
 }

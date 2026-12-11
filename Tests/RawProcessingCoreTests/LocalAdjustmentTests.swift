@@ -44,7 +44,7 @@ final class LocalAdjustmentTests: XCTestCase {
         let gradient = LocalAdjustment(kind: .linearGradient)
         let data = try JSONEncoder().encode(gradient)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(object.keys), ["id", "kind", "isEnabled", "geometry", "adjustments"])
+        XCTAssertEqual(Set(object.keys), ["id", "kind", "isEnabled", "geometry", "adjustments", "blendVersion"])
     }
 
     func testRoundTripsThroughJSON() throws {

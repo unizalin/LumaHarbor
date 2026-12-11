@@ -602,6 +602,27 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         XCTAssertEqual(Set(transaction.targetPhotoIDs), [target])
     }
 
+    func testSpatialSyncKeepsEachLocalAdjustmentsBlendVersion() async throws {
+        let source = PhotoID()
+        let target = PhotoID()
+        var legacy = LocalAdjustment(kind: .radialGradient, opacity: 50, adjustments: .init(exposure: 1))
+        legacy.blendVersion = LocalAdjustment.legacyBlendVersion
+        let linear = LocalAdjustment(kind: .brush, opacity: 30)
+        let store = Store([target: .neutral])
+        let service = makeService(store)
+
+        let transaction = await service.syncPatch(
+            AdjustmentPatch(), sourcePhotoID: source, targetPhotoIDs: [target],
+            geometry: nil, localAdjustments: [legacy, linear]
+        )
+        XCTAssertEqual(transaction.results, [target: .success])
+        let synced = await store.current(target)
+        XCTAssertEqual(
+            synced.localAdjustments.map(\.blendVersion),
+            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion]
+        )
+    }
+
     /// The transaction `syncPatch` returns must be revertible through the
     /// exact same `undo(_:)` a gesture-produced transaction uses -- no
     /// second undo code path for the explicit-action case.
