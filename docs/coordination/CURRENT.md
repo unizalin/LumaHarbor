@@ -2,7 +2,14 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-11，已驗證的產品基準為 `0362b11`（[PR #72](https://github.com/unizalin/LumaHarbor/pull/72)）。Mac 與實體 iPad 均安裝 `cbbf080`（產品程式與 `0362b11` 相同）建置的 0.3.0（build 6）。
+截至 2026-12-11，已驗證的產品基準為 `be0379c`（[PR #78](https://github.com/unizalin/LumaHarbor/pull/78)）。Mac 與實體 iPad 均安裝 `be0379c` 建置的 0.3.0（build 6）。之後的 `71b5d00`（PR #80）只加文件。
+
+- 2026-12-11 以 merge commit 合併 [PR #80](https://github.com/unizalin/LumaHarbor/pull/80)（W1-1 AI 天空 spike，僅文件，`71b5d00`，[報告](../testing/reports/2026-12-11-ai-sky-spike.md)）。Apple DETR `F16P8`：照片解碼後到首次推論完成的 p95，Mac（M4）85／154 ms、M1 iPad 181／302 ms（`.cpuAndNeuralEngine`／`.all`，只量 S2 一張）；從 RAW 檔起算 Mac p95 561–670 ms、iPad 977–1,078 ms，因此 AI 天空應使用開照片時已解碼的預覽。首次使用的模型編譯 Mac 約 6.2 s、iPad 10.3–13.2 s，需在背景完成。iPad 用 Neural Engine 或 GPU 後常駐記憶體多約 200 MB。遮罩僅 448×448，邊緣有 13–16 px 階梯，樹葉縫隙的天空（S3）幾乎全錯，模型沒有信心分數。邊緣細化為 `NOT RUN`。agy 兩輪審查，第二輪無 blocker。待使用者決定：速度上限定案值、是否自訓 U²-NetP、DETR 訓練資料權利。
+- 2026-12-11 以 merge commit 合併 [PR #78](https://github.com/unizalin/LumaHarbor/pull/78)（W1-3：單一遮罩不透明度改線性，D-018 第 6 點，`be0379c`，[報告](../testing/reports/2026-12-11-mask-opacity-linear.md)）。新增 `LocalAdjustment.blendVersion`：舊 sidecar 解碼為 1（舊算法，外觀不變），新建為 2（線性，50% 混一半）。最終受驗提交 `7523ede` 完整 `swift test` 出碼 0，3,025 項，3,001 通過、24 跳過、0 失敗。agy 與 Muse 均無 blocker。從 `be0379c` 建置並安裝 Mac 與 iPad13,4：讀回 0.3.0（build 6），codesign、`Scripts/verify-release-privacy.sh` 與啟動冒煙均 `PASS`。版本與 build 與前一版相同，只能由安裝來源確認是新建置。舊編輯照片在 Mac 與 iPad 的目視為 `NOT RUN`。
+- 2026-12-11 以 merge commit 合併 [PR #79](https://github.com/unizalin/LumaHarbor/pull/79)（W1-2 AI 降噪模型與授權調查，僅文件，`85a15c5`，[報告](../reference/2026-12-11-ai-denoise-model-survey.md)）。agy 事實查核 4 個 blocker 均已修正。結論：先測 `CIRAWFilter` 新版解碼器內建降噪；可直接隨 App 發行的 RGB 預訓練權重只有 SIDD 訓練的 NAFNet 與 Restormer；長期路線為以 RawNIND ARW 重訓 PMRID 架構。速度與 Core ML 轉換仍為推測。報告第 5 節列 6 項待使用者決定。
+- 2026-12-11 W1-0：實體 iPad 從 `607c87c`（產品程式與 `cbbf080` 相同）全新建置簽章 Release 並安裝，App 描述檔更新到 2026-12-18 到期（舊檔移到垃圾桶）。codesign、隱私掃描 `PASS`，讀回 0.3.0（build 6），啟動冒煙 `PASS`。免費團隊描述檔每 7 天到期，需在 2026-12-18 前再簽章。
+- 2026-12-11 以 merge commit 合併 [PR #77](https://github.com/unizalin/LumaHarbor/pull/77)（G1 測試補強，僅測試，`607c87c`）：`BrushCoordinateMappingRealExtentTests` 補非對稱裁切（含突變驗證）、兩條對角線角點、透視 180°、預覽比例與 `invalidExtent`／−90° 行為。完整 `swift test` 出碼 0，2,986 通過、24 跳過、0 失敗。不需重建安裝。
+- 2026-12-11 使用者決定結案 ChatGPT 照片分析候選，記為 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線)。`origin/main` 沒有它的程式碼；本機分支 `codex/chatgpt-subscription-design` 保留為歷史快照。對應的 `BLOCKED` gate 已從下表移除。下一輪計畫見 [next-wave](../superpowers/plans/2026-12-11-next-wave.md)（PR #76），第 1 波已核准。
 
 - 2026-12-11 從 `cbbf080` 建置並安裝 G1 修正。`Scripts/build-app-bundle.sh release` 出碼 0；簽章 iPad Release（`xcodebuild ... -configuration Release -destination 'generic/platform=iOS'`，簽章團隊僅在命令列傳入，未提交）出碼 0。兩端產物讀回 0.3.0（build 6），`codesign --verify --deep --strict` 與 `Scripts/verify-release-privacy.sh` 均 `PASS`。Mac：正常結束執行中的 App，舊版移到垃圾桶後以 `ditto` 替換，與建置產物逐檔一致，安裝後簽章 `PASS`，啟動後程序存續（冒煙 `PASS`）。實體 iPad（11 吋 iPad Pro 第 3 代）：`devicectl device install app` 出碼 0，讀回 0.3.0（build 6），`process launch --terminate-existing` 出碼 0 且程序存續（冒煙 `PASS`）。版本與 build 與前一版相同，只能由安裝來源確認是新建置。Mac 與 iPad 的拉直／透視手繪目視為 `NOT RUN`。iPad 開發描述檔 2026-12-12 到期，到期後需在 Xcode 重新簽章安裝。
 
@@ -110,7 +117,6 @@ F1、F2 在 `acac409` 的合成測試與 S1 無介面量測均重現。修正後
 | `BLOCKED` | B1 在 Mac 與實體 iPad 畫到一半時中斷筆劃。涵蓋切圖、切工具、建立快照、取消與關閉編輯器或 App。重開後確認未完成的筆劃及晚到結果未寫入，先前已儲存的編輯與快照仍在 | [B1 規格](../superpowers/specs/2026-12-04-0.2.0-self-use-stability.md#b1-pr-2-進行中筆劃競態) · [B1 自動驗測報告](../testing/reports/2026-12-04-0.2.0-brush-races.md) |
 | `BLOCKED` | PR #2 實體 Pencil 與真機前景效能量測。需要實體 iPad 與 Pencil | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
 | `BLOCKED` | 合格灰卡與指定 ROI 的色差驗收。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |
-| `BLOCKED` | ChatGPT 候選的真實登入與方案、圖片模型、Mac 完整流程及六張樣本品質。需要使用者本人登入，AI 不輸入憑證 | [候選驗測索引](../superpowers/specs/2026-12-03-product-gap-backlog.md#chatgpt-照片分析)，原報告可用 `git show 236d12f:docs/testing/reports/2026-10-25-chatgpt-photo-analysis.md` 讀取 |
 
 PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bounded-alpha-exception)。後續 iPad 窄窗、遮罩保存與部分 VoiceOver 控制已有個別驗測紀錄。
 
@@ -132,28 +138,27 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。任務排序見 [下一步機會分析](../superpowers/plans/2026-12-10-next-opportunities.md) 第 5 節，決策見 [D-018](DECISIONS.md#d-018--2026-12-10-決策批次版本號ai-天空遮罩不透明度與色標)。0.3.0 已發布到兩端；下一個版本是 0.3.x 的 AI 天空。
+產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 
-可立即開始（彼此不依賴）：
+第 1 波狀態：
 
-1. **AI 天空 spike**：Apple DETR `F16P8` 離線推論，在 M1 iPad 與 Mac 計時，確認能否達到暫定上限（Mac 0.5 s、iPad 1 s），並記錄遮罩解析度與邊緣特性。
-2. **AI 天空 `.sky` 資料模型與內嵌天空遮罩**：遮罩存 App 快取、無天空時空遮罩加提示（D-018）。
-3. **AI 降噪模型與授權調查**：沿用天空調查的格式，只產出文件。
-4. **實機與效能量測**：M1 iPad 拖動幀率與記憶體峰值、Mac 冷啟與縮圖解碼、開 RAW 是否重複解碼、20,000 張切換排序與篩選的等待。
-5. **字串測試轉換第一批**：指向 `EditorSession.swift`、預設集、匯出檔的原始碼字串測試改為行為測試。
+- 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）。
+- 未開始：W1-4 Sony 對焦點 F1 讀取器（D-019）、W1-5 字串測試轉換第一批、W1-6 實機與效能量測加人工驗收補做。
 
-另有 [PR #68](https://github.com/unizalin/LumaHarbor/pull/68)（Sony ARW 對焦點讀取調查，僅文件，已合併，`main` `e33ac8b`）：結論可行，需自寫 MakerNote 讀取器，估 M。使用者確認 clean-room 讀取公開標籤符合 D-017，記為 [D-019](DECISIONS.md#d-019--clean-room-reading-of-public-sony-makernote-tags-complies-with-d-017)。調查同時發現的筆刷座標換算偏移（G1）已由 [PR #72](https://github.com/unizalin/LumaHarbor/pull/72) 修正並合併（`0362b11`），Mac 與 iPad 已安裝。
+第 2 波（待核准）：W2-1 AI 天空 A（`.sky` 種類、內嵌天空遮罩，前置 W1-3 已解除）、W2-2 RAW 冷開首幀（依 W1-6）、W2-3 裁切拖動數學共用（依 W1-5）、W2-4 對焦點疊加與驗收（依 W1-4）。
 
-之後接續：
+待使用者決定：
 
-- 單一遮罩不透明度修正（新編輯線性、舊編輯以文件版本號保留外觀），在 `.sky` 接入前完成。
-- RAW 冷開首幀（依第 4 項量測）、裁切拖動數學共用（依第 5 項）、色標寫入 XMP 與多張照片比較。
-- AI 天空全解析度細化管線與模型接入（L，依第 1、2 項）；AI 降噪實作（0.4.0）。
+- AI 天空速度上限定案值（W1-1 建議：預覽已解碼到粗遮罩可顯示，Mac ≤ 0.5 s、iPad ≤ 1 s，RAW 解碼不計入，首次模型編譯在背景完成）。
+- 是否自訓 U²-NetP（W1-1 建議先不要，先轉出能輸出天空機率的 DETR 版本）；DETR 訓練資料權利是否可接受。
+- 降噪調查第 5 節的 6 項決定（0.4.0 開工前）。
+- 是否清理 15 個已合併的舊工作樹（保留分支）。
 
 待使用者操作或硬體：
 
-- 在 Mac 與實體 iPad 拖動滑桿確認 T1／T3 手感，目視檢查 T4a 的局部分離色調與雙色漸層，以及 T4b 後的調整面板外觀。
-- SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。卡上既有的孤兒檔是否移除，由使用者決定。
+- 目視：W1-3 舊編輯照片外觀不變（Mac 與 iPad）、T1／T3 拖動手感、T4a 局部分離色調與雙色漸層、T4b 調整面板、向量示波器真實 RAW、G1 拉直與透視後手繪。可與 W1-6 同一輪做。
+- iPad 描述檔 2026-12-18 到期前重新簽章安裝。
+- SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
-- Mac 大型圖庫的次要項目（首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
-- Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。ChatGPT 候選由使用者決定是否續驗。
+- Mac 大型圖庫的次要項目（Shift 跨頁、排序與篩選切換、首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
+- Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。
