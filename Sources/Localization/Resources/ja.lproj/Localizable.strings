@@ -947,3 +947,11 @@
 "Unsupported %d" = "非対応 %d";
 "Preserved only %d" = "保持のみ %d";
 "Excluded %d" = "除外 %d";
+
+/* W2-1 AI sky mask */
+"Sky" = "空";
+"No sky was detected in this photo. The sky mask is empty." = "この写真では空が検出されませんでした。空マスクに選択範囲はありません。";
+"This photo has no sky information. The sky mask is empty." = "この写真には空の情報がありません。空マスクに選択範囲はありません。";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "空を手動で選択するには、「追加」から「ブラシ」を選び、空を塗ってください。";
+"Looking for sky…" = "空を検出中…";
+"Sky detected." = "空を検出しました。";

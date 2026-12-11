@@ -1,0 +1,328 @@
+@preconcurrency import CoreImage
+import CoreGraphics
+import CoreVideo
+import CryptoKit
+import Foundation
+import ImageIO
+
+/// A coarse 8-bit sky mask: 0 is not sky, 255 is sky.
+///
+/// Rows run top to bottom in display orientation (EXIF orientation already
+/// applied), so the mask lines up with the decoded image before geometry.
+/// The pixels live only in the app cache (D-018 item 3), never in a sidecar.
+public struct SkyCoarseMask: Hashable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let pixels: [UInt8]
+
+    /// A value at or above this counts as sky for the "detected" check.
+    public static let presenceThreshold: UInt8 = 128
+    /// Largest accepted mask, in pixels. Larger auxiliary images are rejected.
+    public static let maximumPixelCount = 64 * 1024 * 1024
+
+    public init(width: Int, height: Int, pixels: [UInt8]) {
+        precondition(width > 0 && height > 0 && pixels.count == width * height, "invalid sky mask size")
+        self.width = width
+        self.height = height
+        self.pixels = pixels
+    }
+
+    public init?(validatingWidth width: Int, height: Int, pixels: [UInt8]) {
+        guard width > 0, height > 0, width <= Self.maximumPixelCount / height,
+              pixels.count == width * height else { return nil }
+        self.init(width: width, height: height, pixels: pixels)
+    }
+
+    /// `true` when any pixel reaches `presenceThreshold`.
+    public var hasSky: Bool { pixels.contains { $0 >= Self.presenceThreshold } }
+
+    public func value(x: Int, y: Int) -> UInt8 { pixels[y * width + x] }
+
+    /// Converts a mask stored in sensor order into display order, using the
+    /// same EXIF orientation the decoder applies to the photo.
+    public func oriented(exifOrientation: UInt32) -> SkyCoarseMask {
+        guard (2...8).contains(exifOrientation) else { return self }
+        let swapsAxes = exifOrientation >= 5
+        let outWidth = swapsAxes ? height : width
+        let outHeight = swapsAxes ? width : height
+        var output = [UInt8](repeating: 0, count: pixels.count)
+        for dy in 0..<outHeight {
+            for dx in 0..<outWidth {
+                let source: (x: Int, y: Int)
+                switch exifOrientation {
+                case 2: source = (width - 1 - dx, dy)
+                case 3: source = (width - 1 - dx, height - 1 - dy)
+                case 4: source = (dx, height - 1 - dy)
+                case 5: source = (dy, dx)
+                case 6: source = (dy, height - 1 - dx)
+                case 7: source = (width - 1 - dy, height - 1 - dx)
+                default: source = (width - 1 - dy, dx) // 8
+                }
+                output[dy * outWidth + dx] = pixels[source.y * width + source.x]
+            }
+        }
+        return SkyCoarseMask(width: outWidth, height: outHeight, pixels: output)
+    }
+
+    /// A one-channel Core Image mask, top row at the top of the extent.
+    func makeImage() -> CIImage {
+        CIImage(
+            bitmapData: Data(pixels), bytesPerRow: width,
+            size: CGSize(width: width, height: height), format: .L8, colorSpace: nil
+        )
+    }
+}
+
+/// What a `SkyMaskSource` needs to build a coarse mask. W3-2 can add fields
+/// here (for example the decoded preview a model runs on) without breaking
+/// existing sources.
+public struct SkyMaskSourceRequest: Sendable {
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+}
+
+/// Produces a coarse sky mask for a photo. Sources run in order and the first
+/// mask wins. W2-1 ships only `EmbeddedSkyMatteSource`; W3-2 adds a model.
+public protocol SkyMaskSource: Sendable {
+    /// Stable name plus revision. It is part of the cache key, so a new
+    /// revision never reuses masks from an older one.
+    var identifier: String { get }
+    /// `nil` when this source cannot produce a mask for the file, for
+    /// example a RAW without an embedded matte. Never throws.
+    func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask?
+}
+
+/// Reads the sky matte that Apple cameras embed in ProRAW DNG and HEIC files
+/// (Image I/O auxiliary data `kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte`).
+/// Files without one, such as Sony ARW, return `nil`.
+public struct EmbeddedSkyMatteSource: SkyMaskSource {
+    public let identifier = "embedded-sky-matte-v1"
+
+    public init() {}
+
+    public func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
+        Self.read(contentsOf: request.url)
+    }
+
+    public static func read(contentsOf url: URL) -> SkyCoarseMask? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options),
+              CGImageSourceGetCount(source) > 0,
+              let info = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+                source, 0, kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte
+              ) as? [CFString: Any],
+              let data = info[kCGImageAuxiliaryDataInfoData] as? Data,
+              let description = info[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any],
+              let width = (description["Width"] as? NSNumber)?.intValue,
+              let height = (description["Height"] as? NSNumber)?.intValue,
+              let bytesPerRow = (description["BytesPerRow"] as? NSNumber)?.intValue,
+              let pixelFormat = (description["PixelFormat"] as? NSNumber)?.uint32Value,
+              pixelFormat == kCVPixelFormatType_OneComponent8,
+              width > 0, height > 0, bytesPerRow >= width,
+              width <= SkyCoarseMask.maximumPixelCount / height,
+              data.count >= bytesPerRow * (height - 1) + width
+        else { return nil }
+
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        data.withUnsafeBytes { raw in
+            guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return }
+            pixels.withUnsafeMutableBufferPointer { output in
+                for row in 0..<height {
+                    let from = base.advanced(by: row * bytesPerRow)
+                    output.baseAddress!.advanced(by: row * width).update(from: from, count: width)
+                }
+            }
+        }
+        guard let mask = SkyCoarseMask(validatingWidth: width, height: height, pixels: pixels) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
+        return mask.oriented(exifOrientation: orientation)
+    }
+}
+
+/// What the editor tells the user about a sky mask (D-018 item 4).
+public enum SkyMaskAvailability: Equatable, Sendable {
+    /// A source produced a mask with sky in it.
+    case detected
+    /// A source ran but found no sky. The mask is empty.
+    case noSkyDetected
+    /// No source could build a mask for this file (no embedded matte, no
+    /// model yet). The mask is empty.
+    case sourceUnavailable
+}
+
+/// Finds, caches, and serves coarse sky masks.
+///
+/// D-018 item 3: the mask is stored only in the app cache directory, keyed by
+/// a hash of the file identity and the source revision. A missing or damaged
+/// cache file is rebuilt from the sources. Results are also kept in a small
+/// memory cache, because every preview render with a sky mask asks for one.
+public final class SkyMaskStore: @unchecked Sendable {
+    public static let shared = SkyMaskStore(
+        cacheDirectory: SkyMaskStore.defaultCacheDirectory(),
+        sources: [EmbeddedSkyMatteSource()]
+    )
+
+    /// `<user caches>/LumaHarbor/SkyMasks`. The system may purge it; masks
+    /// are then rebuilt on the next use.
+    public static func defaultCacheDirectory(fileManager: FileManager = .default) -> URL? {
+        fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("LumaHarbor", isDirectory: true)
+            .appendingPathComponent("SkyMasks", isDirectory: true)
+    }
+
+    private static let fileMagic = Data("LHSKY001".utf8)
+
+    private let cacheDirectory: URL?
+    private let sources: [any SkyMaskSource]
+    private let memoryCapacity: Int
+    private let diskCapacity: Int
+    private let lock = NSLock()
+    private var memory: [String: SkyCoarseMask?] = [:]
+    private var order: [String] = []
+
+    public init(
+        cacheDirectory: URL?,
+        sources: [any SkyMaskSource],
+        memoryCapacity: Int = 8,
+        diskCapacity: Int = 256
+    ) {
+        self.cacheDirectory = cacheDirectory
+        self.sources = sources
+        self.memoryCapacity = max(1, memoryCapacity)
+        self.diskCapacity = max(1, diskCapacity)
+    }
+
+    /// The coarse mask for `url`, or `nil` when no source can build one.
+    public func coarseMask(for url: URL) -> SkyCoarseMask? {
+        guard let key = cacheKey(for: url) else {
+            return compute(url)
+        }
+        if let hit = lock.withLock({ lookup(key) }) {
+            return hit
+        }
+        if let cached = readDisk(key) {
+            lock.withLock { remember(cached, for: key) }
+            return cached
+        }
+        let computed = compute(url)
+        if let computed { writeDisk(computed, key: key) }
+        lock.withLock { remember(computed, for: key) }
+        return computed
+    }
+
+    public func availability(for url: URL) -> SkyMaskAvailability {
+        guard let mask = coarseMask(for: url) else { return .sourceUnavailable }
+        return mask.hasSky ? .detected : .noSkyDetected
+    }
+
+    /// The sky mask in the rendered (post-geometry) space, or `nil` for an
+    /// empty mask. `sourceExtent` is the decoded image before geometry; the
+    /// coarse mask is stretched over it, then sent through the same
+    /// `GeometryRenderer` pass as the photo, so preview and export match.
+    public func renderMask(for url: URL, sourceExtent: CGRect, geometry: GeometryAdjustments) -> CIImage? {
+        guard sourceExtent.width > 0, sourceExtent.height > 0,
+              let mask = coarseMask(for: url), mask.hasSky else { return nil }
+        let image = mask.makeImage().samplingLinear().clampedToExtent()
+        let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
+            .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
+        let stretched = image.transformed(by: transform).cropped(to: sourceExtent)
+        return GeometryRenderer.apply(geometry, to: stretched)
+    }
+
+    /// The cache file that holds the mask for `url`, whether or not it exists.
+    func cacheFileURL(for url: URL) -> URL? {
+        guard let cacheDirectory, let key = cacheKey(for: url) else { return nil }
+        return cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
+    }
+
+    // MARK: - Private
+
+    private var sourceIdentifier: String { sources.map(\.identifier).joined(separator: "+") }
+
+    private func compute(_ url: URL) -> SkyCoarseMask? {
+        let request = SkyMaskSourceRequest(url: url)
+        for source in sources {
+            if let mask = source.coarseSkyMask(for: request) { return mask }
+        }
+        return nil
+    }
+
+    /// Path, size, and modification date identify the file version. The
+    /// hash keeps file names out of the cache folder.
+    private func cacheKey(for url: URL) -> String? {
+        let fileURL = url.standardizedFileURL
+        guard let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize else { return nil }
+        let modified = values.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0
+        let identity = "1|\(sourceIdentifier)|\(fileURL.path)|\(size)|\(modified)"
+        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func lookup(_ key: String) -> SkyCoarseMask?? {
+        guard let value = memory[key] else { return nil }
+        order.removeAll { $0 == key }
+        order.append(key)
+        return .some(value)
+    }
+
+    private func remember(_ value: SkyCoarseMask?, for key: String) {
+        if memory.index(forKey: key) == nil, memory.count >= memoryCapacity, let oldest = order.first {
+            memory.removeValue(forKey: oldest)
+            order.removeFirst()
+        }
+        memory[key] = .some(value)
+        order.removeAll { $0 == key }
+        order.append(key)
+    }
+
+    private func readDisk(_ key: String) -> SkyCoarseMask? {
+        guard let file = cacheDirectory?.appendingPathComponent(key).appendingPathExtension("skymask"),
+              let data = try? Data(contentsOf: file),
+              data.count > Self.fileMagic.count + 8,
+              data.prefix(Self.fileMagic.count) == Self.fileMagic else { return nil }
+        let header = data.dropFirst(Self.fileMagic.count)
+        let width = Int(header.prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) })
+        let height = Int(header.dropFirst(4).prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) })
+        let pixels = [UInt8](header.dropFirst(8))
+        return SkyCoarseMask(validatingWidth: width, height: height, pixels: pixels)
+    }
+
+    private func writeDisk(_ mask: SkyCoarseMask, key: String) {
+        guard let cacheDirectory else { return }
+        let fileManager = FileManager.default
+        do {
+            try fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+            var data = Self.fileMagic
+            for value in [UInt32(mask.width), UInt32(mask.height)] {
+                withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+            }
+            data.append(contentsOf: mask.pixels)
+            try data.write(to: cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask"), options: .atomic)
+            evictDiskIfNeeded(in: cacheDirectory)
+        } catch {
+            // The cache is disposable: a failed write means the mask is
+            // rebuilt next time.
+        }
+    }
+
+    private func evictDiskIfNeeded(in directory: URL) {
+        let fileManager = FileManager.default
+        guard let files = try? fileManager.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]
+        ) else { return }
+        let masks = files.filter { $0.pathExtension == "skymask" }
+        guard masks.count > diskCapacity else { return }
+        let sorted = masks.sorted {
+            let lhs = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rhs = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return lhs < rhs
+        }
+        for file in sorted.prefix(masks.count - diskCapacity) {
+            try? fileManager.removeItem(at: file)
+        }
+    }
+}

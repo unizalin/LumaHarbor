@@ -90,6 +90,41 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertEqual(clipboard.localAdjustments, localAdjustments)
     }
 
+    /// W2-1: copy and paste carry `.sky` as parameters only.
+    func testCopyAndPasteCarrySkyMaskToAnotherPhoto() async throws {
+        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        XCTAssertEqual(model.photos.count, 2)
+        let source = try XCTUnwrap(model.photos.first)
+        let target = try XCTUnwrap(model.photos.last)
+
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        var combined = LocalAdjustment(kind: .sky, adjustments: .init(exposure: -0.4))
+        combined.appendComponent(LocalMaskComponent(kind: .brush, operation: .add))
+        model.editor.updateAdjustments { $0.localAdjustments = [combined] }
+        model.copyAdjustments(groups: [.localAdjustments])
+        XCTAssertEqual(model.adjustmentClipboard?.localAdjustments, [combined])
+
+        model.requestSelectPhoto(target.id)
+        await waitUntilAppCondition("the target photo to open") {
+            await MainActor.run { model.editor.photo?.id == target.id }
+        }
+        model.pasteAdjustments()
+
+        XCTAssertEqual(model.editor.adjustments.localAdjustments, [combined])
+        XCTAssertEqual(model.editor.adjustments.localAdjustments.first?.kind, .sky)
+    }
+
     func testLocalOptInClipboardReplacesLocalAndBrushMasksIncludingExplicitEmptyArrays() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
         let store = AdjustmentStore()

@@ -602,6 +602,31 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         XCTAssertEqual(Set(transaction.targetPhotoIDs), [target])
     }
 
+    /// W2-1: a sky mask syncs as parameters; each target rebuilds its own
+    /// coarse mask from its own file at render time.
+    func testSpatialSyncCarriesSkyMasksAndUndoRestoresTargets() async throws {
+        let source = PhotoID()
+        let target = PhotoID()
+        let sky = LocalAdjustment(kind: .sky, opacity: 80, adjustments: .init(exposure: -0.4))
+        var combined = LocalAdjustment(kind: .radialGradient, adjustments: .init(exposure: 1))
+        combined.appendComponent(LocalMaskComponent(kind: .sky, operation: .intersect))
+        let store = Store([target: .neutral])
+        let service = makeService(store)
+
+        let transaction = await service.syncPatch(
+            AdjustmentPatch(), sourcePhotoID: source, targetPhotoIDs: [target],
+            geometry: nil, localAdjustments: [sky, combined]
+        )
+        XCTAssertEqual(transaction.results, [target: .success])
+        let synced = await store.current(target)
+        XCTAssertEqual(synced.localAdjustments, [sky, combined])
+        XCTAssertEqual(synced.localAdjustments.last?.components?.last?.kind, .sky)
+
+        _ = await service.undo(transaction)
+        let restored = await store.current(target)
+        XCTAssertTrue(restored.localAdjustments.isEmpty)
+    }
+
     func testSpatialSyncKeepsEachLocalAdjustmentsBlendVersion() async throws {
         let source = PhotoID()
         let target = PhotoID()

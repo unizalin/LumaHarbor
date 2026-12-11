@@ -947,3 +947,11 @@
 "Unsupported %d" = "不支持 %d";
 "Preserved only %d" = "仅保留 %d";
 "Excluded %d" = "已排除 %d";
+
+/* W2-1 AI sky mask */
+"Sky" = "天空";
+"No sky was detected in this photo. The sky mask is empty." = "这张照片未检测到天空，天空蒙版为空。";
+"This photo has no sky information. The sky mask is empty." = "这张照片没有天空信息，天空蒙版为空。";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "如需手动选取天空，请选择“添加”再选“画笔”，然后涂抹天空。";
+"Looking for sky…" = "正在查找天空…";
+"Sky detected." = "已检测到天空。";

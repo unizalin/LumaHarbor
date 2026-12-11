@@ -140,6 +140,7 @@ public struct LocalAdjustmentsPanel: View {
             Button(L10n.t("Color Range")) { addMask(kind: .colorRange) }
             Button(L10n.t("Subject")) { addMask(kind: .subject) }
             Button(L10n.t("Background")) { addMask(kind: .background) }
+            Button(L10n.t("Sky")) { addMask(kind: .sky) }
         } label: {
             Label(L10n.t("Add Mask"), systemImage: "plus")
         }
@@ -211,6 +212,8 @@ public struct LocalAdjustmentsPanel: View {
             defaultPatch = LocalAdjustmentPatch(exposure: 0.5)
         case .luminanceRange, .colorRange, .subject, .background:
             defaultPatch = LocalAdjustmentPatch(exposure: 0.3, contrast: 5)
+        case .sky:
+            defaultPatch = LocalAdjustmentPatch(exposure: -0.3)
         case .spotHeal:
             defaultPatch = LocalAdjustmentPatch()
         }
@@ -242,6 +245,7 @@ public struct LocalAdjustmentsPanel: View {
             case .subject: return "person.crop.circle"
             case .background: return "photo"
             case .spotHeal: return "bandage"
+            case .sky: return "cloud.sun"
             }
         }()
 
@@ -610,6 +614,7 @@ public struct LocalAdjustmentsPanel: View {
         case .subject: return L10n.t("Subject")
         case .background: return L10n.t("Background")
         case .spotHeal: return L10n.t("Spot Heal")
+        case .sky: return L10n.t("Sky")
         }
     }
 
@@ -939,6 +944,9 @@ public struct LocalAdjustmentsPanel: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
+        case .sky:
+            SkyMaskStatusView(url: editor.sourceURL)
+
         case .spotHeal:
             EmptyView()
         }
@@ -1025,7 +1033,7 @@ public struct LocalAdjustmentsPanel: View {
         case .linearGradient: return .linearGradient
         case .radialGradient: return .radialGradient
         case .brush: return .brush
-        case .luminanceRange, .colorRange, .subject, .background, .spotHeal: return nil
+        case .luminanceRange, .colorRange, .subject, .background, .spotHeal, .sky: return nil
         }
     }
 

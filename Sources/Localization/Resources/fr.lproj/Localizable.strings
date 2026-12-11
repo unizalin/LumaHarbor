@@ -947,3 +947,11 @@
 "Unsupported %d" = "Non pris en charge %d";
 "Preserved only %d" = "Conservés uniquement %d";
 "Excluded %d" = "Exclus %d";
+
+/* W2-1 AI sky mask */
+"Sky" = "Ciel";
+"No sky was detected in this photo. The sky mask is empty." = "Aucun ciel n’a été détecté dans cette photo. Le masque de ciel est vide.";
+"This photo has no sky information. The sky mask is empty." = "Cette photo ne contient pas d’informations sur le ciel. Le masque de ciel est vide.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "Pour sélectionner le ciel à la main, choisissez Ajouter, puis Pinceau, et peignez le ciel.";
+"Looking for sky…" = "Recherche du ciel…";
+"Sky detected." = "Ciel détecté.";

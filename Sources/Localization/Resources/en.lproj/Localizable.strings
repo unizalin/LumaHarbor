@@ -947,3 +947,11 @@
 "Unsupported %d" = "Unsupported %d";
 "Preserved only %d" = "Preserved only %d";
 "Excluded %d" = "Excluded %d";
+
+/* W2-1 AI sky mask */
+"Sky" = "Sky";
+"No sky was detected in this photo. The sky mask is empty." = "No sky was detected in this photo. The sky mask is empty.";
+"This photo has no sky information. The sky mask is empty." = "This photo has no sky information. The sky mask is empty.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "To select the sky by hand, choose Add, then Brush, and paint the sky.";
+"Looking for sky…" = "Looking for sky…";
+"Sky detected." = "Sky detected.";

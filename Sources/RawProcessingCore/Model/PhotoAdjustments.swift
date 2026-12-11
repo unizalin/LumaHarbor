@@ -28,6 +28,9 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
     /// 4.2/4.4 wire up rendering. Order is significant and must survive a
     /// round trip, unlike every other field here which is a single value.
     public var localAdjustments: [LocalAdjustment]
+    /// Entries with a mask kind this build does not know (W2-1). Not
+    /// rendered or shown; written back unchanged at their saved positions.
+    public internal(set) var unrecognizedLocalAdjustments: [UnrecognizedLocalAdjustment] = []
     /// Independent source-coordinate adjustment brushes. This intentionally
     /// remains separate from the legacy `LocalAdjustmentKind.brush` model.
     public var brushMasks: [BrushMask]
@@ -128,6 +131,7 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
             && lhs.grain == rhs.grain
             && lhs.geometry == rhs.geometry
             && lhs.localAdjustments == rhs.localAdjustments
+            && lhs.unrecognizedLocalAdjustments == rhs.unrecognizedLocalAdjustments
             && lhs.brushMasks == rhs.brushMasks
             && lhs.presence == rhs.presence
             && lhs.colorGrading == rhs.colorGrading
@@ -158,6 +162,7 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
         hasher.combine(grain)
         hasher.combine(geometry)
         hasher.combine(localAdjustments)
+        hasher.combine(unrecognizedLocalAdjustments)
         hasher.combine(brushMasks)
         hasher.combine(presence)
         hasher.combine(colorGrading)
@@ -245,6 +250,7 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
             rawRenderingCompatibility: rawRenderingCompatibility
         )
         // A finite out-of-range temperature may be a legacy sidecar value.
+        copy.unrecognizedLocalAdjustments = unrecognizedLocalAdjustments
         // Preserve it until the baseline-aware resolver sees the actual RAW;
         // only non-finite corruption collapses to neutral here.
         copy.temperature = temperature.isFinite
@@ -313,7 +319,12 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
         // A sidecar written before Phase 4 has no "localAdjustments" key at
         // all — the same absent-key-means-empty convention `geometry`
         // itself used when it was the newly added field in Phase 2.
-        self.localAdjustments = try container.decodeIfPresent([LocalAdjustment].self, forKey: .localAdjustments) ?? []
+        // An entry with an unknown mask kind (from a newer build) is kept as
+        // raw JSON instead of failing the whole sidecar.
+        let localElements = try container.decodeIfPresent([LocalAdjustmentElement].self, forKey: .localAdjustments) ?? []
+        let local = Self.decodeLocalAdjustments(localElements)
+        self.localAdjustments = local.known
+        self.unrecognizedLocalAdjustments = local.unrecognized
         self.hasBrushMasksField = container.contains(.brushMasks)
         // Sidecars before v5 have no independent adjustment-brush collection.
         // When present, BrushMask decoding enforces the strict v1 contract.
@@ -350,7 +361,14 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
         try container.encode(vignette, forKey: .vignette)
         try container.encode(grain, forKey: .grain)
         try container.encode(geometry, forKey: .geometry)
-        try container.encode(localAdjustments, forKey: .localAdjustments)
+        if unrecognizedLocalAdjustments.isEmpty {
+            try container.encode(localAdjustments, forKey: .localAdjustments)
+        } else {
+            try container.encode(
+                Self.encodedLocalAdjustments(localAdjustments, unrecognized: unrecognizedLocalAdjustments),
+                forKey: .localAdjustments
+            )
+        }
         try container.encode(brushMasks, forKey: .brushMasks)
         try container.encode(presence, forKey: .presence)
         try container.encode(colorGrading, forKey: .colorGrading)

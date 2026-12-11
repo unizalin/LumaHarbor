@@ -1,0 +1,299 @@
+import CoreGraphics
+import CoreImage
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+@testable import RawProcessingCore
+
+/// W2-1: reading the embedded sky matte (Image I/O auxiliary data) and the
+/// app-cache rules of D-018 item 3: cache the coarse mask, rebuild it when the
+/// cache is gone, never write it next to the photo.
+final class SkyMaskSourceTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SkyMaskSourceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    // MARK: - Orientation
+
+    func testOrientationMapsTopLeftPixelForEveryEXIFValue() {
+        // 3×2 grid, values are 1-based positions:
+        // 1 2 3
+        // 4 5 6
+        let mask = SkyCoarseMask(width: 3, height: 2, pixels: [1, 2, 3, 4, 5, 6])
+        let expectations: [UInt32: (Int, Int, [UInt8])] = [
+            1: (3, 2, [1, 2, 3, 4, 5, 6]),
+            2: (3, 2, [3, 2, 1, 6, 5, 4]),
+            3: (3, 2, [6, 5, 4, 3, 2, 1]),
+            4: (3, 2, [4, 5, 6, 1, 2, 3]),
+            5: (2, 3, [1, 4, 2, 5, 3, 6]),
+            6: (2, 3, [4, 1, 5, 2, 6, 3]),
+            7: (2, 3, [6, 3, 5, 2, 4, 1]),
+            8: (2, 3, [3, 6, 2, 5, 1, 4])
+        ]
+        for (orientation, expected) in expectations {
+            let oriented = mask.oriented(exifOrientation: orientation)
+            XCTAssertEqual(oriented.width, expected.0, "orientation \(orientation)")
+            XCTAssertEqual(oriented.height, expected.1, "orientation \(orientation)")
+            XCTAssertEqual(oriented.pixels, expected.2, "orientation \(orientation)")
+        }
+        XCTAssertEqual(mask.oriented(exifOrientation: 0), mask, "unknown values keep the mask")
+    }
+
+    func testHasSkyUsesPresenceThreshold() {
+        XCTAssertFalse(SkyCoarseMask(width: 2, height: 1, pixels: [0, 20]).hasSky)
+        XCTAssertTrue(SkyCoarseMask(width: 2, height: 1, pixels: [0, 200]).hasSky)
+        XCTAssertNil(SkyCoarseMask(validatingWidth: 2, height: 2, pixels: [0, 1, 2]))
+        XCTAssertNil(SkyCoarseMask(validatingWidth: 0, height: 1, pixels: []))
+    }
+
+    // MARK: - Embedded matte
+
+    func testReadsEmbeddedSkyMatteFromHEICAndAppliesOrientation() throws {
+        let url = directory.appendingPathComponent("sky.heic")
+        // Stored orientation: top half of the stored matte is sky. EXIF 6
+        // turns the stored top edge into the displayed right edge.
+        try writeHEIC(to: url, orientation: 6, matte: halfSkyMatte(width: 16, height: 12))
+
+        let mask = try XCTUnwrap(EmbeddedSkyMatteSource.read(contentsOf: url))
+
+        XCTAssertEqual(mask.width, 12)
+        XCTAssertEqual(mask.height, 16)
+        XCTAssertGreaterThan(mask.value(x: 11, y: 0), 200, "displayed right edge is sky")
+        XCTAssertLessThan(mask.value(x: 0, y: 15), 50, "displayed left edge is not sky")
+        XCTAssertTrue(mask.hasSky)
+    }
+
+    func testReadsEmbeddedMatteWithoutOrientation() throws {
+        let url = directory.appendingPathComponent("upright.heic")
+        try writeHEIC(to: url, orientation: nil, matte: halfSkyMatte(width: 16, height: 12))
+
+        let mask = try XCTUnwrap(EmbeddedSkyMatteSource.read(contentsOf: url))
+        XCTAssertEqual(mask.width, 16)
+        XCTAssertEqual(mask.height, 12)
+        XCTAssertGreaterThan(mask.value(x: 3, y: 0), 200)
+        XCTAssertLessThan(mask.value(x: 3, y: 11), 50)
+    }
+
+    func testFileWithoutEmbeddedMatteReturnsNil() throws {
+        let url = directory.appendingPathComponent("plain.heic")
+        try writeHEIC(to: url, orientation: nil, matte: nil)
+        XCTAssertNil(EmbeddedSkyMatteSource.read(contentsOf: url))
+        XCTAssertNil(EmbeddedSkyMatteSource.read(contentsOf: directory.appendingPathComponent("missing.dng")))
+        let garbage = directory.appendingPathComponent("garbage.ARW")
+        try Data([0, 1, 2, 3]).write(to: garbage)
+        XCTAssertNil(EmbeddedSkyMatteSource.read(contentsOf: garbage))
+    }
+
+    // MARK: - Store and cache
+
+    func testStoreReportsAvailabilityForEachPath() throws {
+        let sky = try touch("sky.dng")
+        let flat = try touch("flat.dng")
+        let none = try touch("none.ARW")
+        let source = FakeSkySource(masks: [
+            sky.lastPathComponent: SkyCoarseMask(width: 2, height: 2, pixels: [255, 255, 0, 0]),
+            flat.lastPathComponent: SkyCoarseMask(width: 2, height: 2, pixels: [0, 0, 0, 0])
+        ])
+        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
+
+        XCTAssertEqual(store.availability(for: sky), .detected)
+        XCTAssertEqual(store.availability(for: flat), .noSkyDetected)
+        XCTAssertEqual(store.availability(for: none), .sourceUnavailable)
+    }
+
+    func testStoreUsesFirstSourceThatProducesAMask() throws {
+        let photo = try touch("photo.ARW")
+        let empty = FakeSkySource(identifier: "embedded", masks: [:])
+        let model = FakeSkySource(identifier: "model", masks: [
+            photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        ])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [empty, model])
+
+        XCTAssertEqual(store.coarseMask(for: photo)?.pixels, [255])
+        XCTAssertEqual(empty.calls, 1)
+        XCTAssertEqual(model.calls, 1)
+    }
+
+    func testCoarseMaskIsCachedOnDiskOutsideThePhotoFolder() throws {
+        let photo = try touch("photo.dng")
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        let mask = SkyCoarseMask(width: 4, height: 2, pixels: [255, 255, 255, 255, 0, 0, 0, 10])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        let cacheFile = try XCTUnwrap(store.cacheFileURL(for: photo))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+        XCTAssertEqual(cacheFile.deletingLastPathComponent().standardizedFileURL, cacheDirectory.standardizedFileURL)
+        XCTAssertFalse(cacheFile.lastPathComponent.contains("photo"), "cache names must not leak file names")
+        let photoFolder = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(Set(photoFolder), ["photo.dng", "cache"], "nothing is written next to the photo")
+
+        // A new store (next launch) reads the disk cache instead of the source.
+        let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        XCTAssertEqual(source.calls, 1)
+    }
+
+    func testMissingCacheIsRebuiltFromSource() throws {
+        let photo = try touch("photo.dng")
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+
+        try FileManager.default.removeItem(at: cacheDirectory)
+        let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+
+        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        XCTAssertEqual(source.calls, 2, "a lost cache is recomputed")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(relaunched.cacheFileURL(for: photo)).path))
+    }
+
+    func testCorruptCacheIsRebuiltFromSource() throws {
+        let photo = try touch("photo.dng")
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        _ = store.coarseMask(for: photo)
+        try Data("garbage".utf8).write(to: try XCTUnwrap(store.cacheFileURL(for: photo)))
+
+        let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        XCTAssertEqual(source.calls, 2)
+    }
+
+    func testMemoryCacheAvoidsRepeatedSourceReads() throws {
+        let photo = try touch("photo.dng")
+        let source = FakeSkySource(masks: [photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
+        for _ in 0..<5 { _ = store.coarseMask(for: photo) }
+        XCTAssertEqual(store.availability(for: photo), .detected)
+        XCTAssertEqual(source.calls, 1)
+
+        let missing = try touch("missing.ARW")
+        for _ in 0..<3 { XCTAssertNil(store.coarseMask(for: missing)) }
+        XCTAssertEqual(source.calls, 2, "a missing mask is remembered too")
+    }
+
+    func testChangedFileOrNewSourceRevisionMissesTheCache() throws {
+        let photo = try touch("photo.dng")
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        let source = FakeSkySource(masks: [photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])])
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        let firstKey = try XCTUnwrap(store.cacheFileURL(for: photo))
+
+        try Data([9, 9, 9, 9, 9]).write(to: photo)
+        XCTAssertNotEqual(store.cacheFileURL(for: photo), firstKey, "file size changes the key")
+
+        let revised = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [FakeSkySource(identifier: "fake-v2", masks: [:])])
+        XCTAssertNotEqual(revised.cacheFileURL(for: photo), store.cacheFileURL(for: photo), "source revision changes the key")
+    }
+
+    func testRenderMaskFollowsSourceExtentAndGeometry() throws {
+        let photo = try touch("photo.dng")
+        // Top half sky in a 4×2 coarse mask.
+        let source = FakeSkySource(masks: [
+            photo.lastPathComponent: SkyCoarseMask(width: 4, height: 2, pixels: [255, 255, 255, 255, 0, 0, 0, 0])
+        ])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
+        let extent = CGRect(x: 0, y: 0, width: 40, height: 20)
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+
+        let upright = try XCTUnwrap(store.renderMask(for: photo, sourceExtent: extent, geometry: .neutral))
+        XCTAssertEqual(upright.extent, extent)
+        XCTAssertGreaterThan(value(upright, x: 20, y: 17, context: context), 0.95, "top of the frame is sky")
+        XCTAssertLessThan(value(upright, x: 20, y: 2, context: context), 0.05, "bottom of the frame is not")
+
+        var flipped = GeometryAdjustments.neutral
+        flipped.flipVertical = true
+        let mirrored = try XCTUnwrap(store.renderMask(for: photo, sourceExtent: extent, geometry: flipped))
+        XCTAssertEqual(mirrored.extent.size, extent.size)
+        XCTAssertLessThan(value(mirrored, x: 20, y: Int(mirrored.extent.minY) + 17, context: context), 0.05)
+        XCTAssertGreaterThan(value(mirrored, x: 20, y: Int(mirrored.extent.minY) + 2, context: context), 0.95)
+
+        XCTAssertNil(store.renderMask(for: try touch("none.ARW"), sourceExtent: extent, geometry: .neutral))
+    }
+
+    // MARK: - Helpers
+
+    private func touch(_ name: String) throws -> URL {
+        let url = directory.appendingPathComponent(name)
+        try Data([0, 1]).write(to: url)
+        return url
+    }
+
+    private func value(_ image: CIImage, x: Int, y: Int, context: CIContext) -> Float {
+        var output = [Float](repeating: 0, count: 4)
+        context.render(image, toBitmap: &output, rowBytes: 16,
+                       bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+        return output[0]
+    }
+
+    private func halfSkyMatte(width: Int, height: Int) -> SkyCoarseMask {
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        for y in 0..<(height / 2) { for x in 0..<width { pixels[y * width + x] = 255 } }
+        return SkyCoarseMask(width: width, height: height, pixels: pixels)
+    }
+}
+
+/// Writes a small HEIC with an optional sky matte as Image I/O auxiliary data.
+func writeHEIC(to url: URL, orientation: UInt32?, matte: SkyCoarseMask?) throws {
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let context = CGContext(
+        data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ) else { throw CocoaError(.fileWriteUnknown) }
+    context.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 64, height: 48))
+    guard let image = context.makeImage(),
+          let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.heic.identifier as CFString, 1, nil)
+    else { throw CocoaError(.fileWriteUnknown) }
+    var properties: [CFString: Any] = [:]
+    if let orientation { properties[kCGImagePropertyOrientation] = orientation }
+    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+    if let matte {
+        let info: [CFString: Any] = [
+            kCGImageAuxiliaryDataInfoData: Data(matte.pixels),
+            kCGImageAuxiliaryDataInfoDataDescription: [
+                "Width": matte.width, "Height": matte.height, "BytesPerRow": matte.width,
+                "PixelFormat": Int(kCVPixelFormatType_OneComponent8)
+            ] as [String: Any],
+            kCGImageAuxiliaryDataInfoMetadata: CGImageMetadataCreateMutable()
+        ]
+        CGImageDestinationAddAuxiliaryDataInfo(
+            destination, kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte, info as CFDictionary
+        )
+    }
+    guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+}
+
+/// Returns a fixed mask per file name and counts how often it is asked.
+final class FakeSkySource: SkyMaskSource, @unchecked Sendable {
+    let identifier: String
+    private let masks: [String: SkyCoarseMask]
+    private let lock = NSLock()
+    private var callCount = 0
+
+    init(identifier: String = "fake-v1", masks: [String: SkyCoarseMask]) {
+        self.identifier = identifier
+        self.masks = masks
+    }
+
+    var calls: Int { lock.withLock { callCount } }
+
+    func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
+        lock.withLock { callCount += 1 }
+        return masks[request.url.lastPathComponent]
+    }
+}

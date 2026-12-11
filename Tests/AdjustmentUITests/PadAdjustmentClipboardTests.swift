@@ -86,4 +86,19 @@ final class PadAdjustmentClipboardTests: XCTestCase {
 
         XCTAssertEqual(pasted.map(\.blendVersion), [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion])
     }
+
+    func testCopyAndPasteCarrySkyMasksAsParameters() throws {
+        var combined = LocalAdjustment(kind: .brush, adjustments: .init(exposure: 1))
+        combined.appendComponent(LocalMaskComponent(kind: .sky, isInverted: true, operation: .subtract))
+        let sky = LocalAdjustment(kind: .sky, opacity: 60, adjustments: .init(exposure: -0.5))
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.localAdjustments = [sky, combined]
+
+        let clipboard = PadAdjustmentClipboard.copying(from: adjustments, groups: [.localAdjustments])
+        let pasted = try XCTUnwrap(clipboard.restricted(to: AdjustmentSyncGroup.all).localAdjustments)
+
+        XCTAssertEqual(pasted, [sky, combined])
+        XCTAssertEqual(pasted.last?.components?.map(\.kind), [.brush, .sky])
+        XCTAssertNil(PadAdjustmentClipboard.copying(from: adjustments, groups: []).localAdjustments)
+    }
 }
