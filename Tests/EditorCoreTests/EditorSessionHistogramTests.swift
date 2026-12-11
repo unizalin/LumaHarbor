@@ -194,4 +194,73 @@ final class EditorSessionHistogramTests: XCTestCase {
 
         XCTAssertNil(editor.histogram, "closing the photo must clear any previously computed histogram")
     }
+
+    /// The vectorscope follows the histogram: it comes from the displayed
+    /// frame with the real default computation, a flat gray frame lands at
+    /// the center, and closing the photo clears it.
+    func testVectorscopePopulatesFromTheDisplayedFrameAndClearsOnClose() async throws {
+        let renderer = DistinctColorPerExposureRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in }
+        ))
+        XCTAssertNil(editor.vectorscope)
+
+        editor.open(
+            photo: makePhoto(),
+            sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: .neutral,
+            isReadOnly: false
+        )
+        try await waitUntilCondition { editor.vectorscope != nil }
+        let scope = try XCTUnwrap(editor.vectorscope)
+        let center = VectorscopeData.bin(cb: 0, cr: 0, gridSize: scope.gridSize)
+        XCTAssertEqual(scope.sampleCount, 16)
+        XCTAssertEqual(scope.count(column: center.column, row: center.row), 16, "a gray frame must sit at the center")
+
+        editor.close()
+        XCTAssertNil(editor.vectorscope, "closing the photo must clear the vectorscope")
+    }
+
+    /// A slow vectorscope computation for a superseded frame must not
+    /// overwrite the one for the frame on screen.
+    func testAStaleVectorscopeComputationNeverOverwritesTheCurrentFrame() async throws {
+        let gate = HistogramCallGate()
+        let renderer = DistinctColorPerExposureRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in },
+            computeVectorscope: { image in
+                await gate.enter()
+                return VectorscopeData(
+                    gridSize: 1,
+                    counts: [image.width],
+                    sampleCount: await gate.arrivedCount
+                )
+            }
+        ))
+        editor.open(
+            photo: makePhoto(),
+            sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: .neutral,
+            isReadOnly: false
+        )
+        try await waitUntilCondition { await gate.arrivedCount >= 1 }
+        editor.setAdjustment(.exposure, to: 4.0)
+        try await waitUntilCondition { await gate.arrivedCount >= 2 }
+
+        await gate.release(1)
+        try await waitUntilCondition { editor.vectorscope != nil }
+        let current = editor.vectorscope
+
+        await gate.release(0)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(editor.vectorscope, current)
+    }
 }

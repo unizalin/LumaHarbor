@@ -7,13 +7,15 @@ import SwiftUI
 
 // MARK: - Info panel helpers
 
-/// RGB histogram block for the Info domain. Renders the current rendered-preview
-/// histogram; shows a localized fallback while histogram is nil (still computing).
+/// Histogram and vectorscope block for the Info domain. Renders the current
+/// rendered-preview scopes; shows a localized fallback while they are nil
+/// (still computing).
 struct PadHistogramBlock: View {
     let histogram: HistogramData?
+    let vectorscope: VectorscopeData?
 
     var body: some View {
-        HistogramPanel(histogram: histogram)
+        HistogramPanel(histogram: histogram, vectorscope: vectorscope)
     }
 }
 

@@ -285,6 +285,8 @@
 "No capture time" = "沒有拍攝時間";
 "No files were selected." = "未選擇任何檔案。";
 "No histogram available yet" = "目前沒有可顯示的直方圖";
+"Vectorscope" = "向量示波器";
+"No vectorscope available yet" = "目前沒有可顯示的向量示波器";
 "No photos match this search" = "找不到符合搜尋條件的照片";
 "No presets yet" = "尚無預設集";
 "Nothing to restore." = "沒有可還原的內容。";

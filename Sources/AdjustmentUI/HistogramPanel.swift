@@ -5,6 +5,9 @@ import SwiftUI
 public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
     case rgb
     case luminance
+    /// Shows the Cb/Cr vectorscope of the same preview frame instead of a
+    /// histogram curve.
+    case vectorscope
 
     public var id: Self { self }
 
@@ -12,6 +15,7 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rgb: return "RGB"
         case .luminance: return "Luminance"
+        case .vectorscope: return "Vectorscope"
         }
     }
 }
@@ -27,20 +31,24 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
 /// there is nothing in this type that could do either.
 public struct HistogramPanel: View {
     let histogram: HistogramData?
+    let vectorscope: VectorscopeData?
     @State private var mode: HistogramDisplayMode = .rgb
     @State private var isCollapsed = false
 
-    public init(histogram: HistogramData?) {
+    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil) {
         self.histogram = histogram
+        self.vectorscope = vectorscope
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if isCollapsed {
-                if let histogram {
+                if mode != .vectorscope, let histogram {
                     clippingSummary(histogram)
                 }
+            } else if mode == .vectorscope {
+                vectorscopeContent
             } else if let histogram {
                 Canvas { context, size in
                     draw(histogram, mode: mode, in: &context, size: size)
@@ -62,13 +70,31 @@ public struct HistogramPanel: View {
         }
     }
 
+    @ViewBuilder
+    private var vectorscopeContent: some View {
+        if let vectorscope {
+            VectorscopeView(vectorscope: vectorscope)
+                // Square plot; capped so it never dominates the inspector.
+                .frame(maxWidth: 220, maxHeight: 220)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        } else {
+            Text(L10n.t("No vectorscope available yet"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     private var header: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 headerButton
                 Spacer(minLength: 8)
                 modePicker
-                    .frame(maxWidth: 190)
+                    .frame(maxWidth: 260)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -144,6 +170,8 @@ public struct HistogramPanel: View {
         size: CGSize
     ) {
         switch mode {
+        case .vectorscope:
+            return
         case .rgb:
             draw(histogram.red, color: .red, in: &context, size: size)
             draw(histogram.green, color: .green, in: &context, size: size)

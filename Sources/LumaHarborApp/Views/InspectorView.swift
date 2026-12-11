@@ -160,7 +160,7 @@ struct InspectorView: View {
                         searchResultsList
                     } else {
                         EditorRenderObservedContent(renderState: model.editor.renderState) {
-                            HistogramPanel(histogram: model.editor.histogram)
+                            HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
                         }
                         inspectorGroup(.basic, title: L10n.t("Basic")) {
                             RenderingProfilePanel(editor: model.editor)
@@ -275,7 +275,7 @@ struct InspectorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 EditorRenderObservedContent(renderState: model.editor.renderState) {
-                    HistogramPanel(histogram: model.editor.histogram)
+                    HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
                 }
                 Divider()
                 if let photo = model.editor.photo {
