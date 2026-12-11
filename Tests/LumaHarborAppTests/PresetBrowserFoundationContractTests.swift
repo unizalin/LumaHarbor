@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import LumaHarborApp
 
 /// Same source-parsing approach as `CropOverlayContractTests`/
 /// `EyedropperOverlayContractTests` -- see either file's own header comment
@@ -54,15 +55,23 @@ final class PresetBrowserFoundationContractTests: XCTestCase {
         )
     }
 
-    func testCopyDestinationNeverOffersBuiltInAsATarget() throws {
-        let source = try Self.loadSource("Sources/LumaHarborApp/Views/PresetBrowserView.swift")
-        // PresetCopyDestination.destination(for:hasLibraryScope:) must map
-        // .builtIn's own case to .mine (a valid duplicate-out target), and
-        // must never return .builtIn for any source scope -- pinned more
-        // precisely by PresetBrowserPresentationTests; this just confirms
-        // the .builtIn case is handled at all (exhaustive switch), which a
-        // missing case would fail to compile, not just fail a test.
-        XCTAssertTrue(source.contains("case .builtIn: return .mine"))
+    /// W1-5: converted from a source check for `case .builtIn: return .mine`
+    /// to behavior. A built-in preset can only be duplicated into My
+    /// Presets, and no scope ever offers Built-In as a copy target.
+    func testCopyDestinationNeverOffersBuiltInAsATarget() {
+        for hasLibraryScope in [false, true] {
+            XCTAssertEqual(
+                PresetCopyDestination.destination(for: .builtIn, hasLibraryScope: hasLibraryScope),
+                .mine
+            )
+            for scope in PresetScopeKind.allCases {
+                XCTAssertNotEqual(
+                    PresetCopyDestination.destination(for: scope, hasLibraryScope: hasLibraryScope),
+                    .builtIn,
+                    "\(scope) must never offer Built-In as a copy destination"
+                )
+            }
+        }
     }
 
     // MARK: - EditPresetSheet
