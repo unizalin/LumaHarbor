@@ -74,4 +74,16 @@ final class PadAdjustmentClipboardTests: XCTestCase {
         XCTAssertEqual(clipboard.localAdjustments, [legacy])
         XCTAssertEqual(clipboard.brushMasks, [brushMask])
     }
+    func testCopyAndPasteKeepEachLocalAdjustmentsBlendVersion() throws {
+        var legacy = LocalAdjustment(kind: .radialGradient, opacity: 50, adjustments: .init(exposure: 1))
+        legacy.blendVersion = LocalAdjustment.legacyBlendVersion
+        let linear = LocalAdjustment(kind: .linearGradient, opacity: 50, adjustments: .init(exposure: -1))
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.localAdjustments = [legacy, linear]
+
+        let clipboard = PadAdjustmentClipboard.copying(from: adjustments, groups: [.localAdjustments])
+        let pasted = try XCTUnwrap(clipboard.restricted(to: AdjustmentSyncGroup.all).localAdjustments)
+
+        XCTAssertEqual(pasted.map(\.blendVersion), [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion])
+    }
 }
