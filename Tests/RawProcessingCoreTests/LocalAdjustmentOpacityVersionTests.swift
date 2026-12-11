@@ -84,6 +84,32 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
         XCTAssertEqual(halfPixel[3], 1, accuracy: 0.002)
     }
 
+    /// Feathered masks carry partial coverage. Linear opacity must halve the
+    /// effect at every pixel, in the feather as well as the core.
+    func testLinearHalfOpacityHalvesTheEffectAcrossFeatheredMasks() throws {
+        let context = CIContext(options: [.workingColorSpace: linearSRGB])
+        let source = texturedImage()
+        let original = floatBytes(source, context: context)
+        let cases: [(LocalAdjustmentKind, LocalAdjustmentGeometry)] = [
+            (.radialGradient, LocalAdjustmentGeometry(x: 0.4, y: 0.6, radius: 0.35, feather: 80)),
+            (.linearGradient, LocalAdjustmentGeometry(angleDegrees: 30, range: 0.5)),
+            (.brush, brushGeometry()),
+        ]
+        for (kind, geometry) in cases {
+            var adjustment = LocalAdjustment(kind: kind, geometry: geometry, adjustments: .init(exposure: 1))
+            let full = floatBytes(LocalAdjustmentRenderer.apply([adjustment], to: source), context: context)
+            adjustment.opacity = 50
+            let half = floatBytes(LocalAdjustmentRenderer.apply([adjustment], to: source), context: context)
+            var partial = 0
+            for index in original.indices where index % 4 != 3 {
+                let effect = full[index] - original[index]
+                if effect > 0.01 { partial += 1 }
+                XCTAssertEqual(half[index], original[index] + effect / 2, accuracy: 0.003, "\(kind) at \(index)")
+            }
+            XCTAssertGreaterThan(partial, 30, "\(kind) should affect part of the frame")
+        }
+    }
+
     func testLegacyFiftyPercentStillBlendsAboutAQuarter() throws {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
         let source = try solid(0.3)
@@ -108,6 +134,8 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
             (.radialGradient, LocalAdjustmentGeometry(x: 0.4, y: 0.6, radius: 0.35, feather: 60), false),
             (.linearGradient, LocalAdjustmentGeometry(x: 0.5, y: 0.5, angleDegrees: 30, range: 0.4), true),
             (.luminanceRange, LocalAdjustmentGeometry(feather: 40, luminanceMin: 0.05, luminanceMax: 0.6), false),
+            (.colorRange, LocalAdjustmentGeometry(feather: 50, colorTargetHue: 200, colorHueTolerance: 60), false),
+            (.brush, brushGeometry(), false),
         ]
         for (kind, geometry, inverted) in cases {
             for opacity in [0.0, 12.5, 37, 50, 99.95, 100] {
@@ -194,6 +222,7 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
         let legacy = try XCTUnwrap(previews[1])
         let linear = try XCTUnwrap(previews[2])
         XCTAssertGreaterThan(zip(legacy, linear).filter { $0 != $1 }.count, 100, "linear must be visibly stronger")
+        XCTAssertGreaterThan(linear.reduce(0) { $0 + Int($1) }, legacy.reduce(0) { $0 + Int($1) }, "brighter with linear")
     }
 
     // MARK: - Oracle and helpers
@@ -226,6 +255,15 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
         blend.backgroundImage = image
         blend.maskImage = finalMask
         return blend.outputImage?.cropped(to: extent) ?? image
+    }
+
+    private func brushGeometry() -> LocalAdjustmentGeometry {
+        var geometry = LocalAdjustmentGeometry()
+        geometry.brushStrokes = [BrushStroke(
+            points: [BrushPoint(x: 0.2, y: 0.3, pressure: 1), BrushPoint(x: 0.7, y: 0.6, pressure: 0.6)],
+            radius: 0.15, feather: 70
+        )]
+        return geometry
     }
 
     private func solid(_ level: CGFloat) throws -> CIImage {

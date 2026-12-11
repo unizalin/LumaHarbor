@@ -602,9 +602,6 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         XCTAssertEqual(Set(transaction.targetPhotoIDs), [target])
     }
 
-    /// The transaction `syncPatch` returns must be revertible through the
-    /// exact same `undo(_:)` a gesture-produced transaction uses -- no
-    /// second undo code path for the explicit-action case.
     func testSpatialSyncKeepsEachLocalAdjustmentsBlendVersion() async throws {
         let source = PhotoID()
         let target = PhotoID()
@@ -626,6 +623,9 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         )
     }
 
+    /// The transaction `syncPatch` returns must be revertible through the
+    /// exact same `undo(_:)` a gesture-produced transaction uses -- no
+    /// second undo code path for the explicit-action case.
     func testSpatialOnlySyncCanClearLocalAdjustmentsAndUndoSkipsASubsequentCropEdit() async throws {
         let source = PhotoID()
         let firstTarget = PhotoID()
