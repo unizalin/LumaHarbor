@@ -2,7 +2,10 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-11，已驗證的產品基準為 `be0379c`（[PR #78](https://github.com/unizalin/LumaHarbor/pull/78)）。Mac 與實體 iPad 均安裝 `be0379c` 建置的 0.3.0（build 6）。之後的 `71b5d00`（PR #80）只加文件。
+截至 2026-12-11，已驗證的產品基準為 `d2261cd`（[PR #82](https://github.com/unizalin/LumaHarbor/pull/82)）。Mac 與實體 iPad 均安裝 `d2261cd` 建置的 0.3.0（build 6）。
+
+- 2026-12-11 以 merge commit 合併 [PR #82](https://github.com/unizalin/LumaHarbor/pull/82)（W1-4：Sony 對焦點 F1 讀取器，D-019，`d2261cd`，[報告](../testing/reports/2026-12-11-sony-focus-reader.md)）。新增 `RawProcessingCore/Decoding/SonyFocusLocationReader.swift`，唯讀讀取 `0x2027` 與 `0x2037`，任何檢查失敗回傳 `nil`，結果只存記憶體快取。`EditorSession` 新增 `focusLocation`，開照片時背景讀取。不接 UI、不改索引 schema。受驗提交 `e48ac01` 完整 `swift test` 出碼 0，3,077 項，3,052 通過、25 跳過（新增 1 項為需環境變數的私有樣本測試）、0 失敗。本機實拍 ILCE-7CM2 707 張中 706 張讀到值（1 張全零回傳 `nil`），驗收樣本 36 張全部讀到，ILCE-6400 18 張無對焦框。agy 兩輪無 blocker，clean-room 自我檢查寫在報告。從 `d2261cd` 建置並安裝 Mac 與 iPad13,4：讀回 0.3.0（build 6），codesign、隱私掃描與啟動冒煙均 `PASS`。限制：「連續開兩張只讀第二張」的測試無法單獨證明開頭的取消檢查。對焦點目視屬 W2-4。
+- 2026-12-11 以 merge commit 合併 [PR #81](https://github.com/unizalin/LumaHarbor/pull/81)（W1-5：字串測試轉換第一批，僅測試與報告，`8a3feff`，[報告](../testing/reports/2026-12-11-string-test-conversion-1.md)）。範圍內 60 個方法：完整轉換 3、部分轉換 1、保留 56（iPad 套件 24、Mac private 視圖接線 32）。`Tests/` 不再讀 `EditorSession.swift`，也不再以路徑讀 `CropDragMath.swift`。Muse 無 blocker，6 項 NIT 已處理。受驗提交 `7a3becc` 完整 `swift test` 出碼 0，3,026 項，3,002 通過、24 跳過、0 失敗。不需重建安裝。
 
 - 2026-12-11 以 merge commit 合併 [PR #80](https://github.com/unizalin/LumaHarbor/pull/80)（W1-1 AI 天空 spike，僅文件，`71b5d00`，[報告](../testing/reports/2026-12-11-ai-sky-spike.md)）。Apple DETR `F16P8`：照片解碼後到首次推論完成的 p95，Mac（M4）85／154 ms、M1 iPad 181／302 ms（`.cpuAndNeuralEngine`／`.all`，只量 S2 一張）；從 RAW 檔起算 Mac p95 561–670 ms、iPad 977–1,078 ms，因此 AI 天空應使用開照片時已解碼的預覽。首次使用的模型編譯 Mac 約 6.2 s、iPad 10.3–13.2 s，需在背景完成。iPad 用 Neural Engine 或 GPU 後常駐記憶體多約 200 MB。遮罩僅 448×448，邊緣有 13–16 px 階梯，樹葉縫隙的天空（S3）幾乎全錯，模型沒有信心分數。邊緣細化為 `NOT RUN`。agy 兩輪審查，第二輪無 blocker。待使用者決定：速度上限定案值、是否自訓 U²-NetP、DETR 訓練資料權利。
 - 2026-12-11 以 merge commit 合併 [PR #78](https://github.com/unizalin/LumaHarbor/pull/78)（W1-3：單一遮罩不透明度改線性，D-018 第 6 點，`be0379c`，[報告](../testing/reports/2026-12-11-mask-opacity-linear.md)）。新增 `LocalAdjustment.blendVersion`：舊 sidecar 解碼為 1（舊算法，外觀不變），新建為 2（線性，50% 混一半）。最終受驗提交 `7523ede` 完整 `swift test` 出碼 0，3,025 項，3,001 通過、24 跳過、0 失敗。agy 與 Muse 均無 blocker。從 `be0379c` 建置並安裝 Mac 與 iPad13,4：讀回 0.3.0（build 6），codesign、`Scripts/verify-release-privacy.sh` 與啟動冒煙均 `PASS`。版本與 build 與前一版相同，只能由安裝來源確認是新建置。舊編輯照片在 Mac 與 iPad 的目視為 `NOT RUN`。
@@ -142,10 +145,10 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 第 1 波狀態：
 
-- 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）。
-- 未開始：W1-4 Sony 對焦點 F1 讀取器（D-019）、W1-5 字串測試轉換第一批、W1-6 實機與效能量測加人工驗收補做。
+- 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）、W1-4 Sony 對焦點讀取器（PR #82）、W1-5 字串測試轉換第一批（PR #81）。
+- 未開始：W1-6 實機與效能量測加人工驗收補做（需使用者實機時段）。
 
-第 2 波（待核准）：W2-1 AI 天空 A（`.sky` 種類、內嵌天空遮罩，前置 W1-3 已解除）、W2-2 RAW 冷開首幀（依 W1-6）、W2-3 裁切拖動數學共用（依 W1-5）、W2-4 對焦點疊加與驗收（依 W1-4）。
+第 2 波（待核准）：W2-1 AI 天空 A（`.sky` 種類、內嵌天空遮罩）、W2-3 裁切拖動數學共用、W2-4 對焦點疊加與驗收，三項前置均已解除；W2-2 RAW 冷開首幀仍依 W1-6。
 
 待使用者決定：
 
