@@ -135,3 +135,10 @@ This file is append-only. When a decision is replaced, retain the original entry
   8. 放射狀雙色漸層延後。
 - Reason: 解除下一批任務（版本號落地、AI 天空 spike、`.sky` 資料模型、挑片流程）的前置決定。
 - Impact: AI 速度上限仍採暫定值（Mac 0.5 s、iPad 1 s）作為 spike 的量測門檻，以實測結果定案。修正不透明度時需新增文件版本號與舊編輯外觀不變的回歸測試，`.sky` 單一元件遮罩也套用新規則。
+
+## D-019 — Clean-room reading of public Sony MakerNote tags complies with D-017
+
+- Date: 2026-12-11
+- Decision: 使用者確認，依 [對焦點調查](../reference/2026-12-11-focus-point-survey.md) 第 2.1 節的 clean-room 規則讀取 Sony ARW 的明文 MakerNote 標籤，符合 D-017 的「不逆向閉源軟體」與 GPL 限制。規則為：只使用公開文件中的標籤編號與資料格式（例如 `FocusLocation` `0x2027`、`FocusFrameSize` `0x2037`）；不反組譯任何軟體；不閱讀、不複製 ExifTool 的原始碼、對照表與文件說明文字；不解密 Sony 加密子表（`0x9050`、`0x94xx`、`0x2010`）。
+- Reason: 標籤編號與格式屬互通所需的事實資料。對焦點顯示能直接幫助大量挑片，而 Apple Image I/O 與 `CIRAWFilter` 不提供 Sony 的對焦資料。
+- Impact: 對焦點功能可依調查報告實作自有的 TIFF／MakerNote 讀取器。之後新增其他相機廠或其他標籤時，沿用同一組 clean-room 規則；超出規則的做法需另立決策。

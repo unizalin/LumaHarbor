@@ -138,7 +138,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 4. **實機與效能量測**：M1 iPad 拖動幀率與記憶體峰值、Mac 冷啟與縮圖解碼、開 RAW 是否重複解碼、20,000 張切換排序與篩選的等待。
 5. **字串測試轉換第一批**：指向 `EditorSession.swift`、預設集、匯出檔的原始碼字串測試改為行為測試。
 
-另有 [PR #68](https://github.com/unizalin/LumaHarbor/pull/68)（Sony ARW 對焦點讀取調查，僅文件，未合併）：結論可行，需自寫 MakerNote 讀取器，估 M。待使用者決定 clean-room 讀取公開標籤是否符合 D-017。調查同時發現既有筆刷座標換算在拉直與 90°／270° 後透視時會偏移（另案 G1，只經程式碼與手算確認，實際渲染量測 `NOT RUN`）。
+另有 [PR #68](https://github.com/unizalin/LumaHarbor/pull/68)（Sony ARW 對焦點讀取調查，僅文件，已合併，`main` `e33ac8b`）：結論可行，需自寫 MakerNote 讀取器，估 M。使用者確認 clean-room 讀取公開標籤符合 D-017，記為 [D-019](DECISIONS.md#d-019--clean-room-reading-of-public-sony-makernote-tags-complies-with-d-017)。調查同時發現既有筆刷座標換算在拉直與 90°／270° 後透視時會偏移（另案 G1，只經程式碼與手算確認，實際渲染量測 `NOT RUN`）。
 
 之後接續：
 
