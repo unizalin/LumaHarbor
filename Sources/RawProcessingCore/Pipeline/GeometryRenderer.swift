@@ -63,6 +63,13 @@ public enum GeometryRenderer {
         sourceExtent: CGRect,
         geometry: GeometryAdjustments
     ) throws -> BrushGeometryTransform {
+        // Every stage below works in normalized, top-left, y-down
+        // coordinates of the canvas that stage receives. Stages that are
+        // isotropic in pixel space (straighten) or sized from that canvas
+        // (perspective) must use the canvas `apply(_:to:)` actually sees,
+        // which has width and height swapped after a 90°/270° turn.
+        var stageWidth = sourceExtent.width
+        var stageHeight = sourceExtent.height
         var matrix = BrushCoordinateMapping.Matrix3x3.identity
         if geometry.flipHorizontal {
             matrix = BrushCoordinateMapping.Matrix3x3.scale(x: -1, y: 1, around: CGPoint(x: 0.5, y: 0.5)) * matrix
@@ -71,15 +78,33 @@ public enum GeometryRenderer {
             matrix = BrushCoordinateMapping.Matrix3x3.scale(x: 1, y: -1, around: CGPoint(x: 0.5, y: 0.5)) * matrix
         }
         if geometry.rotationDegrees != 0 {
+            // A quarter turn maps the W×H canvas onto an H×W canvas, so a
+            // rotation in normalized space is exact here.
             matrix = BrushCoordinateMapping.Matrix3x3.rotationClockwise(degrees: geometry.rotationDegrees) * matrix
         }
+        if geometry.rotationDegrees == 90 || geometry.rotationDegrees == 270 {
+            swap(&stageWidth, &stageHeight)
+        }
         if geometry.straightenDegrees != 0 {
-            matrix = BrushCoordinateMapping.Matrix3x3.rotationClockwise(degrees: geometry.straightenDegrees) * matrix
+            // `straightened(_:degrees:)` rotates in pixel space. Rotating in
+            // normalized space would shear a non-square canvas, so scale to
+            // the stage's pixel aspect, rotate, and scale back.
+            let center = CGPoint(x: 0.5, y: 0.5)
+            let toPixels = BrushCoordinateMapping.Matrix3x3.scale(x: stageWidth, y: stageHeight, around: center)
+            let toNormalized = BrushCoordinateMapping.Matrix3x3.scale(
+                x: 1 / stageWidth, y: 1 / stageHeight, around: center
+            )
+            matrix = toNormalized
+                * BrushCoordinateMapping.Matrix3x3.rotationClockwise(degrees: geometry.straightenDegrees)
+                * toPixels
+                * matrix
         }
         if geometry.perspectiveHorizontal != 0 || geometry.perspectiveVertical != 0 {
-            let shortSide = min(sourceExtent.width, sourceExtent.height)
-            let h = CGFloat(geometry.perspectiveHorizontal / 100) * shortSide * 0.25 / sourceExtent.width
-            let v = CGFloat(geometry.perspectiveVertical / 100) * shortSide * 0.25 / sourceExtent.height
+            // Mirrors `perspectiveCorrected`, which runs on the post-turn
+            // canvas: ±100 moves corners by ±25% of its shorter side.
+            let shortSide = min(stageWidth, stageHeight)
+            let h = CGFloat(geometry.perspectiveHorizontal / 100) * shortSide * 0.25 / stageWidth
+            let v = CGFloat(geometry.perspectiveVertical / 100) * shortSide * 0.25 / stageHeight
             let destination = [
                 CGPoint(x: h, y: v), CGPoint(x: 1 - h, y: -v),
                 CGPoint(x: 1 + h, y: 1 + v), CGPoint(x: -h, y: 1 - v)
@@ -109,11 +134,8 @@ public enum GeometryRenderer {
             throw BrushCoordinateMappingError.nonInvertible
         }
 
-        var displayWidth = sourceExtent.width
-        var displayHeight = sourceExtent.height
-        if geometry.rotationDegrees == 90 || geometry.rotationDegrees == 270 {
-            swap(&displayWidth, &displayHeight)
-        }
+        var displayWidth = stageWidth
+        var displayHeight = stageHeight
         if let crop = geometry.crop, !crop.isFull {
             displayWidth *= crop.width
             displayHeight *= crop.height
