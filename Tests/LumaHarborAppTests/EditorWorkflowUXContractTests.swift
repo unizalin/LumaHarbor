@@ -97,13 +97,24 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         XCTAssertTrue(source.contains("NSTextView"))
     }
 
+    /// W1-5: the filter half (rejected photos are excluded unless the user
+    /// opts in) is now a behavior test, below and in
+    /// `ExportOptionsWiringTests.testBatchExportExcludesRejectedPhotosUnlessExplicitlyIncluded`.
+    /// The toggle itself lives in a private SwiftUI body with no testable
+    /// entry point, so that half stays a source check.
     func testBatchExportMakesRejectInclusionAnExplicitChoice() throws {
         let sheet = try Self.loadSource("Sources/LumaHarborApp/Views/BatchExportSheet.swift")
-        let model = try Self.loadSource("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift")
 
         XCTAssertTrue(sheet.contains("includeRejectedInBatchExport"))
         XCTAssertTrue(sheet.contains("Include rejected photos"))
-        XCTAssertTrue(model.contains("includeRejected || $0.flag != .reject"))
+    }
+
+    @MainActor
+    func testBatchExportExcludesRejectedPhotosByDefault() {
+        XCTAssertFalse(
+            LibraryViewModel().includeRejectedInBatchExport,
+            "including rejected photos must be an explicit opt-in, never the default"
+        )
     }
 
     func testMacLibraryQueriesTheSharedIndexRatherThanReimplementingSearchAndSort() throws {
@@ -272,17 +283,50 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         )
     }
 
-    func testEditorSessionExposesCompareModeAndClampedWipePosition() throws {
-        let source = try Self.loadSource("Sources/EditorCore/EditorSession.swift")
+    /// Type and behavior contract for the compare API the Mac and iPad
+    /// compare menus depend on. W1-5: this used to read
+    /// `EditorSession.swift` as text, which broke on any file move (W3-3
+    /// splits that file into extensions). The exhaustive switch fails to
+    /// compile if a case is added or removed; the calls below pin the API
+    /// shape and the wipe clamp. The positive path (entering side-by-side
+    /// and wipe with a real edit) lives in `EditorSessionCompareModeTests`.
+    @MainActor
+    func testEditorSessionExposesCompareModeAndClampedWipePosition() {
+        func caseName(_ mode: EditorSession.CompareMode) -> String {
+            switch mode {
+            case .single: return "single"
+            case .sideBySide: return "sideBySide"
+            case .verticalWipe: return "verticalWipe"
+            }
+        }
+        XCTAssertEqual(
+            [EditorSession.CompareMode.single, .sideBySide, .verticalWipe].map(caseName),
+            ["single", "sideBySide", "verticalWipe"]
+        )
 
-        XCTAssertTrue(source.contains("enum CompareMode"))
-        XCTAssertTrue(source.contains("case single"))
-        XCTAssertTrue(source.contains("case sideBySide"))
-        XCTAssertTrue(source.contains("case verticalWipe"))
-        XCTAssertTrue(source.contains("func setCompareMode"))
-        XCTAssertTrue(source.contains("func setWipePosition"))
-        XCTAssertTrue(source.contains("minimumWipePosition"))
-        XCTAssertTrue(source.contains("maximumWipePosition"))
+        let editor = EditorSession()
+        XCTAssertEqual(editor.compareMode, .single)
+        let setCompareMode: (EditorSession.CompareMode) -> Void = editor.setCompareMode
+        setCompareMode(.sideBySide)
+        XCTAssertEqual(
+            editor.compareMode, .single,
+            "with no photo there is nothing to compare, so only .single is allowed"
+        )
+        setCompareMode(.verticalWipe)
+        XCTAssertEqual(editor.compareMode, .single)
+        setCompareMode(.single)
+        XCTAssertEqual(editor.compareMode, .single)
+
+        XCTAssertGreaterThan(EditorSession.minimumWipePosition, 0)
+        XCTAssertLessThan(EditorSession.maximumWipePosition, 1)
+        XCTAssertLessThan(EditorSession.minimumWipePosition, EditorSession.maximumWipePosition)
+
+        editor.setWipePosition(0.3)
+        XCTAssertEqual(editor.wipePosition, 0.3)
+        editor.setWipePosition(-1)
+        XCTAssertEqual(editor.wipePosition, EditorSession.minimumWipePosition)
+        editor.setWipePosition(2)
+        XCTAssertEqual(editor.wipePosition, EditorSession.maximumWipePosition)
     }
 
     // MARK: - Phase 2.2: copy, paste, sync adjustments (spec §6.2)
