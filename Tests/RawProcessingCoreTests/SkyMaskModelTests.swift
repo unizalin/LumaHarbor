@@ -111,6 +111,21 @@ final class SkyMaskModelTests: XCTestCase {
         XCTAssertEqual(components.map { $0["kind"] as? String }, ["sky", "aiWater"])
     }
 
+    func testUnknownComponentOperationPreservesWholeEntry() throws {
+        var sky = LocalAdjustment(kind: .sky, adjustments: .init(exposure: -1))
+        sky.appendComponent(LocalMaskComponent(kind: .brush, operation: .subtract))
+        let original = String(decoding: try encoder.encode(PhotoAdjustments(localAdjustments: [sky])), as: UTF8.self)
+        let future = original.replacingOccurrences(of: #""operation":"subtract""#, with: #""operation":"xor""#)
+        XCTAssertNotEqual(future, original)
+
+        let decoded = try JSONDecoder().decode(PhotoAdjustments.self, from: Data(future.utf8))
+
+        XCTAssertTrue(decoded.localAdjustments.isEmpty)
+        XCTAssertEqual(decoded.unrecognizedLocalAdjustments.count, 1)
+        XCTAssertEqual(decoded.unrecognizedLocalAdjustments.first?.kind, "sky")
+        XCTAssertEqual(String(decoding: try encoder.encode(decoded), as: UTF8.self), future)
+    }
+
     func testEditingKnownEntriesKeepsUnknownEntriesAndClampsTheirPosition() throws {
         let known = LocalAdjustment(kind: .radialGradient)
         let json = try sidecarJSON(inserting: Self.futureEntry, at: 1, between: [known])
@@ -144,6 +159,15 @@ final class SkyMaskModelTests: XCTestCase {
         let again = try JSONDecoder().decode(JSONValue.self, from: encoder.encode(value))
         XCTAssertEqual(again, value)
         XCTAssertEqual(String(decoding: try encoder.encode(value), as: UTF8.self), text)
+    }
+
+    func testJSONValueRoundTripsUInt64MaxAndFractionalNumber() throws {
+        let text = #"[18446744073709551615,0.1]"#
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+
+        let reencoded = try encoder.encode(value)
+        XCTAssertEqual(String(decoding: reencoded, as: UTF8.self), text)
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: reencoded), value)
     }
 
     // MARK: - Helpers

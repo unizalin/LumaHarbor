@@ -6,6 +6,7 @@ public enum JSONValue: Codable, Hashable, Sendable {
     case null
     case bool(Bool)
     case integer(Int64)
+    case unsignedInteger(UInt64)
     case number(Double)
     case string(String)
     case array([JSONValue])
@@ -33,6 +34,8 @@ public enum JSONValue: Codable, Hashable, Sendable {
             self = .bool(value)
         } else if let value = try? single.decode(Int64.self) {
             self = .integer(value)
+        } else if let value = try? single.decode(UInt64.self) {
+            self = .unsignedInteger(value)
         } else if let value = try? single.decode(Double.self) {
             self = .number(value)
         } else {
@@ -49,6 +52,9 @@ public enum JSONValue: Codable, Hashable, Sendable {
             var single = encoder.singleValueContainer()
             try single.encode(value)
         case .integer(let value):
+            var single = encoder.singleValueContainer()
+            try single.encode(value)
+        case .unsignedInteger(let value):
             var single = encoder.singleValueContainer()
             try single.encode(value)
         case .number(let value):
@@ -84,7 +90,7 @@ struct AnyCodingKey: CodingKey {
     }
 }
 
-/// A local adjustment whose mask kind this build does not know, for example
+/// A local adjustment with a mask kind or operation this build does not know, for example
 /// one written by a newer version. It is not rendered or shown, but it is
 /// written back unchanged at its original position, so opening and saving a
 /// sidecar never drops it.
@@ -102,15 +108,25 @@ public struct UnrecognizedLocalAdjustment: Codable, Hashable, Sendable {
     }
 }
 
-/// Decodes one `localAdjustments` element. An entry whose base kind or any
-/// component kind is unknown is kept as raw JSON. Any other decoding error
-/// still fails, as before.
+/// Decodes one `localAdjustments` element. An entry with an unknown mask kind
+/// or component operation is kept as raw JSON. Other decoding errors still fail.
 enum LocalAdjustmentElement: Decodable {
     case known(LocalAdjustment)
     case unrecognized(kind: String?, payload: JSONValue)
 
     private struct KindProbe: Decodable {
-        struct Component: Decodable { let kind: String? }
+        struct Component: Decodable {
+            let kind: String?
+            let operation: String?
+
+            private enum CodingKeys: String, CodingKey { case kind, operation }
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                kind = try? container.decodeIfPresent(String.self, forKey: .kind)
+                operation = try? container.decodeIfPresent(String.self, forKey: .operation)
+            }
+        }
         let kind: String?
         let components: [Component]?
 
@@ -127,8 +143,9 @@ enum LocalAdjustmentElement: Decodable {
         let probe = try KindProbe(from: decoder)
         let unknownBase = probe.kind.map { LocalAdjustmentKind(rawValue: $0) == nil } ?? false
         let unknown = unknownBase || (probe.components ?? []).contains { component in
-            guard let kind = component.kind else { return false }
-            return !LocalMaskKind.knownRawValues.contains(kind)
+            let unknownKind = component.kind.map { !LocalMaskKind.knownRawValues.contains($0) } ?? false
+            let unknownOperation = component.operation.map { LocalMaskOperation(rawValue: $0) == nil } ?? false
+            return unknownKind || unknownOperation
         }
         if unknown {
             self = .unrecognized(kind: probe.kind, payload: try JSONValue(from: decoder))

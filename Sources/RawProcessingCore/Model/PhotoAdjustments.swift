@@ -28,7 +28,7 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
     /// 4.2/4.4 wire up rendering. Order is significant and must survive a
     /// round trip, unlike every other field here which is a single value.
     public var localAdjustments: [LocalAdjustment]
-    /// Entries with a mask kind this build does not know (W2-1). Not
+    /// Entries with a mask kind or operation this build does not know. Not
     /// rendered or shown; written back unchanged at their saved positions.
     public internal(set) var unrecognizedLocalAdjustments: [UnrecognizedLocalAdjustment] = []
     /// Independent source-coordinate adjustment brushes. This intentionally
@@ -235,6 +235,12 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
         return copy
     }
 
+    /// Carries forward raw sidecar entries when rebuilding the same photo's adjustments.
+    /// Call alongside copying `localAdjustments` from the same photo.
+    public mutating func preserveUnrecognizedLocalAdjustments(from other: PhotoAdjustments) {
+        unrecognizedLocalAdjustments = other.unrecognizedLocalAdjustments
+    }
+
     public func clamped() -> PhotoAdjustments {
         var copy = PhotoAdjustments(
             exposure: exposure, temperature: 0, tint: tint, contrast: contrast,
@@ -249,8 +255,8 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
             lensCorrection: lensCorrection,
             rawRenderingCompatibility: rawRenderingCompatibility
         )
+        copy.preserveUnrecognizedLocalAdjustments(from: self)
         // A finite out-of-range temperature may be a legacy sidecar value.
-        copy.unrecognizedLocalAdjustments = unrecognizedLocalAdjustments
         // Preserve it until the baseline-aware resolver sees the actual RAW;
         // only non-finite corruption collapses to neutral here.
         copy.temperature = temperature.isFinite
