@@ -99,11 +99,22 @@ internal actor DecodedPreviewCache {
     nonisolated var allocatedBytes: Int { budget.withLock { $0 } }
 
     func lookup(_ key: Key) -> (base: Base?, generation: UInt64) {
-        guard var entry = entries[key] else { return (nil, generation) }
+        let base = cachedBase(for: key)
+        let signposter = RawDecodeSignposts.signposter
+        if base == nil {
+            signposter.emitEvent("Decoded Preview Cache Miss")
+        } else {
+            signposter.emitEvent("Decoded Preview Cache Hit")
+        }
+        return (base, generation)
+    }
+
+    private func cachedBase(for key: Key) -> Base? {
+        guard var entry = entries[key] else { return nil }
         clock &+= 1
         entry.lastUse = clock
         entries[key] = entry
-        return (entry.base, generation)
+        return entry.base
     }
 
     func materializedBase(
@@ -112,7 +123,7 @@ internal actor DecodedPreviewCache {
     ) async -> Base? {
         guard self.generation == generation, !materializing.contains(key),
               bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
-        if let cached = lookup(key).base { return cached }
+        if let cached = cachedBase(for: key) { return cached }
 
         while entries.count + materializing.count >= maxEntries || allocatedBytes > maxBytes - bytes {
             guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
