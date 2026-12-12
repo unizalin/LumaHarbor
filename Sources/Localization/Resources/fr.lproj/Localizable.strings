@@ -966,3 +966,13 @@
 "Sky detected." = "Ciel détecté.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "Aucun ciel n’a été détecté. Le masque de ciel inversé couvre donc toute la photo.";
 "Focus point is outside the current crop" = "Le point de mise au point se trouve hors du recadrage actuel";
+
+/* Culling workflow */
+"Color Label" = "Libellé de couleur";
+"No Color Label" = "Aucun libellé de couleur";
+"Any Color Label" = "Tous les libellés de couleur";
+"Couldn't save color label" = "Impossible d’enregistrer le libellé de couleur";
+"Compare Photos" = "Comparer les photos";
+"Couldn't load comparison photo" = "Impossible de charger la photo à comparer";
+"Reset Zoom" = "Réinitialiser le zoom";
+"Photo preview unavailable" = "Aperçu de la photo indisponible";

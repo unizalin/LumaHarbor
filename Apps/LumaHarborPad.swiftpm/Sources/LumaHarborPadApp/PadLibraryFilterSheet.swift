@@ -13,6 +13,7 @@ struct PadLibraryFilterSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var ratingChoice = "any"
+    @State private var colorLabel: PhotoColorLabelFilter?
     @State private var flagChoice = "any"
     @State private var editedOnly = false
     @State private var format = ""
@@ -53,6 +54,8 @@ struct PadLibraryFilterSheet: View {
 
                 Section(L10n.t("Rating")) {
                     filterPicker(L10n.t("Rating"), selection: $ratingChoice, options: ratingOptions)
+                    PhotoColorLabelFilterPicker(selection: $colorLabel)
+                        .frame(minHeight: 44)
                 }
 
                 Section(L10n.t("Flag")) {
@@ -240,6 +243,8 @@ struct PadLibraryFilterSheet: View {
         case .exact(let value): ratingChoice = "rating-\(value)"
         }
 
+        colorLabel = library.colorLabelFilter
+
         switch library.flagFilter {
         case nil: flagChoice = "any"
         case .some(.pick): flagChoice = "pick"
@@ -280,6 +285,7 @@ struct PadLibraryFilterSheet: View {
 
         library.setCatalogFilters(
             rating: rating,
+            colorLabel: colorLabel,
             flag: flag,
             hasEdits: editedOnly ? true : nil,
             format: trimmedOrNil(format),

@@ -137,6 +137,10 @@ public final class LibraryViewModel: ObservableObject {
         get { libraryQuery.parameters.rating }
         set { libraryQuery.updateParameters { $0.rating = newValue } }
     }
+    var colorLabelFilter: PhotoColorLabelFilter? {
+        get { libraryQuery.parameters.colorLabel }
+        set { libraryQuery.updateParameters { $0.colorLabel = newValue } }
+    }
     var flagFilter: PhotoFlag? {
         get { libraryQuery.parameters.flag }
         set { libraryQuery.updateParameters { $0.flag = newValue } }
@@ -439,6 +443,29 @@ public final class LibraryViewModel: ObservableObject {
                 await self?.reloadPhotos()
             } catch {
                 self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: error)
+            }
+        }
+    }
+
+    var colorLabelTargets: [PhotoAsset] {
+        if let selectedPhoto { return [selectedPhoto] }
+        return photos.filter { selectedPhotoIDs.contains($0.id) }
+    }
+
+    func setColorLabel(_ label: PhotoColorLabel?, for photos: [PhotoAsset]) {
+        guard let services, !photos.isEmpty else { return }
+        Task {
+            var firstError: Error?
+            for photo in photos {
+                do {
+                    try await services.libraryService.setColorLabel(label, for: photo)
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            await reloadPhotos()
+            if let firstError {
+                alert = UserAlert(title: L10n.t("Couldn't save color label"), error: firstError)
             }
         }
     }

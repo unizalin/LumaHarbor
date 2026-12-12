@@ -106,6 +106,20 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
         return try XCTUnwrap(plist as? [String: String], "\(languageCode)'s Localizable.strings did not parse as a flat string table")
     }
 
+    func testCullingStringsArePresentInAllEightLanguages() throws {
+        let keys = [
+            "Color Label", "No Color Label", "Any Color Label", "Couldn't save color label",
+            "Red", "Yellow", "Green", "Blue", "Purple",
+            "Compare Photos", "Couldn't load comparison photo", "Reset Zoom", "Photo preview unavailable"
+        ]
+        for language in Self.requiredLanguageCodes {
+            let strings = try Self.stringsDictionary(for: language)
+            for key in keys {
+                XCTAssertFalse(strings[key]?.isEmpty ?? true, "\(language) is missing \(key)")
+            }
+        }
+    }
+
     private static let englishBaseline: [String: String] = {
         (try? stringsDictionary(for: "en")) ?? [:]
     }()

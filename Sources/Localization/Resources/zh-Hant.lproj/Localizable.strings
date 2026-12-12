@@ -966,3 +966,13 @@
 "Sky detected." = "已偵測到天空。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "未偵測到天空，反轉後的天空遮罩會涵蓋整張照片。";
 "Focus point is outside the current crop" = "對焦點位於目前裁切範圍外";
+
+/* Culling workflow */
+"Color Label" = "色標";
+"No Color Label" = "無色標";
+"Any Color Label" = "不限色標";
+"Couldn't save color label" = "無法儲存色標";
+"Compare Photos" = "比較照片";
+"Couldn't load comparison photo" = "無法載入比較照片";
+"Reset Zoom" = "重設縮放";
+"Photo preview unavailable" = "無法顯示照片預覽";

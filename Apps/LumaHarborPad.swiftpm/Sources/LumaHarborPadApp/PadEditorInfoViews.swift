@@ -134,6 +134,16 @@ struct PadMetadataBlock: View {
             Text(L10n.t("Curation"))
                 .font(.subheadline.weight(.semibold))
             ratingControls
+            PhotoColorLabelMenu(current: photo.colorLabel) { label in
+                Task {
+                    do {
+                        try await batchCoordinator.setColorLabel(label, for: photo)
+                        message = nil
+                    } catch {
+                        message = L10n.t("Couldn't save color label")
+                    }
+                }
+            }
             flagControl
             VStack(alignment: .leading, spacing: 8) {
                 Text(L10n.t("Keywords"))

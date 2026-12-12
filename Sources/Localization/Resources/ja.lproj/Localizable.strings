@@ -966,3 +966,13 @@
 "Sky detected." = "空を検出しました。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";
 "Focus point is outside the current crop" = "フォーカスポイントが現在の切り抜き範囲外にあります";
+
+/* Culling workflow */
+"Color Label" = "カラーラベル";
+"No Color Label" = "カラーラベルなし";
+"Any Color Label" = "すべてのカラーラベル";
+"Couldn't save color label" = "カラーラベルを保存できませんでした";
+"Compare Photos" = "写真を比較";
+"Couldn't load comparison photo" = "比較する写真を読み込めませんでした";
+"Reset Zoom" = "ズームをリセット";
+"Photo preview unavailable" = "写真のプレビューを表示できません";

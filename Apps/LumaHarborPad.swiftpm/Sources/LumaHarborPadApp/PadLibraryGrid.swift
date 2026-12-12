@@ -338,6 +338,11 @@ struct PadLibraryGrid: View {
                 Task { await open(photo) }
             }
         }
+        .contextMenu {
+            PhotoColorLabelMenu(current: photo.colorLabel) { label in
+                applyColorLabel(label, to: [photo])
+            }
+        }
         .onAppear {
             guard let index = library.photos.firstIndex(where: { $0.id == photo.id }) else { return }
             if index >= library.photos.count - Self.prefetchThreshold {
@@ -445,6 +450,10 @@ struct PadLibraryGrid: View {
                 }
             }
 
+            PhotoColorLabelFilterPicker(selection: Binding(
+                get: { library.colorLabelFilter },
+                set: { library.setColorLabelFilter($0) }
+            ))
             Divider()
             Button {
                 library.setFlagFilter(nil)
@@ -595,6 +604,10 @@ struct PadLibraryGrid: View {
                 Label(L10n.t("Rating"), systemImage: "star")
             }
 
+            PhotoColorLabelMenu(current: nil) { label in
+                applyColorLabel(label, to: library.photos.filter { library.selectedPhotoIDs.contains($0.id) })
+            }
+
             Menu {
                 ForEach(PhotoFlag.allCases, id: \.self) { flag in
                     Button {
@@ -670,6 +683,20 @@ struct PadLibraryGrid: View {
             batchMessage = created == selected.count
                 ? String(format: L10n.t("Created %d virtual copies."), created)
                 : String(format: L10n.t("Created %d of %d virtual copies."), created, selected.count)
+        }
+    }
+
+    private func applyColorLabel(_ label: PhotoColorLabel?, to photos: [PhotoAsset]) {
+        Task {
+            var failed = false
+            for photo in photos {
+                do {
+                    try await batchCoordinator.setColorLabel(label, for: photo)
+                } catch {
+                    failed = true
+                }
+            }
+            if failed { batchMessage = L10n.t("Couldn't save color label") }
         }
     }
 

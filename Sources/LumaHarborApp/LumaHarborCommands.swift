@@ -1,6 +1,7 @@
 import AdjustmentUI
 import SwiftUI
 import Localization
+import PhotoLibraryCore
 
 /// macOS menu bar and keyboard shortcuts (spec §4: AppKit-backed capabilities
 /// where SwiftUI alone isn't enough).
@@ -102,6 +103,22 @@ struct LumaHarborCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(String(value))), modifiers: [])
                 }
             }
+
+            Menu(L10n.t("Color Label")) {
+                Button(L10n.t("No Color Label")) {
+                    model.setColorLabel(nil, for: model.colorLabelTargets)
+                }
+                ForEach(Array(PhotoColorLabel.allCases.enumerated()), id: \.element) { index, color in
+                    Button(color.localizedName) {
+                        guard Self.allowsPhotoShortcut else { return }
+                        model.setColorLabel(color, for: model.colorLabelTargets)
+                    }
+                    .keyboardShortcut(index < 4
+                        ? KeyboardShortcut(KeyEquivalent(Character(String(index + 6))), modifiers: [])
+                        : nil)
+                }
+            }
+            .disabled(model.selectedPhotoID == nil && model.selectedPhotoIDs.isEmpty)
 
             Menu(L10n.t("Flag")) {
                 Button(L10n.t("Pick")) {

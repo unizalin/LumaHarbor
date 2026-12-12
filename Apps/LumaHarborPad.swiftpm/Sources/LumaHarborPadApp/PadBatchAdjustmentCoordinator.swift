@@ -159,6 +159,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         }
     }
 
+    func setColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        try await libraryService.setColorLabel(label, for: photo)
+        library.updatePhotoColorLabel(photoID: photo.id, label: label)
+    }
+
     func setFlag(_ flag: PhotoFlag, for photoID: PhotoID) async -> Bool {
         guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
             return false

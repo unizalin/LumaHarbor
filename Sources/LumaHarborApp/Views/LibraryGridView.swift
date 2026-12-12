@@ -1,3 +1,4 @@
+import AdjustmentUI
 import AppKit
 import PhotoLibraryCore
 import Localization
@@ -48,6 +49,9 @@ struct LibraryGridView: View {
                             }
                         }
                         .contextMenu {
+                            PhotoColorLabelMenu(current: photo.colorLabel) {
+                                model.setColorLabel($0, for: [photo])
+                            }
                             Button {
                                 editingKeywordsPhoto = photo
                             } label: {
@@ -170,6 +174,7 @@ struct LibraryGridView: View {
                             }
                         }
                     }
+                    PhotoColorLabelFilterPicker(selection: $model.colorLabelFilter)
                     Menu(L10n.t("Flag")) {
                         Button(L10n.t("Any Flag")) { model.flagFilter = nil }
                         Button(L10n.t("Pick")) { model.flagFilter = .pick }
@@ -252,6 +257,7 @@ struct LibraryGridView: View {
     private var filterLabel: String {
         let count = [
             model.ratingFilter != nil,
+            model.colorLabelFilter != nil,
             model.flagFilter != nil,
             model.hasEditsFilter != nil,
             model.formatFilter != nil,

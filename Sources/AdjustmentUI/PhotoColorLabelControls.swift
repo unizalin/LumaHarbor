@@ -1,0 +1,87 @@
+import Localization
+import PhotoLibraryCore
+import SwiftUI
+
+public extension PhotoColorLabel {
+    var localizedName: String { L10n.t(rawValue) }
+
+    var swatch: Color {
+        switch self {
+        case .red: return .red
+        case .yellow: return .yellow
+        case .green: return .green
+        case .blue: return .blue
+        case .purple: return .purple
+        }
+    }
+}
+
+public struct PhotoColorLabelMark: View {
+    private let color: PhotoColorLabel
+
+    public init(_ color: PhotoColorLabel) {
+        self.color = color
+    }
+
+    public var body: some View {
+        Circle()
+            .fill(color.swatch)
+            .overlay { Circle().strokeBorder(.white, lineWidth: 1) }
+            .frame(width: 10, height: 10)
+            .accessibilityLabel(Text(color.localizedName))
+            .help(color.localizedName)
+    }
+}
+
+public struct PhotoColorLabelMenu: View {
+    private let current: PhotoColorLabel?
+    private let onSelect: (PhotoColorLabel?) -> Void
+
+    public init(current: PhotoColorLabel?, onSelect: @escaping (PhotoColorLabel?) -> Void) {
+        self.current = current
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
+        Menu {
+            Button { onSelect(nil) } label: {
+                Label(L10n.t("No Color Label"), systemImage: current == nil ? "checkmark" : "circle")
+            }
+            ForEach(PhotoColorLabel.allCases, id: \.self) { color in
+                Button { onSelect(color) } label: {
+                    Label(color.localizedName, systemImage: current == color ? "checkmark" : "circle.fill")
+                }
+            }
+        } label: {
+            Label {
+                Text(current?.localizedName ?? L10n.t("Color Label"))
+            } icon: {
+                if let current {
+                    Image(systemName: "circle.fill").foregroundStyle(current.swatch)
+                } else {
+                    Image(systemName: "circle")
+                }
+            }
+        }
+        .accessibilityLabel(Text(L10n.t("Color Label")))
+        .accessibilityValue(Text(current?.localizedName ?? L10n.t("No Color Label")))
+    }
+}
+
+public struct PhotoColorLabelFilterPicker: View {
+    @Binding private var selection: PhotoColorLabelFilter?
+
+    public init(selection: Binding<PhotoColorLabelFilter?>) {
+        self._selection = selection
+    }
+
+    public var body: some View {
+        Picker(L10n.t("Color Label"), selection: $selection) {
+            Text(L10n.t("Any Color Label")).tag(nil as PhotoColorLabelFilter?)
+            Text(L10n.t("No Color Label")).tag(PhotoColorLabelFilter?.some(.unlabeled))
+            ForEach(PhotoColorLabel.allCases, id: \.self) { color in
+                Text(color.localizedName).tag(PhotoColorLabelFilter?.some(.color(color)))
+            }
+        }
+    }
+}

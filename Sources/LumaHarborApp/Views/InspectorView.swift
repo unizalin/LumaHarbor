@@ -549,6 +549,9 @@ private struct MetadataPanel: View {
             Text(L10n.t("Curation"))
                 .font(.subheadline.weight(.semibold))
             ratingControls
+            PhotoColorLabelMenu(current: photo.colorLabel) {
+                model.setColorLabel($0, for: [photo])
+            }
             flagControl
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.t("Keywords"))

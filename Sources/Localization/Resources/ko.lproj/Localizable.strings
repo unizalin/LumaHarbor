@@ -966,3 +966,13 @@
 "Sky detected." = "하늘을 감지했습니다.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "하늘이 감지되지 않아 반전된 하늘 마스크가 사진 전체에 적용됩니다.";
 "Focus point is outside the current crop" = "초점 포인트가 현재 자르기 영역 밖에 있습니다";
+
+/* Culling workflow */
+"Color Label" = "색상 레이블";
+"No Color Label" = "색상 레이블 없음";
+"Any Color Label" = "모든 색상 레이블";
+"Couldn't save color label" = "색상 레이블을 저장할 수 없습니다";
+"Compare Photos" = "사진 비교";
+"Couldn't load comparison photo" = "비교할 사진을 불러올 수 없습니다";
+"Reset Zoom" = "확대/축소 재설정";
+"Photo preview unavailable" = "사진 미리보기를 표시할 수 없습니다";

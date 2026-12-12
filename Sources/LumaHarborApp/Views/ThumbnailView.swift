@@ -1,6 +1,7 @@
 import AppKit
 import Localization
 import PhotoLibraryCore
+import AdjustmentUI
 import SwiftUI
 
 /// One cached thumbnail.
@@ -126,8 +127,11 @@ struct PhotoGridCell: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if photo.rating > 0 || photo.flag != .none {
+                if photo.rating > 0 || photo.flag != .none || photo.colorLabel != nil {
                     HStack(spacing: 4) {
+                        if let color = photo.colorLabel {
+                            PhotoColorLabelMark(color)
+                        }
                         if photo.rating > 0 {
                             Label("\(photo.rating)", systemImage: "star.fill")
                                 .foregroundStyle(.yellow)
