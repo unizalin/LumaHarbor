@@ -90,6 +90,112 @@ final class AdjustmentClipboardWorkflowTests: AppViewModelTestCase {
         XCTAssertEqual(clipboard.localAdjustments, localAdjustments)
     }
 
+    /// W2-1: copy and paste carry `.sky` as parameters only.
+    func testCopyAndPasteCarrySkyMaskToAnotherPhoto() async throws {
+        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        XCTAssertEqual(model.photos.count, 2)
+        let source = try XCTUnwrap(model.photos.first)
+        let target = try XCTUnwrap(model.photos.last)
+
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        var combined = LocalAdjustment(kind: .sky, adjustments: .init(exposure: -0.4))
+        combined.appendComponent(LocalMaskComponent(kind: .brush, operation: .add))
+        model.editor.updateAdjustments { $0.localAdjustments = [combined] }
+        model.copyAdjustments(groups: [.localAdjustments])
+        XCTAssertEqual(model.adjustmentClipboard?.localAdjustments, [combined])
+
+        model.requestSelectPhoto(target.id)
+        await waitUntilAppCondition("the target photo to open") {
+            await MainActor.run { model.editor.photo?.id == target.id }
+        }
+        model.pasteAdjustments()
+
+        XCTAssertEqual(model.editor.adjustments.localAdjustments, [combined])
+        XCTAssertEqual(model.editor.adjustments.localAdjustments.first?.kind, .sky)
+    }
+
+    func testMacPasteKeepsOnlyTheTargetsUnrecognizedLocalAdjustments() async throws {
+        try seedPhotos(["S1.ARW", "S2.ARW", "S3.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let (source, firstTarget, secondTarget) = (model.photos[0], model.photos[1], model.photos[2])
+        let sourceEdits = Self.localEdits(kind: .sky, unrecognizedKind: "sourceMask")
+        let firstTargetEdits = Self.localEdits(kind: .brush, unrecognizedKind: "targetMask")
+        let secondTargetEdits = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: .brush)])
+        await store.set(source.id, sourceEdits)
+        await store.set(firstTarget.id, firstTargetEdits)
+        await store.set(secondTarget.id, secondTargetEdits)
+
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        XCTAssertEqual(model.editor.adjustments.unrecognizedLocalAdjustments, sourceEdits.unrecognizedLocalAdjustments)
+        model.copyAdjustments(groups: [.localAdjustments])
+
+        for (target, before) in [(firstTarget, firstTargetEdits), (secondTarget, secondTargetEdits)] {
+            model.requestSelectPhoto(target.id)
+            await waitUntilAppCondition("the target photo to open") {
+                await MainActor.run { model.editor.photo?.id == target.id }
+            }
+            model.pasteAdjustments(groups: [.localAdjustments])
+
+            XCTAssertEqual(model.editor.adjustments.localAdjustments, sourceEdits.localAdjustments)
+            XCTAssertEqual(model.editor.adjustments.unrecognizedLocalAdjustments, before.unrecognizedLocalAdjustments)
+        }
+    }
+
+    func testBatchAdjustmentSyncKeepsOnlyEachTargetsUnrecognizedLocalAdjustments() async throws {
+        try seedPhotos(["S1.ARW", "S2.ARW", "S3.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let (source, firstTarget, secondTarget) = (model.photos[0], model.photos[1], model.photos[2])
+        let sourceEdits = Self.localEdits(kind: .sky, unrecognizedKind: "sourceMask")
+        let firstTargetEdits = Self.localEdits(kind: .brush, unrecognizedKind: "targetMask")
+        let secondTargetEdits = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: .brush)])
+        for (photo, edits) in [(source, sourceEdits), (firstTarget, firstTargetEdits), (secondTarget, secondTargetEdits)] {
+            try await services.libraryService.saveAdjustments(edits, for: photo)
+        }
+
+        let transaction = await model.syncSettings(
+            groups: [.localAdjustments], sourceID: source.id, targetIDs: [firstTarget.id, secondTarget.id]
+        )
+
+        for (target, before) in [(firstTarget, firstTargetEdits), (secondTarget, secondTargetEdits)] {
+            XCTAssertEqual(transaction?.results[target.id], .success)
+            let saved = try await services.libraryService.adjustments(for: target)
+            XCTAssertEqual(saved.localAdjustments, sourceEdits.localAdjustments)
+            XCTAssertEqual(saved.unrecognizedLocalAdjustments, before.unrecognizedLocalAdjustments)
+        }
+    }
+
+    private static func localEdits(kind: LocalAdjustmentKind, unrecognizedKind: String) -> PhotoAdjustments {
+        var edits = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: kind)])
+        edits.unrecognizedLocalAdjustments = [UnrecognizedLocalAdjustment(
+            position: 0, kind: unrecognizedKind, payload: .object(["kind": .string(unrecognizedKind)])
+        )]
+        return edits
+    }
+
     func testLocalOptInClipboardReplacesLocalAndBrushMasksIncludingExplicitEmptyArrays() async throws {
         try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
         let store = AdjustmentStore()

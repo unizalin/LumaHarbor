@@ -700,7 +700,6 @@
 "Intersect" = "交差";
 "Remove Mask Component" = "マスクの構成要素を削除";
 "Inverted" = "反転済み";
-"Opacity" = "不透明度";
 "Red-Eye" = "赤目補正";
 "Pupil Radius" = "瞳孔の半径";
 "Perspective" = "遠近感";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "レンダリングモード";
 "LumaHarbor Native" = "LumaHarbor ネイティブ";
 "Lightroom-compatible v1" = "Lightroom 互換 v1";
-"White Balance" = "ホワイトバランス";
 "As Shot" = "撮影時の値";
 "Adjusted" = "調整済み";
 "Uses Masks" = "マスクを使用";
@@ -947,3 +945,12 @@
 "Unsupported %d" = "非対応 %d";
 "Preserved only %d" = "保持のみ %d";
 "Excluded %d" = "除外 %d";
+
+/* W2-1 AI sky mask */
+"Sky" = "空";
+"No sky was detected in this photo. The sky mask is empty." = "この写真では空が検出されませんでした。空マスクに選択範囲はありません。";
+"This photo has no sky information. The sky mask is empty." = "この写真には空の情報がありません。空マスクに選択範囲はありません。";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "空を手動で選択するには、「追加」から「ブラシ」を選び、空を塗ってください。";
+"Looking for sky…" = "空を検出中…";
+"Sky detected." = "空を検出しました。";
+"No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";

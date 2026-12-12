@@ -36,6 +36,21 @@ final class PresetApplicatorTests: XCTestCase {
         }
     }
 
+    func testReplacePreservesKnownAndUnrecognizedLocalAdjustments() throws {
+        let data = Data(#"{"contrast":30,"localAdjustments":[{"kind":"futureMask","strength":0.25}]}"#.utf8)
+        var current = try JSONDecoder().decode(PhotoAdjustments.self, from: data)
+        current.localAdjustments = [LocalAdjustment(kind: .sky)]
+        XCTAssertEqual(current.unrecognizedLocalAdjustments.count, 1)
+
+        let patch = AdjustmentPatch(basic: .init(exposure: 1))
+        let result = applicator.apply(patch, to: current, mode: .replace, context: .none).adjustments
+
+        XCTAssertEqual(result.exposure, 1)
+        XCTAssertEqual(result.contrast, 0)
+        XCTAssertEqual(result.localAdjustments, current.localAdjustments)
+        XCTAssertEqual(result.unrecognizedLocalAdjustments, current.unrecognizedLocalAdjustments)
+    }
+
     func testReplaceKeepsLegacyTemperatureWhenNativePatchHasNoBaseline() throws {
         let current = try JSONDecoder().decode(PhotoAdjustments.self, from: Data(#"{"temperature":5000}"#.utf8))
         let patch = AdjustmentPatch(basic: .init(temperature: 12))
