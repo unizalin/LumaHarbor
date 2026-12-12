@@ -25,6 +25,7 @@ final class PadAppServices {
     let libraryService: PhotoLibraryService
     let documentStore: PhotoDocumentStore
     let thumbnailProvider: ThumbnailProvider
+    private let previewRenderer: CoreImagePreviewRenderer
     let exporter: PhotoExporter
     let library: PadLibraryModel
     let editor: PadEditorModel
@@ -119,6 +120,7 @@ final class PadAppServices {
         self.locations = locations
         self.libraryService = libraryService
         self.documentStore = documentStore
+        self.previewRenderer = previewRenderer
         self.thumbnailProvider = ThumbnailProvider(
             cache: thumbnailCache, decoder: decoder, renderService: renderService
         )
@@ -147,6 +149,22 @@ final class PadAppServices {
     /// relies on), so this resolves it through `documentStore.loadDocument`
     /// instead, to the document's own local `workingURL` -- always
     /// reachable, since it lives in this app's own storage.
+    func loadComparisonPreview(for photo: PhotoAsset) async throws -> PhotoComparisonPreview {
+        let url: URL
+        let adjustments: PhotoAdjustments
+        if photo.libraryID == .appStorage {
+            url = try await documentStore.loadDocument(id: photo.id.rawValue).workingURL
+            adjustments = try await documentStore.loadAdjustments(documentID: photo.id.rawValue)
+        } else {
+            guard let source = library.folder(for: photo.libraryID), source.isOnline else {
+                throw LibraryBrowserResolutionError.sourceUnavailable
+            }
+            url = photo.url(inLibraryRootedAt: source.rootURL)
+            adjustments = try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: source.rootURL)
+        }
+        return try await .load(photo: photo, url: url, adjustments: adjustments, renderer: previewRenderer)
+    }
+
     func thumbnailSourceURL(for photo: PhotoAsset) async -> URL? {
         if photo.libraryID == .appStorage {
             return try? await documentStore.loadDocument(id: photo.id.rawValue).workingURL

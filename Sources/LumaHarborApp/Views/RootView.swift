@@ -104,6 +104,14 @@ struct RootView: View {
                 dismissButton: .default(Text(L10n.t("OK")))
             )
         }
+        .sheet(item: $model.comparisonSelection) { selection in
+            PhotoComparisonView(
+                selection: selection, load: model.loadComparisonPreview(for:),
+                setRating: model.setComparisonRating(_:for:),
+                setLabel: model.setComparisonColorLabel(_:for:)
+            )
+            .frame(minWidth: 720, idealWidth: 960, minHeight: 480, idealHeight: 660)
+        }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet()
                 .environmentObject(model)

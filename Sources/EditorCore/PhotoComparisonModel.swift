@@ -1,0 +1,122 @@
+import Combine
+import CoreGraphics
+import Foundation
+import PhotoLibraryCore
+import RawProcessingCore
+
+/// The sheet keeps the same two photos while the library reloads or filters.
+public struct PhotoComparisonSelection: Identifiable, Sendable {
+    public let id = UUID()
+    public let first: PhotoAsset
+    public let second: PhotoAsset
+
+    public init?(selectedIDs: Set<PhotoID>, photos: [PhotoAsset]) {
+        guard selectedIDs.count == 2,
+              let first = photos.first(where: { selectedIDs.contains($0.id) }),
+              let second = photos.first(where: { $0.id != first.id && selectedIDs.contains($0.id) })
+        else { return nil }
+        self.first = first
+        self.second = second
+    }
+}
+
+/// One scale relative to fit and one pan in normalized image coordinates.
+/// Each pane applies its own edge limits for its aspect ratio.
+public struct PhotoComparisonViewport: Equatable, Sendable {
+    public let scale: CGFloat
+    fileprivate let normalizedOffset: CGSize
+
+    fileprivate static let fit = Self(scale: 1, normalizedOffset: .zero)
+
+    public func offset(fittedImage: CGSize, pane: CGSize) -> CGSize {
+        let width = fittedImage.width * scale
+        let height = fittedImage.height * scale
+        return CGSize(
+            width: Self.clamp(normalizedOffset.width * width, limit: max(0, (width - pane.width) / 2)),
+            height: Self.clamp(normalizedOffset.height * height, limit: max(0, (height - pane.height) / 2))
+        )
+    }
+
+    fileprivate func applying(
+        scale: CGFloat, translation: CGSize, fittedImage: CGSize, pane: CGSize
+    ) -> Self {
+        let resized = Self(scale: scale, normalizedOffset: normalizedOffset)
+        let start = resized.offset(fittedImage: fittedImage, pane: pane)
+        let width = fittedImage.width * scale
+        let height = fittedImage.height * scale
+        return Self(
+            scale: scale,
+            normalizedOffset: CGSize(
+                width: Self.panned(start.width, by: translation.width, image: width, pane: pane.width)
+                    ?? normalizedOffset.width,
+                height: Self.panned(start.height, by: translation.height, image: height, pane: pane.height)
+                    ?? normalizedOffset.height
+            )
+        )
+    }
+
+    private static func panned(_ offset: CGFloat, by delta: CGFloat, image: CGFloat, pane: CGFloat) -> CGFloat? {
+        guard delta.isFinite, delta != 0, image > pane, image > 0 else { return nil }
+        return clamp(offset + delta, limit: (image - pane) / 2) / image
+    }
+
+    private static func clamp(_ offset: CGFloat, limit: CGFloat) -> CGFloat {
+        min(max(-limit, offset), limit)
+    }
+}
+
+@MainActor
+public final class PhotoComparisonModel: ObservableObject {
+    public static let maximumScale: CGFloat = 5
+    @Published public private(set) var viewport: PhotoComparisonViewport = .fit
+
+    public init() {}
+
+    public func zoom(by factor: CGFloat) {
+        applyGesture(from: viewport, magnification: factor, translation: .zero, fittedImage: .zero, pane: .zero)
+    }
+
+    public func resetZoom() {
+        viewport = .fit
+    }
+
+    public func applyGesture(
+        from baseline: PhotoComparisonViewport,
+        magnification: CGFloat,
+        translation: CGSize,
+        fittedImage: CGSize,
+        pane: CGSize
+    ) {
+        guard magnification.isFinite, magnification > 0 else { return }
+        let scale = min(max(baseline.scale * magnification, 1), Self.maximumScale)
+        viewport = scale == 1
+            ? .fit
+            : baseline.applying(scale: scale, translation: translation, fittedImage: fittedImage, pane: pane)
+    }
+}
+
+public struct PhotoComparisonPreview: Sendable {
+    public let image: PreviewImage
+    public let geometry: GeometryAdjustments
+    public let focusLocation: SonyFocusLocation?
+
+    public static func load(
+        photo: PhotoAsset,
+        url: URL,
+        adjustments: PhotoAdjustments,
+        renderer: any PreviewRendering
+    ) async throws -> Self {
+        async let focusLocation = runOffActor(priority: .utility) {
+            try Task.checkCancellation()
+            return SonyFocusLocationCache.shared.focusLocation(for: url)
+        }
+        let image = try await renderer.render(PreviewRequest(
+            subject: PreviewSubject(photo.id.rawValue),
+            url: url,
+            adjustments: adjustments,
+            targetPixelDimension: 2_048,
+            quality: .high
+        ))
+        return try await Self(image: image, geometry: adjustments.geometry, focusLocation: focusLocation)
+    }
+}

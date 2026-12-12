@@ -212,6 +212,7 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var startupFailure: String?
     @Published var alert: UserAlert?
     @Published var sourceAddConfirmation: LibrarySourceAddConfirmation?
+    @Published var comparisonSelection: PhotoComparisonSelection?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -422,6 +423,36 @@ public final class LibraryViewModel: ObservableObject {
 
     func selectRange(to photoID: PhotoID) {
         libraryQuery.selectRange(to: photoID)
+    }
+
+    func compareSelectedPhotos() {
+        guard selectedPhotoIDs.count == 2 else { return }
+        comparisonSelection = PhotoComparisonSelection(
+            selectedIDs: selectedPhotoIDs, photos: visiblePhotos
+        ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: photos)
+    }
+
+    func loadComparisonPreview(for photo: PhotoAsset) async throws -> PhotoComparisonPreview {
+        guard let services,
+              let folder = await services.libraryService.library(id: photo.libraryID),
+              folder.isOnline else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        let adjustments = try await services.loadAdjustments(photo)
+        return try await .load(
+            photo: photo, url: photo.url(inLibraryRootedAt: folder.rootURL),
+            adjustments: adjustments, renderer: services.previewRenderer
+        )
+    }
+
+    func setComparisonRating(_ rating: Int, for photo: PhotoAsset) async throws {
+        guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        try await services.libraryService.setRating(rating, for: photo)
+        await reloadPhotos()
+    }
+
+    func setComparisonColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        try await services.libraryService.setColorLabel(label, for: photo)
+        await reloadPhotos()
     }
 
     func editSelectedPhotos() {

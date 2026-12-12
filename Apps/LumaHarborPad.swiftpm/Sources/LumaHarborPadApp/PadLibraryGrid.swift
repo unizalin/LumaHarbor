@@ -58,6 +58,7 @@ struct PadLibraryGrid: View {
     @State private var isShowingBatchKeywords = false
     @State private var isShowingSyncSettings = false
     @State private var batchExportSelection: PadBatchExportSelection?
+    @State private var comparisonSelection: PhotoComparisonSelection?
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
 
@@ -108,6 +109,13 @@ struct PadLibraryGrid: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: openingPhotoID)
+            .fullScreenCover(item: $comparisonSelection) { selection in
+                PhotoComparisonView(
+                    selection: selection, load: services.loadComparisonPreview(for:),
+                    setRating: batchCoordinator.ratePhoto(_:for:),
+                    setLabel: batchCoordinator.setColorLabel(_:for:)
+                )
+            }
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
             }
@@ -560,7 +568,33 @@ struct PadLibraryGrid: View {
                 .contentShape(Rectangle())
         }
 
+        if library.selectedPhotoIDs.count == 2 {
+            Button {
+                Task { await presentComparison() }
+            } label: {
+                Image(systemName: "rectangle.split.2x1")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel(Text(L10n.t("Compare Photos")))
+            }
+            .disabled(batchCoordinator.isSyncing)
+        }
         batchActionsMenu
+    }
+
+    private func presentComparison() async {
+        let ids = library.selectedPhotoIDs
+        guard ids.count == 2 else { return }
+        await batchCoordinator.waitForPendingAutomaticSync()
+        let index = await services.libraryService.indexStore
+        guard ids == library.selectedPhotoIDs else { return }
+
+        // Selection can outlive the bounded grid window after scrolling.
+        var photos = library.photos.filter { ids.contains($0.id) }
+        for id in ids where !photos.contains(where: { $0.id == id }) {
+            if let photo = try? index.photo(id: id) { photos.append(photo) }
+        }
+        comparisonSelection = PhotoComparisonSelection(selectedIDs: ids, photos: photos)
+        if comparisonSelection == nil { batchMessage = L10n.t("Couldn't load comparison photo") }
     }
 
     private var batchActionsMenu: some View {

@@ -80,6 +80,9 @@ struct LumaHarborCommands: Commands {
 
             Divider()
 
+            Button(L10n.t("Compare Photos"), action: model.compareSelectedPhotos)
+                .disabled(model.selectedPhotoID != nil || model.selectedPhotoIDs.count != 2 || model.comparisonSelection != nil)
+
             Button(L10n.t("Show Original")) {
                 model.editor.isShowingOriginal.toggle()
             }
@@ -118,7 +121,8 @@ struct LumaHarborCommands: Commands {
                         : nil)
                 }
             }
-            .disabled(model.selectedPhotoID == nil && model.selectedPhotoIDs.isEmpty)
+            .disabled((model.selectedPhotoID == nil && model.selectedPhotoIDs.isEmpty)
+                      || model.comparisonSelection != nil)
 
             Menu(L10n.t("Flag")) {
                 Button(L10n.t("Pick")) {
