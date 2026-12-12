@@ -19,3 +19,47 @@
 | 互動 | `8087b01d5d304c4a8126a9329f10d1e73addba5e5f27d1ddd13541cf01ef15b7` |
 | 靜定 | `1e444d386ec8c4897826a5f6836e8bf7bee3533308c13e4d0044f2cabf8352ea` |
 | 原始對照 | `ae530de42b999ee112698ab8dde08794c707d7a3d0b40a4cd58f3558415afc42` |
+## 修正後與像素比對
+
+| 解碼範圍 | 修正前 | 修正後 |
+| --- | ---: | ---: |
+| 同鍵的互動預覽與原始對照 | 2 | 1 |
+| 獨立鍵的高品質靜定預覽 | 1 | 1 |
+| 整次開圖 | 3 | 2 |
+
+快取以原有 `DecodedPreviewCache.Key` 管理在途任務。同鍵請求共用解碼和可容納的材質化結果，各自繼續渲染調整。高品質預覽關閉 draft mode，仍使用自己的解碼鍵。白平衡或其他解碼輸入不同時，原始對照與編輯圖也使用各自的鍵。取消的等待者不會發布影像，共用解碼仍可完成。清空快取會切換世代，舊任務無法回填。
+
+互動、靜定與原始對照的合成影像 SHA-256 與上表逐一相同。既有測試也確認，暖快取不再次求值 RAW 圖形、快取與未快取輸出的像素差維持既有容差，以及記憶體預算與淘汰照常運作。
+
+`LumaHarbor` 子系統的 `RAWDecode` 類別記錄 `RAW Decode` 區間，以及 `Decoded Preview Cache Hit`、`Decoded Preview Cache Miss` 和 `Decoded Preview Cache In-Flight Join` 三種事件。所有正式預覽、縮圖和匯出的 RAW 解碼均經過 `CoreImageRawDecoder.decode` 的區間。區間計數涵蓋解碼器入口，Core Image 延遲求值的成本另發生於渲染或材質化階段。事件不含檔名或路徑。
+
+## 內嵌 JPEG
+
+W1-6 的 Image I/O 暖讀 p95 為 **18.007 ms**，六張 Sony ARW 首讀 p95 為 **145.651 ms**。內嵌 JPEG 可在完整 RAW 首幀算完前提供暫時畫面。此變更沿用目前的 RAW 首幀。已編修照片如何從內嵌預覽切換到編輯結果，仍待使用者決定。[W1-6 實機量測](2026-12-12-w1-6-device-measurement.md)
+
+## 變更檔案
+
+| 檔案 | 變更 |
+| --- | --- |
+| `Sources/RawProcessingCore/Decoding/CoreImageRawDecoder.swift` | RAW 解碼入口區間。 |
+| `Sources/RawProcessingCore/Preview/DecodedPreviewCache.swift` | 快取事件、同鍵共用解碼，以及世代清理。 |
+| `Sources/RawProcessingCore/Preview/CoreImagePreviewRenderer.swift` | 使用共用解碼結果並保留材質化資源的生命週期。 |
+| `Tests/LumaHarborIntegrationTests/RawColdOpenTests.swift` | 經 `EditorSession.open` 計數解碼呼叫，比對三幀像素雜湊。 |
+| `Tests/RawProcessingCoreTests/CoreImagePreviewRendererTests.swift` | 驗證取消任一等待者時，共用解碼仍能完成。 |
+| 本報告及 `docs/coordination/CURRENT.md` | 記錄驗證證據與交接。 |
+
+原有 source-text 測試無須修改。
+
+## 驗證
+
+受驗產品提交為 `67f96de828994ca279c6b1b1eb6542f66db2f71c`。修正前含 signpost 的基線提交為 `49e6b23c6ac1f20369cef3ae8551616ed2b5eb9b`。
+
+| 命令或驗證 | 出碼 | 狀態 | 結果 |
+| --- | ---: | --- | --- |
+| `swift test --filter RawColdOpenTests`（修正前） | 1 | `FAIL` | 1 項，0 通過、0 跳過、1 失敗。同鍵呼叫 2 次，重現重複解碼。 |
+| `swift test --filter 'RawColdOpenTests\|CoreImagePreviewRendererTests'` | 0 | `PASS` | 15 項，15 通過、0 跳過、0 失敗。含冷開、取消、表面配置預算、淘汰及暖快取像素測試。 |
+| `diff -u <(rg '^RAW cold open pixel SHA-256' "$BASELINE_LOG") <(rg '^RAW cold open pixel SHA-256' "$TARGETED_LOG")` | 0 | `PASS` | 兩份測試輸出的三個像素雜湊完全相同。變數代表隔離日誌。 |
+| `swift test` | 0 | `PASS` | 3,212 項，3,187 通過、25 跳過、0 失敗。 |
+| Mac 與實體 iPad 冷開首幀重新量測 | — | `NOT RUN` | 需在量測裝置上以相同 RAW 與 W1-6 流程擷取追蹤。 |
+
+完整測試的 25 項 `SKIPPED` 包含 16 項需私人 RAW 樣本、3 項需私人 Lightroom XMP 樣本，以及 6 項需明確啟用的效能驗收。以 W1-6 為實機基線，Mac 冷開首幀 p95 為 472.427 ms，iPad 為 656.323 ms。
