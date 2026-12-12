@@ -19,6 +19,7 @@
 | 互動 | `8087b01d5d304c4a8126a9329f10d1e73addba5e5f27d1ddd13541cf01ef15b7` |
 | 靜定 | `1e444d386ec8c4897826a5f6836e8bf7bee3533308c13e4d0044f2cabf8352ea` |
 | 原始對照 | `ae530de42b999ee112698ab8dde08794c707d7a3d0b40a4cd58f3558415afc42` |
+
 ## 修正後與像素比對
 
 | 解碼範圍 | 修正前 | 修正後 |
@@ -45,7 +46,7 @@ W1-6 的 Image I/O 暖讀 p95 為 **18.007 ms**，六張 Sony ARW 首讀 p95 為
 | `Sources/RawProcessingCore/Preview/DecodedPreviewCache.swift` | 快取事件、同鍵共用解碼，以及世代清理。 |
 | `Sources/RawProcessingCore/Preview/CoreImagePreviewRenderer.swift` | 使用共用解碼結果並保留材質化資源的生命週期。 |
 | `Tests/LumaHarborIntegrationTests/RawColdOpenTests.swift` | 經 `EditorSession.open` 計數解碼呼叫，比對三幀像素雜湊。 |
-| `Tests/RawProcessingCoreTests/CoreImagePreviewRendererTests.swift` | 驗證取消任一等待者時，共用解碼仍能完成。 |
+| `Tests/RawProcessingCoreTests/CoreImagePreviewRendererTests.swift` | 驗證取消發起解碼的等待者後，另一個等待者仍收到共用結果。 |
 | 本報告及 `docs/coordination/CURRENT.md` | 記錄驗證證據與交接。 |
 
 原有 source-text 測試無須修改。
@@ -60,6 +61,17 @@ W1-6 的 Image I/O 暖讀 p95 為 **18.007 ms**，六張 Sony ARW 首讀 p95 為
 | `swift test --filter 'RawColdOpenTests\|CoreImagePreviewRendererTests'` | 0 | `PASS` | 15 項，15 通過、0 跳過、0 失敗。含冷開、取消、表面配置預算、淘汰及暖快取像素測試。 |
 | `diff -u <(rg '^RAW cold open pixel SHA-256' "$BASELINE_LOG") <(rg '^RAW cold open pixel SHA-256' "$TARGETED_LOG")` | 0 | `PASS` | 兩份測試輸出的三個像素雜湊完全相同。變數代表隔離日誌。 |
 | `swift test` | 0 | `PASS` | 3,212 項，3,187 通過、25 跳過、0 失敗。 |
+| `Scripts/build-app-bundle.sh release` | 0 | `PASS` | Mac Release 組裝完成。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app` | 0 | `PASS` | App bundle 位元組掃描通過。 |
+| `codesign --verify --deep --strict build/LumaHarbor.app` | 0 | `PASS` | Mac Release 本機簽章驗證通過。 |
+| `git diff --check`、`git diff --check origin/main..HEAD` | 0／0 | `PASS` | 工作樹及整個分支差異均通過。 |
 | Mac 與實體 iPad 冷開首幀重新量測 | — | `NOT RUN` | 需在量測裝置上以相同 RAW 與 W1-6 流程擷取追蹤。 |
 
 完整測試的 25 項 `SKIPPED` 包含 16 項需私人 RAW 樣本、3 項需私人 Lightroom XMP 樣本，以及 6 項需明確啟用的效能驗收。以 W1-6 為實機基線，Mac 冷開首幀 p95 為 472.427 ms，iPad 為 656.323 ms。
+
+## 交接
+
+- 狀態為 `DONE_WITH_CONCERNS`。程式及自動驗證已完成，Mac 與 iPad 的首幀延遲和在途解碼的實機追蹤仍為 `NOT RUN`。
+- Codex 擁有此任務工作樹。受驗產品提交之後只有報告和協作文件。工作樹乾淨，分支追蹤 `origin/main`，尚未推送或整合。
+- 共用解碼開始後可在等待者取消時繼續完成。若快取無法保留材質化表面，同時等待的請求仍取得同一解碼結果，Core Image 可能在各自渲染時再次求值其延遲圖形。
+- 下一步由 Claude 審查此分支的解碼共用、取消及驗證證據。
