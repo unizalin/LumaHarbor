@@ -1,6 +1,8 @@
 import CoreGraphics
 import CoreImage
+import CoreVideo
 import ImageIO
+import os
 import UniformTypeIdentifiers
 import XCTest
 @testable import RawProcessingCore
@@ -80,6 +82,46 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(mask.height, 12)
         XCTAssertGreaterThan(mask.value(x: 3, y: 0), 200)
         XCTAssertLessThan(mask.value(x: 3, y: 11), 50)
+    }
+
+    func testReadsEmbeddedMatteWithPaddedRows() throws {
+        let url = directory.appendingPathComponent("padded.heic")
+        let matte = halfSkyMatte(width: 13, height: 11)
+        try writeHEIC(to: url, orientation: nil, matte: matte, matteBytesPerRow: 16)
+
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let info = try XCTUnwrap(CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+            source, CGImageSourceGetPrimaryImageIndex(source), kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte
+        ) as? [CFString: Any])
+        let description = try XCTUnwrap(info[kCGImageAuxiliaryDataInfoDataDescription] as? [String: Any])
+        let stride = try XCTUnwrap(description["BytesPerRow"] as? Int)
+        XCTAssertGreaterThan(stride, matte.width)
+        let data = try XCTUnwrap(info[kCGImageAuxiliaryDataInfoData] as? Data)
+        let expectedPixels = (0..<matte.height).flatMap { row in
+            data.dropFirst(row * stride).prefix(matte.width)
+        }
+
+        let mask = try XCTUnwrap(EmbeddedSkyMatteSource.read(contentsOf: url))
+        XCTAssertEqual(mask.width, matte.width)
+        XCTAssertEqual(mask.height, matte.height)
+        // HEIC can shift intensities slightly. Check the actual decoded pixels and sky region.
+        XCTAssertEqual(mask.pixels, expectedPixels)
+        XCTAssertEqual(mask.pixels.map { $0 >= SkyCoarseMask.presenceThreshold }, matte.pixels.map { $0 == 255 })
+    }
+
+    func testMatteSizeValidationRejectsOverflowAndTruncatedRows() {
+        XCTAssertFalse(EmbeddedSkyMatteSource.isValidMatteSize(
+            width: 1, height: 2, bytesPerRow: Int.max, dataCount: Int.max
+        ))
+        XCTAssertFalse(EmbeddedSkyMatteSource.isValidMatteSize(
+            width: 1, height: 3, bytesPerRow: Int.max, dataCount: Int.max
+        ))
+        XCTAssertFalse(EmbeddedSkyMatteSource.isValidMatteSize(
+            width: 13, height: 11, bytesPerRow: 16, dataCount: 172
+        ))
+        XCTAssertTrue(EmbeddedSkyMatteSource.isValidMatteSize(
+            width: 13, height: 11, bytesPerRow: 16, dataCount: 173
+        ))
     }
 
     func testFileWithoutEmbeddedMatteReturnsNil() throws {
@@ -200,6 +242,65 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertNotEqual(revised.cacheFileURL(for: photo), store.cacheFileURL(for: photo), "source revision changes the key")
     }
 
+    func testSymlinkUsesTheSameCacheFileAsItsTarget() throws {
+        let photo = try touch("photo.dng")
+        let link = directory.appendingPathComponent("alias.dng")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: photo)
+        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [])
+
+        XCTAssertEqual(try XCTUnwrap(store.cacheFileURL(for: link)), try XCTUnwrap(store.cacheFileURL(for: photo)))
+    }
+
+    func testReplacementWithSameSizeAndModificationDateUsesDifferentCacheFile() throws {
+        let photo = try touch("photo.dng")
+        let replacement = try touch("replacement.dng")
+        let fileManager = FileManager.default
+        let modified = Date(timeIntervalSinceReferenceDate: 123_456_789)
+        for url in [photo, replacement] {
+            try fileManager.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        }
+        let originalAttributes = try fileManager.attributesOfItem(atPath: photo.path)
+        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [])
+        let originalKey = try XCTUnwrap(store.cacheFileURL(for: photo))
+
+        try fileManager.moveItem(at: photo, to: directory.appendingPathComponent("original.dng"))
+        try fileManager.moveItem(at: replacement, to: photo)
+
+        let replacementAttributes = try fileManager.attributesOfItem(atPath: photo.path)
+        XCTAssertEqual(replacementAttributes[.size] as? NSNumber, originalAttributes[.size] as? NSNumber)
+        XCTAssertEqual(replacementAttributes[.modificationDate] as? Date, originalAttributes[.modificationDate] as? Date)
+        XCTAssertNotEqual(replacementAttributes[.systemFileNumber] as? NSNumber, originalAttributes[.systemFileNumber] as? NSNumber)
+        XCTAssertNotEqual(try XCTUnwrap(store.cacheFileURL(for: photo)), originalKey)
+    }
+
+    func testMissingFileMetadataBypassesCacheAndStillComputes() {
+        let photo = directory.appendingPathComponent("missing.dng")
+        let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
+
+        XCTAssertNil(store.cacheFileURL(for: photo))
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        XCTAssertEqual(source.calls, 2)
+    }
+
+    func testConcurrentRequestsForSamePhotoComputeOnce() throws {
+        let photo = try touch("photo.dng")
+        let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask], delay: 0.1)
+        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
+        let results = OSAllocatedUnfairLock(initialState: [SkyCoarseMask?]())
+
+        DispatchQueue.concurrentPerform(iterations: 8) { _ in
+            let result = store.coarseMask(for: photo)
+            results.withLock { $0.append(result) }
+        }
+
+        XCTAssertEqual(source.calls, 1)
+        XCTAssertEqual(results.withLock { $0 }, Array(repeating: mask, count: 8))
+    }
+
     func testRenderMaskFollowsSourceExtentAndGeometry() throws {
         let photo = try touch("photo.dng")
         // Top half sky in a 4×2 coarse mask.
@@ -248,7 +349,7 @@ final class SkyMaskSourceTests: XCTestCase {
 }
 
 /// Writes a small HEIC with an optional sky matte as Image I/O auxiliary data.
-func writeHEIC(to url: URL, orientation: UInt32?, matte: SkyCoarseMask?) throws {
+func writeHEIC(to url: URL, orientation: UInt32?, matte: SkyCoarseMask?, matteBytesPerRow: Int? = nil) throws {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard let context = CGContext(
         data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
@@ -263,10 +364,20 @@ func writeHEIC(to url: URL, orientation: UInt32?, matte: SkyCoarseMask?) throws 
     if let orientation { properties[kCGImagePropertyOrientation] = orientation }
     CGImageDestinationAddImage(destination, image, properties as CFDictionary)
     if let matte {
+        let bytesPerRow = matteBytesPerRow ?? matte.width
+        var data = Data(repeating: 127, count: bytesPerRow * matte.height)
+        for row in 0..<matte.height {
+            let sourceStart = row * matte.width
+            let destinationStart = row * bytesPerRow
+            data.replaceSubrange(
+                destinationStart..<(destinationStart + matte.width),
+                with: matte.pixels[sourceStart..<(sourceStart + matte.width)]
+            )
+        }
         let info: [CFString: Any] = [
-            kCGImageAuxiliaryDataInfoData: Data(matte.pixels),
+            kCGImageAuxiliaryDataInfoData: data,
             kCGImageAuxiliaryDataInfoDataDescription: [
-                "Width": matte.width, "Height": matte.height, "BytesPerRow": matte.width,
+                "Width": matte.width, "Height": matte.height, "BytesPerRow": bytesPerRow,
                 "PixelFormat": Int(kCVPixelFormatType_OneComponent8)
             ] as [String: Any],
             kCGImageAuxiliaryDataInfoMetadata: CGImageMetadataCreateMutable()
@@ -282,18 +393,21 @@ func writeHEIC(to url: URL, orientation: UInt32?, matte: SkyCoarseMask?) throws 
 final class FakeSkySource: SkyMaskSource, @unchecked Sendable {
     let identifier: String
     private let masks: [String: SkyCoarseMask]
+    private let delay: TimeInterval
     private let lock = NSLock()
     private var callCount = 0
 
-    init(identifier: String = "fake-v1", masks: [String: SkyCoarseMask]) {
+    init(identifier: String = "fake-v1", masks: [String: SkyCoarseMask], delay: TimeInterval = 0) {
         self.identifier = identifier
         self.masks = masks
+        self.delay = delay
     }
 
     var calls: Int { lock.withLock { callCount } }
 
     func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
         lock.withLock { callCount += 1 }
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         return masks[request.url.lastPathComponent]
     }
 }
