@@ -86,18 +86,53 @@ final class SkyMaskRenderTests: XCTestCase {
 
     // MARK: - Preview and export
 
-    func testPreviewAndTIFFExportRenderTheSameSkyMask() async throws {
+    func testPreviewAndTIFFExportPlaceFlippedSkyAtUpperRight() async throws {
+        var geometry = GeometryAdjustments.neutral
+        geometry.flipHorizontal = true
+        try await assertPreviewAndExportSkyMask(
+            geometry: geometry, expectedSize: extent.size,
+            sky: (40, 27), ground: [(7, 27), (40, 4)]
+        )
+    }
+
+    func testPreviewAndTIFFExportPlaceSkyRelativeToNonzeroCropOrigin() async throws {
+        var geometry = GeometryAdjustments.neutral
+        // The crop starts at (12, 8) in the 48×32 Core Image extent.
+        geometry.crop = NormalizedCropRect(x: 0.25, y: 0.125, width: 0.75, height: 0.625)
+        try await assertPreviewAndExportSkyMask(
+            geometry: geometry, expectedSize: CGSize(width: 36, height: 20),
+            sky: (3, 15), ground: [(18, 15), (3, 2)]
+        )
+    }
+
+    func testPreviewAndTIFFExportPlaceClockwiseRotatedSkyAtUpperRight() async throws {
+        var geometry = GeometryAdjustments.neutral
+        geometry.rotationDegrees = 90
+        try await assertPreviewAndExportSkyMask(
+            geometry: geometry, expectedSize: CGSize(width: 32, height: 48),
+            sky: (26, 40), ground: [(4, 40), (26, 7)]
+        )
+    }
+
+    private func assertPreviewAndExportSkyMask(
+        geometry: GeometryAdjustments, expectedSize: CGSize,
+        sky: (x: Int, y: Int), ground: [(x: Int, y: Int)],
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let sourceURL = directory.appendingPathComponent("S1.dng")
         try Data([0]).write(to: sourceURL)
-        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [
-            FakeSkySource(masks: ["S1.dng": SkyCoarseMask(width: 4, height: 2, pixels: [255, 255, 255, 255, 0, 0, 0, 0])])
+        // Rows are top down. Only the upper-left quadrant contains sky.
+        let mask = SkyCoarseMask(width: 4, height: 4, pixels: [
+            255, 255, 0, 0,
+            255, 255, 0, 0,
+              0,   0, 0, 0,
+              0,   0, 0, 0
         ])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [FakeSkySource(masks: ["S1.dng": mask])])
         let decoder = SyntheticRawDecoder(pixelSize: extent.size, contentImage: gray(0.4))
-        var geometry = GeometryAdjustments.neutral
-        geometry.flipHorizontal = true
         var adjustments = PhotoAdjustments(localAdjustments: [
             LocalAdjustment(kind: .sky, opacity: 70, adjustments: .init(exposure: 1))
         ])
@@ -121,14 +156,23 @@ final class SkyMaskRenderTests: XCTestCase {
 
         let previewImage = CIImage(cgImage: preview.cgImage)
         let baselineImage = CIImage(cgImage: baseline.cgImage)
-        XCTAssertEqual(tiffImage.width, preview.cgImage.width)
-        XCTAssertEqual(tiffImage.height, preview.cgImage.height)
+        XCTAssertEqual(preview.pixelSize, expectedSize, file: file, line: line)
+        XCTAssertEqual(CGSize(width: tiffImage.width, height: tiffImage.height), expectedSize, file: file, line: line)
         let previewPixels = pixels(previewImage)
         XCTAssertLessThanOrEqual(
-            zip(previewPixels, pixels(CIImage(cgImage: tiffImage))).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1
+            zip(previewPixels, pixels(CIImage(cgImage: tiffImage))).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1,
+            "TIFF and preview match at every pixel", file: file, line: line
         )
-        XCTAssertGreaterThan(value(previewImage, x: 24, y: 28), value(baselineImage, x: 24, y: 28) + 0.05, "sky changed")
-        XCTAssertEqual(value(previewImage, x: 24, y: 3), value(baselineImage, x: 24, y: 3), accuracy: 0.004, "ground kept")
+        XCTAssertGreaterThan(
+            value(previewImage, x: sky.x, y: sky.y), value(baselineImage, x: sky.x, y: sky.y) + 0.05,
+            "sky at \(sky) should brighten", file: file, line: line
+        )
+        for point in ground {
+            XCTAssertEqual(
+                value(previewImage, x: point.x, y: point.y), value(baselineImage, x: point.x, y: point.y),
+                accuracy: 0.004, "ground at \(point) should keep its brightness", file: file, line: line
+            )
+        }
     }
 
     func testPreviewWithoutAnySkySourceMatchesNeutralRender() async throws {
