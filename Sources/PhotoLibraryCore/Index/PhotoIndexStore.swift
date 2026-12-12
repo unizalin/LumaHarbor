@@ -489,7 +489,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
         try withLock { try upsertPhoto(photo) }
     }
 
-    /// `rating`/`flag`/`curation_migration_pending` are intentionally absent
+    /// Curation columns are intentionally absent
     /// from the `ON CONFLICT` `SET` list below, same as `rating`/`flag`
     /// already were before this column existed: a plain rescan upsert must
     /// never clobber curation state that only `setRating`/`setFlag`/
@@ -664,10 +664,11 @@ public final class PhotoIndexStore: @unchecked Sendable {
     }
 
     public func setColorLabel(_ label: PhotoColorLabel?, for photoID: PhotoID) throws {
+        let value = label.map { SQLiteValue.text($0.rawValue) } ?? .null
         try withLock {
             try database.run(
-                "UPDATE photo SET color_label = ? WHERE photo_id = ?;",
-                [label.map { .text($0.rawValue) } ?? .null, .text(photoID.description)]
+                "UPDATE photo SET color_label = ? WHERE photo_id = ? AND color_label IS NOT ?;",
+                [value, .text(photoID.description), value]
             )
         }
     }

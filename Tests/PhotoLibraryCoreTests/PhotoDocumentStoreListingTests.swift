@@ -158,6 +158,57 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         )
     }
 
+    func testAppCopyColorAndRatingSurviveLibraryRebuild() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "selected.ARW")
+        let creation = try await store.importCopy(of: source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("CullingIndex")),
+            indexedEditStore: store
+        )
+
+        // The editor can label a newly opened App copy before projection.
+        try await service.setColorLabel(.purple, forDocumentID: document.id)
+        let savedLabel = try await service.colorLabel(forDocumentID: document.id)
+        XCTAssertEqual(savedLabel, .purple)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.deletingPathExtension().appendingPathExtension("xmp").path))
+
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let photo = try XCTUnwrap(index.photo(id: PhotoID(document.id)))
+        XCTAssertEqual(photo.colorLabel, .purple)
+        try await service.setRating(4, for: photo)
+
+        let rebuilt = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("RebuiltCullingIndex")),
+            indexedEditStore: store
+        )
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        let after = await rebuilt.indexStore
+        XCTAssertEqual(try after.photo(id: photo.id)?.colorLabel, .purple)
+        XCTAssertEqual(try after.photo(id: photo.id)?.rating, 4)
+    }
+
+    func testUnindexedInPlaceEditorWritesBesideItsWorkingRAW() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "in-place-label.ARW")
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("UnindexedCulling")),
+            indexedEditStore: store
+        )
+
+        try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        let color = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertEqual(color, .green)
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sidecar.path))
+    }
+
     /// Only `.appCopy` documents are projected into the `.appStorage`
     /// scope -- an `.inPlace` document (already reachable through its own
     /// indexed source, if any) must never appear here.

@@ -33,6 +33,13 @@ struct PhotoLabelSidecar {
         }
     }
 
+    /// Removes metadata owned by a deleted virtual copy.
+    func removeVirtualCopyPacket() {
+        for suffix in ["xmp", "XMP"] {
+            try? FileManager.default.removeItem(at: sidecarURL(extension: suffix))
+        }
+    }
+
     private func sidecarURL(extension suffix: String) -> URL {
         rawURL.deletingPathExtension().appendingPathExtension(suffix)
     }

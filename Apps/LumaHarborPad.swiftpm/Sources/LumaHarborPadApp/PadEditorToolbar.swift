@@ -1,6 +1,7 @@
 import AdjustmentUI
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import SwiftUI
 
 /// The document toolbar is kept separate from the editor root so toolbar
@@ -78,6 +79,12 @@ struct PadEditorToolbar: ToolbarContent {
                 .accessibilityLabel(Text(L10n.t("Save to Files")))
             }
 
+            if let document = model.document {
+                PadDocumentColorLabelAction(
+                    document: document, coordinator: batchCoordinator, onFailure: onBatchMessage
+                )
+                .id(document.id)
+            }
             compareMenu
             adjustmentClipboardMenu
         }
@@ -218,6 +225,40 @@ struct PadEditorToolbar: ToolbarContent {
             .disabled(batchCoordinator.lastTransaction == nil)
         } label: {
             Label(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
+        }
+    }
+}
+
+
+private struct PadDocumentColorLabelAction: View {
+    let document: PhotoDocument
+    let coordinator: PadBatchAdjustmentCoordinator
+    let onFailure: (String) -> Void
+
+    @State private var label: PhotoColorLabel?
+    @State private var ready = false
+    @State private var isSaving = false
+
+    var body: some View {
+        PhotoColorLabelMenu(current: label) { value in
+            guard !isSaving else { return }
+            isSaving = true
+            Task {
+                defer { isSaving = false }
+                do {
+                    try await coordinator.setColorLabel(value, for: document)
+                    label = value
+                } catch {
+                    onFailure(L10n.t("Couldn't save color label"))
+                }
+            }
+        }
+        .disabled(!ready || isSaving)
+        .task(id: document.id) {
+            let loaded = try? await coordinator.colorLabel(for: document)
+            guard !Task.isCancelled else { return }
+            label = loaded
+            ready = true
         }
     }
 }

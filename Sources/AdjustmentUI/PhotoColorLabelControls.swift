@@ -28,6 +28,7 @@ public struct PhotoColorLabelMark: View {
             .fill(color.swatch)
             .overlay { Circle().strokeBorder(.white, lineWidth: 1) }
             .frame(width: 10, height: 10)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(color.localizedName))
             .help(color.localizedName)
     }

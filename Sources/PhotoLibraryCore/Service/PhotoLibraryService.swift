@@ -1,5 +1,4 @@
 import Foundation
-import PresetCore
 import Localization
 import OSLog
 import RawProcessingCore
@@ -234,6 +233,8 @@ public actor PhotoLibraryService {
     /// back late is a ghost and must not write (addendum §3.5).
     private var currentScanGeneration: [LibraryID: UInt64] = [:]
     private var scanGenerationCounter: UInt64 = 0
+    // A scan already in flight must never overwrite a newer local label.
+    private var colorLabelWritesDuringScan: [LibraryID: Set<PhotoID>] = [:]
 
     private func isCurrentScan(libraryID: LibraryID, generation: UInt64) -> Bool {
         currentScanGeneration[libraryID] == generation
@@ -1251,7 +1252,7 @@ public actor PhotoLibraryService {
             libraries[.appStorage] = folder
         }
 
-        var assets = appCopies.map { document in
+        let assets = appCopies.map { document in
             PhotoAsset(
                 id: PhotoID(document.id),
                 libraryID: .appStorage,
@@ -1263,7 +1264,11 @@ public actor PhotoLibraryService {
         }
         try index.upsert(photos: assets)
         for (offset, document) in appCopies.enumerated() {
-            projectColorLabel(of: &assets[offset], sidecar: PhotoLabelSidecar(rawURL: document.workingURL))
+            let sidecar = PhotoLabelSidecar(rawURL: document.workingURL)
+            projectColorLabel(for: assets[offset].id, read: Self.inspectColorLabel(sidecar))
+            if let rating = try? indexedEditStore?.appCopyRating(documentID: document.id) {
+                try index.setRating(rating, for: assets[offset].id)
+            }
         }
         // Anything not just re-seen above (a document rolled back, removed,
         // or no longer committed since the last call) still carries an
@@ -1493,6 +1498,12 @@ public actor PhotoLibraryService {
         scanGenerationCounter += 1
         let generation = scanGenerationCounter
         currentScanGeneration[libraryID] = generation
+        colorLabelWritesDuringScan[libraryID] = []
+        defer {
+            if isCurrentScan(libraryID: libraryID, generation: generation) {
+                colorLabelWritesDuringScan.removeValue(forKey: libraryID)
+            }
+        }
 
         // If `.started` never lands the consumer is already gone, so there is
         // nothing to gain from reading the manifest or starting the walk.
@@ -1593,6 +1604,7 @@ public actor PhotoLibraryService {
 
             case .discovered(let files):
                 var batch: [PhotoAsset] = []
+                var inspectedLabels: [PhotoID: ColorLabelInspection] = [:]
                 batch.reserveCapacity(files.count)
 
                 for file in files {
@@ -1616,11 +1628,12 @@ public actor PhotoLibraryService {
                     case .failure(let reason):
                         failed += 1
                         await emit(.photoFailed(relativePath: file.relativePath, reason: reason))
-                    case .success(let asset, let record, let decision):
+                    case .success(let asset, let record, let decision, let label):
                         if case .ambiguous = decision { ambiguous += 1 }
                         if case .moved = decision { moved += 1 }
                         manifest.upsert(record)
                         batch.append(asset)
+                        inspectedLabels[asset.id] = label
                         indexed += 1
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
@@ -1694,8 +1707,15 @@ public actor PhotoLibraryService {
                         // rebuild -- would fail this insert outright.
                         for offset in batch.indices {
                             projectCuration(of: batch[offset])
-                            let sidecar = Self.labelSidecar(for: batch[offset], in: folder)
-                            projectColorLabel(of: &batch[offset], sidecar: sidecar)
+                            let photo = batch[offset]
+                            let read: ColorLabelInspection
+                            if colorLabelWritesDuringScan[libraryID]?.contains(photo.id) == true {
+                                read = .unavailable
+                            } else {
+                                read = inspectedLabels[photo.id]
+                                    ?? Self.inspectColorLabel(Self.labelSidecar(for: photo, in: folder))
+                            }
+                            batch[offset].colorLabel = projectColorLabel(for: photo.id, read: read)
                         }
                         await emit(.photosIndexed(batch))
                     } catch LibraryError.registryRecoveryRequired {
@@ -1838,7 +1858,7 @@ public actor PhotoLibraryService {
     }
 
     private enum InspectionOutcome: Sendable {
-        case success(PhotoAsset, PhotoRecord, RelinkDecision)
+        case success(PhotoAsset, PhotoRecord, RelinkDecision, ColorLabelInspection)
         case failure(reason: String)
         /// The caller gave up. Explicitly not a `failure`: a cancelled scan must
         /// never leave the user looking at photos marked damaged (addendum §3.5).
@@ -2126,7 +2146,8 @@ public actor PhotoLibraryService {
                 rawRenderingCompatibility: records.first(where: { $0.photoID == photoID })?
                     .effectiveRawRenderingCompatibility ?? Self.defaultRawRenderingCompatibility(for: url)
             )
-            return .success(asset, record, decision)
+            let label = inspectColorLabel(PhotoLabelSidecar(rawURL: url))
+            return .success(asset, record, decision, label)
         }
     }
 
@@ -2419,27 +2440,96 @@ public actor PhotoLibraryService {
         return PhotoLabelSidecar(rawURL: photo.url(inLibraryRootedAt: folder.rootURL))
     }
 
-    private func projectColorLabel(of photo: inout PhotoAsset, sidecar: PhotoLabelSidecar) {
+    private enum ColorLabelInspection: Sendable {
+        case value(PhotoColorLabel?)
+        case unavailable
+    }
+
+    private static func inspectColorLabel(_ sidecar: PhotoLabelSidecar) -> ColorLabelInspection {
         do {
-            let label = try sidecar.read()
-            try index.setColorLabel(label, for: photo.id)
-            photo.colorLabel = label
+            return .value(try sidecar.read())
         } catch {
-            // An unavailable or malformed sidecar cannot replace the last
-            // successful projection. A later scan will retry the read.
-            photo.colorLabel = (try? index.photo(id: photo.id))?.colorLabel
+            return .unavailable
         }
     }
 
-    public func setColorLabel(_ label: PhotoColorLabel?, for requestedPhoto: PhotoAsset) async throws {
-        let document: PhotoDocument?
-        if requestedPhoto.libraryID == .appStorage, let indexedEditStore {
-            document = try await indexedEditStore.loadDocument(id: requestedPhoto.id.rawValue)
-        } else {
-            document = nil
+    @discardableResult
+    private func projectColorLabel(for id: PhotoID, read: ColorLabelInspection) -> PhotoColorLabel? {
+        if case .value(let label) = read {
+            do {
+                try index.setColorLabel(label, for: id)
+                return label
+            } catch {
+                // The index can retry the projection on the next scan.
+            }
         }
+        // Keep the last good projection if the sidecar is unavailable or
+        // a newer local edit superseded the scan.
+        return (try? index.photo(id: id))?.colorLabel
+    }
 
+    public func setColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        if photo.libraryID == .appStorage {
+            let document = try await labelDocument(id: photo.id.rawValue)
+            guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
+                throw SidecarError.sourceMismatch
+            }
+            try saveColorLabel(label, for: document)
+        } else {
+            try recoverPendingRegistryTransaction()
+            try saveColorLabel(label, for: photo)
+        }
+    }
+
+    public func colorLabel(forDocumentID id: UUID) async throws -> PhotoColorLabel? {
+        let document = try await labelDocument(id: id)
+        if let photo = try boundLabelPhoto(for: document) {
+            return try validatedLabelSidecar(for: photo).read()
+        }
+        return try PhotoLabelSidecar(rawURL: document.workingURL).read()
+    }
+
+    public func setColorLabel(_ label: PhotoColorLabel?, forDocumentID id: UUID) async throws {
+        let document = try await labelDocument(id: id)
+        try saveColorLabel(label, for: document)
+    }
+
+    private func labelDocument(id: UUID) async throws -> PhotoDocument {
+        guard let indexedEditStore else { throw SidecarError.sourceMismatch }
+        let document = try await indexedEditStore.loadDocument(id: id)
         try recoverPendingRegistryTransaction()
+        return document
+    }
+
+    private func boundLabelPhoto(for document: PhotoDocument) throws -> PhotoAsset? {
+        guard let id = document.indexedPhotoID else { return nil }
+        guard let asset = try index.photo(id: id), asset.fingerprint == document.workingFingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+        return asset
+    }
+
+    private func saveColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) throws {
+        if let photo = try boundLabelPhoto(for: document) {
+            try saveColorLabel(label, for: photo)
+            return
+        }
+        guard try FingerprintCalculator.fingerprint(forFileAt: document.workingURL) == document.workingFingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+        try PhotoLabelSidecar(rawURL: document.workingURL).write(label)
+        if document.storageMode == .appCopy {
+            try index.setColorLabel(label, for: PhotoID(document.id))
+        }
+    }
+
+    private func saveColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) throws {
+        try validatedLabelSidecar(for: photo).write(label)
+        colorLabelWritesDuringScan[photo.libraryID]?.insert(photo.id)
+        try index.setColorLabel(label, for: photo.id)
+    }
+
+    private func validatedLabelSidecar(for requestedPhoto: PhotoAsset) throws -> PhotoLabelSidecar {
         guard let folder = libraries[requestedPhoto.libraryID] else {
             throw LibraryError.notFound(requestedPhoto.libraryID)
         }
@@ -2451,19 +2541,8 @@ public actor PhotoLibraryService {
               photo.fingerprint == requestedPhoto.fingerprint else {
             throw SidecarError.sourceMismatch
         }
-        let sidecar: PhotoLabelSidecar
-        if photo.libraryID == .appStorage {
-            guard let document, document.storageMode == .appCopy,
-                  document.workingFingerprint == photo.fingerprint else {
-                throw SidecarError.sourceMismatch
-            }
-            sidecar = PhotoLabelSidecar(rawURL: document.workingURL)
-        } else {
-            try verifyIndexedRAW(photo, in: folder)
-            sidecar = Self.labelSidecar(for: photo, in: folder)
-        }
-        try sidecar.write(label)
-        try index.setColorLabel(label, for: photo.id)
+        try verifyIndexedRAW(photo, in: folder)
+        return Self.labelSidecar(for: photo, in: folder)
     }
 
     /// Reads a photo's curation from its sidecar -- never from SQLite, which
@@ -2597,9 +2676,14 @@ public actor PhotoLibraryService {
         }
     }
 
-    public func setRating(_ rating: Int, for photo: PhotoAsset) throws {
+    public func setRating(_ rating: Int, for photo: PhotoAsset) async throws {
         guard (0...5).contains(rating) else { throw LibraryQueryError.invalidRating(rating) }
-        try mutateCuration(for: photo) { $0.rating = rating }
+        if photo.libraryID == .appStorage, let indexedEditStore {
+            try await indexedEditStore.setAppCopyRating(rating, photo: photo)
+            try index.setRating(rating, for: photo.id)
+        } else {
+            try mutateCuration(for: photo) { $0.rating = rating }
+        }
     }
 
     public func setFlag(_ flag: PhotoFlag, for photo: PhotoAsset) throws {
@@ -2729,6 +2813,8 @@ public actor PhotoLibraryService {
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
+
+        Self.labelSidecar(for: copy, in: folder).removeVirtualCopyPacket()
 
         // Best-effort, same reasoning as createVirtualCopy's own manifest
         // write: the sidecar is already gone, so the deletion already

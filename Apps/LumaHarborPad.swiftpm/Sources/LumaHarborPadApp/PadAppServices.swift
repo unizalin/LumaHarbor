@@ -139,16 +139,6 @@ final class PadAppServices {
     /// `LibraryBrowserDependencies.live(service:)`'s own `resolveOpenAsset`
     /// split between an indexed external photo and a projected App copy.
     ///
-    /// Deliberately does **not** use `PhotoLibraryService.sourceURL(for:)`
-    /// for an `.appStorage` photo -- that method documents itself as unsafe
-    /// to rely on for a projected App copy (its `rootURL` is a synthetic
-    /// placeholder, not a real, decodable location; see
-    /// `PhotoLibraryService.refreshAppStorageProjection(from:)`'s own doc
-    /// comment). An App-copy `PhotoID` is always that document's UUID (same
-    /// invariant `resolveOpenAsset`'s `.appCopy(documentID:)` branch
-    /// relies on), so this resolves it through `documentStore.loadDocument`
-    /// instead, to the document's own local `workingURL` -- always
-    /// reachable, since it lives in this app's own storage.
     func loadComparisonPreview(for photo: PhotoAsset) async throws -> PhotoComparisonPreview {
         let url: URL
         let adjustments: PhotoAdjustments
@@ -165,6 +155,16 @@ final class PadAppServices {
         return try await .load(photo: photo, url: url, adjustments: adjustments, renderer: previewRenderer)
     }
 
+    /// Deliberately does **not** use `PhotoLibraryService.sourceURL(for:)`
+    /// for an `.appStorage` photo -- that method documents itself as unsafe
+    /// to rely on for a projected App copy (its `rootURL` is a synthetic
+    /// placeholder, not a real, decodable location; see
+    /// `PhotoLibraryService.refreshAppStorageProjection(from:)`'s own doc
+    /// comment). An App-copy `PhotoID` is always that document's UUID (same
+    /// invariant `resolveOpenAsset`'s `.appCopy(documentID:)` branch
+    /// relies on), so this resolves it through `documentStore.loadDocument`
+    /// instead, to the document's own local `workingURL` -- always
+    /// reachable, since it lives in this app's own storage.
     func thumbnailSourceURL(for photo: PhotoAsset) async -> URL? {
         if photo.libraryID == .appStorage {
             return try? await documentStore.loadDocument(id: photo.id.rawValue).workingURL

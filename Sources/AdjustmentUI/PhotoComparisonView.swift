@@ -63,6 +63,7 @@ public struct PhotoComparisonView: View {
         HStack(spacing: 4) {
             Button { model.zoom(by: 1 / 1.5) } label: {
                 Image(systemName: "minus.magnifyingglass")
+                    .frame(minWidth: 34, minHeight: 34)
                     .accessibilityLabel(Text(L10n.t("Zoom out")))
             }
             .disabled(model.viewport.scale == 1)
@@ -76,6 +77,7 @@ public struct PhotoComparisonView: View {
 
             Button { model.zoom(by: 1.5) } label: {
                 Image(systemName: "plus.magnifyingglass")
+                    .frame(minWidth: 34, minHeight: 34)
                     .accessibilityLabel(Text(L10n.t("Zoom in")))
             }
             .disabled(model.viewport.scale == PhotoComparisonModel.maximumScale)

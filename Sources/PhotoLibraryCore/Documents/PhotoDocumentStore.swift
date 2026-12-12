@@ -1046,11 +1046,11 @@ public actor PhotoDocumentStore {
         return try SidecarCoding.decode(PhotoDocumentRecord.self, from: Data(contentsOf: url))
     }
 
-    private var sidecarsRootDirectoryURL: URL {
+    private nonisolated var sidecarsRootDirectoryURL: URL {
         rootURL.appendingPathComponent(Self.sidecarsDirectoryName, isDirectory: true)
     }
 
-    private func sidecarsDirectoryURL(documentID: UUID) -> URL {
+    private nonisolated func sidecarsDirectoryURL(documentID: UUID) -> URL {
         sidecarsRootDirectoryURL.appendingPathComponent(documentID.uuidString, isDirectory: true)
     }
 
@@ -1084,6 +1084,29 @@ public actor PhotoDocumentStore {
             return (sidecar.adjustments, sidecar.snapshots)
         }
         return (.neutral(using: record.effectiveRawRenderingCompatibility), [])
+    }
+
+    /// A read-only snapshot for rebuilding the App-copy index. Sidecar writes
+    /// are atomic, so the reader sees one committed revision.
+    nonisolated func appCopyRating(documentID: UUID) throws -> Int {
+        let repository = FileSidecarRepository(
+            libraryRootURL: sidecarsDirectoryURL(documentID: documentID),
+            fileManager: fileManager,
+            quarantinesCorruptSidecars: false
+        )
+        return try repository.loadSidecar(for: PhotoID(documentID))?.curation.rating ?? 0
+    }
+
+    func setAppCopyRating(_ rating: Int, photo: PhotoAsset) throws {
+        let document = try loadDocument(id: photo.id.rawValue)
+        guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+        try saveEditState(documentID: document.id, adjustments: nil, snapshots: nil) { existing in
+            var curation = existing.curation
+            curation.rating = rating
+            return existing.updating(curation: curation)
+        }
     }
 
     /// Supplies the current snapshots when a damaged sidecar must be rebuilt.
