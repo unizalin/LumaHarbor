@@ -56,6 +56,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
+| `codex/w2-2-raw-cold-open` | `a61bcc94bae46443ea772433f8eb6f617bb0bc6d`（受驗產品提交 `67f96de828994ca279c6b1b1eb6542f66db2f71c`） | Codex，待 Claude 複核 | 基底 `caebb80c92ca95dc33c07848794569f3031f2bd3`。同鍵的互動預覽與原始對照解碼 2 → 1 次，整次開圖 3 → 2 次。三幀合成輸出像素雜湊相同。完整 `swift test` 出碼 0，3,212 項、3,187 通過、25 跳過、0 失敗。Mac Release、隱私掃描及簽章驗證 `PASS`。工作樹乾淨。Mac／實體 iPad 首幀重新量測 `NOT RUN`。[驗證報告](../testing/reports/2026-12-12-w2-2-raw-cold-open.md) |
 | `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
 | `codex/preview-fluency-2` | `810f231c2b7e0092d4b1b97c8d949fa5cb5e9ea4`（受驗產品提交） | Codex，待 Claude 複核 | T3 基底 `bbbf3d2`。五項審查修正已驗證。完整 `swift test` 出碼 0，2,947 項、2,923 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。150 ms 組曝光／白平衡 p95 為 157.96／157.80 ms，Mac 實拍 RAW 後十幀中位數為 1.273／1.032 ms。工作樹乾淨。雙端安裝、啟動、前景拖曳與實體 iPad 記憶體峰值 `NOT RUN`。[T3 審查修正](../testing/reports/2026-12-10-preview-fluency-2.md#審查修正) |
 | `codex/local-color-grading` | `99f010bf8c7e8ebe2e9f56bc175bdbb2e5c58a41`（受驗產品提交） | Codex，待 Claude 與獨立 Codex 審查 | T4a 基底 `f8b7709`。線性雙色漸層與局部分離色調已接上 Mac／iPad 共用面板。完整 `swift test` 重跑出碼 0，2,954 項、2,930 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。工作檔與提交一致，預設 Git 索引因沙箱限制停留在基底。雙端人工視覺、安裝與啟動 `NOT RUN`。[T4a 驗證報告](../testing/reports/2026-12-10-local-color-grading.md) |
@@ -151,9 +152,9 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 第 1 波狀態：
 
 - 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）、W1-4 Sony 對焦點讀取器（PR #82）、W1-5 字串測試轉換第一批（PR #81）。
-- 未開始：W1-6 實機與效能量測加人工驗收補做（需使用者實機時段）。
+- 已取得 W1-6 首幀、拖曳、大型圖庫與內嵌預覽的實機量測。個別人工驗收仍有 `NOT RUN` 或 `BLOCKED`。[W1-6 實機量測](../testing/reports/2026-12-12-w1-6-device-measurement.md)
 
-第 2 波（已核准）：W2-1 天空 A（PR #85）、W2-3 裁切共用（PR #86）、W2-4 對焦點疊加（PR #87）已完成並安裝；W2-2 RAW 冷開首幀等 W1-6 量測。第 3 波（W3-1 挑片流程、W3-2 AI 天空 B、W3-3 `EditorSession` 拆檔、W3-4 大型圖庫記憶體）待核准。
+第 2 波（已核准）：W2-1 天空 A（PR #85）、W2-3 裁切共用（PR #86）、W2-4 對焦點疊加（PR #87）已完成並安裝。W2-2 RAW 冷開首幀已在任務分支通過自動驗證，下一步由 Claude 複核。第 3 波（W3-1 挑片流程、W3-2 AI 天空 B、W3-3 `EditorSession` 拆檔、W3-4 大型圖庫記憶體）待核准。
 
 待使用者決定：
 
