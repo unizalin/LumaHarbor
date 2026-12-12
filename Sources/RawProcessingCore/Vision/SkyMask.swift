@@ -21,7 +21,8 @@ public struct SkyCoarseMask: Hashable, Sendable {
     public static let maximumPixelCount = 16_777_216
 
     public init(width: Int, height: Int, pixels: [UInt8]) {
-        precondition(width > 0 && height > 0 && pixels.count == width * height, "invalid sky mask size")
+        let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
+        precondition(width > 0 && height > 0 && !overflow && pixels.count == pixelCount, "invalid sky mask size")
         self.width = width
         self.height = height
         self.pixels = pixels
@@ -36,7 +37,10 @@ public struct SkyCoarseMask: Hashable, Sendable {
     /// `true` when any pixel reaches `presenceThreshold`.
     public var hasSky: Bool { pixels.contains { $0 >= Self.presenceThreshold } }
 
-    public func value(x: Int, y: Int) -> UInt8 { pixels[y * width + x] }
+    public func value(x: Int, y: Int) -> UInt8 {
+        guard x >= 0, x < width, y >= 0, y < height else { return 0 }
+        return pixels[y * width + x]
+    }
 
     /// Converts a mask stored in sensor order into display order, using the
     /// same EXIF orientation the decoder applies to the photo.

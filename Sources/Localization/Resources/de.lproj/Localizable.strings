@@ -700,7 +700,6 @@
 "Intersect" = "Schnittmenge";
 "Remove Mask Component" = "Maskenkomponente entfernen";
 "Inverted" = "Invertiert";
-"Opacity" = "Deckkraft";
 "Red-Eye" = "Rote Augen";
 "Pupil Radius" = "Pupillenradius";
 "Perspective" = "Perspektive";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Render-Modus";
 "LumaHarbor Native" = "LumaHarbor nativ";
 "Lightroom-compatible v1" = "Lightroom-kompatibel v1";
-"White Balance" = "Weißabgleich";
 "As Shot" = "Wie aufgenommen";
 "Adjusted" = "Angepasst";
 "Uses Masks" = "Mit Maske";

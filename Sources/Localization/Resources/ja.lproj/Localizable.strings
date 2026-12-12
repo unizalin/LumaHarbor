@@ -700,7 +700,6 @@
 "Intersect" = "交差";
 "Remove Mask Component" = "マスクの構成要素を削除";
 "Inverted" = "反転済み";
-"Opacity" = "不透明度";
 "Red-Eye" = "赤目補正";
 "Pupil Radius" = "瞳孔の半径";
 "Perspective" = "遠近感";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "レンダリングモード";
 "LumaHarbor Native" = "LumaHarbor ネイティブ";
 "Lightroom-compatible v1" = "Lightroom 互換 v1";
-"White Balance" = "ホワイトバランス";
 "As Shot" = "撮影時の値";
 "Adjusted" = "調整済み";
 "Uses Masks" = "マスクを使用";

@@ -700,7 +700,6 @@
 "Intersect" = "Intersectar";
 "Remove Mask Component" = "Quitar componente de máscara";
 "Inverted" = "Invertido";
-"Opacity" = "Opacidad";
 "Red-Eye" = "Ojos rojos";
 "Pupil Radius" = "Radio de la pupila";
 "Perspective" = "Perspectiva";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Modo de renderizado";
 "LumaHarbor Native" = "Nativo de LumaHarbor";
 "Lightroom-compatible v1" = "Compatible con Lightroom v1";
-"White Balance" = "Balance de blancos";
 "As Shot" = "Como se tomó";
 "Adjusted" = "Ajustado";
 "Uses Masks" = "Con máscara";

@@ -700,7 +700,6 @@
 "Intersect" = "交集";
 "Remove Mask Component" = "移除遮罩元件";
 "Inverted" = "已反轉";
-"Opacity" = "不透明度";
 "Red-Eye" = "紅眼消除";
 "Pupil Radius" = "瞳孔半徑";
 "Perspective" = "透視";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "渲染模式";
 "LumaHarbor Native" = "LumaHarbor 原生";
 "Lightroom-compatible v1" = "Lightroom 相容 v1";
-"White Balance" = "白平衡";
 "As Shot" = "拍攝值";
 "Adjusted" = "已調整";
 "Uses Masks" = "使用遮罩";

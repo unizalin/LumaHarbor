@@ -28,8 +28,8 @@ public struct PhotoAdjustments: Codable, Equatable, Hashable, Sendable {
     /// 4.2/4.4 wire up rendering. Order is significant and must survive a
     /// round trip, unlike every other field here which is a single value.
     public var localAdjustments: [LocalAdjustment]
-    /// Entries with a mask kind or operation this build does not know. Not
-    /// rendered or shown; written back unchanged at their saved positions.
+    /// Entries with an unknown mask kind or component operation. The editor skips
+    /// these entries and saves their decoded JSON values at their original positions.
     public internal(set) var unrecognizedLocalAdjustments: [UnrecognizedLocalAdjustment] = []
     /// Independent source-coordinate adjustment brushes. This intentionally
     /// remains separate from the legacy `LocalAdjustmentKind.brush` model.

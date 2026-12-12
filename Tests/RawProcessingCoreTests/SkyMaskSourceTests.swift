@@ -56,6 +56,16 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertNil(SkyCoarseMask(validatingWidth: 0, height: 1, pixels: []))
     }
 
+    func testCoarseMaskValueReturnsZeroOutsideItsBounds() {
+        let mask = SkyCoarseMask(width: 2, height: 2, pixels: [11, 22, 33, 44])
+
+        XCTAssertEqual(mask.value(x: 1, y: 1), 44)
+        XCTAssertEqual(mask.value(x: 2, y: 0), 0, "x past the edge must not alias the next row")
+        XCTAssertEqual(mask.value(x: -1, y: 1), 0, "negative x must not alias the previous row")
+        XCTAssertEqual(mask.value(x: -1, y: 2), 0)
+        XCTAssertEqual(mask.value(x: 2, y: -1), 0)
+    }
+
     // MARK: - Embedded matte
 
     func testReadsEmbeddedSkyMatteFromHEICAndAppliesOrientation() throws {

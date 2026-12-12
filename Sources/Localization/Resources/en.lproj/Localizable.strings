@@ -700,7 +700,6 @@
 "Intersect" = "Intersect";
 "Remove Mask Component" = "Remove Mask Component";
 "Inverted" = "Inverted";
-"Opacity" = "Opacity";
 "Red-Eye" = "Red-Eye";
 "Pupil Radius" = "Pupil Radius";
 "Perspective" = "Perspective";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Rendering Mode";
 "LumaHarbor Native" = "LumaHarbor Native";
 "Lightroom-compatible v1" = "Lightroom-compatible v1";
-"White Balance" = "White Balance";
 "As Shot" = "As Shot";
 "Adjusted" = "Adjusted";
 "Uses Masks" = "Uses Masks";

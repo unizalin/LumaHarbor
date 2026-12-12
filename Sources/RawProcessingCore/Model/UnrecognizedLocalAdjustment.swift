@@ -1,7 +1,7 @@
 import Foundation
 
-/// A JSON value kept exactly as decoded, so data this build cannot interpret
-/// is written back unchanged.
+/// A decoded JSON value that preserves its meaning when re-encoded.
+/// Re-encoding can change formatting, key order, and number spelling.
 public enum JSONValue: Codable, Hashable, Sendable {
     case null
     case bool(Bool)
@@ -90,10 +90,9 @@ struct AnyCodingKey: CodingKey {
     }
 }
 
-/// A local adjustment with a mask kind or operation this build does not know, for example
-/// one written by a newer version. It is not rendered or shown, but it is
-/// written back unchanged at its original position, so opening and saving a
-/// sidecar never drops it.
+/// A local adjustment with an unknown mask kind or component operation.
+/// The editor skips it and preserves its decoded JSON at the saved position.
+/// Entries with recognized kinds and operations retain only their typed fields.
 public struct UnrecognizedLocalAdjustment: Codable, Hashable, Sendable {
     /// Index in the saved `localAdjustments` array.
     public let position: Int
@@ -109,7 +108,7 @@ public struct UnrecognizedLocalAdjustment: Codable, Hashable, Sendable {
 }
 
 /// Decodes one `localAdjustments` element. An entry with an unknown mask kind
-/// or component operation is kept as raw JSON. Other decoding errors still fail.
+/// or component operation is kept as decoded JSON. Other decoding errors still fail.
 enum LocalAdjustmentElement: Decodable {
     case known(LocalAdjustment)
     case unrecognized(kind: String?, payload: JSONValue)
