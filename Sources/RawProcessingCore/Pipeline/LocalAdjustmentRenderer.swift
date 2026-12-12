@@ -19,7 +19,11 @@ import Foundation
 /// mini-adjustment fields for spot heal the way §6.6 does for gradients;
 /// heal/clone is a content operation, not a tonal one.
 public enum LocalAdjustmentRenderer {
-    public static func apply(_ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1) -> CIImage {
+    /// `skyMask` is the sky mask in the same (post-geometry) space as `image`,
+    /// from `SkyMaskStore.renderMask`. `nil` renders every `.sky` mask empty.
+    public static func apply(
+        _ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1, skyMask: CIImage? = nil
+    ) -> CIImage {
         var working = image
         for adjustment in localAdjustments where adjustment.isEnabled {
             if adjustment.kind == .spotHeal {
@@ -30,18 +34,30 @@ public enum LocalAdjustmentRenderer {
             let original = working
             if !adjustment.adjustments.isMaskedPatchEmpty {
                 if adjustment.components?.isEmpty == false {
-                    guard let mask = combinedMask(for: adjustment, in: original) else { continue }
+                    guard let mask = combinedMask(for: adjustment, in: original, skyMask: skyMask) else { continue }
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor, isCombined: true)
                 } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
-                    let mask = makeMask(kind, geometry: adjustment.geometry, in: original)
+                    let mask = makeMask(kind, geometry: adjustment.geometry, in: original, skyMask: skyMask)
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor)
                 }
             }
             if adjustment.kind == .linearGradient, let colors = adjustment.adjustments.gradientColors, !colors.isIdentity {
-                working = applyGradientColors(colors, for: adjustment, to: working, maskSource: original)
+                working = applyGradientColors(colors, for: adjustment, to: working, maskSource: original, skyMask: skyMask)
             }
         }
         return working
+    }
+
+    /// `true` when an enabled entry uses a `.sky` mask, as its base or as a
+    /// component. Renderers fetch the sky mask only then.
+    public static func usesSkyMask(_ localAdjustments: [LocalAdjustment]) -> Bool {
+        localAdjustments.contains { adjustment in
+            guard adjustment.isEnabled, adjustment.kind != .spotHeal else { return false }
+            if adjustment.components?.isEmpty == false {
+                return adjustment.components?.contains { $0.kind == .sky } ?? false
+            }
+            return adjustment.kind == .sky
+        }
     }
 
     private static func applyMaskedAdjustment(
@@ -91,7 +107,8 @@ public enum LocalAdjustmentRenderer {
     }
 
     private static func applyGradientColors(
-        _ colors: LinearGradientColors, for adjustment: LocalAdjustment, to image: CIImage, maskSource: CIImage
+        _ colors: LinearGradientColors, for adjustment: LocalAdjustment, to image: CIImage, maskSource: CIImage,
+        skyMask: CIImage?
     ) -> CIImage {
         guard adjustment.opacity > 0 else { return image }
         let extent = image.extent
@@ -105,7 +122,7 @@ public enum LocalAdjustmentRenderer {
         // mix tints, and start the coverage stack at 1 for this effect alone.
         let white = CIImage(color: .white).cropped(to: extent)
         if (adjustment.components?.count ?? 0) > 1 {
-            guard let mask = combinedMask(for: adjustment, in: maskSource, baseWeight: white) else { return image }
+            guard let mask = combinedMask(for: adjustment, in: maskSource, baseWeight: white, skyMask: skyMask) else { return image }
             return blend(tinted, over: image, mask: mask, opacity: adjustment.opacity, opaqueMask: true)
         }
         if adjustment.opacity >= 100 { return tinted }
@@ -122,7 +139,9 @@ public enum LocalAdjustmentRenderer {
         return try? CIColorKernel(functionName: "combineLocalMaskWeights", fromMetalLibraryData: library)
     }()
 
-    static func combinedMask(for adjustment: LocalAdjustment, in image: CIImage, baseWeight: CIImage? = nil) -> CIImage? {
+    static func combinedMask(
+        for adjustment: LocalAdjustment, in image: CIImage, baseWeight: CIImage? = nil, skyMask: CIImage? = nil
+    ) -> CIImage? {
         guard let components = adjustment.components, let base = components.first else { return nil }
         let extent = image.extent
         var foreground: CIImage?
@@ -135,7 +154,7 @@ public enum LocalAdjustmentRenderer {
                 foreground = subject
                 mask = subject
             default:
-                mask = makeMask(component.kind, geometry: component.geometry, in: image)
+                mask = makeMask(component.kind, geometry: component.geometry, in: image, skyMask: skyMask)
             }
             let inverted = component.isInverted != (component.kind == .background)
             return maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
@@ -160,9 +179,12 @@ public enum LocalAdjustmentRenderer {
         return combineKernel?.apply(extent: extent, arguments: [a, b, mode])
     }
 
-    static func makeMask(_ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage) -> CIImage {
+    static func makeMask(
+        _ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage, skyMask: CIImage? = nil
+    ) -> CIImage {
         let extent = image.extent
         switch kind {
+        case .sky: return Self.skyMask(skyMask, extent: extent)
         case .linearGradient: return linearGradientMask(geometry, extent: extent)
         case .radialGradient: return radialGradientMask(geometry, extent: extent)
         case .brush: return brushMask(geometry, extent: extent)
@@ -175,6 +197,15 @@ public enum LocalAdjustmentRenderer {
             invert.inputImage = foreground
             return invert.outputImage?.cropped(to: extent) ?? foreground
         }
+    }
+
+    /// The sky mask cropped to `extent`, black outside it. An empty mask
+    /// (no sky found, no source) is all black, so the effect does nothing
+    /// until the user paints with a brush component (D-018 item 4).
+    private static func skyMask(_ mask: CIImage?, extent: CGRect) -> CIImage {
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: extent)
+        guard let mask else { return black }
+        return mask.cropped(to: extent).composited(over: black)
     }
 
     /// Builds a black-to-white `CILinearGradient` mask from

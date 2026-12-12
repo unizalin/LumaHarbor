@@ -20,10 +20,13 @@ final class LocalizationKeyParityContractTests: XCTestCase {
             .deletingLastPathComponent() // Tests
     }()
 
-    private static func keys(for language: String) throws -> [String: String] {
-        let url = Self.repositoryRootURL
+    private static func tableURL(for language: String) -> URL {
+        Self.repositoryRootURL
             .appendingPathComponent("Sources/Localization/Resources/\(language).lproj/Localizable.strings")
-        let data = try Data(contentsOf: url)
+    }
+
+    private static func keys(for language: String) throws -> [String: String] {
+        let data = try Data(contentsOf: tableURL(for: language))
         var format = PropertyListSerialization.PropertyListFormat.openStep
         let plist = try PropertyListSerialization.propertyList(from: data, options: [], format: &format)
         guard let table = plist as? [String: String] else {
@@ -36,6 +39,27 @@ final class LocalizationKeyParityContractTests: XCTestCase {
         for language in Self.languages {
             let table = try Self.keys(for: language)
             XCTAssertFalse(table.isEmpty, "\(language).lproj/Localizable.strings must not be empty")
+        }
+    }
+
+    func testEveryLanguageFileHasUniqueLocalizationKeys() throws {
+        let keySyntax = try NSRegularExpression(pattern: #"^\s*("(?:\\.|[^"\\])*")\s*="#)
+        for language in Self.languages {
+            let source = try String(contentsOf: Self.tableURL(for: language), encoding: .utf8)
+            var seen = Set<String>()
+            let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            for (offset, entry) in lines.enumerated() {
+                let line = String(entry)
+                let range = NSRange(line.startIndex..<line.endIndex, in: line)
+                guard let match = keySyntax.firstMatch(in: line, range: range) else { continue }
+                let keyRange = try XCTUnwrap(Range(match.range(at: 1), in: line))
+                // Decode the quoted key on its own so escaped spellings compare as the same key.
+                let encoded = Data("(\(line[keyRange]))".utf8)
+                let parsed = try PropertyListSerialization.propertyList(from: encoded, format: nil)
+                let key = try XCTUnwrap((parsed as? [String])?.first)
+                XCTAssertTrue(seen.insert(key).inserted, "\(language).lproj:\(offset + 1) repeats key \(key)")
+            }
+            XCTAssertFalse(seen.isEmpty, "\(language).lproj has no parsed localization keys")
         }
     }
 

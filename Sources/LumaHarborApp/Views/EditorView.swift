@@ -76,6 +76,7 @@ struct EditorView: View {
                     .frame(height: 108)
             }
         }
+        .prewarmSkyMask(for: model.editor)
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle(model.selectedPhoto?.filename ?? "LumaHarbor")
         .toolbar { toolbarContent }

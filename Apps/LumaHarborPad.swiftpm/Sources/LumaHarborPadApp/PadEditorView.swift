@@ -133,6 +133,7 @@ struct PadEditorView: View {
                     reclampFloatingPanelOffset(for: newSize)
                 }
         }
+        .prewarmSkyMask(for: editor)
         .toolbar {
             PadEditorToolbar(
                 model: model,

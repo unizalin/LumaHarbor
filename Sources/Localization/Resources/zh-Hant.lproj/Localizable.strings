@@ -700,7 +700,6 @@
 "Intersect" = "交集";
 "Remove Mask Component" = "移除遮罩元件";
 "Inverted" = "已反轉";
-"Opacity" = "不透明度";
 "Red-Eye" = "紅眼消除";
 "Pupil Radius" = "瞳孔半徑";
 "Perspective" = "透視";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "渲染模式";
 "LumaHarbor Native" = "LumaHarbor 原生";
 "Lightroom-compatible v1" = "Lightroom 相容 v1";
-"White Balance" = "白平衡";
 "As Shot" = "拍攝值";
 "Adjusted" = "已調整";
 "Uses Masks" = "使用遮罩";
@@ -959,3 +957,11 @@
 "Left" = "左側";
 "Right" = "右側";
 "Bottom" = "下方";
+/* W2-1 AI sky mask */
+"Sky" = "天空";
+"No sky was detected in this photo. The sky mask is empty." = "這張照片沒有偵測到天空，天空遮罩是空的。";
+"This photo has no sky information. The sky mask is empty." = "這張照片沒有天空資訊，天空遮罩是空的。";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "若要手動選取天空，請選「加入」再選「筆刷」，然後塗抹天空。";
+"Looking for sky…" = "正在尋找天空…";
+"Sky detected." = "已偵測到天空。";
+"No sky was found, so the inverted sky mask covers the whole photo." = "未偵測到天空，反轉後的天空遮罩會涵蓋整張照片。";

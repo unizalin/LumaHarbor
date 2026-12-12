@@ -182,10 +182,13 @@ public enum LocalAdjustmentKind: String, Codable, Equatable, Hashable, Sendable 
     case subject
     case background
     case spotHeal
+    /// AI sky (W2-1). The sidecar stores only parameters; the coarse mask
+    /// lives in the app cache (`SkyMaskStore`) and is rebuilt when missing.
+    case sky
 }
 
 public enum LocalMaskKind: String, Codable, CaseIterable, Hashable, Sendable {
-    case linearGradient, radialGradient, brush, luminanceRange, colorRange, subject, background
+    case linearGradient, radialGradient, brush, luminanceRange, colorRange, subject, background, sky
 
     public var adjustmentKind: LocalAdjustmentKind {
         switch self {
@@ -196,8 +199,13 @@ public enum LocalMaskKind: String, Codable, CaseIterable, Hashable, Sendable {
         case .colorRange: return .colorRange
         case .subject: return .subject
         case .background: return .background
+        case .sky: return .sky
         }
     }
+
+    /// Raw values this build can decode, for the unknown-kind check in
+    /// `PhotoAdjustments` decoding.
+    static let knownRawValues = Set(allCases.map(\.rawValue))
 }
 
 public enum LocalMaskOperation: String, Codable, CaseIterable, Hashable, Sendable {

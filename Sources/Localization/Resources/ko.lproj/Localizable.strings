@@ -700,7 +700,6 @@
 "Intersect" = "교차";
 "Remove Mask Component" = "마스크 구성 요소 제거";
 "Inverted" = "반전됨";
-"Opacity" = "불투명도";
 "Red-Eye" = "적목 현상 보정";
 "Pupil Radius" = "동공 반경";
 "Perspective" = "원근감";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "렌더링 모드";
 "LumaHarbor Native" = "LumaHarbor 네이티브";
 "Lightroom-compatible v1" = "Lightroom 호환 v1";
-"White Balance" = "화이트 밸런스";
 "As Shot" = "촬영 시 값";
 "Adjusted" = "조정됨";
 "Uses Masks" = "마스크 사용";
@@ -959,3 +957,11 @@
 "Left" = "왼쪽";
 "Right" = "오른쪽";
 "Bottom" = "아래";
+/* W2-1 AI sky mask */
+"Sky" = "하늘";
+"No sky was detected in this photo. The sky mask is empty." = "이 사진에서 하늘이 감지되지 않았습니다. 하늘 마스크가 비어 있습니다.";
+"This photo has no sky information. The sky mask is empty." = "이 사진에는 하늘 정보가 없습니다. 하늘 마스크가 비어 있습니다.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "하늘을 직접 선택하려면 추가에서 브러시를 선택한 다음 하늘을 칠하세요.";
+"Looking for sky…" = "하늘을 찾는 중…";
+"Sky detected." = "하늘을 감지했습니다.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "하늘이 감지되지 않아 반전된 하늘 마스크가 사진 전체에 적용됩니다.";

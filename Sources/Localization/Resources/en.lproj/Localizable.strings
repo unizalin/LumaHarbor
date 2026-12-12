@@ -700,7 +700,6 @@
 "Intersect" = "Intersect";
 "Remove Mask Component" = "Remove Mask Component";
 "Inverted" = "Inverted";
-"Opacity" = "Opacity";
 "Red-Eye" = "Red-Eye";
 "Pupil Radius" = "Pupil Radius";
 "Perspective" = "Perspective";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Rendering Mode";
 "LumaHarbor Native" = "LumaHarbor Native";
 "Lightroom-compatible v1" = "Lightroom-compatible v1";
-"White Balance" = "White Balance";
 "As Shot" = "As Shot";
 "Adjusted" = "Adjusted";
 "Uses Masks" = "Uses Masks";
@@ -959,3 +957,11 @@
 "Left" = "Left";
 "Right" = "Right";
 "Bottom" = "Bottom";
+/* W2-1 AI sky mask */
+"Sky" = "Sky";
+"No sky was detected in this photo. The sky mask is empty." = "No sky was detected in this photo. The sky mask is empty.";
+"This photo has no sky information. The sky mask is empty." = "This photo has no sky information. The sky mask is empty.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "To select the sky by hand, choose Add, then Brush, and paint the sky.";
+"Looking for sky…" = "Looking for sky…";
+"Sky detected." = "Sky detected.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "No sky was found, so the inverted sky mask covers the whole photo.";

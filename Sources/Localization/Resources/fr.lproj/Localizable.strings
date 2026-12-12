@@ -700,7 +700,6 @@
 "Intersect" = "Intersection";
 "Remove Mask Component" = "Retirer le composant du masque";
 "Inverted" = "Inversé";
-"Opacity" = "Opacité";
 "Red-Eye" = "Yeux rouges";
 "Pupil Radius" = "Rayon de la pupille";
 "Perspective" = "Perspective";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Mode de rendu";
 "LumaHarbor Native" = "Natif LumaHarbor";
 "Lightroom-compatible v1" = "Compatible Lightroom v1";
-"White Balance" = "Balance des blancs";
 "As Shot" = "Prise de vue";
 "Adjusted" = "Modifié";
 "Uses Masks" = "Avec masque";
@@ -959,3 +957,11 @@
 "Left" = "Gauche";
 "Right" = "Droite";
 "Bottom" = "Bas";
+/* W2-1 AI sky mask */
+"Sky" = "Ciel";
+"No sky was detected in this photo. The sky mask is empty." = "Aucun ciel n’a été détecté dans cette photo. Le masque de ciel est vide.";
+"This photo has no sky information. The sky mask is empty." = "Cette photo ne contient pas d’informations sur le ciel. Le masque de ciel est vide.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "Pour sélectionner le ciel à la main, choisissez Ajouter, puis Pinceau, et peignez le ciel.";
+"Looking for sky…" = "Recherche du ciel…";
+"Sky detected." = "Ciel détecté.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "Aucun ciel n’a été détecté. Le masque de ciel inversé couvre donc toute la photo.";

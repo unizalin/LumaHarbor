@@ -170,6 +170,7 @@ public actor PhotoExporter {
     /// (no HEIC codec, say) can be simulated in tests instead of only ever
     /// matching whatever the machine running the suite happens to support.
     private let encodableTypeIdentifiers: @Sendable () -> Set<String>
+    private let skyMaskStore: SkyMaskStore
 
     public init(
         decoder: any RawDecoding = CoreImageRawDecoder(),
@@ -178,7 +179,8 @@ public actor PhotoExporter {
         fileManager: FileManager = .default,
         encodableTypeIdentifiers: @escaping @Sendable () -> Set<String> = {
             ExportFormat.systemEncodableTypeIdentifiers()
-        }
+        },
+        skyMaskStore: SkyMaskStore = .shared
     ) {
         self.decoder = decoder
         self.pipeline = pipeline
@@ -186,6 +188,7 @@ public actor PhotoExporter {
         self.fileManager = fileManager
         self.encodableTypeIdentifiers = encodableTypeIdentifiers
         self.brushRenderObserverFactory = { nil }
+        self.skyMaskStore = skyMaskStore
     }
 
     internal init(
@@ -196,7 +199,8 @@ public actor PhotoExporter {
         encodableTypeIdentifiers: @escaping @Sendable () -> Set<String> = {
             ExportFormat.systemEncodableTypeIdentifiers()
         },
-        brushRenderObserverFactory: @escaping @Sendable () -> BrushMaskRenderObserver?
+        brushRenderObserverFactory: @escaping @Sendable () -> BrushMaskRenderObserver?,
+        skyMaskStore: SkyMaskStore = .shared
     ) {
         self.decoder = decoder
         self.pipeline = pipeline
@@ -204,6 +208,7 @@ public actor PhotoExporter {
         self.fileManager = fileManager
         self.encodableTypeIdentifiers = encodableTypeIdentifiers
         self.brushRenderObserverFactory = brushRenderObserverFactory
+        self.skyMaskStore = skyMaskStore
     }
 
     public func export(_ request: ExportRequest) async throws -> ExportOutcome {
@@ -344,6 +349,7 @@ public actor PhotoExporter {
         let maximumHeight = request.maximumHeight
         let watermark = request.watermark
         let brushRenderObserver = brushRenderObserverFactory()
+        let skyMaskStore = self.skyMaskStore
 
         // Spec §11: no decoding or encoding on the main thread. Spec §6.3: the
         // export stays cancellable while it runs.
@@ -382,8 +388,15 @@ public actor PhotoExporter {
             // what makes "export renders from full-resolution source and
             // applies local edits" true rather than the export silently
             // reverting to a geometry-only render.
+            // Same sky mask construction as the preview: the cached coarse
+            // mask stretched over the decoded extent, then the same geometry.
+            let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
+                ? skyMaskStore.renderMask(
+                    for: request.sourceURL, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+                )
+                : nil
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
-                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor
+                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
             )
             let resizeTransform = ExportResizing.fittingTransform(
                 // The *geometry-adjusted* extent, not `decoded.nativePixelSize`:

@@ -700,7 +700,6 @@
 "Intersect" = "Schnittmenge";
 "Remove Mask Component" = "Maskenkomponente entfernen";
 "Inverted" = "Invertiert";
-"Opacity" = "Deckkraft";
 "Red-Eye" = "Rote Augen";
 "Pupil Radius" = "Pupillenradius";
 "Perspective" = "Perspektive";
@@ -751,7 +750,6 @@
 "Rendering Mode" = "Render-Modus";
 "LumaHarbor Native" = "LumaHarbor nativ";
 "Lightroom-compatible v1" = "Lightroom-kompatibel v1";
-"White Balance" = "Weißabgleich";
 "As Shot" = "Wie aufgenommen";
 "Adjusted" = "Angepasst";
 "Uses Masks" = "Mit Maske";
@@ -959,3 +957,11 @@
 "Left" = "Links";
 "Right" = "Rechts";
 "Bottom" = "Unten";
+/* W2-1 AI sky mask */
+"Sky" = "Himmel";
+"No sky was detected in this photo. The sky mask is empty." = "In diesem Foto wurde kein Himmel erkannt. Die Himmelsmaske ist leer.";
+"This photo has no sky information. The sky mask is empty." = "Dieses Foto enthält keine Himmelsinformationen. Die Himmelsmaske ist leer.";
+"To select the sky by hand, choose Add, then Brush, and paint the sky." = "Um den Himmel von Hand auszuwählen, wähle „Hinzufügen“ und dann „Pinsel“ und male den Himmel.";
+"Looking for sky…" = "Himmel wird gesucht…";
+"Sky detected." = "Himmel erkannt.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "Es wurde kein Himmel erkannt. Die umgekehrte Himmelsmaske deckt das ganze Foto ab.";
