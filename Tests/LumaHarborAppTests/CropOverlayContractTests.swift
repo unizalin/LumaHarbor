@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Foundation
 import RawProcessingCore
@@ -153,7 +154,8 @@ final class CropOverlayContractTests: XCTestCase {
     /// crop file by path and broke when W2-3 moves `CropDragMath` into a
     /// shared module even though nothing changes. A type contract keeps the intent (the crop types exist and
     /// have the shapes `EditorView` uses) without pinning file locations.
-    /// Their math is covered by `AspectFitRectTests` and `CropDragMathTests`.
+    /// Their math is covered by `AspectFitRectTests` and
+    /// `AdjustmentUITests/CropDragMathTests` (moved there by W2-3).
     @MainActor
     func testCropTypesKeepTheShapesEditorViewUses() {
         let fitted = AspectFitRect.fitting(
@@ -169,5 +171,26 @@ final class CropOverlayContractTests: XCTestCase {
 
         let overlay = CropOverlayView(editor: EditorSession(), imageFrame: fitted)
         XCTAssertEqual(overlay.imageFrame, fitted)
+    }
+
+    /// W2-3: Mac and iPad crop drags run through one implementation.
+    /// `CropDragMath` lives in `AdjustmentUI`, which both apps import. If
+    /// `LumaHarborApp` defined its own copy again, the unqualified name below
+    /// would be ambiguous and this file would not compile. The iPad app is a
+    /// separate SwiftPM package outside this test graph, so its side stays a
+    /// source check (the same approach W1-5 kept for the other iPad tests).
+    func testMacAndIPadCropOverlaysShareTheAdjustmentUICropDragMath() throws {
+        XCTAssertEqual(String(reflecting: CropDragMath.self), "AdjustmentUI.CropDragMath")
+        XCTAssertEqual(String(reflecting: CropHandle.self), "AdjustmentUI.CropHandle")
+
+        let mac = try Self.loadSource("Sources/LumaHarborApp/Views/CropOverlayView.swift")
+        XCTAssertTrue(mac.contains("import AdjustmentUI"), "the Mac overlay must import the shared module")
+        XCTAssertTrue(mac.contains("CropDragMath.updatedCrop("), "the Mac overlay must call the shared drag math")
+
+        let pad = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadCropOverlayView.swift")
+        XCTAssertTrue(pad.contains("import AdjustmentUI"), "the iPad overlay must import the shared module")
+        XCTAssertTrue(pad.contains("CropDragMath.updatedCrop("), "the iPad overlay must call the shared drag math")
+        XCTAssertFalse(pad.contains("PadCropDragMath"), "the iPad-only copy of the drag math must be gone")
+        XCTAssertFalse(pad.contains("PadCropHandle"), "the iPad overlay must use the shared CropHandle")
     }
 }

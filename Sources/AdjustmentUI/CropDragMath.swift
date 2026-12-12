@@ -1,14 +1,18 @@
 import CoreGraphics
 import RawProcessingCore
 
-/// The pure geometry `CropOverlayView`'s drag gestures reduce to: given the
+/// The pure geometry the crop overlays' drag gestures reduce to: given the
 /// crop rect at the moment a drag *began* and how far the pointer has moved
-/// since, produce the crop rect *now*. Kept separate from the view itself so
-/// the direction/clamping math is unit-testable without driving a real
+/// since, produce the crop rect *now*. Kept separate from the views so the
+/// direction/clamping math is unit-testable without driving a real
 /// `DragGesture` (this package has no SwiftUI view-interaction test
 /// dependency -- see `AdjustmentGroupPanelsContractTests`'s own header
 /// comment).
-public enum CropHandle: Equatable, Sendable {
+///
+/// W2-3: lives in `AdjustmentUI` so the Mac `CropOverlayView` and the iPad
+/// `PadCropOverlayView` share one implementation, and the aspect-locked drag
+/// feels the same on both devices.
+public enum CropHandle: Hashable, Sendable {
     /// Resizes from one corner; the opposite corner stays fixed.
     case topLeft, topRight, bottomLeft, bottomRight
     /// Translates the whole rect without resizing it.
@@ -27,9 +31,11 @@ public enum CropDragMath {
         imageFrameSize: CGSize,
         normalizedAspectRatio: Double? = nil
     ) -> NormalizedCropRect {
-        guard imageFrameSize.width > 0, imageFrameSize.height > 0 else { return base }
+        guard imageFrameSize.width.isFinite, imageFrameSize.height.isFinite,
+              imageFrameSize.width > 0, imageFrameSize.height > 0 else { return base }
         let dx = Double(translation.width / imageFrameSize.width)
         let dy = Double(translation.height / imageFrameSize.height)
+        guard dx.isFinite, dy.isFinite else { return base }
 
         if let normalizedAspectRatio, normalizedAspectRatio.isFinite, normalizedAspectRatio > 0,
            handle != .move {
@@ -70,8 +76,13 @@ public enum CropDragMath {
         let draggedX = movesLeft ? base.x + dx : base.x + base.width + dx
         let draggedY = movesTop ? base.y + dy : base.y + base.height + dy
 
-        let pointerWidth = max(abs(draggedX - fixedX), NormalizedCropRect.minimumDimension)
-        let pointerHeight = max(abs(draggedY - fixedY), NormalizedCropRect.minimumDimension)
+        // Signed distance from the fixed corner, measured in the direction
+        // the handle grows. Dragging past the fixed corner gives a negative
+        // value that floors at the minimum size, the same as a free-form
+        // drag. `abs` would grow the crop again on the fixed side while the
+        // pointer moves away from it, so the handle would leave the pointer.
+        let pointerWidth = max(movesLeft ? fixedX - draggedX : draggedX - fixedX, NormalizedCropRect.minimumDimension)
+        let pointerHeight = max(movesTop ? fixedY - draggedY : draggedY - fixedY, NormalizedCropRect.minimumDimension)
         let widthFromHeight = pointerHeight * ratio
 
         // Let the axis with the larger requested change drive the lock. This
