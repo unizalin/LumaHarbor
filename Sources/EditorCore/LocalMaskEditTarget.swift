@@ -7,6 +7,7 @@ public struct LocalMaskEditTarget: Identifiable {
     public let componentID: UUID?
     public let kind: LocalAdjustmentKind
     public let geometry: LocalAdjustmentGeometry
+    public let isInverted: Bool
 
     public var id: UUID { componentID ?? adjustmentID }
 
@@ -15,6 +16,7 @@ public struct LocalMaskEditTarget: Identifiable {
         componentID = component?.id
         kind = component?.kind.adjustmentKind ?? adjustment.kind
         geometry = component?.geometry ?? adjustment.geometry
+        isInverted = component?.isInverted ?? adjustment.isInverted
     }
 
     public func updateGeometry(

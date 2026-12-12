@@ -955,3 +955,4 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "하늘을 직접 선택하려면 추가에서 브러시를 선택한 다음 하늘을 칠하세요.";
 "Looking for sky…" = "하늘을 찾는 중…";
 "Sky detected." = "하늘을 감지했습니다.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "하늘이 감지되지 않아 반전된 하늘 마스크가 사진 전체에 적용됩니다.";

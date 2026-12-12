@@ -7,11 +7,13 @@ public enum SkyMaskStatusPresentation {
     case checking
     case detected
     case empty(reason: String)
+    case invertedWholePhoto
 
-    public init(_ availability: SkyMaskAvailability?) {
+    public init(_ availability: SkyMaskAvailability?, isInverted: Bool = false) {
         switch availability {
         case nil: self = .checking
         case .detected: self = .detected
+        case _ where isInverted: self = .invertedWholePhoto
         case .noSkyDetected: self = .empty(reason: L10n.t("No sky was detected in this photo. The sky mask is empty."))
         case .sourceUnavailable: self = .empty(reason: L10n.t("This photo has no sky information. The sky mask is empty."))
         }
@@ -27,6 +29,7 @@ public enum SkyMaskStatusPresentation {
         case .checking: return L10n.t("Looking for sky…")
         case .detected: return L10n.t("Sky detected.")
         case .empty(let reason): return reason
+        case .invertedWholePhoto: return L10n.t("No sky was found, so the inverted sky mask covers the whole photo.")
         }
     }
 
@@ -45,41 +48,41 @@ public enum SkyMaskStatusPresentation {
 /// whether it is empty. Shared by the Mac and iPad local panels.
 struct SkyMaskStatusView: View {
     let url: URL?
+    let isInverted: Bool
     var store: SkyMaskStore = .shared
     @State private var availability: SkyMaskAvailability?
     @State private var loadedURL: URL?
 
     var body: some View {
-        let presentation = SkyMaskStatusPresentation(loadedURL == url ? availability : nil)
-        VStack(alignment: .leading, spacing: 4) {
-            Label(presentation.title, systemImage: symbol(for: presentation))
-                .fontWeight(presentation.isEmptyMask ? .semibold : .regular)
-            if presentation.isEmptyMask {
-                Text(SkyMaskStatusPresentation.brushHint)
+        if let url {
+            let presentation = SkyMaskStatusPresentation(loadedURL == url ? availability : nil, isInverted: isInverted)
+            VStack(alignment: .leading, spacing: 4) {
+                Label(presentation.title, systemImage: symbol(for: presentation))
+                    .fontWeight(presentation.isEmptyMask ? .semibold : .regular)
+                if presentation.isEmptyMask {
+                    Text(SkyMaskStatusPresentation.brushHint)
+                }
             }
+            .font(.caption)
+            .foregroundStyle(presentation.isEmptyMask ? .primary : .secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(presentation.accessibilityText))
+            .task(id: url) { await load(url) }
+        } else {
+            EmptyView()
         }
-        .font(.caption)
-        .foregroundStyle(presentation.isEmptyMask ? .primary : .secondary)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(presentation.accessibilityText))
-        .task(id: url) { await load() }
     }
 
     private func symbol(for presentation: SkyMaskStatusPresentation) -> String {
         switch presentation {
         case .checking: return "hourglass"
         case .detected: return "cloud.sun"
-        case .empty: return "exclamationmark.triangle"
+        case .empty, .invertedWholePhoto: return "exclamationmark.triangle"
         }
     }
 
-    private func load() async {
-        guard let url else {
-            availability = nil
-            loadedURL = nil
-            return
-        }
+    private func load(_ url: URL) async {
         let store = self.store
         let result = await Task.detached(priority: .userInitiated) {
             store.availability(for: url)

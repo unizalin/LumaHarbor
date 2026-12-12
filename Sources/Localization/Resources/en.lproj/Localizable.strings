@@ -955,3 +955,4 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "To select the sky by hand, choose Add, then Brush, and paint the sky.";
 "Looking for sky…" = "Looking for sky…";
 "Sky detected." = "Sky detected.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "No sky was found, so the inverted sky mask covers the whole photo.";

@@ -955,3 +955,4 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "空を手動で選択するには、「追加」から「ブラシ」を選び、空を塗ってください。";
 "Looking for sky…" = "空を検出中…";
 "Sky detected." = "空を検出しました。";
+"No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";

@@ -955,3 +955,4 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "Pour sélectionner le ciel à la main, choisissez Ajouter, puis Pinceau, et peignez le ciel.";
 "Looking for sky…" = "Recherche du ciel…";
 "Sky detected." = "Ciel détecté.";
+"No sky was found, so the inverted sky mask covers the whole photo." = "Aucun ciel n’a été détecté. Le masque de ciel inversé couvre donc toute la photo.";

@@ -955,3 +955,4 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "如需手动选取天空，请选择“添加”再选“画笔”，然后涂抹天空。";
 "Looking for sky…" = "正在查找天空…";
 "Sky detected." = "已检测到天空。";
+"No sky was found, so the inverted sky mask covers the whole photo." = "未检测到天空，反转后的天空蒙版会覆盖整张照片。";
