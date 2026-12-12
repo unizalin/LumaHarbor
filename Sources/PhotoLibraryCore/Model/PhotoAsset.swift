@@ -46,6 +46,7 @@ public struct PhotoAsset: Identifiable, Equatable, Sendable {
     /// Curation metadata belongs to this photo identity and is independent of
     /// the scanned file facts.
     public var rating: Int
+    public var colorLabel: PhotoColorLabel?
     public var flag: PhotoFlag
     public var keywords: [PhotoKeyword]
     /// `true` when this row's rating/flag/keywords were carried forward from
@@ -69,6 +70,7 @@ public struct PhotoAsset: Identifiable, Equatable, Sendable {
         variantOf: PhotoID? = nil,
         variantName: String? = nil,
         rating: Int = 0,
+        colorLabel: PhotoColorLabel? = nil,
         flag: PhotoFlag = .none,
         keywords: [PhotoKeyword] = [],
         curationMigrationPending: Bool = false
@@ -86,6 +88,7 @@ public struct PhotoAsset: Identifiable, Equatable, Sendable {
         self.variantOf = variantOf
         self.variantName = variantName
         self.rating = min(max(rating, 0), 5)
+        self.colorLabel = colorLabel
         self.flag = flag
         self.keywords = keywords
         self.curationMigrationPending = curationMigrationPending

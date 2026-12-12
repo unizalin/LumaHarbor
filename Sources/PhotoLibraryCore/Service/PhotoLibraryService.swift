@@ -1,4 +1,5 @@
 import Foundation
+import PresetCore
 import Localization
 import OSLog
 import RawProcessingCore
@@ -1250,7 +1251,7 @@ public actor PhotoLibraryService {
             libraries[.appStorage] = folder
         }
 
-        let assets = appCopies.map { document in
+        var assets = appCopies.map { document in
             PhotoAsset(
                 id: PhotoID(document.id),
                 libraryID: .appStorage,
@@ -1261,6 +1262,9 @@ public actor PhotoLibraryService {
             )
         }
         try index.upsert(photos: assets)
+        for (offset, document) in appCopies.enumerated() {
+            projectColorLabel(of: &assets[offset], sidecar: PhotoLabelSidecar(rawURL: document.workingURL))
+        }
         // Anything not just re-seen above (a document rolled back, removed,
         // or no longer committed since the last call) still carries an
         // older `lastSeenAt` and is pruned here -- never something newer
@@ -1688,7 +1692,11 @@ public actor PhotoLibraryService {
                         // projecting curation for a row that doesn't exist in
                         // `photo` yet -- e.g. every photo during an index
                         // rebuild -- would fail this insert outright.
-                        for photo in batch { projectCuration(of: photo) }
+                        for offset in batch.indices {
+                            projectCuration(of: batch[offset])
+                            let sidecar = Self.labelSidecar(for: batch[offset], in: folder)
+                            projectColorLabel(of: &batch[offset], sidecar: sidecar)
+                        }
                         await emit(.photosIndexed(batch))
                     } catch LibraryError.registryRecoveryRequired {
                         await emit(.failed(.registryRecoveryRequired))
@@ -2402,6 +2410,61 @@ public actor PhotoLibraryService {
     }
 
     // MARK: - Curation
+
+    private static func labelSidecar(for photo: PhotoAsset, in folder: LibraryFolder) -> PhotoLabelSidecar {
+        if photo.isVirtualCopy {
+            let edits = FileSidecarRepository(libraryRootURL: folder.rootURL)
+            return PhotoLabelSidecar(rawURL: edits.sidecarURL(for: photo.id))
+        }
+        return PhotoLabelSidecar(rawURL: photo.url(inLibraryRootedAt: folder.rootURL))
+    }
+
+    private func projectColorLabel(of photo: inout PhotoAsset, sidecar: PhotoLabelSidecar) {
+        do {
+            let label = try sidecar.read()
+            try index.setColorLabel(label, for: photo.id)
+            photo.colorLabel = label
+        } catch {
+            // An unavailable or malformed sidecar cannot replace the last
+            // successful projection. A later scan will retry the read.
+            photo.colorLabel = (try? index.photo(id: photo.id))?.colorLabel
+        }
+    }
+
+    public func setColorLabel(_ label: PhotoColorLabel?, for requestedPhoto: PhotoAsset) async throws {
+        let document: PhotoDocument?
+        if requestedPhoto.libraryID == .appStorage, let indexedEditStore {
+            document = try await indexedEditStore.loadDocument(id: requestedPhoto.id.rawValue)
+        } else {
+            document = nil
+        }
+
+        try recoverPendingRegistryTransaction()
+        guard let folder = libraries[requestedPhoto.libraryID] else {
+            throw LibraryError.notFound(requestedPhoto.libraryID)
+        }
+        guard folder.isOnline else {
+            throw LibraryError.offline(path: folder.lastKnownPath)
+        }
+        guard let photo = try index.photo(id: requestedPhoto.id),
+              photo.libraryID == requestedPhoto.libraryID,
+              photo.fingerprint == requestedPhoto.fingerprint else {
+            throw SidecarError.sourceMismatch
+        }
+        let sidecar: PhotoLabelSidecar
+        if photo.libraryID == .appStorage {
+            guard let document, document.storageMode == .appCopy,
+                  document.workingFingerprint == photo.fingerprint else {
+                throw SidecarError.sourceMismatch
+            }
+            sidecar = PhotoLabelSidecar(rawURL: document.workingURL)
+        } else {
+            try verifyIndexedRAW(photo, in: folder)
+            sidecar = Self.labelSidecar(for: photo, in: folder)
+        }
+        try sidecar.write(label)
+        try index.setColorLabel(label, for: photo.id)
+    }
 
     /// Reads a photo's curation from its sidecar -- never from SQLite, which
     /// is only a rebuildable projection (spec §6.1 rule 1).

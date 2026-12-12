@@ -22,6 +22,25 @@ final class PhotoIndexQueryTests: TemporaryDirectoryTestCase {
         try super.tearDownWithError()
     }
 
+    func testColorLabelFilterCombinesWithRatingAndIncludesUnlabeledPhotos() throws {
+        let library = try makeLibrary()
+        let photos = (0..<4).map {
+            PhotoAsset.stub(libraryID: library.id, relativePath: "DSC\($0).ARW", fingerprint: .stub("color-\($0)"))
+        }
+        try store.upsert(photos: photos)
+        try store.setColorLabel(.red, for: photos[0].id)
+        try store.setColorLabel(.red, for: photos[1].id)
+        try store.setColorLabel(.blue, for: photos[2].id)
+        try store.setRating(5, for: photos[1].id)
+        try store.upsert(photo: photos[1])
+
+        var query = LibraryQuery(scope: .all, sort: .filenameAscending, rating: .exact(5), colorLabel: .color(.red))
+        XCTAssertEqual(try store.page(matching: query, after: nil, limit: 1).photos.map(\.id), [photos[1].id])
+        query.rating = nil
+        query.colorLabel = .unlabeled
+        XCTAssertEqual(try store.page(matching: query, after: nil, limit: 10).photos.map(\.id), [photos[3].id])
+    }
+
     // MARK: - Cross-source keyset paging
 
     func testKeysetPagingAcrossSourcesHasNoDuplicatesOrGaps() throws {

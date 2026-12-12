@@ -25,6 +25,7 @@ public struct LibraryQuery: Sendable, Equatable {
     public var filenameSearch: String?
     public var sort: PhotoSort
     public var rating: PhotoRatingFilter?
+    public var colorLabel: PhotoColorLabelFilter?
     public var flag: PhotoFlag?
     public var hasEdits: Bool?
     public var format: String?
@@ -38,6 +39,7 @@ public struct LibraryQuery: Sendable, Equatable {
         filenameSearch: String? = nil,
         sort: PhotoSort,
         rating: PhotoRatingFilter? = nil,
+        colorLabel: PhotoColorLabelFilter? = nil,
         flag: PhotoFlag? = nil,
         hasEdits: Bool? = nil,
         format: String? = nil,
@@ -50,6 +52,7 @@ public struct LibraryQuery: Sendable, Equatable {
         self.filenameSearch = filenameSearch
         self.sort = sort
         self.rating = rating
+        self.colorLabel = colorLabel
         self.flag = flag
         self.hasEdits = hasEdits
         self.format = format
