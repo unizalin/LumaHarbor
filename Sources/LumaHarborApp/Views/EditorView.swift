@@ -59,6 +59,7 @@ struct EditorView: View {
     /// (Back to Library, Undo, Redo, Compare stay reachable regardless).
     @AppStorage(WorkspaceLayoutState.StorageKey.showFilmstrip) private var showFilmstrip = true
     @AppStorage(WorkspaceLayoutState.StorageKey.focusMode) private var focusMode = false
+    @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
 
     private var effectiveShowFilmstrip: Bool {
         WorkspaceLayoutState(showFilmstrip: showFilmstrip, focusMode: focusMode).effectiveShowFilmstrip
@@ -94,6 +95,9 @@ struct EditorView: View {
             viewportPhotoID = nil
             viewportImageSize = .zero
             viewport = CanvasViewportState(scale: 1, offset: .zero, mode: .fit)
+        }
+        .onChange(of: model.focusZoomRequestCount) { _, _ in
+            zoomToFocusPoint()
         }
         .onAppear { installSpaceKeyMonitor() }
         .onDisappear { removeSpaceKeyMonitor() }
@@ -203,6 +207,22 @@ struct EditorView: View {
                                 if model.editor.toolMode == .spotHeal {
                                     SpotHealOverlayView(editor: model.editor, imageFrame: spotHealImageFrame)
                                 }
+
+                                if FocusPointOverlayPolicy.shouldDraw(
+                                    isEnabled: showFocusPoint,
+                                    hasLocation: model.editor.focusLocation != nil,
+                                    toolMode: model.editor.toolMode,
+                                    compareMode: model.editor.compareMode,
+                                    isShowingOriginal: model.editor.isShowingOriginal
+                                ), let focusLocation = model.editor.focusLocation {
+                                    FocusPointOverlayView(
+                                        location: focusLocation,
+                                        orientation: model.editor.photo?.metadata.orientation,
+                                        geometry: model.editor.displayedAdjustments.geometry,
+                                        imageFrame: imageFrame,
+                                        viewportScale: viewport.scale
+                                    )
+                                }
                             }
                         }
                     }
@@ -248,6 +268,7 @@ struct EditorView: View {
             // (spec §9).
             .onChange(of: geometry.size) { _, newSize in
                 updatePreviewSize(newSize)
+                viewportSize = newSize
             }
             .onAppear {
                 updatePreviewSize(geometry.size)
@@ -536,6 +557,31 @@ struct EditorView: View {
             }
             .keyboardShortcut("+", modifiers: .command)
             .help(L10n.t("Zoom in"))
+
+            Button {
+                showFocusPoint.toggle()
+            } label: {
+                Label(
+                    L10n.t("Show Focus Point"),
+                    systemImage: showFocusPoint && FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation)
+                        ? "viewfinder.circle.fill"
+                        : "viewfinder"
+                )
+            }
+            .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation))
+            .help(FocusPointOverlayPolicy.toggleHelp(focusLocation: model.editor.focusLocation))
+
+            Button {
+                zoomToFocusPoint()
+            } label: {
+                Label(L10n.t("Zoom to Focus Point"), systemImage: "scope")
+            }
+            .disabled(!canZoomToFocusPoint)
+            .help(
+                model.editor.focusLocation == nil
+                    ? FocusPointOverlayPolicy.Strings.noFocusData
+                    : FocusPointOverlayPolicy.Strings.zoomToFocusPointHelp
+            )
         }
 
         ToolbarItem(placement: .automatic) {
@@ -572,6 +618,44 @@ struct EditorView: View {
     /// than scaling by a continuous factor.
     private func zoomViewportStepped(direction: Int) {
         setViewportScale(CanvasViewportState.steppedScale(from: viewport.scale, direction: direction))
+    }
+
+    private var canZoomToFocusPoint: Bool {
+        model.editor.displayedImage != nil
+            && FocusPointOverlayPolicy.canZoomToFocusPoint(
+                focusLocation: model.editor.focusLocation,
+                orientation: model.editor.photo?.metadata.orientation,
+                geometry: model.editor.displayedAdjustments.geometry,
+                toolMode: model.editor.toolMode,
+                compareMode: model.editor.compareMode,
+                isShowingOriginal: model.editor.isShowingOriginal
+            )
+    }
+
+    private func zoomToFocusPoint() {
+        guard canZoomToFocusPoint,
+              let location = model.editor.focusLocation,
+              let image = model.editor.displayedImage,
+              viewportSize.width > 0, viewportSize.height > 0 else { return }
+        let imageFrame = AspectFitRect.fitting(
+            imageSize: CGSize(width: image.width, height: image.height),
+            in: viewportSize,
+            padding: 16
+        )
+        guard let layout = FocusPointOverlayGeometry.layout(
+            for: location,
+            orientation: model.editor.photo?.metadata.orientation,
+            geometry: model.editor.displayedAdjustments.geometry,
+            imageFrame: imageFrame
+        ) else { return }
+        let fitScale = CanvasViewportState.fitScale(imageSize: imageFrame.size, viewportSize: viewportSize)
+        let targetScale = CanvasViewportState.focusZoomScale(current: viewport.scale, fitScale: fitScale)
+        viewport.center(
+            on: layout.center,
+            scale: targetScale,
+            imageSize: imageFrame.size,
+            viewportSize: viewportSize
+        )
     }
 }
 

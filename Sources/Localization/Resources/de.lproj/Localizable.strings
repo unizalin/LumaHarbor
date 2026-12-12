@@ -947,3 +947,15 @@
 "Unsupported %d" = "Nicht unterstützt %d";
 "Preserved only %d" = "Nur beibehalten %d";
 "Excluded %d" = "Ausgelassen %d";
+
+/* Fokuspunkt-Überlagerung */
+"Show Focus Point" = "Fokuspunkt einblenden";
+"Show or hide the camera's chosen focus point" = "Den von der Kamera gewählten Fokuspunkt ein- oder ausblenden";
+"This photo has no focus point data" = "Dieses Foto enthält keine Fokuspunktdaten";
+"Zoom to Focus Point" = "Auf Fokuspunkt zoomen";
+"Zoom to the camera's chosen focus point" = "Auf den von der Kamera gewählten Fokuspunkt zentrieren und zoomen";
+"Focus Point, %@" = "Fokuspunkt, %@";
+"Top" = "Oben";
+"Left" = "Links";
+"Right" = "Rechts";
+"Bottom" = "Unten";

@@ -947,3 +947,15 @@
 "Unsupported %d" = "No compatibles %d";
 "Preserved only %d" = "Solo conservados %d";
 "Excluded %d" = "Excluidos %d";
+
+/* Superposición de punto de enfoque */
+"Show Focus Point" = "Mostrar punto de enfoque";
+"Show or hide the camera's chosen focus point" = "Mostrar u ocultar el punto de enfoque elegido por la cámara";
+"This photo has no focus point data" = "Esta foto no tiene datos de punto de enfoque";
+"Zoom to Focus Point" = "Acercar al punto de enfoque";
+"Zoom to the camera's chosen focus point" = "Acercar centrando en el punto de enfoque elegido por la cámara";
+"Focus Point, %@" = "Punto de enfoque, %@";
+"Top" = "Arriba";
+"Left" = "Izquierda";
+"Right" = "Derecha";
+"Bottom" = "Abajo";

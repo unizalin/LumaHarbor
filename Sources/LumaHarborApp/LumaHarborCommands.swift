@@ -1,3 +1,4 @@
+import AdjustmentUI
 import SwiftUI
 import Localization
 
@@ -13,6 +14,7 @@ struct LumaHarborCommands: Commands {
     @AppStorage(WorkspaceLayoutState.StorageKey.showInspector) private var showInspector = true
     @AppStorage(WorkspaceLayoutState.StorageKey.showFilmstrip) private var showFilmstrip = true
     @AppStorage(WorkspaceLayoutState.StorageKey.focusMode) private var focusMode = false
+    @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -55,6 +57,21 @@ struct LumaHarborCommands: Commands {
             Divider()
             Toggle(L10n.t("Distraction-Free Mode"), isOn: $focusMode)
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+            Divider()
+            Toggle(L10n.t("Show Focus Point"), isOn: $showFocusPoint)
+                .keyboardShortcut("f", modifiers: [.command, .option])
+                .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation))
+            Button(L10n.t("Zoom to Focus Point")) {
+                model.requestZoomToFocusPoint()
+            }
+            .disabled(!FocusPointOverlayPolicy.canZoomToFocusPoint(
+                focusLocation: model.editor.focusLocation,
+                orientation: model.editor.photo?.metadata.orientation,
+                geometry: model.editor.displayedAdjustments.geometry,
+                toolMode: model.editor.toolMode,
+                compareMode: model.editor.compareMode,
+                isShowingOriginal: model.editor.isShowingOriginal
+            ))
         }
 
         CommandMenu(L10n.t("Photo")) {

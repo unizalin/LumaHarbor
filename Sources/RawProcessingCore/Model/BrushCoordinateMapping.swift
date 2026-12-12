@@ -59,6 +59,24 @@ public struct BrushCoordinateMapping: Equatable, Sendable {
         )
     }
 
+    /// Projects a normalized source point into normalized display coordinates
+    /// without rejecting points outside `[0, 1]²`. Callers that draw clipped
+    /// overlays (such as the focus frame) use this so corners outside the crop
+    /// can be clipped cleanly instead of discarding the whole polygon. Returns
+    /// `nil` only when the input is non-finite or the projective divisor is at
+    /// or behind the horizon.
+    public func projectSourceToNormalizedDisplay(_ point: CGPoint) -> CGPoint? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        let x = Double(point.x)
+        let y = Double(point.y)
+        let w = sourceToDisplayMatrix.g * x + sourceToDisplayMatrix.h * y + sourceToDisplayMatrix.i
+        guard w.isFinite, w > 1e-12 else { return nil }
+        let nx = (sourceToDisplayMatrix.a * x + sourceToDisplayMatrix.b * y + sourceToDisplayMatrix.c) / w
+        let ny = (sourceToDisplayMatrix.d * x + sourceToDisplayMatrix.e * y + sourceToDisplayMatrix.f) / w
+        guard nx.isFinite, ny.isFinite else { return nil }
+        return CGPoint(x: nx, y: ny)
+    }
+
     /// Maps display pixel coordinates back to normalized source coordinates.
     public func displayToSource(_ point: CGPoint) throws -> CGPoint {
         guard point.x.isFinite, point.y.isFinite else { throw BrushCoordinateMappingError.nonFinitePoint }

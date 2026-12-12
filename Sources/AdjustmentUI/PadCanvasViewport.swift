@@ -6,7 +6,7 @@ public struct PadCanvasViewport: Equatable, Sendable {
     public let offset: CGSize
 
     public static let fit = PadCanvasViewport(scale: 1, offset: .zero)
-    private static let maximumScale: CGFloat = 5
+    public static let maximumScale: CGFloat = 5
 
     #if DEBUG
     /// Reads the simulator QA launch argument without consulting process state.
@@ -30,17 +30,13 @@ public struct PadCanvasViewport: Equatable, Sendable {
         let nextScale = min(max(scale * (magnification ?? 1), Self.fit.scale), Self.maximumScale)
         guard nextScale > Self.fit.scale else { return .fit }
 
-        func clampedOffset(_ proposed: CGSize, scale: CGFloat) -> CGSize {
-            let limitX = max(0, (fittedContentSize.width * scale - viewportSize.width) / 2)
-            let limitY = max(0, (fittedContentSize.height * scale - viewportSize.height) / 2)
-            return CGSize(
-                width: min(max(proposed.width, -limitX), limitX),
-                height: min(max(proposed.height, -limitY), limitY)
-            )
-        }
-
         // A resize can make the stored offset larger than the visible offset.
-        let start = clampedOffset(offset, scale: scale)
+        let start = Self.clampedOffset(
+            offset,
+            scale: scale,
+            fittedContentSize: fittedContentSize,
+            viewportSize: viewportSize
+        )
         let proposed: CGSize
         if magnification != nil {
             // Keep the content under the viewport center when pinching.
@@ -49,6 +45,55 @@ public struct PadCanvasViewport: Equatable, Sendable {
         } else {
             proposed = CGSize(width: start.width + translation.width, height: start.height + translation.height)
         }
-        return Self(scale: nextScale, offset: clampedOffset(proposed, scale: nextScale))
+        return Self(
+            scale: nextScale,
+            offset: Self.clampedOffset(
+                proposed,
+                scale: nextScale,
+                fittedContentSize: fittedContentSize,
+                viewportSize: viewportSize
+            )
+        )
+    }
+
+    /// Centers the viewport on `point` (in `viewportSize` coordinates) at
+    /// `scale`, clamping the resulting offset to the photo edges.
+    public static func centered(
+        on point: CGPoint,
+        scale: CGFloat,
+        fittedContentSize: CGSize,
+        viewportSize: CGSize
+    ) -> Self {
+        guard scale.isFinite else { return .fit }
+        let nextScale = min(max(scale, Self.fit.scale), Self.maximumScale)
+        guard nextScale > Self.fit.scale else { return .fit }
+        let proposed = FocusPointOverlayPolicy.centeringOffset(
+            for: point,
+            scale: nextScale,
+            canvasSize: viewportSize
+        )
+        return Self(
+            scale: nextScale,
+            offset: clampedOffset(
+                proposed,
+                scale: nextScale,
+                fittedContentSize: fittedContentSize,
+                viewportSize: viewportSize
+            )
+        )
+    }
+
+    private static func clampedOffset(
+        _ proposed: CGSize,
+        scale: CGFloat,
+        fittedContentSize: CGSize,
+        viewportSize: CGSize
+    ) -> CGSize {
+        let limitX = max(0, (fittedContentSize.width * scale - viewportSize.width) / 2)
+        let limitY = max(0, (fittedContentSize.height * scale - viewportSize.height) / 2)
+        return CGSize(
+            width: min(max(proposed.width, -limitX), limitX),
+            height: min(max(proposed.height, -limitY), limitY)
+        )
     }
 }

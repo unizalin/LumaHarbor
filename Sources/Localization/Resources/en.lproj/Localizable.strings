@@ -947,3 +947,15 @@
 "Unsupported %d" = "Unsupported %d";
 "Preserved only %d" = "Preserved only %d";
 "Excluded %d" = "Excluded %d";
+
+/* Focus point overlay */
+"Show Focus Point" = "Show Focus Point";
+"Show or hide the camera's chosen focus point" = "Show or hide the camera's chosen focus point";
+"This photo has no focus point data" = "This photo has no focus point data";
+"Zoom to Focus Point" = "Zoom to Focus Point";
+"Zoom to the camera's chosen focus point" = "Zoom to the camera's chosen focus point";
+"Focus Point, %@" = "Focus Point, %@";
+"Top" = "Top";
+"Left" = "Left";
+"Right" = "Right";
+"Bottom" = "Bottom";

@@ -947,3 +947,15 @@
 "Unsupported %d" = "非対応 %d";
 "Preserved only %d" = "保持のみ %d";
 "Excluded %d" = "除外 %d";
+
+/* フォーカスポイントオーバーレイ */
+"Show Focus Point" = "フォーカスポイントを表示";
+"Show or hide the camera's chosen focus point" = "カメラが選択したフォーカスポイントを表示または非表示にします";
+"This photo has no focus point data" = "この写真にはフォーカスポイントデータがありません";
+"Zoom to Focus Point" = "フォーカスポイントにズーム";
+"Zoom to the camera's chosen focus point" = "カメラが選択したフォーカスポイントを中心にズームします";
+"Focus Point, %@" = "フォーカスポイント、%@";
+"Top" = "上";
+"Left" = "左";
+"Right" = "右";
+"Bottom" = "下";

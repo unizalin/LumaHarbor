@@ -947,3 +947,15 @@
 "Unsupported %d" = "不支持 %d";
 "Preserved only %d" = "仅保留 %d";
 "Excluded %d" = "已排除 %d";
+
+/* 对焦点叠加 */
+"Show Focus Point" = "显示对焦点";
+"Show or hide the camera's chosen focus point" = "显示或隐藏相机选用的对焦点";
+"This photo has no focus point data" = "此照片没有对焦点数据";
+"Zoom to Focus Point" = "放大至对焦点";
+"Zoom to the camera's chosen focus point" = "以相机选用的对焦点为中心放大";
+"Focus Point, %@" = "对焦点，%@";
+"Top" = "上方";
+"Left" = "左侧";
+"Right" = "右侧";
+"Bottom" = "下方";

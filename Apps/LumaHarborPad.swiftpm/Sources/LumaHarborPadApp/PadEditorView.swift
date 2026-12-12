@@ -82,6 +82,7 @@ struct PadEditorView: View {
     @State private var isSavingToPhotos = false
     @State private var adjustmentAction: AdjustmentTransferAction?
     @State private var batchMessage: String?
+    @State private var focusZoomTrigger = 0
     /// Drives the explicit "Save to Files" `fileExporter` flow (spec
     /// §5.5.1), alongside the existing ShareLink/Photos destinations --
     /// never a second export path, only a second *destination picker* over
@@ -148,7 +149,8 @@ struct PadEditorView: View {
                 onClose: { Task { await model.closeCurrentDocument() } },
                 onPresentInspector: presentInspectorFromToolbar,
                 onSaveToPhotos: saveToPhotos,
-                onBatchMessage: { batchMessage = $0 }
+                onBatchMessage: { batchMessage = $0 },
+                onZoomToFocusPoint: { focusZoomTrigger &+= 1 }
             )
         }
         .alert(item: $editor.alert) { alert in
@@ -336,7 +338,8 @@ struct PadEditorView: View {
                         size: size,
                         filmstripPhotos: filmstripPhotos,
                         showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
-                        onSelectFilmstripPhoto: openFilmstripPhoto
+                        onSelectFilmstripPhoto: openFilmstripPhoto,
+                        focusZoomTrigger: focusZoomTrigger
                     )
                     if !isInspectorMinimized {
                         Divider()
@@ -357,7 +360,8 @@ struct PadEditorView: View {
                     size: size,
                     filmstripPhotos: filmstripPhotos,
                     showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
-                    onSelectFilmstripPhoto: openFilmstripPhoto
+                    onSelectFilmstripPhoto: openFilmstripPhoto,
+                    focusZoomTrigger: focusZoomTrigger
                 )
                 if !isInspectorMinimized {
                     inspectorContainer(

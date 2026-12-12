@@ -947,3 +947,15 @@
 "Unsupported %d" = "Non pris en charge %d";
 "Preserved only %d" = "Conservés uniquement %d";
 "Excluded %d" = "Exclus %d";
+
+/* Incrustation du point de mise au point */
+"Show Focus Point" = "Afficher le point de mise au point";
+"Show or hide the camera's chosen focus point" = "Afficher ou masquer le point de mise au point choisi par l'appareil";
+"This photo has no focus point data" = "Cette photo ne contient aucune donnée de point de mise au point";
+"Zoom to Focus Point" = "Zoomer sur le point de mise au point";
+"Zoom to the camera's chosen focus point" = "Zoomer en centrant sur le point de mise au point choisi par l'appareil";
+"Focus Point, %@" = "Point de mise au point, %@";
+"Top" = "Haut";
+"Left" = "Gauche";
+"Right" = "Droite";
+"Bottom" = "Bas";
