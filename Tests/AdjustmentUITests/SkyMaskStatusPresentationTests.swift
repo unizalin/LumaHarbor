@@ -46,6 +46,17 @@ final class SkyMaskStatusPresentationTests: XCTestCase {
         XCTAssertFalse(LocalMaskEditTarget(mask, component: component).isInverted)
     }
 
+    func testLocalAdjustmentsPanelHidesFeatherForSkyMasksAndSkyComponents() {
+        let sky = LocalAdjustment(kind: .sky)
+        var brush = LocalAdjustment(kind: .brush)
+        let skyComponent = LocalMaskComponent(kind: .sky, operation: .subtract)
+        brush.appendComponent(skyComponent)
+
+        XCTAssertFalse(LocalAdjustmentsPanel.showsMaskFeather(for: LocalMaskEditTarget(sky)))
+        XCTAssertFalse(LocalAdjustmentsPanel.showsMaskFeather(for: LocalMaskEditTarget(brush, component: skyComponent)))
+        XCTAssertTrue(LocalAdjustmentsPanel.showsMaskFeather(for: LocalMaskEditTarget(brush)))
+    }
+
     #if os(macOS)
     @MainActor
     func testViewWithoutPhotoURLRendersNothing() {
