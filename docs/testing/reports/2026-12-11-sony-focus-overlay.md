@@ -179,3 +179,7 @@
 | `swift test --filter EditorWorkflowUXContractTests` | `PASS`：36 項執行，0 失敗、0 跳過 | 0 |
 | `git diff --check` | `PASS`（無格式或尾端空白問題） | 0 |
 | 完整 `swift test`、Mac／iPad Release 建置（含 `Apps/LumaHarborPad.swiftpm` iOS 編譯）、實機目視 | `NOT RUN`（待後續驗證階段執行） | — |
+
+## Claude 驗證（Muse 修正後，2026-12-12）
+
+合入 `origin/main` `ad40bcf` 後重跑：完整 `swift test` 出碼 0，3,210 項，3,185 通過、25 跳過、0 失敗；iPad Release `xcodebuild` 與隱私掃描 `PASS`；Mac `Scripts/build-app-bundle.sh release`、codesign 與隱私掃描 `PASS`。實拍比對與 Mac／iPad 目視仍為 `NOT RUN`。
