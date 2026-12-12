@@ -57,6 +57,30 @@ final class SkyMaskStatusPresentationTests: XCTestCase {
         XCTAssertTrue(LocalAdjustmentsPanel.showsMaskFeather(for: LocalMaskEditTarget(brush)))
     }
 
+    func testSkyMaskPrewarmKeysEnabledSkyMasksByPhotoURL() {
+        let first = URL(fileURLWithPath: "/first.dng")
+        let second = URL(fileURLWithPath: "/second.dng")
+        let sky = LocalAdjustment(kind: .sky)
+        var combined = LocalAdjustment(kind: .brush)
+        combined.appendComponent(LocalMaskComponent(kind: .sky, operation: .subtract))
+
+        XCTAssertEqual(SkyMaskPrewarm.eligibleSourceURL(first, adjustments: [sky]), first)
+        XCTAssertEqual(SkyMaskPrewarm.eligibleSourceURL(second, adjustments: [combined]), second)
+    }
+
+    func testSkyMaskPrewarmRequiresASourceAndAnEnabledSkyMask() {
+        let url = URL(fileURLWithPath: "/photo.dng")
+        let sky = LocalAdjustment(kind: .sky)
+        var disabled = sky
+        disabled.isEnabled = false
+        var disabledCombined = LocalAdjustment(kind: .brush, isEnabled: false)
+        disabledCombined.appendComponent(LocalMaskComponent(kind: .sky))
+
+        XCTAssertNil(SkyMaskPrewarm.eligibleSourceURL(nil, adjustments: [sky]))
+        XCTAssertNil(SkyMaskPrewarm.eligibleSourceURL(url, adjustments: []))
+        XCTAssertNil(SkyMaskPrewarm.eligibleSourceURL(url, adjustments: [LocalAdjustment(kind: .brush), disabled, disabledCombined]))
+    }
+
     #if os(macOS)
     @MainActor
     func testViewWithoutPhotoURLRendersNothing() {
