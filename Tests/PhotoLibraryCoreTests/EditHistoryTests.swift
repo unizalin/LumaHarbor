@@ -127,6 +127,24 @@ final class EditHistoryTests: XCTestCase {
         XCTAssertFalse(history.canUndo)
     }
 
+    func testResetToNeutralClearsKnownAndUnrecognizedLocalAdjustments() {
+        var adjusted = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: .sky)])
+        adjusted.unrecognizedLocalAdjustments = [
+            UnrecognizedLocalAdjustment(
+                position: 1,
+                kind: "aiPerson",
+                payload: .object(["kind": .string("aiPerson")])
+            )
+        ]
+        var history = EditHistory(initial: adjusted)
+
+        XCTAssertEqual(history.current.localAdjustments.count, 1)
+        XCTAssertEqual(history.current.unrecognizedLocalAdjustments.count, 1)
+        XCTAssertTrue(history.resetToNeutral())
+        XCTAssertTrue(history.current.localAdjustments.isEmpty)
+        XCTAssertTrue(history.current.unrecognizedLocalAdjustments.isEmpty)
+    }
+
     func testResettingOneAdjustmentIsUndoable() {
         var history = EditHistory(initial: PhotoAdjustments(exposure: 2, contrast: 30))
         XCTAssertTrue(history.resetAdjustment(.contrast))

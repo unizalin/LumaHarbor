@@ -188,21 +188,35 @@ public final class SkyMaskStore: @unchecked Sendable {
     private let sources: [any SkyMaskSource]
     private let memoryCapacity: Int
     private let diskCapacity: Int
-    private let memoryCondition = NSCondition()
+    private let memoryCondition: NSCondition
     private var memory: [String: MemoryEntry] = [:]
     private var order: [String] = []
     private var inFlight: [String: PendingEntry] = [:]
 
-    public init(
+    public convenience init(
         cacheDirectory: URL?,
         sources: [any SkyMaskSource],
         memoryCapacity: Int = 8,
         diskCapacity: Int = 256
     ) {
+        self.init(
+            cacheDirectory: cacheDirectory, sources: sources,
+            memoryCapacity: memoryCapacity, diskCapacity: diskCapacity, memoryCondition: NSCondition()
+        )
+    }
+
+    init(
+        cacheDirectory: URL?,
+        sources: [any SkyMaskSource],
+        memoryCapacity: Int,
+        diskCapacity: Int = 256,
+        memoryCondition: NSCondition
+    ) {
         self.cacheDirectory = cacheDirectory
         self.sources = sources
         self.memoryCapacity = max(1, memoryCapacity)
         self.diskCapacity = max(1, diskCapacity)
+        self.memoryCondition = memoryCondition
     }
 
     /// A memory-cache entry. `image` is built once, so repeated preview
@@ -291,6 +305,14 @@ public final class SkyMaskStore: @unchecked Sendable {
         return cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
     }
 
+    /// Inserts a mask while a source request is still in flight.
+    func seedMemoryForTesting(_ mask: SkyCoarseMask, for url: URL) {
+        guard let key = cacheKey(for: url) else { return }
+        memoryCondition.withLock {
+            _ = remember(MemoryEntry(mask), for: key)
+        }
+    }
+
     // MARK: - Private
 
     private var sourceIdentifier: String { sources.map(\.identifier).joined(separator: "+") }
@@ -303,15 +325,22 @@ public final class SkyMaskStore: @unchecked Sendable {
         return nil
     }
 
-    /// Resolved path, inode, size, and modification date identify the file
-    /// version. The hash keeps file names out of the cache folder.
+    /// The resolved path, volume UUID, inode, size, and modification date
+    /// identify the file version. The hash keeps file names out of the cache folder.
     private func cacheKey(for url: URL) -> String? {
-        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL
+        let path = resolvedURL.path
+        // Foundation can leave a broken symlink unresolved and report metadata for the link itself.
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = attributes[.size] as? NSNumber,
+              attributes[.type] as? FileAttributeType != .typeSymbolicLink,
               let inode = attributes[.systemFileNumber] as? NSNumber,
-              let modified = attributes[.modificationDate] as? Date else { return nil }
-        let identity = "2|\(sourceIdentifier)|\(path)|\(inode.uint64Value)|\(size.uint64Value)|\(modified.timeIntervalSinceReferenceDate)"
+              let values = try? resolvedURL.resourceValues(
+                forKeys: [.fileSizeKey, .contentModificationDateKey, .volumeUUIDStringKey]
+              ),
+              let size = values.fileSize,
+              let modified = values.contentModificationDate else { return nil }
+        let volumeUUID = values.volumeUUIDString ?? ""
+        let identity = "3|\(sourceIdentifier)|\(volumeUUID)|\(path)|\(inode.uint64Value)|\(size)|\(modified.timeIntervalSinceReferenceDate)"
         return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
