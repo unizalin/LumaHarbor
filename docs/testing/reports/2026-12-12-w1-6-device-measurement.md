@@ -80,14 +80,14 @@ iPad 的操作時間含 XCUITest 尋找目標、送出事件及等待。正式�
 | W2-1 無天空資訊與 VoiceOver | `PASS`，實拍室內 RAW 顯示空遮罩提示。實際 VoiceOver 語音為 `NOT RUN`。[截圖](../../../../evidence/mac-sky-hint.png)。 | `PASS`，QA RAW 上顯示空遮罩提示。XCUITest 讀到單一完整無障礙標籤。VoiceOver 實際語音為 `BLOCKED`，本輪沒有裝置揚聲器語音取證。[截圖](../../../../evidence/ipad-sky-full.png)。 |
 | W2-4 ILCE-7CM2 橫拍 | `PASS`，框位於畫面水平中央略右。[截圖](../../../../evidence/mac-focus-A-shown.png)。 | `PASS`，框出現在視覺中線略右。[截圖](../../../../evidence/ipad-focus-A-on.png)。 |
 | W2-4 ILCE-7CM2 直拍（方向 6） | `PASS`，框位於直拍畫面中央略右，方向 6 的預期位置為 (0.5167, 0.5000)。[截圖](../../../../evidence/mac-focus-B-shown.png)。 | `PASS`，方向 6 的實拍樣本在轉正後顯示近中央偏右的框。[截圖](../../../../evidence/ipad-focus-B-on.png)。 |
-| W2-4 ILCE-6400 沒有原生焦點框 | `FAIL`，對照提示要求無疊加。此機身的樣本有焦點座標且缺相機框尺寸，畫面仍顯示固定小框。[截圖](../../../../evidence/mac-focus-C-shown.png)。 | `FAIL`，無原生框的另一張同機型實拍也出現固定小框，AX 讀到疊加層。[截圖](../../../../evidence/ipad-focus-C-on.png)。 |
+| W2-4 ILCE-6400 沒有原生焦點框 | `PASS`，依 W2-4 規格顯示固定小框加中心點。此機身的樣本有焦點座標且缺相機框尺寸。[截圖](../../../../evidence/mac-focus-C-shown.png)。 | `PASS`，無原生框的另一張同機型實拍顯示固定小框，AX 讀到疊加層。[截圖](../../../../evidence/ipad-focus-C-on.png)。 |
 | W1-3 舊遮罩低於 100% 保持外觀、同不透明度新遮罩較強 | `NOT RUN`，缺 W1-3 前同照片、同設定的視覺對照。 | `NOT RUN`，同左。 |
 | G1 拉直後筆刷落於指標下 | `PASS`，拉直 +1.6° 後，水平筆畫中央與輸入路徑差 0.5 px。[截圖](../../../../evidence/mac-brush-after.png)。 | `PASS`，拉直 +5.3° 後，水平筆畫中心與輸入路徑差 0.5 px。[截圖](../../../../evidence/ipad-brush-after.png)。 |
 | W2-3 鎖定比例裁切 | 本項驗收在 iPad。 | `PASS`。正方形框由 408 × 408 pt 改為 325 × 325 pt，角點確實移動，完成後復原。[拖曳前](../../../../evidence/ipad-crop-before.png)及[拖曳後](../../../../evidence/ipad-crop-after.png)。 |
 | T4a 局部分離色調與雙色漸層、G1 透視後手繪 | `NOT RUN`。 | `NOT RUN`。 |
 | 實體操作感受 | 滑桿手感評分 `BLOCKED`，需要使用者操作並評分。 | 裁切與滑桿手感、Pencil、實體鍵盤 `BLOCKED`，需要使用者在同一裝置以手指或指定配件操作。 |
 
-ILCE-6400 兩張照片都讀到焦點座標，缺少 `FocusFrameSize`。W2-4 原規格為這種情況畫固定小框，本輪交接的預期為不顯示。表中依本輪預期判為 `FAIL`。另有座標及尺寸均缺失的情境，本輪未取得實拍對照。[W2-4 驗證報告](2026-12-11-sony-focus-overlay.md)。
+ILCE-6400 兩張照片都讀到焦點座標，缺少 `FocusFrameSize`。W2-4 規格要求這種情況畫固定小框加中心點，實機行為與規格相符，判為 `PASS`。審查更正：本輪交接提示誤寫為「不顯示疊加」，Codex 依該錯誤預期原判 `FAIL`，Claude 審查時依規格改判。座標及尺寸均缺失的情境，本輪未取得實拍對照。[W2-4 驗證報告](2026-12-11-sony-focus-overlay.md)。
 
 W1-3 既有像素回歸共 12 項通過，涵蓋空白版本欄位沿用舊算法、舊版 50% 約混合四分之一、新版 50% 混合一半、預覽與 TIFF 一致。G1 另有 10 項座標回歸通過。兩份自動化結果均在目前基準執行。
 
