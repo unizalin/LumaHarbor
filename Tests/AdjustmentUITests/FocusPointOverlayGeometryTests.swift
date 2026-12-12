@@ -203,7 +203,7 @@ final class FocusPointOverlayGeometryTests: XCTestCase {
         XCTAssertGreaterThan(abs(polygon[0].y - polygon[1].y), 0.5)
     }
 
-    func testStraightenTiltIsClockwiseForPositiveDegrees() throws {
+    func testStraightenedFrameCornerMatchesBrushCoordinateMapping() throws {
         var geometry = GeometryAdjustments.neutral
         geometry.straightenDegrees = 10
         let centered = SonyFocusLocation(
@@ -349,6 +349,57 @@ final class FocusPointOverlayGeometryTests: XCTestCase {
         ))
         XCTAssertEqual(layout.polygonBounds.minX, frame.minX, accuracy: accuracy)
         XCTAssertEqual(layout.polygonBounds.minY, frame.minY, accuracy: accuracy)
+    }
+
+    func testFrameExtendingPastSensorEdgeWithStraightenMatchesProjectedClip() throws {
+        let edgeLocation = SonyFocusLocation(
+            imageWidth: 6000, imageHeight: 4000, x: 120, y: 1200,
+            frameSize: .init(width: 600, height: 400)
+        )
+        var geometry = GeometryAdjustments.neutral
+        geometry.straightenDegrees = 10
+
+        let layout = try XCTUnwrap(FocusPointOverlayGeometry.layout(
+            for: edgeLocation, orientation: 1, geometry: geometry, imageFrame: frame
+        ))
+        guard case let .frame(polygon) = layout.marker else {
+            return XCTFail("Expected a frame marker")
+        }
+
+        let center = edgeLocation.normalizedCenter
+        let half = try XCTUnwrap(edgeLocation.normalizedFrameHalfExtent)
+        let rawSensorCorners = [
+            CGPoint(x: center.x - half.width, y: center.y - half.height),
+            CGPoint(x: center.x + half.width, y: center.y - half.height),
+            CGPoint(x: center.x + half.width, y: center.y + half.height),
+            CGPoint(x: center.x - half.width, y: center.y + half.height),
+        ]
+        XCTAssertTrue(rawSensorCorners.contains { $0.x < 0 })
+
+        let mapping = try BrushCoordinateMapping(
+            sourceSize: CGSize(width: 6000, height: 4000),
+            geometry: geometry
+        )
+        let projectedCorners = try rawSensorCorners.map {
+            try XCTUnwrap(mapping.projectSourceToNormalizedDisplay($0))
+        }
+        XCTAssertTrue(projectedCorners.contains { $0.x < 0 })
+
+        let expected = FocusPointOverlayGeometry.clipToUnitSquare(projectedCorners)
+            .map { viewPoint($0, in: frame) }
+        XCTAssertEqual(polygon.count, expected.count)
+        for (actualPoint, expectedPoint) in zip(polygon, expected) {
+            assertPoint(actualPoint, expectedPoint, accuracy: accuracy)
+        }
+
+        // Verify that pre-clamping corners to [0, 1]² before projection would distort the frame.
+        let preClampedCorners = try rawSensorCorners.map { corner in
+            let clamped = CGPoint(x: min(max(corner.x, 0), 1), y: min(max(corner.y, 0), 1))
+            return try XCTUnwrap(mapping.projectSourceToNormalizedDisplay(clamped))
+        }
+        let preClampedPolygon = FocusPointOverlayGeometry.clipToUnitSquare(preClampedCorners)
+            .map { viewPoint($0, in: frame) }
+        XCTAssertNotEqual(polygon, preClampedPolygon)
     }
 }
 

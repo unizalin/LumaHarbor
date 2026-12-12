@@ -965,3 +965,4 @@
 "Looking for sky…" = "하늘을 찾는 중…";
 "Sky detected." = "하늘을 감지했습니다.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "하늘이 감지되지 않아 반전된 하늘 마스크가 사진 전체에 적용됩니다.";
+"Focus point is outside the current crop" = "초점 포인트가 현재 자르기 영역 밖에 있습니다";

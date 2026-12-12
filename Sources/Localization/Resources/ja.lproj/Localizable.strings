@@ -965,3 +965,4 @@
 "Looking for sky…" = "空を検出中…";
 "Sky detected." = "空を検出しました。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";
+"Focus point is outside the current crop" = "フォーカスポイントが現在の切り抜き範囲外にあります";

@@ -294,4 +294,28 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
             }
         }
     }
+
+    func testFocusPointOverlayStringsAreTranslatedInEveryRequiredLanguage() throws {
+        let keys = [
+            "Show Focus Point",
+            "Show or hide the camera's chosen focus point",
+            "This photo has no focus point data",
+            "Zoom to Focus Point",
+            "Zoom to the camera's chosen focus point",
+            "Focus point is outside the current crop",
+            "Focus Point, %@",
+            "Top Left", "Top", "Top Right",
+            "Left", "Center", "Right",
+            "Bottom Left", "Bottom", "Bottom Right",
+        ]
+
+        for code in Self.requiredLanguageCodes {
+            let table = try Self.stringsDictionary(for: code)
+            for key in keys {
+                let value = table[key]
+                XCTAssertNotNil(value, "\(code) is missing focus point key \"\(key)\"")
+                XCTAssertFalse(value?.isEmpty ?? true, "\(code) has an empty value for focus point key \"\(key)\"")
+            }
+        }
+    }
 }

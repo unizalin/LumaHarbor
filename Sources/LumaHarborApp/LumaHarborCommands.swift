@@ -64,14 +64,7 @@ struct LumaHarborCommands: Commands {
             Button(L10n.t("Zoom to Focus Point")) {
                 model.requestZoomToFocusPoint()
             }
-            .disabled(!FocusPointOverlayPolicy.canZoomToFocusPoint(
-                focusLocation: model.editor.focusLocation,
-                orientation: model.editor.photo?.metadata.orientation,
-                geometry: model.editor.displayedAdjustments.geometry,
-                toolMode: model.editor.toolMode,
-                compareMode: model.editor.compareMode,
-                isShowingOriginal: model.editor.isShowingOriginal
-            ))
+            .disabled(!canZoomToFocusPoint)
         }
 
         CommandMenu(L10n.t("Photo")) {
@@ -145,6 +138,18 @@ struct LumaHarborCommands: Commands {
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(!(model.selectedLibrary?.isOnline ?? false))
         }
+    }
+
+    private var canZoomToFocusPoint: Bool {
+        model.editor.displayedImage != nil
+            && FocusPointOverlayPolicy.canZoomToFocusPoint(
+                focusLocation: model.editor.focusLocation,
+                orientation: model.editor.photo?.metadata.orientation,
+                geometry: model.editor.displayedAdjustments.geometry,
+                toolMode: model.editor.toolMode,
+                compareMode: model.editor.compareMode,
+                isShowingOriginal: model.editor.isShowingOriginal
+            )
     }
 
     private static var allowsPhotoShortcut: Bool {

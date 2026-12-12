@@ -103,24 +103,22 @@ struct PadEditorCanvasView: View {
                 .offset(visibleViewport.offset)
         }
         .onChange(of: focusZoomTrigger) { _, _ in
-            guard editor.toolMode == .adjust,
-                  editor.compareMode == .single,
-                  !editor.isShowingOriginal,
-                  let location = editor.focusLocation,
-                  let imageFrame,
-                  let layout = FocusPointOverlayGeometry.layout(
-                      for: location,
-                      orientation: editor.photo?.metadata.orientation,
-                      geometry: editor.displayedAdjustments.geometry,
-                      imageFrame: imageFrame
-                  ) else { return }
-            let targetScale = FocusPointOverlayPolicy.padZoomScale(current: canvasViewport.scale)
-            canvasViewport = PadCanvasViewport.centered(
-                on: layout.center,
-                scale: targetScale,
-                fittedContentSize: imageFrame.size,
-                viewportSize: viewportSize
+            var enabled = showFocusPoint
+            let zoomed = FocusPointOverlayPolicy.applyPadFocusZoom(
+                location: editor.focusLocation,
+                orientation: editor.photo?.metadata.orientation,
+                geometry: editor.displayedAdjustments.geometry,
+                toolMode: editor.toolMode,
+                compareMode: editor.compareMode,
+                isShowingOriginal: editor.isShowingOriginal,
+                imageFrame: imageFrame,
+                viewportSize: viewportSize,
+                viewport: &canvasViewport,
+                showFocusPoint: &enabled
             )
+            if zoomed, enabled != showFocusPoint {
+                showFocusPoint = enabled
+            }
         }
         .clipped()
         .contentShape(Rectangle())

@@ -1,4 +1,5 @@
 import CoreGraphics
+import RawProcessingCore
 import XCTest
 @testable import LumaHarborApp
 
@@ -32,5 +33,44 @@ final class CanvasViewportFocusZoomTests: XCTestCase {
         XCTAssertEqual(fit, 3.09, accuracy: 1e-9)
         XCTAssertEqual(CanvasViewportState.focusZoomScale(current: 6, fitScale: 1.03), 6)
         XCTAssertEqual(CanvasViewportState.focusZoomScale(current: 1, fitScale: 4), CanvasViewportState.maximumScale)
+    }
+
+    func testEditorViewFocusZoomAutomaticallyEnablesOverlayWhenZoomSucceeds() {
+        let location = SonyFocusLocation(
+            imageWidth: 6000, imageHeight: 4000, x: 1200, y: 1200, frameSize: nil
+        )
+        var viewport = CanvasViewportState(scale: 1, offset: .zero, mode: .fit)
+        var showFocusPoint = false
+
+        let zoomed = EditorView.applyFocusZoom(
+            canZoom: true,
+            location: location,
+            orientation: 1,
+            geometry: .neutral,
+            imageSize: CGSize(width: 6000, height: 4000),
+            viewportSize: viewportSize,
+            viewport: &viewport,
+            showFocusPoint: &showFocusPoint
+        )
+        XCTAssertTrue(zoomed)
+        XCTAssertTrue(showFocusPoint)
+        XCTAssertEqual(viewport.mode, .custom)
+        XCTAssertGreaterThan(viewport.scale, 1)
+
+        var blockedViewport = CanvasViewportState(scale: 1, offset: .zero, mode: .fit)
+        var blockedShowFocusPoint = false
+        let blocked = EditorView.applyFocusZoom(
+            canZoom: false,
+            location: location,
+            orientation: 1,
+            geometry: .neutral,
+            imageSize: CGSize(width: 6000, height: 4000),
+            viewportSize: viewportSize,
+            viewport: &blockedViewport,
+            showFocusPoint: &blockedShowFocusPoint
+        )
+        XCTAssertFalse(blocked)
+        XCTAssertFalse(blockedShowFocusPoint)
+        XCTAssertEqual(blockedViewport, CanvasViewportState(scale: 1, offset: .zero, mode: .fit))
     }
 }

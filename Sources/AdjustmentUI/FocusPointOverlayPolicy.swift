@@ -28,6 +28,10 @@ public enum FocusPointOverlayPolicy {
         public static var zoomToFocusPointHelp: String {
             L10n.t("Zoom to the camera's chosen focus point")
         }
+
+        public static var focusPointOutsideCrop: String {
+            L10n.t("Focus point is outside the current crop")
+        }
     }
 
     public static func isToggleAvailable(focusLocation: SonyFocusLocation?) -> Bool {
@@ -36,6 +40,24 @@ public enum FocusPointOverlayPolicy {
 
     public static func toggleHelp(focusLocation: SonyFocusLocation?) -> String {
         focusLocation == nil ? Strings.noFocusData : Strings.showFocusPointHelp
+    }
+
+    public static func zoomHelp(
+        focusLocation: SonyFocusLocation?,
+        orientation: Int?,
+        geometry: GeometryAdjustments
+    ) -> String {
+        guard let focusLocation else {
+            return Strings.noFocusData
+        }
+        guard FocusPointOverlayGeometry.isCenterVisible(
+            for: focusLocation,
+            orientation: orientation,
+            geometry: geometry
+        ) else {
+            return Strings.focusPointOutsideCrop
+        }
+        return Strings.zoomToFocusPointHelp
     }
 
     public static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
@@ -114,5 +136,46 @@ public enum FocusPointOverlayPolicy {
     public static func padZoomScale(current: CGFloat) -> CGFloat {
         let base = current.isFinite ? current : PadCanvasViewport.fit.scale
         return min(max(base, focusZoomMultiplier), PadCanvasViewport.maximumScale)
+    }
+
+    /// Executes "Zoom to Focus Point" on the iPad canvas viewport. Enables the
+    /// focus point overlay automatically if it was off when the zoom succeeds.
+    @discardableResult
+    public static func applyPadFocusZoom(
+        location: SonyFocusLocation?,
+        orientation: Int?,
+        geometry: GeometryAdjustments,
+        toolMode: EditorToolMode,
+        compareMode: EditorSession.CompareMode,
+        isShowingOriginal: Bool,
+        imageFrame: CGRect?,
+        viewportSize: CGSize,
+        viewport: inout PadCanvasViewport,
+        showFocusPoint: inout Bool
+    ) -> Bool {
+        guard toolMode == .adjust,
+              compareMode == .single,
+              !isShowingOriginal,
+              let location,
+              let imageFrame,
+              let layout = FocusPointOverlayGeometry.layout(
+                  for: location,
+                  orientation: orientation,
+                  geometry: geometry,
+                  imageFrame: imageFrame
+              ) else {
+            return false
+        }
+        if !showFocusPoint {
+            showFocusPoint = true
+        }
+        let targetScale = padZoomScale(current: viewport.scale)
+        viewport = PadCanvasViewport.centered(
+            on: layout.center,
+            scale: targetScale,
+            fittedContentSize: imageFrame.size,
+            viewportSize: viewportSize
+        )
+        return true
     }
 }

@@ -965,3 +965,4 @@
 "Looking for sky…" = "Buscando el cielo…";
 "Sky detected." = "Cielo detectado.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "No se detectó cielo, así que la máscara de cielo invertida cubre toda la foto.";
+"Focus point is outside the current crop" = "El punto de enfoque está fuera del recorte actual";

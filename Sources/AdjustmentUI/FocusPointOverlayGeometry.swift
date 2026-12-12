@@ -148,15 +148,8 @@ public enum FocusPointOverlayGeometry {
                 guard let oriented = SonyFocusLocation.orientedNormalizedPoint(
                     corner,
                     orientation: resolvedOrientation
-                ) else {
-                    projectedCorners.removeAll()
-                    break
-                }
-                let clamped = CGPoint(
-                    x: min(max(oriented.x, 0), 1),
-                    y: min(max(oriented.y, 0), 1)
-                )
-                guard let projected = mapping.projectSourceToNormalizedDisplay(clamped) else {
+                ),
+                      let projected = mapping.projectSourceToNormalizedDisplay(oriented) else {
                     projectedCorners.removeAll()
                     break
                 }

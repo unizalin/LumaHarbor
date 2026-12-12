@@ -136,6 +136,73 @@ final class FocusPointOverlayPolicyTests: XCTestCase {
         ))
     }
 
+    func testZoomHelpExplainsMissingDataAndCroppedOutCenter() {
+        XCTAssertEqual(
+            FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: nil, orientation: 1, geometry: .neutral
+            ),
+            FocusPointOverlayPolicy.Strings.noFocusData
+        )
+        XCTAssertEqual(
+            FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: location, orientation: 1, geometry: .neutral
+            ),
+            FocusPointOverlayPolicy.Strings.zoomToFocusPointHelp
+        )
+
+        var croppedOut = GeometryAdjustments.neutral
+        croppedOut.crop = NormalizedCropRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        XCTAssertEqual(
+            FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: location, orientation: 1, geometry: croppedOut
+            ),
+            FocusPointOverlayPolicy.Strings.focusPointOutsideCrop
+        )
+    }
+
+    func testApplyPadFocusZoomEnablesOverlayAutomaticallyWhenZoomSucceeds() {
+        let viewportSize = CGSize(width: 800, height: 600)
+        let imageFrame = CGRect(x: 0, y: 33.5, width: 800, height: 533)
+        var viewport = PadCanvasViewport.fit
+        var showFocusPoint = false
+
+        let zoomed = FocusPointOverlayPolicy.applyPadFocusZoom(
+            location: location,
+            orientation: 1,
+            geometry: .neutral,
+            toolMode: .adjust,
+            compareMode: .single,
+            isShowingOriginal: false,
+            imageFrame: imageFrame,
+            viewportSize: viewportSize,
+            viewport: &viewport,
+            showFocusPoint: &showFocusPoint
+        )
+        XCTAssertTrue(zoomed)
+        XCTAssertTrue(showFocusPoint)
+        XCTAssertEqual(viewport.scale, 3)
+
+        var blockedViewport = PadCanvasViewport.fit
+        var blockedShowFocusPoint = false
+        var croppedOut = GeometryAdjustments.neutral
+        croppedOut.crop = NormalizedCropRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        let blocked = FocusPointOverlayPolicy.applyPadFocusZoom(
+            location: location,
+            orientation: 1,
+            geometry: croppedOut,
+            toolMode: .adjust,
+            compareMode: .single,
+            isShowingOriginal: false,
+            imageFrame: imageFrame,
+            viewportSize: viewportSize,
+            viewport: &blockedViewport,
+            showFocusPoint: &blockedShowFocusPoint
+        )
+        XCTAssertFalse(blocked)
+        XCTAssertFalse(blockedShowFocusPoint)
+        XCTAssertEqual(blockedViewport, .fit)
+    }
+
     private func draw(
         isEnabled: Bool = true,
         hasLocation: Bool = true,

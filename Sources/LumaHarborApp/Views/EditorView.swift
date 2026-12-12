@@ -2,6 +2,7 @@ import EditorCore
 import AdjustmentUI
 import PhotoLibraryCore
 import Localization
+import RawProcessingCore
 import SwiftUI
 
 private struct EditorHistoryControls: View {
@@ -578,11 +579,11 @@ struct EditorView: View {
                 Label(L10n.t("Zoom to Focus Point"), systemImage: "scope")
             }
             .disabled(!canZoomToFocusPoint)
-            .help(
-                model.editor.focusLocation == nil
-                    ? FocusPointOverlayPolicy.Strings.noFocusData
-                    : FocusPointOverlayPolicy.Strings.zoomToFocusPointHelp
-            )
+            .help(FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: model.editor.focusLocation,
+                orientation: model.editor.photo?.metadata.orientation,
+                geometry: model.editor.displayedAdjustments.geometry
+            ))
         }
 
         ToolbarItem(placement: .automatic) {
@@ -634,21 +635,52 @@ struct EditorView: View {
     }
 
     private func zoomToFocusPoint() {
-        guard canZoomToFocusPoint,
-              let location = model.editor.focusLocation,
-              let image = model.editor.displayedImage,
-              viewportSize.width > 0, viewportSize.height > 0 else { return }
-        let imageFrame = AspectFitRect.fitting(
+        guard let image = model.editor.displayedImage else { return }
+        var enabled = showFocusPoint
+        let zoomed = Self.applyFocusZoom(
+            canZoom: canZoomToFocusPoint,
+            location: model.editor.focusLocation,
+            orientation: model.editor.photo?.metadata.orientation,
+            geometry: model.editor.displayedAdjustments.geometry,
             imageSize: CGSize(width: image.width, height: image.height),
+            viewportSize: viewportSize,
+            viewport: &viewport,
+            showFocusPoint: &enabled
+        )
+        if zoomed, enabled != showFocusPoint {
+            showFocusPoint = enabled
+        }
+    }
+
+    @discardableResult
+    static func applyFocusZoom(
+        canZoom: Bool,
+        location: SonyFocusLocation?,
+        orientation: Int?,
+        geometry: GeometryAdjustments,
+        imageSize: CGSize,
+        viewportSize: CGSize,
+        viewport: inout CanvasViewportState,
+        showFocusPoint: inout Bool
+    ) -> Bool {
+        guard canZoom,
+              let location,
+              imageSize.width > 0, imageSize.height > 0,
+              viewportSize.width > 0, viewportSize.height > 0 else { return false }
+        let imageFrame = AspectFitRect.fitting(
+            imageSize: imageSize,
             in: viewportSize,
             padding: 16
         )
         guard let layout = FocusPointOverlayGeometry.layout(
             for: location,
-            orientation: model.editor.photo?.metadata.orientation,
-            geometry: model.editor.displayedAdjustments.geometry,
+            orientation: orientation,
+            geometry: geometry,
             imageFrame: imageFrame
-        ) else { return }
+        ) else { return false }
+        if !showFocusPoint {
+            showFocusPoint = true
+        }
         let fitScale = CanvasViewportState.fitScale(imageSize: imageFrame.size, viewportSize: viewportSize)
         let targetScale = CanvasViewportState.focusZoomScale(current: viewport.scale, fitScale: fitScale)
         viewport.center(
@@ -657,6 +689,7 @@ struct EditorView: View {
             imageSize: imageFrame.size,
             viewportSize: viewportSize
         )
+        return true
     }
 }
 

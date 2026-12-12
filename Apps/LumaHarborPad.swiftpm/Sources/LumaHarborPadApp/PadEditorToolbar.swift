@@ -131,11 +131,11 @@ struct PadEditorToolbar: ToolbarContent {
                 Label(L10n.t("Zoom to Focus Point"), systemImage: "scope")
             }
             .disabled(!canZoomToFocusPoint)
-            .accessibilityHint(Text(
-                editor.focusLocation == nil
-                    ? FocusPointOverlayPolicy.Strings.noFocusData
-                    : FocusPointOverlayPolicy.Strings.zoomToFocusPointHelp
-            ))
+            .accessibilityHint(Text(FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: editor.focusLocation,
+                orientation: editor.photo?.metadata.orientation,
+                geometry: editor.displayedAdjustments.geometry
+            )))
 
             if !editor.snapshots.isEmpty {
                 Divider()

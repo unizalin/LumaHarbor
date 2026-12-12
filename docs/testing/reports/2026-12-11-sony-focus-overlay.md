@@ -153,3 +153,29 @@
 | `Scripts/verify-release-privacy.sh`（Mac 產物） | `PASS` | 0 |
 
 上方各處標為 `NOT RUN` 的完整測試與 Release 建置，以本節為準。實機目視仍為 `NOT RUN`。
+
+## Muse 審查（2026-12-12）
+
+審查結論為 No blocker；以下為各審查意見的處理方式：
+
+| 編號 | 狀態 | 處理方式 |
+| --- | --- | --- |
+| SF1 | 已修正 | `Sources/AdjustmentUI/FocusPointOverlayGeometry.swift` 的 `layout(...)` 移除投影前將框角點 clamp 至 `[0, 1]²` 的步驟，改由 `BrushCoordinateMapping.projectSourceToNormalizedDisplay(_:)` 直接投影四個角點後再交由 `clipToUnitSquare(_:)` 裁切越界。`Tests/AdjustmentUITests/FocusPointOverlayGeometryTests.swift` 新增 `testFrameExtendingPastSensorEdgeWithStraightenMatchesProjectedClip`，精確比對框超出感光元件邊緣並加拉直 10° 時的多邊形角落與逐點投影後裁切結果，同時確認投影前 clamp 會導致變形。 |
+| SF2 | 已修正 | `Tests/LumaHarborAppTests/EightLanguageLocalizationGateTests.swift` 新增 `testFocusPointOverlayStringsAreTranslatedInEveryRequiredLanguage`，比照既有 Phase 5／Phase 6 測試逐語系檢查 8 個 `Sources/Localization/Resources/*.lproj/Localizable.strings` 均包含對焦點功能全部 16 個字串鍵（含既有 `"Top Left"`、`"Top Right"`、`"Center"`、`"Bottom Left"`、`"Bottom Right"` 與本 PR 新增之 11 個鍵，含 SF4 新增鍵）且非空值。 |
+| SF4 | 已修正 | 於 8 個 `Sources/Localization/Resources/*.lproj/Localizable.strings` 檔尾新增 `"Focus point is outside the current crop"` 翻譯（非英文語系除 `zh-Hant` 外為機器輔助翻譯）；`Sources/AdjustmentUI/FocusPointOverlayPolicy.swift` 新增 `Strings.focusPointOutsideCrop` 與 `zoomHelp(focusLocation:orientation:geometry:)`；Mac `Sources/LumaHarborApp/Views/EditorView.swift` 的 `.help(...)` 與 iPad `Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift` 的 `.accessibilityHint(...)` 改接 `zoomHelp(...)`；`Tests/AdjustmentUITests/FocusPointOverlayPolicyTests.swift` 新增 `testZoomHelpExplainsMissingDataAndCroppedOutCenter`。 |
+| SF5 | 已修正 | 放大至對焦點成功時若顯示開關為關則自動開啟顯示：Mac 於 `Sources/LumaHarborApp/Views/EditorView.swift` 抽出可測靜態入口 `EditorView.applyFocusZoom(...)` 並由 `zoomToFocusPoint()` 呼叫，於 `Tests/LumaHarborAppTests/CanvasViewportFocusZoomTests.swift` 新增 `testEditorViewFocusZoomAutomaticallyEnablesOverlayWhenZoomSucceeds`；iPad 於 `Sources/AdjustmentUI/FocusPointOverlayPolicy.swift` 新增 `applyPadFocusZoom(...)` 並由 `Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift` 的 `focusZoomTrigger` 處理呼叫，於 `Tests/AdjustmentUITests/FocusPointOverlayPolicyTests.swift` 新增 `testApplyPadFocusZoomEnablesOverlayAutomaticallyWhenZoomSucceeds`。 |
+| SF6 | 已修正 | `Sources/LumaHarborApp/LumaHarborCommands.swift` 新增 `canZoomToFocusPoint`，比照工具列加入 `model.editor.displayedImage != nil` 條件後套用於「放大至對焦點」選單的 `.disabled(!canZoomToFocusPoint)`。 |
+| NIT1 | 已修正 | `Sources/AdjustmentUI/FocusPointOverlayView.swift` 的 `.frame` 對焦框補上 `.mask { Path(imageFrame) }`，並將描邊 `StrokeStyle` 改為 `lineJoin: .round`。 |
+| NIT3 | 已修正 | `Tests/AdjustmentUITests/FocusPointOverlayGeometryTests.swift` 將 `testStraightenTiltIsClockwiseForPositiveDegrees` 改名為 `testStraightenedFrameCornerMatchesBrushCoordinateMapping`，反映實際驗證內容（拉直後對焦框角點與 `BrushCoordinateMapping` 一致）。 |
+
+### Muse 審查修正後驗證（2026-12-12）
+
+| 指令 | 結果 | 出碼 |
+| --- | --- | --- |
+| `swift test --filter FocusPoint` | `PASS`：41 項執行（`SonyFocusLocationReaderTests` 2、`EightLanguageLocalizationGateTests` 1、`FocusPointOverlayGeometryTests` 26、`FocusPointOverlayPolicyTests` 12），0 失敗、0 跳過 | 0 |
+| `swift test --filter CanvasViewportFocusZoom` | `PASS`：4 項執行（`CanvasViewportFocusZoomTests` 4），0 失敗、0 跳過 | 0 |
+| `swift test --filter Localization` | `PASS`：49 項執行（`EightLanguageLocalizationGateTests` 12、`InspectorMetadataContractTests` 1、`LocalizationKeyParityContractTests` 10、`LocalizationSmokeTest` 19、`LumaHarborDiagnosticsRunnerTests` 1、`PresetDisplayLocalizationTests` 6），0 失敗、0 跳過 | 0 |
+| `swift test --filter PadEditorCompositionContractTests` | `PASS`：4 項執行，0 失敗、0 跳過 | 0 |
+| `swift test --filter EditorWorkflowUXContractTests` | `PASS`：36 項執行，0 失敗、0 跳過 | 0 |
+| `git diff --check` | `PASS`（無格式或尾端空白問題） | 0 |
+| 完整 `swift test`、Mac／iPad Release 建置（含 `Apps/LumaHarborPad.swiftpm` iOS 編譯）、實機目視 | `NOT RUN`（待後續驗證階段執行） | — |

@@ -62,12 +62,15 @@ public struct FocusPointOverlayView: View {
             ZStack {
                 path.stroke(
                     Color.black.opacity(0.85),
-                    style: StrokeStyle(lineWidth: outerWidth, lineJoin: .miter)
+                    style: StrokeStyle(lineWidth: outerWidth, lineJoin: .round)
                 )
                 path.stroke(
                     Color.white,
-                    style: StrokeStyle(lineWidth: innerWidth, lineJoin: .miter)
+                    style: StrokeStyle(lineWidth: innerWidth, lineJoin: .round)
                 )
+            }
+            .mask {
+                Path(imageFrame)
             }
         case .fixedMarker:
             let side = FocusPointOverlayPolicy.compensated(Self.fixedMarkerSide, viewportScale: viewportScale)
@@ -95,11 +98,11 @@ public struct FocusPointOverlayView: View {
             ZStack {
                 boxPath.stroke(
                     Color.black.opacity(0.85),
-                    style: StrokeStyle(lineWidth: outerWidth, lineJoin: .miter)
+                    style: StrokeStyle(lineWidth: outerWidth, lineJoin: .round)
                 )
                 boxPath.stroke(
                     Color.white,
-                    style: StrokeStyle(lineWidth: innerWidth, lineJoin: .miter)
+                    style: StrokeStyle(lineWidth: innerWidth, lineJoin: .round)
                 )
                 haloPath.fill(Color.black.opacity(0.85))
                 dotPath.fill(Color.white)

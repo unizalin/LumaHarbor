@@ -965,3 +965,4 @@
 "Looking for sky…" = "正在查找天空…";
 "Sky detected." = "已检测到天空。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "未检测到天空，反转后的天空蒙版会覆盖整张照片。";
+"Focus point is outside the current crop" = "对焦点位于当前裁切范围外";
