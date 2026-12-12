@@ -78,6 +78,36 @@ internal actor DecodedPreviewCache {
         fileprivate let allocation: Allocation
     }
 
+    enum Decoded: Sendable {
+        case retained(Base)
+        case uncached(DecodedRawImage)
+
+        var image: DecodedRawImage {
+            switch self {
+            case .retained(let base): base.image
+            case .uncached(let image): image
+            }
+        }
+    }
+
+    enum DecodeLookup: Sendable {
+        case cached(Base)
+        case inFlight(Task<Decoded, Error>)
+
+        func value() async throws -> Decoded {
+            try Task.checkCancellation()
+            switch self {
+            case .cached(let base):
+                return .retained(base)
+            case .inFlight(let task):
+                // The cache owns the task. A caller only cancels its own render.
+                let result = await task.result
+                try Task.checkCancellation()
+                return try result.get()
+            }
+        }
+    }
+
     private struct Entry {
         let base: Base
         var lastUse: UInt64
@@ -88,6 +118,7 @@ internal actor DecodedPreviewCache {
     private var clock: UInt64 = 0
     private var generation: UInt64 = 0
     private var entries: [Key: Entry] = [:]
+    private var inFlight: [Key: Task<Decoded, Error>] = [:]
     private var materializing: Set<Key> = []
     private let budget = OSAllocatedUnfairLock(initialState: 0)
 
@@ -99,14 +130,36 @@ internal actor DecodedPreviewCache {
     nonisolated var allocatedBytes: Int { budget.withLock { $0 } }
 
     func lookup(_ key: Key) -> (base: Base?, generation: UInt64) {
-        let base = cachedBase(for: key)
+        (cachedBase(for: key), generation)
+    }
+
+    func lookupOrStartDecode(
+        for key: Key,
+        priority: TaskPriority,
+        load: @escaping @Sendable (UInt64) async throws -> Decoded
+    ) throws -> DecodeLookup {
+        try Task.checkCancellation()
         let signposter = RawDecodeSignposts.signposter
-        if base == nil {
-            signposter.emitEvent("Decoded Preview Cache Miss")
-        } else {
+        if let base = cachedBase(for: key) {
             signposter.emitEvent("Decoded Preview Cache Hit")
+            return .cached(base)
         }
-        return (base, generation)
+        if let task = inFlight[key] {
+            signposter.emitEvent("Decoded Preview Cache In-Flight Join")
+            return .inFlight(task)
+        }
+
+        signposter.emitEvent("Decoded Preview Cache Miss")
+        let generation = self.generation
+        let task = Task(priority: priority) {
+            defer {
+                // Clearing the cache allows a replacement decode for the same key.
+                if self.generation == generation { inFlight[key] = nil }
+            }
+            return try await load(generation)
+        }
+        inFlight[key] = task
+        return .inFlight(task)
     }
 
     private func cachedBase(for key: Key) -> Base? {
@@ -146,5 +199,6 @@ internal actor DecodedPreviewCache {
     func removeAll() {
         generation &+= 1
         entries.removeAll(keepingCapacity: true)
+        inFlight.removeAll(keepingCapacity: true)
     }
 }
