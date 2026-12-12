@@ -15,11 +15,13 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
     private let brushRenderObserverFactory: @Sendable () -> BrushMaskRenderObserver?
     private let stageTimingObserver: @Sendable (PreviewStageTimings) -> Void
     private let decodedPreviewCache: DecodedPreviewCache
+    private let skyMaskStore: SkyMaskStore
 
     public init(
         decoder: any RawDecoding = CoreImageRawDecoder(),
         pipeline: AdjustmentPipeline = AdjustmentPipeline(),
-        renderService: ImageRenderService = ImageRenderService()
+        renderService: ImageRenderService = ImageRenderService(),
+        skyMaskStore: SkyMaskStore = .shared
     ) {
         self.decoder = decoder
         self.pipeline = pipeline
@@ -27,6 +29,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         self.brushRenderObserverFactory = { nil }
         self.stageTimingObserver = { _ in }
         self.decodedPreviewCache = DecodedPreviewCache()
+        self.skyMaskStore = skyMaskStore
     }
 
     internal init(
@@ -35,7 +38,8 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         renderService: ImageRenderService = ImageRenderService(),
         brushRenderObserverFactory: @escaping @Sendable () -> BrushMaskRenderObserver?,
         stageTimingObserver: @escaping @Sendable (PreviewStageTimings) -> Void = { _ in },
-        decodedPreviewCache: DecodedPreviewCache = DecodedPreviewCache()
+        decodedPreviewCache: DecodedPreviewCache = DecodedPreviewCache(),
+        skyMaskStore: SkyMaskStore = .shared
     ) {
         self.decoder = decoder
         self.pipeline = pipeline
@@ -43,6 +47,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         self.brushRenderObserverFactory = brushRenderObserverFactory
         self.stageTimingObserver = stageTimingObserver
         self.decodedPreviewCache = decodedPreviewCache
+        self.skyMaskStore = skyMaskStore
     }
 
     internal init(
@@ -194,8 +199,13 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 stageIntervalObserver: { interval in stageCollector.record(interval) }
             )
             let withGeometry = GeometryRenderer.apply(request.adjustments.geometry, to: withBrushMasks)
+            let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
+                ? skyMaskStore.renderMask(
+                    for: request.url, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+                )
+                : nil
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
-                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor
+                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
             )
             let withPreviewOptions = ProfessionalPreviewRenderer.apply(request.previewOptions, to: withLocalAdjustments)
 
