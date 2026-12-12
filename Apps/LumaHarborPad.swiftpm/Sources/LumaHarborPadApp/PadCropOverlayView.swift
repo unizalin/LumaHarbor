@@ -1,11 +1,14 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import RawProcessingCore
 import SwiftUI
 
 /// iPad's crop overlay uses the same normalized crop model as the Mac editor.
-/// It is kept in this target because the iPad app intentionally does not
-/// depend on the Mac-only `LumaHarborApp` target.
+/// The view is kept in this target because the iPad app intentionally does
+/// not depend on the Mac-only `LumaHarborApp` target. The drag math is the
+/// shared `AdjustmentUI.CropDragMath` (W2-3), so both devices resize an
+/// aspect-locked crop the same way.
 struct PadCropOverlayView: View {
     @ObservedObject private var editor: EditorSession
     let imageFrame: CGRect
@@ -73,7 +76,7 @@ struct PadCropOverlayView: View {
                 .position(x: cropFrame.midX, y: cropFrame.midY)
                 .gesture(dragGesture(for: .move))
 
-            ForEach(PadCropHandle.corners, id: \.self) { handle in
+            ForEach(CropHandle.padCorners, id: \.self) { handle in
                 Circle()
                     .fill(Color.white)
                     .frame(width: 12, height: 12)
@@ -82,12 +85,12 @@ struct PadCropOverlayView: View {
                     .contentShape(Circle())
                     .position(handlePosition(handle))
                     .gesture(dragGesture(for: handle))
-                    .accessibilityLabel(Text(handle.accessibilityLabel))
+                    .accessibilityLabel(Text(handle.padAccessibilityLabel))
             }
         }
     }
 
-    private func handlePosition(_ handle: PadCropHandle) -> CGPoint {
+    private func handlePosition(_ handle: CropHandle) -> CGPoint {
         switch handle {
         case .topLeft: return CGPoint(x: cropFrame.minX, y: cropFrame.minY)
         case .topRight: return CGPoint(x: cropFrame.maxX, y: cropFrame.minY)
@@ -97,12 +100,12 @@ struct PadCropOverlayView: View {
         }
     }
 
-    private func dragGesture(for handle: PadCropHandle) -> some Gesture {
+    private func dragGesture(for handle: CropHandle) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let base = dragBaseCrop ?? crop
                 if dragBaseCrop == nil { dragBaseCrop = base }
-                let updated = PadCropDragMath.updatedCrop(
+                let updated = CropDragMath.updatedCrop(
                     base: base,
                     handle: handle,
                     translation: value.translation,
@@ -115,12 +118,10 @@ struct PadCropOverlayView: View {
     }
 }
 
-enum PadCropHandle: Hashable {
-    case topLeft, topRight, bottomLeft, bottomRight, move
+private extension CropHandle {
+    static let padCorners: [CropHandle] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
 
-    static let corners: [PadCropHandle] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
-
-    var accessibilityLabel: String {
+    var padAccessibilityLabel: String {
         switch self {
         case .topLeft: return L10n.t("Crop top left")
         case .topRight: return L10n.t("Crop top right")
@@ -128,50 +129,5 @@ enum PadCropHandle: Hashable {
         case .bottomRight: return L10n.t("Crop bottom right")
         case .move: return L10n.t("Move crop")
         }
-    }
-}
-
-private enum PadCropDragMath {
-    static func updatedCrop(
-        base: NormalizedCropRect,
-        handle: PadCropHandle,
-        translation: CGSize,
-        imageFrameSize: CGSize,
-        normalizedAspectRatio: Double?
-    ) -> NormalizedCropRect {
-        guard imageFrameSize.width > 0, imageFrameSize.height > 0 else { return base }
-        let dx = Double(translation.width / imageFrameSize.width)
-        let dy = Double(translation.height / imageFrameSize.height)
-        guard let ratio = normalizedAspectRatio, ratio.isFinite, ratio > 0 else {
-            switch handle {
-            case .topLeft: return NormalizedCropRect(x: base.x + dx, y: base.y + dy, width: base.width - dx, height: base.height - dy)
-            case .topRight: return NormalizedCropRect(x: base.x, y: base.y + dy, width: base.width + dx, height: base.height - dy)
-            case .bottomLeft: return NormalizedCropRect(x: base.x + dx, y: base.y, width: base.width - dx, height: base.height + dy)
-            case .bottomRight: return NormalizedCropRect(x: base.x, y: base.y, width: base.width + dx, height: base.height + dy)
-            case .move: return NormalizedCropRect(x: base.x + dx, y: base.y + dy, width: base.width, height: base.height)
-            }
-        }
-        if handle == .move {
-            return NormalizedCropRect(x: base.x + dx, y: base.y + dy, width: base.width, height: base.height)
-        }
-
-        let left = handle == .topLeft || handle == .bottomLeft
-        let top = handle == .topLeft || handle == .topRight
-        let fixedX = left ? base.x + base.width : base.x
-        let fixedY = top ? base.y + base.height : base.y
-        let draggedX = left ? base.x + dx : base.x + base.width + dx
-        let draggedY = top ? base.y + dy : base.y + base.height + dy
-        let requestedWidth = max(abs(draggedX - fixedX), NormalizedCropRect.minimumDimension)
-        let requestedHeight = max(abs(draggedY - fixedY), NormalizedCropRect.minimumDimension)
-        let width = max(requestedWidth, requestedHeight * ratio)
-        let maxWidth = min(left ? fixedX : 1 - fixedX, (top ? fixedY : 1 - fixedY) * ratio)
-        let clampedWidth = min(max(width, NormalizedCropRect.minimumDimension), max(maxWidth, NormalizedCropRect.minimumDimension))
-        let height = clampedWidth / ratio
-        return NormalizedCropRect(
-            x: left ? fixedX - clampedWidth : fixedX,
-            y: top ? fixedY - height : fixedY,
-            width: clampedWidth,
-            height: height
-        )
     }
 }
