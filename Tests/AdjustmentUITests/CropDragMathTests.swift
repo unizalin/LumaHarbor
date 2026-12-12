@@ -268,6 +268,22 @@ final class CropDragMathTests: XCTestCase {
     /// overlays used `abs(dragged - fixed)`, so the crop grew again on the
     /// fixed side while the pointer moved away from it: the handle and the
     /// pointer separated, and this case returned the base rect unchanged.
+    /// Pins the dominant-axis rule when only one axis crosses the fixed
+    /// corner: the other axis has the larger requested change, so it drives
+    /// the lock and the crop grows along it (Mac behavior adopted in W2-3).
+    func testAspectLockedDragCrossingOneAxisFollowsTheDominantAxis() {
+        assertRect(
+            locked(lockedBase, .bottomRight, CGSize(width: -200, height: 200), ratio: 1),
+            NormalizedCropRect(x: 0.2, y: 0.2, width: 0.8, height: 0.8),
+            "height dominates"
+        )
+        assertRect(
+            locked(lockedBase, .bottomRight, CGSize(width: -200, height: 20), ratio: 1),
+            NormalizedCropRect(x: 0.2, y: 0.2, width: 0.01, height: 0.01),
+            "crossed width dominates"
+        )
+    }
+
     func testAspectLockedDragPastTheFixedCornerFloorsAtTheMinimumRatherThanMirroring() {
         let cases: [(CropHandle, CGSize, NormalizedCropRect)] = [
             (.bottomRight, CGSize(width: -160, height: -60), NormalizedCropRect(x: 0.2, y: 0.2, width: 0.01, height: 0.01)),

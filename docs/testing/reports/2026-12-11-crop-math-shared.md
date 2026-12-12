@@ -103,3 +103,14 @@ Mac（`CropOverlayView`）與 iPad（`PadCropOverlayView`）目前均僅提供�
 | `Scripts/verify-release-privacy.sh`（Mac 產物） | `PASS` | 0 |
 
 上方各處標為 `NOT RUN` 的完整測試與 Release 建置，以本節為準。實機目視仍為 `NOT RUN`。
+
+## Muse 審查（2026-12-12）
+
+結論 No blocker。處理：
+
+| 項目 | 處理 |
+| --- | --- |
+| SF1 iPad 未實際編譯 | 已實際編譯：Claude 驗證節的 iPad `xcodebuild` Release 建置 `PASS`；`Apps/LumaHarborPad.swiftpm/Package.swift` 已宣告 `AdjustmentUI` 相依 |
+| SF2 兩端 ratio 換算可能不同 | 查證：Mac `CropOverlayView.normalizedAspectRatio` 與 iPad `PadCropOverlayView.aspectRatio` 的換算逐行相同（`.original` 為 1、`.square` 為 `imageFrame.height / imageFrame.width`、`.custom` 為 `(width / height) * imageFrame.height / imageFrame.width`）。抽成共用函式留待後續 |
+| SF3 單軸越過固定角落時另一軸主導 | 屬主導軸規則的刻意結果（以 Mac 行為為準）。新增 `testAspectLockedDragCrossingOneAxisFollowsTheDominantAxis` 釘住兩種情況：另一軸主導時沿該軸成長；越過的軸主導時落到最小尺寸 |
+| NIT 1–4 | 不改：主導軸切換點的不連續屬 Mac 既有規則；極端比例已有 ratio 10 測試；iPad 字串契約受套件邊界限制；自由拖曳舊測試沿用 |
