@@ -1,7 +1,9 @@
 import XCTest
 @testable import AdjustmentUI
+import EditorCore
+import PhotoLibraryCore
 import PresetCore
-import RawProcessingCore
+@testable import RawProcessingCore
 
 final class PadAdjustmentClipboardTests: XCTestCase {
     func testEveryAdjustmentFieldBelongsToExactlyOneGroup() {
@@ -100,5 +102,37 @@ final class PadAdjustmentClipboardTests: XCTestCase {
         XCTAssertEqual(pasted, [sky, combined])
         XCTAssertEqual(pasted.last?.components?.map(\.kind), [.brush, .sky])
         XCTAssertNil(PadAdjustmentClipboard.copying(from: adjustments, groups: []).localAdjustments)
+    }
+
+    @MainActor
+    func testPadPasteKeepsOnlyTheTargetsUnrecognizedLocalAdjustments() {
+        let sky = LocalAdjustment(kind: .sky, adjustments: .init(exposure: 1))
+        var source = PhotoAdjustments(localAdjustments: [sky])
+        source.unrecognizedLocalAdjustments = [UnrecognizedLocalAdjustment(
+            position: 0, kind: "sourceMask", payload: .object(["kind": .string("sourceMask")])
+        )]
+        let targetUnknown = UnrecognizedLocalAdjustment(
+            position: 0, kind: "targetMask", payload: .object(["kind": .string("targetMask")])
+        )
+        let clipboard = PadAdjustmentClipboard.copying(from: source, groups: [.localAdjustments])
+            .restricted(to: AdjustmentSyncGroup.all)
+
+        for expectedUnknown in [[targetUnknown], []] {
+            var target = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: .brush)])
+            target.unrecognizedLocalAdjustments = expectedUnknown
+            let editor = EditorSession()
+            let photo = PhotoAsset(
+                id: PhotoID(), libraryID: LibraryID(), relativePath: "target.ARW",
+                fingerprint: FileFingerprint(fileSize: 4, edgeDigest: "fixture"), status: .ready
+            )
+            editor.open(photo: photo, sourceURL: URL(fileURLWithPath: "/target.ARW"), adjustments: target, isReadOnly: false)
+            editor.pasteAdjustments(
+                patch: clipboard.patch, geometry: clipboard.geometry,
+                localAdjustments: clipboard.localAdjustments, brushMasks: clipboard.brushMasks
+            )
+
+            XCTAssertEqual(editor.adjustments.localAdjustments, [sky])
+            XCTAssertEqual(editor.adjustments.unrecognizedLocalAdjustments, expectedUnknown)
+        }
     }
 }
