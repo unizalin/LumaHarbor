@@ -2,7 +2,12 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-11，已驗證的產品基準為 `d2261cd`（[PR #82](https://github.com/unizalin/LumaHarbor/pull/82)）。Mac 與實體 iPad 均安裝 `d2261cd` 建置的 0.3.0（build 6）。
+截至 2026-12-12，已驗證的產品基準為 `b46dee1`（[PR #87](https://github.com/unizalin/LumaHarbor/pull/87)）。Mac 與實體 iPad 均安裝 `b46dee1` 建置的 0.3.0（build 6）。
+
+- 2026-12-12 以 merge commit 合併 [PR #87](https://github.com/unizalin/LumaHarbor/pull/87)（W2-4：Sony 對焦點疊加顯示，`b46dee1`，[報告](../testing/reports/2026-12-11-sony-focus-overlay.md)）。撰寫者 agy（`gemini-4-neon-high`，`--mode accept-edits`，僅放行唯讀工具與 `swift build`／`swift test`），Claude 驗證。`AdjustmentUI` 新增對焦點幾何、策略與疊加視圖：方向 1–8、裁切／旋轉／拉直投影與多邊形裁切、無框機身固定小框、顯示開關、放大至對焦點（放大時自動開啟顯示）、8 語系、VoiceOver。Muse 無 blocker，SF1、SF2、SF4、SF5、SF6 與兩項 NIT 已修；SF3 查證不需修。合入 `ad40bcf` 後完整 `swift test` 出碼 0，3,210 項，3,185 通過、25 跳過、0 失敗。新增的「對焦點在目前裁切範圍外」提示，中英文以外 6 語系為機器輔助翻譯。實拍比對與 Mac／iPad 目視 `NOT RUN`。
+- 2026-12-12 以 merge commit 合併 [PR #86](https://github.com/unizalin/LumaHarbor/pull/86)（W2-3：裁切拖動數學 Mac／iPad 共用，`ad40bcf`，[報告](../testing/reports/2026-12-11-crop-math-shared.md)）。撰寫者 agy，Claude 驗證。`CropDragMath` 移到 `AdjustmentUI`，iPad 刪除 `PadCropDragMath` 改用共用版，鎖定比例以 Mac 主導軸規則為準；拖過固定角落改用有號距離，落到最小尺寸而非鏡射。Muse 無 blocker；Claude 新增單軸越過固定角落的釘住測試。合入 `afaeb8f` 後完整 `swift test` 出碼 0，3,167 項，3,142 通過、25 跳過、0 失敗。iPad 鎖定比例裁切手感目視 `NOT RUN`。
+- 2026-12-12 以 merge commit 合併 [PR #85](https://github.com/unizalin/LumaHarbor/pull/85)（W2-1：AI 天空 A，`afaeb8f`，[報告](../testing/reports/2026-12-11-ai-sky-a.md)）。新增 `.sky` 遮罩種類（單獨或組合元件）、未知遮罩種類原樣保留、ProRAW／HEIC 內嵌天空遮罩讀取與 App 快取（記憶體 64 MiB、磁碟 256 MiB、單張 16 MP 上限，讀檔前驗證大小）、開照片時預熱、無天空時空遮罩與提示、天空遮罩隱藏羽化滑桿、8 語系與 VoiceOver。行為變更：套用「取代」預設集改為保留局部遮罩。agy 兩輪、Codex 一輪、Muse 一輪審查，均無 blocker。`4b90b07` 完整 `swift test` 出碼 0，3,155 項，3,130 通過、25 跳過、0 失敗。W3-2 前置：遮罩來源改非同步、空內嵌遮罩是否讓位給模型、128 門檻是否用於算圖。目視（真實 ProRAW 對齊、無天空提示、VoiceOver）`NOT RUN`；App 目前只收 RAW，HEIC 開檔待使用者決定。
+- 2026-12-11 以 merge commit 合併 [PR #84](https://github.com/unizalin/LumaHarbor/pull/84)（Sony 對焦點讀取器補強，`14c1cdf`）：`Make` 必須完全等於 `SONY`、整數讀取不再因壞輸入中止、`FocusFrameSize` 異常只丟棄框尺寸、補邊界測試，`EditorSession` 新增 `focusLocationLoadsSettled` 取代固定 100 ms 等待。agy 無 blocker。完整 `swift test` 出碼 0，3,059 通過、25 跳過、0 失敗；本機 ILCE-7CM2 168 張私有樣本 `PASS`。
 
 - 2026-12-11 以 merge commit 合併 [PR #82](https://github.com/unizalin/LumaHarbor/pull/82)（W1-4：Sony 對焦點 F1 讀取器，D-019，`d2261cd`，[報告](../testing/reports/2026-12-11-sony-focus-reader.md)）。新增 `RawProcessingCore/Decoding/SonyFocusLocationReader.swift`，唯讀讀取 `0x2027` 與 `0x2037`，任何檢查失敗回傳 `nil`，結果只存記憶體快取。`EditorSession` 新增 `focusLocation`，開照片時背景讀取。不接 UI、不改索引 schema。受驗提交 `e48ac01` 完整 `swift test` 出碼 0，3,077 項，3,052 通過、25 跳過（新增 1 項為需環境變數的私有樣本測試）、0 失敗。本機實拍 ILCE-7CM2 707 張中 706 張讀到值（1 張全零回傳 `nil`），驗收樣本 36 張全部讀到，ILCE-6400 18 張無對焦框。agy 兩輪無 blocker，clean-room 自我檢查寫在報告。從 `d2261cd` 建置並安裝 Mac 與 iPad13,4：讀回 0.3.0（build 6），codesign、隱私掃描與啟動冒煙均 `PASS`。限制：「連續開兩張只讀第二張」的測試無法單獨證明開頭的取消檢查。對焦點目視屬 W2-4。
 - 2026-12-11 以 merge commit 合併 [PR #81](https://github.com/unizalin/LumaHarbor/pull/81)（W1-5：字串測試轉換第一批，僅測試與報告，`8a3feff`，[報告](../testing/reports/2026-12-11-string-test-conversion-1.md)）。範圍內 60 個方法：完整轉換 3、部分轉換 1、保留 56（iPad 套件 24、Mac private 視圖接線 32）。`Tests/` 不再讀 `EditorSession.swift`，也不再以路徑讀 `CropDragMath.swift`。Muse 無 blocker，6 項 NIT 已處理。受驗提交 `7a3becc` 完整 `swift test` 出碼 0，3,026 項，3,002 通過、24 跳過、0 失敗。不需重建安裝。
@@ -148,7 +153,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 - 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）、W1-4 Sony 對焦點讀取器（PR #82）、W1-5 字串測試轉換第一批（PR #81）。
 - 未開始：W1-6 實機與效能量測加人工驗收補做（需使用者實機時段）。
 
-第 2 波（待核准）：W2-1 AI 天空 A（`.sky` 種類、內嵌天空遮罩）、W2-3 裁切拖動數學共用、W2-4 對焦點疊加與驗收，三項前置均已解除；W2-2 RAW 冷開首幀仍依 W1-6。
+第 2 波（已核准）：W2-1 天空 A（PR #85）、W2-3 裁切共用（PR #86）、W2-4 對焦點疊加（PR #87）已完成並安裝；W2-2 RAW 冷開首幀等 W1-6 量測。第 3 波（W3-1 挑片流程、W3-2 AI 天空 B、W3-3 `EditorSession` 拆檔、W3-4 大型圖庫記憶體）待核准。
 
 待使用者決定：
 
@@ -159,8 +164,9 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 待使用者操作或硬體：
 
-- 目視：W1-3 舊編輯照片外觀不變（Mac 與 iPad）、T1／T3 拖動手感、T4a 局部分離色調與雙色漸層、T4b 調整面板、向量示波器真實 RAW、G1 拉直與透視後手繪。可與 W1-6 同一輪做。
+- 目視：W2-1 天空遮罩（真實 ProRAW）與無天空提示、W2-3 iPad 鎖定比例裁切手感、W2-4 對焦點位置與直拍方向、W1-3 舊編輯照片外觀不變（Mac 與 iPad）、T1／T3 拖動手感、T4a 局部分離色調與雙色漸層、T4b 調整面板、向量示波器真實 RAW、G1 拉直與透視後手繪。可與 W1-6 同一輪做。
 - iPad 描述檔 2026-12-18 到期前重新簽章安裝。
+- 是否讓 App 支援開啟 HEIC（W2-1 只能以合成 HEIC 驗證內嵌天空遮罩）。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
 - Mac 大型圖庫的次要項目（Shift 跨頁、排序與篩選切換、首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
