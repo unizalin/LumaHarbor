@@ -18,7 +18,7 @@ public struct SkyCoarseMask: Hashable, Sendable {
     /// A value at or above this counts as sky for the "detected" check.
     public static let presenceThreshold: UInt8 = 128
     /// Largest accepted mask, in pixels. Larger auxiliary images are rejected.
-    public static let maximumPixelCount = 64 * 1024 * 1024
+    public static let maximumPixelCount = 16_777_216
 
     public init(width: Int, height: Int, pixels: [UInt8]) {
         precondition(width > 0 && height > 0 && pixels.count == width * height, "invalid sky mask size")
@@ -182,40 +182,50 @@ public final class SkyMaskStore: @unchecked Sendable {
     }
 
     private static let fileMagic = Data("LHSKY001".utf8)
+    private static let headerByteCount = fileMagic.count + 8
     private static let diskLock = NSLock()
 
     private let cacheDirectory: URL?
     private let sources: [any SkyMaskSource]
-    private let memoryCapacity: Int
-    private let diskCapacity: Int
+    private let memoryByteBudget: Int
+    private let diskByteBudget: Int
     private let memoryCondition: NSCondition
     private var memory: [String: MemoryEntry] = [:]
+    private var memoryBytes = 0
     private var order: [String] = []
     private var inFlight: [String: PendingEntry] = [:]
+    private var didTrimDisk = false // Access under diskLock.
 
+    /// Defaults to 64 MiB of mask pixels in memory and 256 MiB of cache files on disk.
+    /// Legacy capacity arguments scale those defaults (8 MiB and 1 MiB per unit,
+    /// respectively) up to the default budgets. Explicit byte budgets take precedence.
     public convenience init(
         cacheDirectory: URL?,
         sources: [any SkyMaskSource],
         memoryCapacity: Int = 8,
-        diskCapacity: Int = 256
+        diskCapacity: Int = 256,
+        memoryByteBudget: Int? = nil,
+        diskByteBudget: Int? = nil
     ) {
         self.init(
             cacheDirectory: cacheDirectory, sources: sources,
-            memoryCapacity: memoryCapacity, diskCapacity: diskCapacity, memoryCondition: NSCondition()
+            memoryByteBudget: memoryByteBudget ?? max(1, min(memoryCapacity, 8)) * 8 * 1_048_576,
+            diskByteBudget: diskByteBudget ?? max(1, min(diskCapacity, 256)) * 1_048_576,
+            memoryCondition: NSCondition()
         )
     }
 
     init(
         cacheDirectory: URL?,
         sources: [any SkyMaskSource],
-        memoryCapacity: Int,
-        diskCapacity: Int = 256,
+        memoryByteBudget: Int,
+        diskByteBudget: Int = 256 * 1_048_576,
         memoryCondition: NSCondition
     ) {
         self.cacheDirectory = cacheDirectory
         self.sources = sources
-        self.memoryCapacity = max(1, memoryCapacity)
-        self.diskCapacity = max(1, diskCapacity)
+        self.memoryByteBudget = max(0, memoryByteBudget)
+        self.diskByteBudget = max(0, diskByteBudget)
         self.memoryCondition = memoryCondition
     }
 
@@ -224,6 +234,9 @@ public final class SkyMaskStore: @unchecked Sendable {
     private struct MemoryEntry {
         let mask: SkyCoarseMask?
         let image: CIImage?
+
+        // Charge metadata for absent masks so negative cache entries also expire.
+        var byteCost: Int { mask?.pixels.count ?? 256 }
 
         init(_ mask: SkyCoarseMask?) {
             self.mask = mask
@@ -355,30 +368,61 @@ public final class SkyMaskStore: @unchecked Sendable {
         if value.mask == nil, let existing = lookup(key), existing.mask != nil {
             return existing
         }
-        if memory.index(forKey: key) == nil, memory.count >= memoryCapacity, let oldest = order.first {
-            memory.removeValue(forKey: oldest)
+        let byteCost = value.byteCost
+        guard byteCost <= memoryByteBudget else { return value }
+        memoryBytes -= memory.removeValue(forKey: key)?.byteCost ?? 0
+        order.removeAll { $0 == key }
+        while memoryBytes > memoryByteBudget - byteCost, let oldest = order.first {
+            memoryBytes -= memory.removeValue(forKey: oldest)?.byteCost ?? 0
             order.removeFirst()
         }
         memory[key] = value
-        order.removeAll { $0 == key }
+        memoryBytes += byteCost
         order.append(key)
         return value
     }
 
     private func readDisk(_ key: String) -> SkyCoarseMask? {
-        guard let file = cacheDirectory?.appendingPathComponent(key).appendingPathExtension("skymask"),
-              let data = try? Data(contentsOf: file),
-              data.count > Self.fileMagic.count + 8,
-              data.prefix(Self.fileMagic.count) == Self.fileMagic else { return nil }
-        let header = data.dropFirst(Self.fileMagic.count)
-        let width = Int(header.prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) })
-        let height = Int(header.dropFirst(4).prefix(4).enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) })
-        let pixels = [UInt8](header.dropFirst(8))
-        return SkyCoarseMask(validatingWidth: width, height: height, pixels: pixels)
+        guard let cacheDirectory else { return nil }
+        let file = cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
+        let fileManager = FileManager.default
+        return Self.diskLock.withLock {
+            if !didTrimDisk {
+                evictDiskIfNeeded(in: cacheDirectory)
+                didTrimDisk = true
+            }
+            guard let attributes = try? fileManager.attributesOfItem(atPath: file.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+            if let mask = try? readDiskMask(from: file) { return mask }
+            try? fileManager.removeItem(at: file)
+            return nil
+        }
+    }
+
+    private func readDiskMask(from file: URL) throws -> SkyCoarseMask? {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        guard let header = try handle.read(upToCount: Self.headerByteCount),
+              header.count == Self.headerByteCount,
+              header.prefix(Self.fileMagic.count) == Self.fileMagic else { return nil }
+        let (width, height) = header.withUnsafeBytes { bytes in
+            let offset = Self.fileMagic.count
+            let width = bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+            let height = bytes.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self)
+            return (Int(UInt32(littleEndian: width)), Int(UInt32(littleEndian: height)))
+        }
+        guard width > 0, height > 0, width <= SkyCoarseMask.maximumPixelCount / height else { return nil }
+        let pixelCount = width * height
+        guard try handle.seekToEnd() == UInt64(Self.headerByteCount + pixelCount) else { return nil }
+        try handle.seek(toOffset: UInt64(Self.headerByteCount))
+        guard let pixels = try handle.read(upToCount: pixelCount), pixels.count == pixelCount else { return nil }
+        return SkyCoarseMask(width: width, height: height, pixels: Array(pixels))
     }
 
     private func writeDisk(_ mask: SkyCoarseMask, key: String) {
-        guard let cacheDirectory else { return }
+        guard let cacheDirectory,
+              mask.pixels.count <= SkyCoarseMask.maximumPixelCount,
+              mask.pixels.count + Self.headerByteCount <= diskByteBudget else { return }
         var data = Self.fileMagic
         for value in [UInt32(mask.width), UInt32(mask.height)] {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -400,18 +444,20 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     private func evictDiskIfNeeded(in directory: URL) {
         let fileManager = FileManager.default
+        let resourceKeys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         guard let files = try? fileManager.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]
+            at: directory, includingPropertiesForKeys: Array(resourceKeys), options: [.skipsHiddenFiles]
         ) else { return }
-        let masks = files.filter { $0.pathExtension == "skymask" }
-        guard masks.count > diskCapacity else { return }
-        let datedMasks = masks.map { url in
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return (url: url, modified: modified)
+        let masks = files.compactMap { url -> (url: URL, size: Int, modified: Date)? in
+            guard url.pathExtension == "skymask", let values = try? url.resourceValues(forKeys: resourceKeys),
+                  values.isRegularFile == true, let size = values.fileSize else { return nil }
+            return (url, size, values.contentModificationDate ?? .distantPast)
         }
-        let sorted = datedMasks.sorted { $0.modified < $1.modified }
-        for mask in sorted.prefix(masks.count - diskCapacity) {
-            try? fileManager.removeItem(at: mask.url)
+        var totalBytes = masks.reduce(0) { $0 + $1.size }
+        guard totalBytes > diskByteBudget else { return }
+        for mask in masks.sorted(by: { $0.modified < $1.modified }) {
+            if (try? fileManager.removeItem(at: mask.url)) != nil { totalBytes -= mask.size }
+            if totalBytes <= diskByteBudget { break }
         }
     }
 }

@@ -215,6 +215,102 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(source.calls, 2)
     }
 
+    func testInvalidDiskMasksAreRemovedEvenWhenTheSourceReturnsNil() throws {
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        let source = FakeSkySource(masks: [:])
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
+        let invalidFiles: [(String, Data, UInt64)] = [
+            ("bad-magic", Data(repeating: 0, count: 16), 17),
+            ("truncated", cacheHeader(width: 2, height: 1), 17),
+            ("trailing-data", cacheHeader(width: 2, height: 1), 19),
+            ("oversized", cacheHeader(width: 4_096, height: 4_097), 16 + 4_096 * 4_097)
+        ]
+
+        for (name, header, size) in invalidFiles {
+            let photo = try touch("\(name).dng")
+            let file = try XCTUnwrap(store.cacheFileURL(for: photo))
+            try header.write(to: file)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: size)
+            try handle.close()
+
+            XCTAssertTrue(store.coarseMask(for: photo) == nil, name)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), name)
+        }
+        XCTAssertEqual(source.calls, invalidFiles.count)
+    }
+
+    private func cacheHeader(width: UInt32, height: UInt32) -> Data {
+        var header = Data("LHSKY001".utf8)
+        for dimension in [width, height] {
+            withUnsafeBytes(of: dimension.littleEndian) { header.append(contentsOf: $0) }
+        }
+        return header
+    }
+
+    func testDiskByteBudgetEvictsOldestFileByModificationDate() throws {
+        let photos = try ["first.dng", "oldest.dng", "newest.dng"].map(touch)
+        let masks = [
+            SkyCoarseMask(width: 2, height: 1, pixels: [255, 0]),
+            SkyCoarseMask(width: 4, height: 1, pixels: [255, 0, 0, 0]),
+            SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
+        ]
+        let source = FakeSkySource(masks: Dictionary(uniqueKeysWithValues: zip(photos.map(\.lastPathComponent), masks)))
+        let cacheDirectory = directory.appendingPathComponent("cache")
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source], diskByteBudget: 38)
+        let files = try photos.map { try XCTUnwrap(store.cacheFileURL(for: $0)) }
+        let fileManager = FileManager.default
+
+        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
+        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
+        try fileManager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 200)], ofItemAtPath: files[0].path)
+        try fileManager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: files[1].path)
+        XCTAssertEqual(store.coarseMask(for: photos[2]), masks[2])
+
+        let remaining = try fileManager.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: [.fileSizeKey])
+        XCTAssertEqual(Set(remaining.map(\.lastPathComponent)), Set([files[0], files[2]].map(\.lastPathComponent)))
+        let totalBytes = try remaining.reduce(0) { total, file in
+            total + (try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize))
+        }
+        XCTAssertEqual(totalBytes, 36)
+    }
+
+    func testMemoryByteBudgetEvictsLeastRecentlyUsedMask() throws {
+        let photos = try ["a.dng", "b.dng", "c.dng"].map(touch)
+        let masks = [
+            SkyCoarseMask(width: 2, height: 1, pixels: [255, 0]),
+            SkyCoarseMask(width: 1, height: 1, pixels: [255]),
+            SkyCoarseMask(width: 2, height: 1, pixels: [0, 255])
+        ]
+        let source = FakeSkySource(masks: Dictionary(uniqueKeysWithValues: zip(photos.map(\.lastPathComponent), masks)))
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 4)
+
+        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
+        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
+        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0], "makes A more recent than B")
+        XCTAssertEqual(store.coarseMask(for: photos[2]), masks[2])
+        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
+        XCTAssertEqual(source.calls, 3)
+        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
+        XCTAssertEqual(source.calls, 4, "B was evicted")
+    }
+
+    func testMaskOverTheCacheBudgetsIsReturnedWithoutBeingKept() throws {
+        let photo = try touch("photo.dng")
+        let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let store = SkyMaskStore(
+            cacheDirectory: directory.appendingPathComponent("cache"), sources: [source],
+            memoryByteBudget: 1, diskByteBudget: 17
+        )
+
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        XCTAssertEqual(source.calls, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.cacheFileURL(for: photo)).path))
+    }
+
     func testMemoryCacheAvoidsRepeatedSourceReads() throws {
         let photo = try touch("photo.dng")
         let source = FakeSkySource(masks: [photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])])
@@ -359,7 +455,7 @@ final class SkyMaskSourceTests: XCTestCase {
             return maskA
         }
         let condition = PausedWakeCondition(waiterEntered: waiterEntered, resumeWaiter: resumeWaiter)
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryCapacity: 1, memoryCondition: condition)
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 1, memoryCondition: condition)
 
         DispatchQueue.global().async {
             XCTAssertEqual(store.coarseMask(for: photoA), maskA)
@@ -374,7 +470,7 @@ final class SkyMaskSourceTests: XCTestCase {
         finishA.signal()
         wait(for: [firstFinished], timeout: 5)
 
-        // Filling the one-entry LRU with B evicts A before the waiter can read its result.
+        // Filling the cache's one-byte budget with B evicts A before the waiter reads its result.
         XCTAssertEqual(store.coarseMask(for: photoB), maskB)
         XCTAssertNil(store.coarseMask(for: photoA), "A should now miss the cache")
         resumeWaiter.signal()
