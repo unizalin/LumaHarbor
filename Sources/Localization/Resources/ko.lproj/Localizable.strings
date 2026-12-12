@@ -946,6 +946,17 @@
 "Preserved only %d" = "보존만 %d";
 "Excluded %d" = "제외 %d";
 
+/* 초점 포인트 오버레이 */
+"Show Focus Point" = "초점 포인트 표시";
+"Show or hide the camera's chosen focus point" = "카메라가 선택한 초점 포인트를 표시하거나 숨깁니다";
+"This photo has no focus point data" = "이 사진에는 초점 포인트 데이터가 없습니다";
+"Zoom to Focus Point" = "초점 포인트로 확대";
+"Zoom to the camera's chosen focus point" = "카메라가 선택한 초점 포인트를 중심으로 확대합니다";
+"Focus Point, %@" = "초점 포인트, %@";
+"Top" = "위";
+"Left" = "왼쪽";
+"Right" = "오른쪽";
+"Bottom" = "아래";
 /* W2-1 AI sky mask */
 "Sky" = "하늘";
 "No sky was detected in this photo. The sky mask is empty." = "이 사진에서 하늘이 감지되지 않았습니다. 하늘 마스크가 비어 있습니다.";
@@ -954,3 +965,4 @@
 "Looking for sky…" = "하늘을 찾는 중…";
 "Sky detected." = "하늘을 감지했습니다.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "하늘이 감지되지 않아 반전된 하늘 마스크가 사진 전체에 적용됩니다.";
+"Focus point is outside the current crop" = "초점 포인트가 현재 자르기 영역 밖에 있습니다";

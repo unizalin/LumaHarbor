@@ -21,6 +21,9 @@ struct PadEditorToolbar: ToolbarContent {
     let onPresentInspector: () -> Void
     let onSaveToPhotos: (URL) -> Void
     let onBatchMessage: (String) -> Void
+    let onZoomToFocusPoint: () -> Void
+
+    @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
 
     @ToolbarContentBuilder
     var body: some ToolbarContent {
@@ -110,6 +113,30 @@ struct PadEditorToolbar: ToolbarContent {
             }
             .disabled(editor.compareMode != .single || !editor.canCompareWithOriginal)
 
+            Divider()
+
+            Toggle(isOn: $showFocusPoint) {
+                Label(L10n.t("Show Focus Point"), systemImage: "viewfinder")
+            }
+            .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: editor.focusLocation))
+            .accessibilityHint(Text(FocusPointOverlayPolicy.toggleHelp(focusLocation: editor.focusLocation)))
+
+            if !FocusPointOverlayPolicy.isToggleAvailable(focusLocation: editor.focusLocation) {
+                Text(FocusPointOverlayPolicy.Strings.noFocusData)
+            }
+
+            Button {
+                onZoomToFocusPoint()
+            } label: {
+                Label(L10n.t("Zoom to Focus Point"), systemImage: "scope")
+            }
+            .disabled(!canZoomToFocusPoint)
+            .accessibilityHint(Text(FocusPointOverlayPolicy.zoomHelp(
+                focusLocation: editor.focusLocation,
+                orientation: editor.photo?.metadata.orientation,
+                geometry: editor.displayedAdjustments.geometry
+            )))
+
             if !editor.snapshots.isEmpty {
                 Divider()
                 Menu(L10n.t("Compare with Snapshot")) {
@@ -141,6 +168,18 @@ struct PadEditorToolbar: ToolbarContent {
             Label(L10n.t("Compare Mode"), systemImage: "rectangle.on.rectangle")
         }
         .accessibilityLabel(Text(L10n.t("Compare")))
+    }
+
+    private var canZoomToFocusPoint: Bool {
+        editor.displayedImage != nil
+            && FocusPointOverlayPolicy.canZoomToFocusPoint(
+                focusLocation: editor.focusLocation,
+                orientation: editor.photo?.metadata.orientation,
+                geometry: editor.displayedAdjustments.geometry,
+                toolMode: editor.toolMode,
+                compareMode: editor.compareMode,
+                isShowingOriginal: editor.isShowingOriginal
+            )
     }
 
     private var adjustmentClipboardMenu: some View {

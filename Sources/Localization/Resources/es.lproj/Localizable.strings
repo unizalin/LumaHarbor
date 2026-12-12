@@ -946,6 +946,17 @@
 "Preserved only %d" = "Solo conservados %d";
 "Excluded %d" = "Excluidos %d";
 
+/* Superposición de punto de enfoque */
+"Show Focus Point" = "Mostrar punto de enfoque";
+"Show or hide the camera's chosen focus point" = "Mostrar u ocultar el punto de enfoque elegido por la cámara";
+"This photo has no focus point data" = "Esta foto no tiene datos de punto de enfoque";
+"Zoom to Focus Point" = "Acercar al punto de enfoque";
+"Zoom to the camera's chosen focus point" = "Acercar centrando en el punto de enfoque elegido por la cámara";
+"Focus Point, %@" = "Punto de enfoque, %@";
+"Top" = "Arriba";
+"Left" = "Izquierda";
+"Right" = "Derecha";
+"Bottom" = "Abajo";
 /* W2-1 AI sky mask */
 "Sky" = "Cielo";
 "No sky was detected in this photo. The sky mask is empty." = "No se detectó cielo en esta foto. La máscara de cielo está vacía.";
@@ -954,3 +965,4 @@
 "Looking for sky…" = "Buscando el cielo…";
 "Sky detected." = "Cielo detectado.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "No se detectó cielo, así que la máscara de cielo invertida cubre toda la foto.";
+"Focus point is outside the current crop" = "El punto de enfoque está fuera del recorte actual";

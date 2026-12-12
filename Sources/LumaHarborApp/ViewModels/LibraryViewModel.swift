@@ -210,6 +210,13 @@ public final class LibraryViewModel: ObservableObject {
     @Published var sourceAddConfirmation: LibrarySourceAddConfirmation?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
+    /// UI-only trigger so menu commands can ask `EditorView` to center on the
+    /// focus point without storing viewport state on `EditorSession`.
+    @Published private(set) var focusZoomRequestCount: UInt64 = 0
+
+    func requestZoomToFocusPoint() {
+        focusZoomRequestCount &+= 1
+    }
 
     let editor = EditorSession()
     let presetLibrary = PresetLibraryViewModel()

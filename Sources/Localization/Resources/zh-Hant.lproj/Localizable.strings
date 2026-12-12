@@ -946,6 +946,17 @@
 "Preserved only %d" = "僅保留 %d";
 "Excluded %d" = "已排除 %d";
 
+/* 對焦點疊加 */
+"Show Focus Point" = "顯示對焦點";
+"Show or hide the camera's chosen focus point" = "顯示或隱藏相機選用的對焦點";
+"This photo has no focus point data" = "此照片沒有對焦點資料";
+"Zoom to Focus Point" = "放大至對焦點";
+"Zoom to the camera's chosen focus point" = "以相機選用的對焦點為中心放大";
+"Focus Point, %@" = "對焦點，%@";
+"Top" = "上方";
+"Left" = "左側";
+"Right" = "右側";
+"Bottom" = "下方";
 /* W2-1 AI sky mask */
 "Sky" = "天空";
 "No sky was detected in this photo. The sky mask is empty." = "這張照片沒有偵測到天空，天空遮罩是空的。";
@@ -954,3 +965,4 @@
 "Looking for sky…" = "正在尋找天空…";
 "Sky detected." = "已偵測到天空。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "未偵測到天空，反轉後的天空遮罩會涵蓋整張照片。";
+"Focus point is outside the current crop" = "對焦點位於目前裁切範圍外";

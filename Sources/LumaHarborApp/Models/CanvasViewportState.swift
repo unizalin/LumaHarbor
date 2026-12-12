@@ -1,3 +1,4 @@
+import AdjustmentUI
 import CoreGraphics
 import Foundation
 
@@ -50,6 +51,37 @@ struct CanvasViewportState: Equatable {
         clampOffset(imageSize: imageSize, viewportSize: viewportSize)
     }
 
+    /// Zooms to `requestedScale` at preview resolution and places `point` (in
+    /// `viewportSize` coordinates) at the center of the viewport, clamping to
+    /// the photo edges.
+    mutating func center(
+        on point: CGPoint,
+        scale requestedScale: CGFloat,
+        imageSize: CGSize,
+        viewportSize: CGSize
+    ) {
+        guard requestedScale.isFinite else { return }
+        let nextScale = min(max(requestedScale, Self.minimumScale), Self.maximumScale)
+        scale = nextScale
+        offset = FocusPointOverlayPolicy.centeringOffset(
+            for: point,
+            scale: nextScale,
+            canvasSize: viewportSize
+        )
+        mode = .custom
+        clampOffset(imageSize: imageSize, viewportSize: viewportSize)
+    }
+
+    /// Target scale for "Zoom to Focus Point": 3× the fit scale (at preview
+    /// resolution), never zooming out if the user is already closer, and
+    /// clamped to `maximumScale`.
+    static func focusZoomScale(current: CGFloat, fitScale: CGFloat) -> CGFloat {
+        let safeCurrent = current.isFinite ? current : Self.minimumScale
+        let safeFit = fitScale.isFinite && fitScale > 0 ? fitScale : 1
+        let target = max(safeCurrent, safeFit * FocusPointOverlayPolicy.focusZoomMultiplier)
+        return min(max(target, Self.minimumScale), Self.maximumScale)
+    }
+
     mutating func clampOffset(imageSize: CGSize, viewportSize: CGSize) {
         let scaledSize = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
         let maxX = max(0, (scaledSize.width - viewportSize.width) / 2)
@@ -58,7 +90,7 @@ struct CanvasViewportState: Equatable {
         offset.height = min(max(offset.height, -maxY), maxY)
     }
 
-    private static func fitScale(imageSize: CGSize, viewportSize: CGSize) -> CGFloat {
+    static func fitScale(imageSize: CGSize, viewportSize: CGSize) -> CGFloat {
         guard imageSize.width > 0, imageSize.height > 0,
               viewportSize.width > 0, viewportSize.height > 0 else { return 1 }
         return min(

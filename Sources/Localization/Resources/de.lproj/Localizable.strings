@@ -946,6 +946,17 @@
 "Preserved only %d" = "Nur beibehalten %d";
 "Excluded %d" = "Ausgelassen %d";
 
+/* Fokuspunkt-Überlagerung */
+"Show Focus Point" = "Fokuspunkt einblenden";
+"Show or hide the camera's chosen focus point" = "Den von der Kamera gewählten Fokuspunkt ein- oder ausblenden";
+"This photo has no focus point data" = "Dieses Foto enthält keine Fokuspunktdaten";
+"Zoom to Focus Point" = "Auf Fokuspunkt zoomen";
+"Zoom to the camera's chosen focus point" = "Auf den von der Kamera gewählten Fokuspunkt zentrieren und zoomen";
+"Focus Point, %@" = "Fokuspunkt, %@";
+"Top" = "Oben";
+"Left" = "Links";
+"Right" = "Rechts";
+"Bottom" = "Unten";
 /* W2-1 AI sky mask */
 "Sky" = "Himmel";
 "No sky was detected in this photo. The sky mask is empty." = "In diesem Foto wurde kein Himmel erkannt. Die Himmelsmaske ist leer.";
@@ -954,3 +965,4 @@
 "Looking for sky…" = "Himmel wird gesucht…";
 "Sky detected." = "Himmel erkannt.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "Es wurde kein Himmel erkannt. Die umgekehrte Himmelsmaske deckt das ganze Foto ab.";
+"Focus point is outside the current crop" = "Der Fokuspunkt liegt außerhalb des aktuellen Zuschnitts";

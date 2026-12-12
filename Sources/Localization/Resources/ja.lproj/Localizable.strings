@@ -946,6 +946,17 @@
 "Preserved only %d" = "保持のみ %d";
 "Excluded %d" = "除外 %d";
 
+/* フォーカスポイントオーバーレイ */
+"Show Focus Point" = "フォーカスポイントを表示";
+"Show or hide the camera's chosen focus point" = "カメラが選択したフォーカスポイントを表示または非表示にします";
+"This photo has no focus point data" = "この写真にはフォーカスポイントデータがありません";
+"Zoom to Focus Point" = "フォーカスポイントにズーム";
+"Zoom to the camera's chosen focus point" = "カメラが選択したフォーカスポイントを中心にズームします";
+"Focus Point, %@" = "フォーカスポイント、%@";
+"Top" = "上";
+"Left" = "左";
+"Right" = "右";
+"Bottom" = "下";
 /* W2-1 AI sky mask */
 "Sky" = "空";
 "No sky was detected in this photo. The sky mask is empty." = "この写真では空が検出されませんでした。空マスクに選択範囲はありません。";
@@ -954,3 +965,4 @@
 "Looking for sky…" = "空を検出中…";
 "Sky detected." = "空を検出しました。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";
+"Focus point is outside the current crop" = "フォーカスポイントが現在の切り抜き範囲外にあります";

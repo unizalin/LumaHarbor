@@ -21,7 +21,9 @@ struct PadEditorCanvasView: View {
     let filmstripPhotos: [PhotoAsset]
     let showsFilmstrip: Bool
     let onSelectFilmstripPhoto: (PhotoAsset) -> Void
+    var focusZoomTrigger: Int = 0
 
+    @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
     @GestureState private var navigationValue: NavigationGesture.Value?
     @State private var wipeDragStartPosition: CGFloat?
 
@@ -90,10 +92,33 @@ struct PadEditorCanvasView: View {
         // Transform the image and editing overlays together. Measure navigation
         // drags in the fixed viewport so moving the content cannot skew them.
         return ZStack(alignment: .topLeading) {
-            comparisonCanvas(image: image, imageFrame: imageFrame, in: viewportSize)
+            comparisonCanvas(
+                image: image,
+                imageFrame: imageFrame,
+                viewportScale: visibleViewport.scale,
+                in: viewportSize
+            )
                 .frame(width: viewportSize.width, height: viewportSize.height, alignment: .topLeading)
                 .scaleEffect(visibleViewport.scale)
                 .offset(visibleViewport.offset)
+        }
+        .onChange(of: focusZoomTrigger) { _, _ in
+            var enabled = showFocusPoint
+            let zoomed = FocusPointOverlayPolicy.applyPadFocusZoom(
+                location: editor.focusLocation,
+                orientation: editor.photo?.metadata.orientation,
+                geometry: editor.displayedAdjustments.geometry,
+                toolMode: editor.toolMode,
+                compareMode: editor.compareMode,
+                isShowingOriginal: editor.isShowingOriginal,
+                imageFrame: imageFrame,
+                viewportSize: viewportSize,
+                viewport: &canvasViewport,
+                showFocusPoint: &enabled
+            )
+            if zoomed, enabled != showFocusPoint {
+                showFocusPoint = enabled
+            }
         }
         .clipped()
         .contentShape(Rectangle())
@@ -119,11 +144,16 @@ struct PadEditorCanvasView: View {
     }
 
     @ViewBuilder
-    private func comparisonCanvas(image: CGImage?, imageFrame: CGRect?, in viewportSize: CGSize) -> some View {
+    private func comparisonCanvas(
+        image: CGImage?,
+        imageFrame: CGRect?,
+        viewportScale: CGFloat,
+        in viewportSize: CGSize
+    ) -> some View {
         switch editor.compareMode {
         case .single:
             if let image, let imageFrame {
-                canvasImageWithOverlays(image, imageFrame: imageFrame)
+                canvasImageWithOverlays(image, imageFrame: imageFrame, viewportScale: viewportScale)
                     .frame(width: viewportSize.width, height: viewportSize.height)
             }
         case .sideBySide:
@@ -200,7 +230,11 @@ struct PadEditorCanvasView: View {
         .padding()
     }
 
-    private func canvasImageWithOverlays(_ image: CGImage, imageFrame: CGRect) -> some View {
+    private func canvasImageWithOverlays(
+        _ image: CGImage,
+        imageFrame: CGRect,
+        viewportScale: CGFloat
+    ) -> some View {
         ZStack {
             canvasImage(image)
 
@@ -228,6 +262,21 @@ struct PadEditorCanvasView: View {
             }
             if editor.toolMode == .whiteBalance {
                 WhiteBalanceEyedropperOverlay(editor: editor, imageFrame: imageFrame, image: image)
+            }
+            if FocusPointOverlayPolicy.shouldDraw(
+                isEnabled: showFocusPoint,
+                hasLocation: editor.focusLocation != nil,
+                toolMode: editor.toolMode,
+                compareMode: editor.compareMode,
+                isShowingOriginal: editor.isShowingOriginal
+            ), let focusLocation = editor.focusLocation {
+                FocusPointOverlayView(
+                    location: focusLocation,
+                    orientation: editor.photo?.metadata.orientation,
+                    geometry: editor.displayedAdjustments.geometry,
+                    imageFrame: imageFrame,
+                    viewportScale: viewportScale
+                )
             }
         }
     }
