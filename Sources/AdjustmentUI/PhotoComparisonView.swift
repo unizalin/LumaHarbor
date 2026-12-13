@@ -2,6 +2,9 @@ import EditorCore
 import Localization
 import PhotoLibraryCore
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct PhotoComparisonView: View {
     private let selection: PhotoComparisonSelection
@@ -119,8 +122,10 @@ private struct PhotoComparisonPane: View {
     @State private var isSaving = false
     @State private var failure: String?
     @State private var loadFailed = false
+    #if !os(iOS)
     @State private var gesture = PhotoComparisonGesture()
     @GestureState private var isGesturing = false
+    #endif
 
     private var name: String { photo.variantName ?? photo.filename }
     private var displayedRating: Int { rating ?? photo.rating }
@@ -283,6 +288,11 @@ private struct PhotoComparisonPane: View {
         }
         .frame(width: pane.width, height: pane.height)
         .contentShape(Rectangle())
+        #if os(iOS)
+        .overlay {
+            PhotoComparisonTouchSurface(model: model, fittedImage: fitted, pane: pane)
+        }
+        #else
         .gesture(
             MagnifyGesture()
                 .simultaneously(with: DragGesture(minimumDistance: 3))
@@ -299,5 +309,86 @@ private struct PhotoComparisonPane: View {
         .onChange(of: isGesturing) { _, active in
             if !active { gesture = PhotoComparisonGesture() }
         }
+        #endif
     }
 }
+
+#if os(iOS)
+private struct PhotoComparisonTouchSurface: UIViewRepresentable {
+    let model: PhotoComparisonModel
+    let fittedImage: CGSize
+    let pane: CGSize
+
+    func makeCoordinator() -> Coordinator { Coordinator(surface: self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let coordinator = context.coordinator
+        let pinch = UIPinchGestureRecognizer(target: coordinator, action: #selector(Coordinator.pinch(_:)))
+        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pan(_:)))
+        pinch.delegate = coordinator
+        pan.delegate = coordinator
+        view.addGestureRecognizer(pinch)
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { context.coordinator.surface = self }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var surface: PhotoComparisonTouchSurface
+        private var gesture = PhotoComparisonGesture()
+        private var magnification: CGFloat?
+        private var translation: CGSize?
+        private var panTouches = 0
+
+        init(surface: PhotoComparisonTouchSurface) { self.surface = surface }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            gestureRecognizer.view === other.view
+        }
+
+        @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
+            switch pinch.state {
+            case .began where pinch.numberOfTouches == 2, .changed where pinch.numberOfTouches == 2:
+                magnification = pinch.scale
+                update()
+            case .changed, .ended, .cancelled, .failed:
+                magnification = pinch.scale
+                update(magnificationEnded: true)
+                magnification = nil
+            default:
+                break
+            }
+        }
+
+        @objc func pan(_ pan: UIPanGestureRecognizer) {
+            switch pan.state {
+            case .began, .changed:
+                if pan.state == .changed, panTouches != pan.numberOfTouches {
+                    // Rebase the pan when its centroid changes with the touch count.
+                    let previous = translation ?? .zero
+                    pan.setTranslation(CGPoint(x: previous.width, y: previous.height), in: pan.view)
+                }
+                panTouches = pan.numberOfTouches
+                let value = pan.translation(in: pan.view)
+                translation = CGSize(width: value.x, height: value.y)
+                update()
+            case .ended, .cancelled, .failed:
+                panTouches = 0
+                translation = nil
+                update()
+            default:
+                break
+            }
+        }
+
+        private func update(magnificationEnded: Bool = false) {
+            gesture.update(model: surface.model, magnification: magnification, translation: translation,
+                           fittedImage: surface.fittedImage, pane: surface.pane, magnificationEnded: magnificationEnded)
+        }
+    }
+}
+#endif

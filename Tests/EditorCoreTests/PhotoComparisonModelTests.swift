@@ -100,6 +100,32 @@ final class PhotoComparisonModelTests: XCTestCase {
         XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, 100, accuracy: 0.001)
     }
 
+    func testLiftingOneFingerKeepsLastTwoFingerZoomAndContinuesPan() async {
+        let model = PhotoComparisonModel()
+        let size = CGSize(width: 400, height: 300)
+        var gesture = PhotoComparisonGesture()
+        gesture.update(model: model, magnification: 2.6, translation: CGSize(width: 40, height: 20),
+                       fittedImage: size, pane: size)
+        XCTAssertEqual(model.viewport.scale, 2.6, accuracy: 0.001)
+
+        // The terminal sample can contain a smaller scale as one touch lifts.
+        gesture.update(model: model, magnification: 1.66, translation: CGSize(width: 40, height: 20),
+                       fittedImage: size, pane: size, magnificationEnded: true)
+        XCTAssertEqual(model.viewport.scale, 2.6, accuracy: 0.001)
+        XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size), CGSize(width: 40, height: 20))
+
+        gesture.update(model: model, magnification: nil, translation: CGSize(width: 52, height: 13),
+                       fittedImage: size, pane: size)
+        XCTAssertEqual(model.viewport.scale, 2.6, accuracy: 0.001)
+        let offset = model.viewport.offset(fittedImage: size, pane: size)
+        XCTAssertEqual(offset.width, 52, accuracy: 0.001)
+        XCTAssertEqual(offset.height, 13, accuracy: 0.001)
+
+        gesture.update(model: model, magnification: 1.2, translation: CGSize(width: 52, height: 13),
+                       fittedImage: size, pane: size)
+        XCTAssertEqual(model.viewport.scale, 3.12, accuracy: 0.001)
+    }
+
     func testAppCopyPreviewUsesSourceOrientationPaneSizeAndCameraProfile() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -106,15 +106,17 @@ public struct PhotoComparisonGesture {
     @MainActor
     public mutating func update(
         model: PhotoComparisonModel, magnification: CGFloat?, translation: CGSize?,
-        fittedImage: CGSize, pane: CGSize
+        fittedImage: CGSize, pane: CGSize, magnificationEnded: Bool = false
     ) {
         let current = model.viewport
         var factor: CGFloat = 1
-        if let magnification, magnification.isFinite, magnification > 0 {
+        if !magnificationEnded, let magnification, magnification.isFinite, magnification > 0 {
             let baseline = magnificationBaseline ?? current.scale
             magnificationBaseline = baseline
             factor = baseline * magnification / current.scale
         } else {
+            // An ending sample can reflect a different set of touches.
+            // The displayed scale becomes the baseline of the next pinch.
             magnificationBaseline = nil
         }
 
