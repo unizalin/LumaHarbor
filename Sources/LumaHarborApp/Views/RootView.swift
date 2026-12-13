@@ -106,7 +106,7 @@ struct RootView: View {
         }
         .sheet(item: $model.comparisonSelection) { selection in
             PhotoComparisonView(
-                selection: selection, load: model.loadComparisonPreview(for:),
+                selection: selection, load: model.loadComparisonPreview(for:targetPixelDimension:),
                 setRating: model.setComparisonRating(_:for:),
                 setLabel: model.setComparisonColorLabel(_:for:)
             )

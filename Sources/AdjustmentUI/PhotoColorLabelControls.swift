@@ -36,10 +36,14 @@ public struct PhotoColorLabelMark: View {
 
 public struct PhotoColorLabelMenu: View {
     private let current: PhotoColorLabel?
+    private let minimumTargetSize: CGFloat?
     private let onSelect: (PhotoColorLabel?) -> Void
 
-    public init(current: PhotoColorLabel?, onSelect: @escaping (PhotoColorLabel?) -> Void) {
+    public init(
+        current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, onSelect: @escaping (PhotoColorLabel?) -> Void
+    ) {
         self.current = current
+        self.minimumTargetSize = minimumTargetSize
         self.onSelect = onSelect
     }
 
@@ -63,6 +67,8 @@ public struct PhotoColorLabelMenu: View {
                     Image(systemName: "circle")
                 }
             }
+            .frame(minWidth: minimumTargetSize, minHeight: minimumTargetSize)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Color Label")))
         .accessibilityValue(Text(current?.localizedName ?? L10n.t("No Color Label")))

@@ -1,6 +1,9 @@
 import CoreGraphics
 import EditorCore
+import ImageIO
 import PhotoLibraryCore
+import RawProcessingCore
+import UniformTypeIdentifiers
 import XCTest
 
 @MainActor
@@ -97,8 +100,41 @@ final class PhotoComparisonModelTests: XCTestCase {
         XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, 100, accuracy: 0.001)
     }
 
+    func testAppCopyPreviewUsesSourceOrientationPaneSizeAndCameraProfile() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 4, height: 3, bitsPerComponent: 8, bytesPerRow: 16,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        let image = try XCTUnwrap(context.makeImage())
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+        var adjustments = PhotoAdjustments()
+        adjustments.rawCameraProfile = .init(requestedName: "Adobe Color")
+        let appCopy = photo("App copy.tiff", in: .appStorage)
+        XCTAssertNil(appCopy.metadata.orientation)
+        let result = try await PhotoComparisonPreview.load(
+            photo: appCopy, url: url, adjustments: adjustments, targetPixelDimension: 768,
+            renderer: ComparisonTestRenderer(image: .init(cgImage: image, pixelSize: CGSize(width: 4, height: 3)))
+        )
+        XCTAssertEqual(result.orientation, 6)
+    }
+
     private func photo(_ path: String, in library: LibraryID) -> PhotoAsset {
         PhotoAsset(id: PhotoID(), libraryID: library, relativePath: path,
                    fingerprint: .init(fileSize: 1, edgeDigest: path))
+    }
+}
+
+private struct ComparisonTestRenderer: PreviewRendering {
+    let image: PreviewImage
+
+    func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        XCTAssertEqual(request.targetPixelDimension, 768)
+        XCTAssertEqual(request.cameraProfileRequest, RawCameraProfileRequest(sourceName: "Adobe Color"))
+        return image
     }
 }

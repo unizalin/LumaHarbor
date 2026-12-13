@@ -139,7 +139,7 @@ final class PadAppServices {
     /// `LibraryBrowserDependencies.live(service:)`'s own `resolveOpenAsset`
     /// split between an indexed external photo and a projected App copy.
     ///
-    func loadComparisonPreview(for photo: PhotoAsset) async throws -> PhotoComparisonPreview {
+    func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
         let url: URL
         let adjustments: PhotoAdjustments
         if photo.libraryID == .appStorage {
@@ -152,7 +152,10 @@ final class PadAppServices {
             url = photo.url(inLibraryRootedAt: source.rootURL)
             adjustments = try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: source.rootURL)
         }
-        return try await .load(photo: photo, url: url, adjustments: adjustments, renderer: previewRenderer)
+        return try await .load(
+            photo: photo, url: url, adjustments: adjustments,
+            targetPixelDimension: targetPixelDimension, renderer: previewRenderer
+        )
     }
 
     /// Deliberately does **not** use `PhotoLibraryService.sourceURL(for:)`

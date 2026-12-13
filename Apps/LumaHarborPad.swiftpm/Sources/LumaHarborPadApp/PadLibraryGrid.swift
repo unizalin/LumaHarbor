@@ -111,7 +111,7 @@ struct PadLibraryGrid: View {
             .animation(.easeInOut(duration: 0.2), value: openingPhotoID)
             .fullScreenCover(item: $comparisonSelection) { selection in
                 PhotoComparisonView(
-                    selection: selection, load: services.loadComparisonPreview(for:),
+                    selection: selection, load: services.loadComparisonPreview(for:targetPixelDimension:),
                     setRating: batchCoordinator.ratePhoto(_:for:),
                     setLabel: batchCoordinator.setColorLabel(_:for:)
                 )

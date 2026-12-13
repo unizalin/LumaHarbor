@@ -432,14 +432,14 @@ public final class LibraryViewModel: ObservableObject {
         ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: photos)
     }
 
-    func loadComparisonPreview(for photo: PhotoAsset) async throws -> PhotoComparisonPreview {
+    func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
         guard let services,
               let folder = await services.libraryService.library(id: photo.libraryID),
               folder.isOnline else { throw LibraryBrowserResolutionError.sourceUnavailable }
         let adjustments = try await services.loadAdjustments(photo)
         return try await .load(
             photo: photo, url: photo.url(inLibraryRootedAt: folder.rootURL),
-            adjustments: adjustments, renderer: services.previewRenderer
+            adjustments: adjustments, targetPixelDimension: targetPixelDimension, renderer: services.previewRenderer
         )
     }
 

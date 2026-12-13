@@ -132,24 +132,33 @@ public struct PhotoComparisonPreview: Sendable {
     public let image: PreviewImage
     public let geometry: GeometryAdjustments
     public let focusLocation: SonyFocusLocation?
+    public let orientation: Int?
 
     public static func load(
         photo: PhotoAsset,
         url: URL,
         adjustments: PhotoAdjustments,
+        targetPixelDimension: Int,
         renderer: any PreviewRendering
     ) async throws -> Self {
-        async let focusLocation = runOffActor(priority: .utility) {
+        async let focusMetadata = runOffActor(priority: .utility) {
             try Task.checkCancellation()
-            return SonyFocusLocationCache.shared.focusLocation(for: url)
+            let location = SonyFocusLocationCache.shared.focusLocation(for: url)
+            // App Copies have no EXIF metadata in their index projection.
+            let orientation = photo.metadata.orientation ?? (try? CoreImageRawDecoder().readMetadata(at: url))?.orientation
+            return (location, orientation)
         }
         let image = try await renderer.render(PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: url,
             adjustments: adjustments,
-            targetPixelDimension: 2_048,
-            quality: .high
+            targetPixelDimension: targetPixelDimension,
+            quality: .high,
+            cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
+                RawCameraProfileRequest(sourceName: $0)
+            }
         ))
-        return try await Self(image: image, geometry: adjustments.geometry, focusLocation: focusLocation)
+        let (location, orientation) = try await focusMetadata
+        return Self(image: image, geometry: adjustments.geometry, focusLocation: location, orientation: orientation)
     }
 }

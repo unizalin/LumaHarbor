@@ -5,7 +5,7 @@ import SwiftUI
 
 public struct PhotoComparisonView: View {
     private let selection: PhotoComparisonSelection
-    private let load: (PhotoAsset) async throws -> PhotoComparisonPreview
+    private let load: (PhotoAsset, Int) async throws -> PhotoComparisonPreview
     private let setRating: (Int, PhotoAsset) async throws -> Void
     private let setLabel: (PhotoColorLabel?, PhotoAsset) async throws -> Void
 
@@ -14,7 +14,7 @@ public struct PhotoComparisonView: View {
 
     public init(
         selection: PhotoComparisonSelection,
-        load: @escaping (PhotoAsset) async throws -> PhotoComparisonPreview,
+        load: @escaping (PhotoAsset, Int) async throws -> PhotoComparisonPreview,
         setRating: @escaping (Int, PhotoAsset) async throws -> Void,
         setLabel: @escaping (PhotoColorLabel?, PhotoAsset) async throws -> Void
     ) {
@@ -63,30 +63,38 @@ public struct PhotoComparisonView: View {
         HStack(spacing: 4) {
             Button { model.zoom(by: 1 / 1.5) } label: {
                 Image(systemName: "minus.magnifyingglass")
-                    .frame(minWidth: 34, minHeight: 34)
-                    .accessibilityLabel(Text(L10n.t("Zoom out")))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(Text(L10n.t("Zoom out")))
             .disabled(model.viewport.scale == 1)
 
             Button { model.resetZoom() } label: {
                 Text(model.viewport.scale, format: .percent.precision(.fractionLength(0)))
                     .monospacedDigit()
-                    .accessibilityLabel(Text(L10n.t("Reset Zoom")))
-                    .accessibilityValue(Text(model.viewport.scale, format: .percent.precision(.fractionLength(0))))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(Text(L10n.t("Reset Zoom")))
+            .accessibilityValue(Text(model.viewport.scale, format: .percent.precision(.fractionLength(0))))
 
             Button { model.zoom(by: 1.5) } label: {
                 Image(systemName: "plus.magnifyingglass")
-                    .frame(minWidth: 34, minHeight: 34)
-                    .accessibilityLabel(Text(L10n.t("Zoom in")))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(Text(L10n.t("Zoom in")))
             .disabled(model.viewport.scale == PhotoComparisonModel.maximumScale)
         }
     }
 
     private var closeButton: some View {
-        Button(L10n.t("Done")) { dismiss() }
-            .keyboardShortcut(.cancelAction)
+        Button { dismiss() } label: {
+            Text(L10n.t("Done"))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .keyboardShortcut(.cancelAction)
     }
 
     private func pane(for photo: PhotoAsset) -> some View {
@@ -98,10 +106,11 @@ public struct PhotoComparisonView: View {
 private struct PhotoComparisonPane: View {
     let photo: PhotoAsset
     @ObservedObject var model: PhotoComparisonModel
-    let load: (PhotoAsset) async throws -> PhotoComparisonPreview
+    let load: (PhotoAsset, Int) async throws -> PhotoComparisonPreview
     let setRating: (Int, PhotoAsset) async throws -> Void
     let setLabel: (PhotoColorLabel?, PhotoAsset) async throws -> Void
 
+    @Environment(\.displayScale) private var displayScale
     @State private var rating: Int?
     @State private var label: PhotoColorLabel?
     @State private var hasChangedLabel = false
@@ -120,6 +129,7 @@ private struct PhotoComparisonPane: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
+                let dimension = previewDimension(for: proxy.size)
                 ZStack {
                     Color.black
                     if let preview {
@@ -135,6 +145,9 @@ private struct PhotoComparisonPane: View {
                     }
                 }
                 .clipped()
+                .task(id: dimension) {
+                    await loadPreview(targetPixelDimension: dimension)
+                }
             }
             Text(name)
                 .font(.caption)
@@ -158,14 +171,29 @@ private struct PhotoComparisonPane: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(name))
-        .task(id: photo.id) {
-            do {
-                let result = try await load(photo)
-                guard !Task.isCancelled else { return }
-                preview = result
-            } catch {
-                if !Task.isCancelled { loadFailed = true }
-            }
+    }
+
+    private func previewDimension(for size: CGSize) -> Int {
+        guard size.width > 0, size.height > 0 else { return 0 }
+        #if os(iOS)
+        let maximum = 1_536
+        #else
+        let maximum = 2_048
+        #endif
+        // Round up in 128-pixel steps to limit redecodes during window resizing.
+        let pixels = max(size.width, size.height) * displayScale
+        return Int(min(CGFloat(maximum), (pixels / 128).rounded(.up) * 128))
+    }
+
+    private func loadPreview(targetPixelDimension: Int) async {
+        guard targetPixelDimension > 0 else { return }
+        loadFailed = false
+        do {
+            let result = try await load(photo, targetPixelDimension)
+            guard !Task.isCancelled else { return }
+            preview = result
+        } catch {
+            if !Task.isCancelled { loadFailed = true }
         }
     }
 
@@ -185,12 +213,14 @@ private struct PhotoComparisonPane: View {
         } label: {
             Label(ratingTitle(displayedRating), systemImage: displayedRating == 0 ? "star" : "star.fill")
                 .lineLimit(1)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .disabled(isSaving)
         .accessibilityLabel(Text(L10n.t("Rating")))
         .accessibilityValue(Text(ratingTitle(displayedRating)))
 
-        PhotoColorLabelMenu(current: displayedLabel) { value in
+        PhotoColorLabelMenu(current: displayedLabel, minimumTargetSize: 44) { value in
             save(errorTitle: L10n.t("Couldn't save color label")) {
                 try await setLabel(value, photo)
                 label = value
@@ -203,9 +233,11 @@ private struct PhotoComparisonPane: View {
             showsFocus.toggle()
         } label: {
             Image(systemName: showsFocus ? "scope" : "viewfinder")
-                .accessibilityLabel(Text(L10n.t("Show Focus Point")))
-                .accessibilityAddTraits(showsFocus ? .isSelected : [])
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(Text(L10n.t("Show Focus Point")))
+        .accessibilityAddTraits(showsFocus ? .isSelected : [])
         .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: preview?.focusLocation))
         .help(FocusPointOverlayPolicy.toggleHelp(focusLocation: preview?.focusLocation))
     }
@@ -240,7 +272,7 @@ private struct PhotoComparisonPane: View {
                     .resizable()
                 if showsFocus, let focus = preview.focusLocation {
                     FocusPointOverlayView(
-                        location: focus, orientation: photo.metadata.orientation, geometry: preview.geometry,
+                        location: focus, orientation: preview.orientation, geometry: preview.geometry,
                         imageFrame: imageFrame, viewportScale: model.viewport.scale
                     )
                 }
