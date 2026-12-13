@@ -1,35 +1,79 @@
 import AppKit
+import Carbon.HIToolbox
 @testable import LumaHarborApp
 import XCTest
 
 @MainActor
 final class PhotoDigitShortcutTests: XCTestCase {
-    func testRoutesUnmodifiedDigitsToCuration() async {
-        for rating in 0...5 {
-            XCTAssertEqual(action(String(rating)), .rating(rating))
+    func testRoutesNumberRowAndKeypadDigitsToCuration() async throws {
+        let numberRow = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+                         kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        let keypad = [kVK_ANSI_Keypad0, kVK_ANSI_Keypad1, kVK_ANSI_Keypad2, kVK_ANSI_Keypad3, kVK_ANSI_Keypad4,
+                      kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8, kVK_ANSI_Keypad9]
+        let expected: [PhotoDigitShortcut] = (0...5).map(PhotoDigitShortcut.rating)
+            + [.colorLabel(.red), .colorLabel(.yellow), .colorLabel(.green), .colorLabel(.blue)]
+
+        for (digit, expectedAction) in expected.enumerated() {
+            XCTAssertEqual(try action(numberRow[digit], characters: String(digit)), expectedAction)
+            XCTAssertEqual(try action(keypad[digit], characters: String(digit), modifiers: .numericPad), expectedAction)
         }
-        XCTAssertEqual(action("6"), .colorLabel(.red))
-        XCTAssertEqual(action("7"), .colorLabel(.yellow))
-        XCTAssertEqual(action("8"), .colorLabel(.green))
-        XCTAssertEqual(action("9", modifiers: .numericPad), .colorLabel(.blue))
     }
 
-    func testLeavesTextInputAndModifiedDigitsAlone() async {
-        for digit in ["0", "6"] {
-            XCTAssertNil(action(digit, firstResponder: NSTextField(frame: .zero)))
-            XCTAssertNil(action(digit, firstResponder: NSTextView(frame: .zero)))
-            XCTAssertNil(action(digit, modifiers: .command))
-            XCTAssertNil(action(digit, modifiers: .shift))
+    func testZhuyinCharactersDoNotChangePhysicalDigitShortcuts() async throws {
+        XCTAssertEqual(try action(kVK_ANSI_5, characters: "ㄓ"), .rating(5))
+        XCTAssertEqual(try action(kVK_ANSI_6, characters: "ˊ"), .colorLabel(.red))
+        XCTAssertNil(try action(kVK_ANSI_A, characters: "5"))
+    }
+
+    func testLeavesTextInputAndModifiedDigitsAlone() async throws {
+        for key in [kVK_ANSI_5, kVK_ANSI_Keypad6] {
+            XCTAssertNil(try action(key, firstResponder: NSTextField(frame: .zero)))
+            XCTAssertNil(try action(key, firstResponder: NSTextView(frame: .zero)))
+            for modifier: NSEvent.ModifierFlags in [.command, .control, .option, .shift] {
+                XCTAssertNil(try action(key, modifiers: modifier))
+            }
         }
-        XCTAssertNil(action("10"))
-        XCTAssertNil(action("a"))
+    }
+
+    func testLeavesComposingTextAlone() async throws {
+        let client = CompositionClient()
+        XCTAssertEqual(try action(kVK_ANSI_5, firstResponder: client), .rating(5))
+        client.setMarkedText("ㄓ", selectedRange: NSRange(location: 0, length: 1),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertNil(try action(kVK_ANSI_5, firstResponder: client))
+        client.unmarkText()
+        XCTAssertEqual(try action(kVK_ANSI_5, firstResponder: client), .rating(5))
     }
 
     private func action(
-        _ characters: String,
+        _ keyCode: Int,
+        characters: String = "",
         modifiers: NSEvent.ModifierFlags = [],
         firstResponder: NSResponder? = nil
-    ) -> PhotoDigitShortcut? {
-        PhotoDigitShortcut.action(for: characters, modifiers: modifiers, firstResponder: firstResponder)
+    ) throws -> PhotoDigitShortcut? {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: UInt16(keyCode)
+        ))
+        return PhotoDigitShortcut.action(for: event, firstResponder: firstResponder)
     }
+}
+
+private final class CompositionClient: NSResponder, NSTextInputClient {
+    private var marked = NSRange(location: NSNotFound, length: 0)
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        marked = selectedRange
+    }
+
+    func unmarkText() { marked = NSRange(location: NSNotFound, length: 0) }
+    func hasMarkedText() -> Bool { marked.location != NSNotFound }
+    func markedRange() -> NSRange { marked }
+    func selectedRange() -> NSRange { marked }
+    func insertText(_ string: Any, replacementRange: NSRange) {}
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect { .zero }
+    func characterIndex(for point: NSPoint) -> Int { 0 }
 }

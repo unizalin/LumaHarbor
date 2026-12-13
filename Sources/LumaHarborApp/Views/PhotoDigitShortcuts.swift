@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import PhotoLibraryCore
 import SwiftUI
 
@@ -6,15 +7,27 @@ enum PhotoDigitShortcut: Equatable {
     case rating(Int)
     case colorLabel(PhotoColorLabel)
 
-    static func action(
-        for characters: String?, modifiers: NSEvent.ModifierFlags, firstResponder: NSResponder?
-    ) -> Self? {
-        guard modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
-              !(firstResponder is NSText),
-              !(firstResponder is NSTextField),
-              !(firstResponder?.nextResponder is NSText),
-              let characters, characters.utf8.count == 1, let digit = Int(characters)
+    @MainActor
+    static func action(for event: NSEvent, firstResponder: NSResponder?) -> Self? {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              !isTextInput(firstResponder), !isTextInput(firstResponder?.nextResponder),
+              NSTextInputContext.current?.client.hasMarkedText() != true
         else { return nil }
+
+        let digit: Int
+        switch Int(event.keyCode) {
+        case kVK_ANSI_0, kVK_ANSI_Keypad0: digit = 0
+        case kVK_ANSI_1, kVK_ANSI_Keypad1: digit = 1
+        case kVK_ANSI_2, kVK_ANSI_Keypad2: digit = 2
+        case kVK_ANSI_3, kVK_ANSI_Keypad3: digit = 3
+        case kVK_ANSI_4, kVK_ANSI_Keypad4: digit = 4
+        case kVK_ANSI_5, kVK_ANSI_Keypad5: digit = 5
+        case kVK_ANSI_6, kVK_ANSI_Keypad6: digit = 6
+        case kVK_ANSI_7, kVK_ANSI_Keypad7: digit = 7
+        case kVK_ANSI_8, kVK_ANSI_Keypad8: digit = 8
+        case kVK_ANSI_9, kVK_ANSI_Keypad9: digit = 9
+        default: return nil
+        }
 
         switch digit {
         case 0...5: return .rating(digit)
@@ -24,6 +37,12 @@ enum PhotoDigitShortcut: Equatable {
         case 9: return .colorLabel(.blue)
         default: return nil
         }
+    }
+
+    @MainActor
+    private static func isTextInput(_ responder: NSResponder?) -> Bool {
+        responder is NSText || responder is NSTextField
+            || (responder as? NSTextInputClient)?.hasMarkedText() == true
     }
 }
 
@@ -49,9 +68,7 @@ struct PhotoDigitShortcuts: NSViewRepresentable {
                 guard let self, let window = self.window,
                       event.window === window, window.isKeyWindow,
                       window.attachedSheet == nil, NSApp.modalWindow == nil,
-                      let action = PhotoDigitShortcut.action(
-                          for: event.characters, modifiers: event.modifierFlags, firstResponder: window.firstResponder
-                      ),
+                      let action = PhotoDigitShortcut.action(for: event, firstResponder: window.firstResponder),
                       self.handle?(action) == true
                 else { return event }
                 return nil
