@@ -4,6 +4,11 @@ import os
 /// Bounded cache of materialized interactive and high-quality RAW bases.
 internal actor DecodedPreviewCache {
     internal struct Key: Hashable, Sendable {
+        private enum RecipeIdentity: Hashable, Sendable {
+            case systemNative(lensCorrectionEnabled: Bool)
+            case exact(LensCorrectionAdjustments, RawRenderingCompatibility, RawCameraProfileRequest?, ResolvedRawRenderRecipe)
+        }
+
         let standardizedPath: String
         let fileResourceIdentifier: String
         let fileSize: Int64
@@ -12,10 +17,12 @@ internal actor DecodedPreviewCache {
         let decoderIdentifier: DecoderIdentifier
         let quality: DecodeQuality
         let whiteBalance: RawWhiteBalance
-        let lensCorrection: LensCorrectionAdjustments
-        let rawRenderingCompatibility: RawRenderingCompatibility
-        let cameraProfileRequest: RawCameraProfileRequest?
-        let resolvedRecipe: ResolvedRawRenderRecipe
+        private let recipeIdentity: RecipeIdentity
+
+        var sharesNativeSystemBase: Bool {
+            if case .systemNative = recipeIdentity { return true }
+            return false
+        }
 
         static func make(
             request: RawDecodeRequest,
@@ -40,6 +47,16 @@ internal actor DecodedPreviewCache {
                   let fileSize = attributeSize ?? values?.fileSize.map(Int64.init),
                   let modificationTime = attributeModificationTime ?? values?.contentModificationDate?.timeIntervalSinceReferenceDate
             else { return nil }
+            // Native CIRAWFilter ignores Adobe intent, profile diagnostics,
+            // and the lens amounts applied later by AdjustmentPipeline.
+            let recipeIdentity: RecipeIdentity
+            if decoderIdentifier == CoreImageRawDecoder.systemIdentifier, resolvedRecipe.effectivePolicy == .native {
+                recipeIdentity = .systemNative(lensCorrectionEnabled: request.lensCorrection.decoderShouldEnableLensCorrection)
+            } else {
+                recipeIdentity = .exact(
+                    request.lensCorrection, request.rawRenderingCompatibility, request.cameraProfileRequest, resolvedRecipe
+                )
+            }
             return Self(
                 standardizedPath: path,
                 fileResourceIdentifier: fileIdentifier,
@@ -49,10 +66,7 @@ internal actor DecodedPreviewCache {
                 decoderIdentifier: decoderIdentifier,
                 quality: request.quality,
                 whiteBalance: request.whiteBalance,
-                lensCorrection: request.lensCorrection,
-                rawRenderingCompatibility: request.rawRenderingCompatibility,
-                cameraProfileRequest: request.cameraProfileRequest,
-                resolvedRecipe: resolvedRecipe
+                recipeIdentity: recipeIdentity
             )
         }
     }
@@ -214,18 +228,9 @@ internal actor DecodedPreviewCache {
         priority: TaskPriority,
         load: @escaping @Sendable (DecodeContext) async throws -> Decoded
     ) throws -> DecodeLookup {
-        try Task.checkCancellation()
+        if let existing = try existingDecode(for: key) { return existing }
         let signposter = RawDecodeSignposts.signposter
-        if let base = cachedBase(for: key) {
-            signposter.emitEvent("Decoded Preview Cache Hit")
-            return .cached(base)
-        }
         let waiter = InFlight.Waiter()
-        if let flight = inFlight[key], flight.join(waiter) {
-            signposter.emitEvent("Decoded Preview Cache In-Flight Join")
-            return lookup(for: waiter, key: key, flight: flight)
-        }
-
         signposter.emitEvent("Decoded Preview Cache Miss")
         let flight = InFlight()
         let context = DecodeContext(generation: generation, flight: flight)
@@ -243,6 +248,23 @@ internal actor DecodedPreviewCache {
         flight.start(task, firstWaiter: waiter)
         inFlight[key] = flight
         return lookup(for: waiter, key: key, flight: flight)
+    }
+
+    func existingDecode(for key: Key) throws -> DecodeLookup? {
+        try Task.checkCancellation()
+        let signposter = RawDecodeSignposts.signposter
+        if let base = cachedBase(for: key) {
+            signposter.emitEvent("Decoded Preview Cache Hit")
+            return .cached(base)
+        }
+        if let flight = inFlight[key] {
+            let waiter = InFlight.Waiter()
+            if flight.join(waiter) {
+                signposter.emitEvent("Decoded Preview Cache In-Flight Join")
+                return lookup(for: waiter, key: key, flight: flight)
+            }
+        }
+        return nil
     }
 
     private func lookup(for waiter: InFlight.Waiter, key: Key, flight: InFlight) -> DecodeLookup {

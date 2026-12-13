@@ -250,13 +250,13 @@ struct RootView: View {
                 }
             }
             .background {
-                PhotoDigitShortcuts { action in
-                    guard model.comparisonSelection == nil, !model.curationTargets.isEmpty else { return false }
+                PhotoDigitShortcuts(isEnabled: {
+                    model.comparisonSelection == nil && !model.curationTargets.isEmpty
+                }) { action in
                     switch action {
                     case .rating(let rating): model.setRatingForSelectedPhoto(rating)
                     case .colorLabel(let label): model.setColorLabel(label, for: model.curationTargets)
                     }
-                    return true
                 }
                 .allowsHitTesting(false)
             }

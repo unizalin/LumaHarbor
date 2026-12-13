@@ -1,3 +1,4 @@
+import Foundation
 import Localization
 import RawProcessingCore
 
@@ -6,10 +7,13 @@ extension EditorSession {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
+        let openingRequestID: UUID? = lastDisplayedGeneration == 0 ? UUID() : nil
+        openingPreviewRequestID = openingRequestID
         if !renderState.isRendering { renderState.isRendering = true }
         // Capture the recipe and preview scope before crossing to the scheduler.
         let eyedropperPreview = previewedEyedropperAdjustments != nil
-        let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
+        let presetPreview = previewedPresetAdjustments.map { $0 != history.current } ?? false
+        let isPreviewContext = presetPreview || eyedropperPreview || continuousEdit != nil
         let adjustments = displayedAdjustments
         var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
@@ -20,7 +24,8 @@ extension EditorSession {
             previewOptions: previewOptions,
             cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
-            }
+            },
+            contextID: openingRequestID
         )
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         if request.isContinuousGesture, comparisonSnapshot == nil,
@@ -37,13 +42,24 @@ extension EditorSession {
         // the scheduler owns pacing and can finish the current render.
         previewSubmissionTask?.cancel()
         previewSubmissionTask = Task { [weak self] in
-            guard !Task.isCancelled, self?.isRelevant(frame) == true else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard self.isRelevant(frame) else {
+                self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                return
+            }
             await services.previewScheduler.submit(request, dragTick: dragTick, context: frame)
         }
     }
 
     internal func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
         requestPreview(quality: .interactive, dragTick: dragTick)
+    }
+
+    private func recoverRejectedOpeningPreview(requestID: UUID?) {
+        // The latest request still owns the first frame. If it was rejected
+        // without a replacement, capture the editor's current state and retry.
+        guard let requestID, requestID == openingPreviewRequestID else { return }
+        requestInteractivePreview()
     }
 
     internal func refreshPreview(settleImmediately: Bool) {
@@ -61,6 +77,9 @@ extension EditorSession {
             requestPreview(quality: .high)
             return
         }
+        // The scheduler can start queued work as soon as rendering finishes,
+        // before the main actor has published the opening frame.
+        guard lastDisplayedGeneration != 0 else { return }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
             guard !Task.isCancelled else { return }
@@ -68,26 +87,44 @@ extension EditorSession {
         }
     }
 
-    /// Renders the untouched photo once per open, so holding the compare key is
-    /// instant instead of queueing a decode behind the edited preview.
-    internal func renderOriginalReference() {
-        guard let photo, let sourceURL, let services else { return }
-        originalRenderTask?.cancel()
-        let request = PreviewRequest(
+    /// Prepares the untouched reference from the opening decode when possible.
+    /// A distinct decode is needed only when the user asks to compare.
+    internal func renderOriginalReference(usingCachedDecodeOnly: Bool = false) {
+        guard originalImage == nil, originalRenderTask == nil,
+              let photo, let sourceURL, let services else { return }
+        var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
             adjustments: .neutral,
-            targetPixelDimension: previewPixelDimension,
+            targetPixelDimension: originalPreviewPixelDimension,
             quality: .interactive
         )
+        request.usesExistingDecodeOnly = usingCachedDecodeOnly
         let renderer = services.previewRenderer
         let openedPhotoID = photo.id
         originalRenderTask = Task { [weak self] in
-            guard let image = try? await renderer.render(request) else { return }
-            guard !Task.isCancelled else { return }
-            // The user may have moved on while this was decoding.
-            guard let self, self.photo?.id == openedPhotoID else { return }
-            self.originalImage = image.cgImage
+            let result: Result<PreviewImage, Error>
+            do {
+                result = .success(try await renderer.render(request))
+            } catch {
+                result = .failure(error)
+            }
+            guard let self, !Task.isCancelled, self.photo?.id == openedPhotoID else { return }
+            self.originalRenderTask = nil
+            switch result {
+            case .success(let image):
+                self.originalImage = image.cgImage
+                self.originalNeedsDecode = false
+            case .failure(let error) where usingCachedDecodeOnly && error is PreviewDecodeNotCached:
+                self.originalNeedsDecode = true
+                if self.isShowingOriginal || self.compareMode != .single {
+                    self.renderOriginalReference()
+                }
+            case .failure:
+                self.originalNeedsDecode = true
+                self.isShowingOriginal = false
+                self.compareMode = .single
+            }
         }
     }
 
@@ -122,7 +159,12 @@ extension EditorSession {
         switch event {
         case .produced(let result):
             defer { result.displayInterval?.end("discarded") }
-            guard let frame = relevantFrame(for: result.token) else { return }
+            guard let frame = relevantFrame(for: result.token) else {
+                recoverRejectedOpeningPreview(requestID: result.token.contextID)
+                return
+            }
+            let isFirstFrame = lastDisplayedGeneration == 0
+            openingPreviewRequestID = nil
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
@@ -146,13 +188,27 @@ extension EditorSession {
             refreshWhiteBalanceDiagnostic()
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
+            if isFirstFrame {
+                originalPreviewPixelDimension = frame.request.targetPixelDimension
+                renderOriginalReference(usingCachedDecodeOnly: true)
+                if result.quality == .interactive { scheduleSettledPreview() }
+            }
 
         case .failed(let token, let error):
-            guard let frame = relevantFrame(for: token) else { return }
+            guard let frame = relevantFrame(for: token) else {
+                recoverRejectedOpeningPreview(requestID: token.contextID)
+                return
+            }
             renderState.isRendering = false
             renderState.latestRawRenderRecipe = nil
             if frame.isPreview {
                 previewRenderFailureMessage = Self.previewFailureMessage(for: error)
+                if lastDisplayedGeneration == 0, frame.continuousGestureID == nil,
+                   !frame.isEyedropperPreview, previewedPresetAdjustments != nil {
+                    // Keep the hover diagnostic and finish opening the committed edit.
+                    previewedPresetAdjustments = nil
+                    requestInteractivePreview()
+                }
                 return
             }
             // A failed decode must not leave the previous photo's frame on
@@ -167,6 +223,7 @@ extension EditorSession {
             histogramTask?.cancel()
             renderState.histogram = nil
             renderState.vectorscope = nil
+            openingPreviewRequestID = nil
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't show this photo"), for: error)
         }
     }

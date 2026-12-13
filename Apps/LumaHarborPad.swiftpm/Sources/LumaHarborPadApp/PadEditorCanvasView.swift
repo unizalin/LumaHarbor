@@ -150,7 +150,8 @@ struct PadEditorCanvasView: View {
         viewportScale: CGFloat,
         in viewportSize: CGSize
     ) -> some View {
-        switch editor.compareMode {
+        // Keep displaying the edited photo while a deferred original loads.
+        switch editor.originalImage == nil ? .single : editor.compareMode {
         case .single:
             if let image, let imageFrame {
                 canvasImageWithOverlays(image, imageFrame: imageFrame, viewportScale: viewportScale)

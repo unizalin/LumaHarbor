@@ -177,6 +177,22 @@ final class EditorWorkflowUXContractTests: XCTestCase {
 
     // MARK: - Phase 2.1: Before/After comparison (side-by-side and vertical wipe)
 
+    func testOriginalCanvasBadgeRequiresOriginalPixels() throws {
+        let source = try Self.loadSource("Sources/LumaHarborApp/Views/EditorView.swift")
+        let badge = try XCTUnwrap(source.range(of: #"Text(L10n.t("Original"))"#))
+        let condition = source[..<badge.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: \.isNewline).last
+        XCTAssertTrue(condition?.contains("model.editor.originalImage != nil") == true)
+    }
+
+    func testCompareButtonUsesEditorStateForPinAndIgnoresReleaseAfterAReset() throws {
+        let source = try Self.loadSource("Sources/LumaHarborApp/Views/EditorView.swift")
+        let button = try XCTUnwrap(source.components(separatedBy: "struct CompareButton: View").last)
+        XCTAssertFalse(button.contains("@State private var isPinned"))
+        XCTAssertTrue(button.contains("wasShowingOriginal: model.editor.isShowingOriginal"))
+        XCTAssertTrue(button.contains("guard let press, model.editor.isShowingOriginal"))
+    }
+
     func testEditorOffersACompareModePickerGatedOnCanCompareWithOriginal() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/EditorView.swift")
 

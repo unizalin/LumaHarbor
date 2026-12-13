@@ -135,5 +135,6 @@ extension EditorSession {
         histogramTask = nil
         originalRenderTask = nil
         previewSubmissionTask = nil
+        openingPreviewRequestID = nil
     }
 }

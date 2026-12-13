@@ -16,7 +16,8 @@ enum RawDecodeSignposts {
 /// `CITemperatureAndTint` after the fact would fight the decoder's own
 /// rendering.
 public struct CoreImageRawDecoder: RawDecoding {
-    public let identifier = DecoderIdentifier(kind: "coreImage", version: "system-default")
+    static let systemIdentifier = DecoderIdentifier(kind: "coreImage", version: "system-default")
+    public let identifier = Self.systemIdentifier
 
     public init() {}
 

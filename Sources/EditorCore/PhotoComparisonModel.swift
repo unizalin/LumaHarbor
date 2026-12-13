@@ -106,15 +106,17 @@ public struct PhotoComparisonGesture {
     @MainActor
     public mutating func update(
         model: PhotoComparisonModel, magnification: CGFloat?, translation: CGSize?,
-        fittedImage: CGSize, pane: CGSize
+        fittedImage: CGSize, pane: CGSize, magnificationEnded: Bool = false
     ) {
         let current = model.viewport
         var factor: CGFloat = 1
-        if let magnification, magnification.isFinite, magnification > 0 {
+        if !magnificationEnded, let magnification, magnification.isFinite, magnification > 0 {
             let baseline = magnificationBaseline ?? current.scale
             magnificationBaseline = baseline
             factor = baseline * magnification / current.scale
         } else {
+            // An ending sample can reflect a different set of touches.
+            // The displayed scale becomes the baseline of the next pinch.
             magnificationBaseline = nil
         }
 
@@ -125,6 +127,28 @@ public struct PhotoComparisonGesture {
 
         model.applyGesture(from: current, magnification: factor, translation: delta,
                            fittedImage: fittedImage, pane: pane)
+    }
+}
+
+/// Converts samples from a touch recognizer that reports cumulative scale.
+public struct PhotoComparisonPinch {
+    private var scaleAnchor: CGFloat = 1
+    private var needsScaleAnchor = false
+
+    public init() {}
+
+    public mutating func magnification(scale: CGFloat, touchCount: Int) -> CGFloat? {
+        guard touchCount == 2, scale.isFinite, scale > 0 else {
+            needsScaleAnchor = true
+            return nil
+        }
+        if needsScaleAnchor {
+            // UIKit can change the cumulative scale as the touches change.
+            // The first sample from the restored pair starts at the current zoom.
+            scaleAnchor = scale
+            needsScaleAnchor = false
+        }
+        return scale / scaleAnchor
     }
 }
 

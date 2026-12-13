@@ -213,8 +213,12 @@ extension EditorSession {
     internal func restoreAuthoritativePreview(
         rerenderOnlyDisplayedPreview: Bool = false, settleImmediately: Bool = false
     ) {
-        previewSubmissionTask?.cancel()
-        previewSubmissionTask = nil
+        // An opening request must reach the relevance check if this restore
+        // doesn't submit a replacement. That check can recover the first frame.
+        if openingPreviewRequestID == nil {
+            previewSubmissionTask?.cancel()
+            previewSubmissionTask = nil
+        }
         guard let frame = displayedFrameContext, frame.recipe == history.current,
               let image = previewImage else {
             // A no-op or cancelled hover may follow a failed decode. Only

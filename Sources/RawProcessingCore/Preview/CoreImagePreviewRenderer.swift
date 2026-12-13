@@ -132,7 +132,12 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             try Task.checkCancellation()
             let decodeStart = DispatchTime.now().uptimeNanoseconds
             let base: DecodedPreviewCache.Decoded
-            if let cacheKey {
+            if request.usesExistingDecodeOnly {
+                guard let cacheKey, let lookup = try await decodedPreviewCache.existingDecode(for: cacheKey) else {
+                    throw PreviewDecodeNotCached()
+                }
+                base = try await lookup.value()
+            } else if let cacheKey {
                 let lookup = try await decodedPreviewCache.lookupOrStartDecode(for: cacheKey, priority: priority) { context in
                     let fresh = try decoder.decode(decodeRequest)
                     try Task.checkCancellation()
@@ -155,6 +160,21 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             }
             defer { withExtendedLifetime(base) {} }
             var decoded = base.image
+            var renderRecipe = decoded.rawRenderRecipe ?? recipe
+            if cacheKey?.sharesNativeSystemBase == true {
+                // Rebuild request-specific metadata regardless of which render
+                // filled the shared native base.
+                renderRecipe = recipe
+                if let profile = request.cameraProfileRequest {
+                    renderRecipe = RawRenderRecipeResolver().resolvingCameraProfile(
+                        in: renderRecipe, request: profile,
+                        cameraMake: decoded.metadata.cameraMake, cameraModel: decoded.metadata.cameraModel
+                    )
+                }
+                renderRecipe = renderRecipe.addingDiagnostics(
+                    decoded.rawRenderRecipe?.diagnostics.filter { $0.code == .metadataFallback } ?? []
+                )
+            }
             stageCollector.record(.rawDecode, start: decodeStart, end: DispatchTime.now().uptimeNanoseconds)
 
             try Task.checkCancellation()
@@ -176,7 +196,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let adjusted = pipeline.apply(
                 parameters,
                 to: adjustmentInput,
-                recipe: decoded.rawRenderRecipe ?? recipe,
+                recipe: renderRecipe,
                 scaleFactor: decoded.scaleFactor
             )
             stageCollector.record(.globalAdjustmentGraph, start: globalStart, end: DispatchTime.now().uptimeNanoseconds)
@@ -188,7 +208,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 request.adjustments.brushMasks,
                 to: adjusted,
                 mapping: brushMapping,
-                recipe: decoded.rawRenderRecipe ?? recipe,
+                recipe: renderRecipe,
                 scaleFactor: decoded.scaleFactor,
                 observer: brushRenderObserver,
                 stageIntervalObserver: { interval in stageCollector.record(interval) }
@@ -216,7 +236,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                     temperatureKelvin: decoded.baselineTemperature,
                     tint: decoded.baselineTint
                 ),
-                rawRenderRecipe: decoded.rawRenderRecipe ?? recipe,
+                rawRenderRecipe: renderRecipe,
                 brushCoordinateMapping: brushMapping
             )
         }
