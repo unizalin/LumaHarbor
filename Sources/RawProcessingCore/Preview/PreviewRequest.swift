@@ -79,6 +79,8 @@ public struct PreviewRequest: Sendable {
     package var isContinuousGesture = false
     /// Decode white balance at the start of an interactive white-balance drag.
     package var dragWhiteBalanceAnchor: RawWhiteBalance?
+    /// A comparison can reuse an existing base without starting a separate decode.
+    package var usesExistingDecodeOnly = false
 
     public init(
         subject: PreviewSubject,
@@ -111,6 +113,8 @@ public struct PreviewRequest: Sendable {
         }
     }
 }
+
+package struct PreviewDecodeNotCached: Error {}
 
 /// A rendered preview bitmap.
 public struct PreviewImage: @unchecked Sendable {

@@ -30,6 +30,8 @@ extension EditorSession {
         renderState.histogram = nil
         renderState.vectorscope = nil
         self.originalImage = nil
+        self.originalNeedsDecode = false
+        self.originalPreviewPixelDimension = previewPixelDimension
         self.isShowingOriginal = false
         self.compareMode = .single
         self.wipePosition = 0.5
@@ -64,8 +66,6 @@ extension EditorSession {
         self.focusLocation = nil
 
         requestInteractivePreview()
-        scheduleSettledPreview()
-        renderOriginalReference()
         loadFocusLocation(photoID: photo.id, url: sourceURL)
     }
 
@@ -113,6 +113,7 @@ extension EditorSession {
         renderState.histogram = nil
         renderState.vectorscope = nil
         originalImage = nil
+        originalNeedsDecode = false
         compareMode = .single
         wipePosition = 0.5
         snapshots = []

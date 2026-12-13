@@ -253,7 +253,10 @@ public final class EditorSession: ObservableObject {
     @Published public internal(set) var brushMaskPreviewImage: CGImage?
     @Published public var isShowingOriginal = false {
         didSet {
-            if isShowingOriginal { resetBrushMaskPreviewState() }
+            if isShowingOriginal {
+                resetBrushMaskPreviewState()
+                if originalNeedsDecode { renderOriginalReference() }
+            }
         }
     }
     @Published public var alert: EditorAlert?
@@ -371,6 +374,8 @@ public final class EditorSession: ObservableObject {
     internal var autosaveTask: Task<Void, Never>?
     internal var histogramTask: Task<Void, Never>?
     internal var originalRenderTask: Task<Void, Never>?
+    @Published internal var originalNeedsDecode = false
+    internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
     internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
@@ -539,7 +544,9 @@ public final class EditorSession: ObservableObject {
         return previewImage
     }
 
-    public var canCompareWithOriginal: Bool { originalImage != nil && hasEdits }
+    public var canCompareWithOriginal: Bool {
+        hasEdits && (originalImage != nil || (originalNeedsDecode && previewImage != nil))
+    }
 
     internal struct SnapshotWrite {
         let token: UUID

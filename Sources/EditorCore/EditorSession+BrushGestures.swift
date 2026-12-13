@@ -255,18 +255,16 @@ extension EditorSession {
     }
 
     /// Switches the before/after comparison layout (spec §6.1). Entering
-    /// `.sideBySide`/`.verticalWipe` requires both an original to compare
-    /// against and an actual edit to show -- the same gate the pre-existing
-    /// hold/pin compare control already uses (`canCompareWithOriginal`) --
-    /// so a stale menu selection can never leave the canvas trying to show a
-    /// comparison with nothing real to compare. `.single` is always allowed,
-    /// so leaving a comparison layout never gets stuck.
+    /// `.sideBySide`/`.verticalWipe` uses the same availability gate as the
+    /// hold/pin compare control and loads a deferred original if needed.
+    /// `.single` is always available.
     public func setCompareMode(_ mode: CompareMode) {
         guard mode == .single || canCompareWithOriginal else { return }
         guard mode != compareMode else { return }
         activeBrushMaskGesture = nil
         if mode != .single {
             resetBrushMaskPreviewState()
+            if originalNeedsDecode { renderOriginalReference() }
         }
         compareMode = mode
         invalidateEyedropperInteraction()
