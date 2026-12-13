@@ -54,7 +54,7 @@ iPad 比較視圖改用並行的 UIKit 捏合與拖曳辨識器，各自處理�
 
 ## 審查修正（第 2 輪）
 
-在 `codex/w3-device-fixes` 接續 `c54e133357c3e06d901e05447e6cf53cb229c84c`，分支基準為 `origin/main` 的 `a152e093eebebb00e5b762bf31525e5995ab0976`。接續時只有前次留下的 `EditorSessionOpeningPreviewTests.swift` 尚未追蹤。以下驗證涵蓋該提交加上本輪工作樹差異。
+在 `codex/w3-device-fixes` 接續 `c54e133357c3e06d901e05447e6cf53cb229c84c`，分支基準為 `origin/main` 的 `a152e093eebebb00e5b762bf31525e5995ab0976`。接續時只有前次留下的 `EditorSessionOpeningPreviewTests.swift` 尚未追蹤。受驗的程式與測試已提交至 `327909bba27e51b7c97117dfc3bf5ca1981c1a50`，包含 RAW 冷開與比較（`9d1eb88`）、iPad 捏合（`cd0b201`）及 Mac 數字鍵（`327909b`）。
 
 | 審查項目 | 查證與修正 |
 | --- | --- |
@@ -92,4 +92,4 @@ iPad 比較視圖改用並行的 UIKit 捏合與拖曳辨識器，各自處理�
 
 25 項 `SKIPPED` 包含 16 項私有 RAW、3 項私有 Lightroom XMP 與 6 項選擇性效能驗收。Mac Release 仍有未修改的調整控制項產生的 Swift 並行警告。本輪日誌保存在 Git 忽略的 `.build/w3-round2-evidence/`。
 
-交接狀態為 `BLOCKED`。各步驟按明確路徑執行 `git add` 時，沙箱拒絕建立索引鎖，出碼 128，因此程式、測試與報告留在工作樹，`HEAD` 仍為 `c54e133`。沙箱也拒絕寫入上層的 `progress.md`，續作紀錄存於 `.build/w3-round2-progress.md`。`docs/coordination/CURRENT.md` 與 `HEAD` 相同。
+初次執行 `git add` 時，沙箱拒絕建立索引鎖，出碼 128。上層的 `progress.md` 當時也無法寫入。兩處寫入均已恢復，本輪修正依路徑分批提交，交接已寫入指定的 `progress.md`。`docs/coordination/CURRENT.md` 與分支基準相同。
