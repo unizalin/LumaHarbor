@@ -192,19 +192,19 @@ public final class EditorSession: ObservableObject {
     /// small enough that a stuck state can't spin forever.
     static let maximumFlushAttempts = 8
 
-    @Published public private(set) var photo: PhotoAsset?
-    @Published public private(set) var sourceURL: URL?
+    @Published public internal(set) var photo: PhotoAsset?
+    @Published public internal(set) var sourceURL: URL?
     public let renderState = EditorRenderState()
     public var previewImage: CGImage? { renderState.previewImage }
-    @Published public private(set) var originalImage: CGImage?
+    @Published public internal(set) var originalImage: CGImage?
     /// The Sony AF position for the open photo, read once per file into an
     /// in-memory cache (D-019). `nil` while loading, for non-Sony files, and
     /// whenever the MakerNote is missing or invalid. Not persisted.
-    @Published public private(set) var focusLocation: SonyFocusLocation?
-    private var focusLocationTask: Task<Void, Never>?
+    @Published public internal(set) var focusLocation: SonyFocusLocation?
+    internal var focusLocationTask: Task<Void, Never>?
     /// Counts focus-location loads that have run to the end, published or
     /// dropped. Tests wait on it instead of sleeping.
-    internal private(set) var focusLocationLoadsSettled = 0
+    internal var focusLocationLoadsSettled = 0
     /// Replaceable so tests can control when a read finishes.
     internal var focusLocationCache: SonyFocusLocationCache = .shared
     public var previewQuality: PreviewQuality { renderState.previewQuality }
@@ -214,9 +214,9 @@ public final class EditorSession: ObservableObject {
     public var latestRawRenderRecipe: ResolvedRawRenderRecipe? { renderState.latestRawRenderRecipe }
     /// Monotonic editing context used by native input and async frame guards.
     public private(set) var adjustmentRevision: UInt64 = 0
-    @Published public private(set) var whiteBalanceCapability: WhiteBalancePresentation.Capability = .unavailable
-    @Published public private(set) var whiteBalanceDiagnostic: WhiteBalancePresentation.ResolutionDiagnostic = .none
-    @Published public private(set) var eyedropperIssue: WhiteBalanceEyedropper.SampleIssue?
+    @Published public internal(set) var whiteBalanceCapability: WhiteBalancePresentation.Capability = .unavailable
+    @Published public internal(set) var whiteBalanceDiagnostic: WhiteBalancePresentation.ResolutionDiagnostic = .none
+    @Published public internal(set) var eyedropperIssue: WhiteBalanceEyedropper.SampleIssue?
 
     /// True once a decode has failed and nothing since -- a new photo
     /// opened, a fresh frame produced -- has superseded that outcome. Lets
@@ -269,11 +269,11 @@ public final class EditorSession: ObservableObject {
         case verticalWipe
     }
 
-    @Published public private(set) var compareMode: CompareMode = .single
+    @Published public internal(set) var compareMode: CompareMode = .single
     /// Fraction (0...1) of the canvas width where the vertical wipe divider
     /// sits, clamped away from the very edges so dragging it can never fully
     /// collapse the comparison down to showing only one image.
-    @Published public private(set) var wipePosition: Double = 0.5
+    @Published public internal(set) var wipePosition: Double = 0.5
     public static let minimumWipePosition: Double = 0.02
     public static let maximumWipePosition: Double = 0.98
 
@@ -281,7 +281,7 @@ public final class EditorSession: ObservableObject {
     /// `.adjust` on every `open()`/`close()` so switching photos never
     /// leaves a crop overlay armed against a photo the user didn't ask to
     /// crop.
-    @Published public private(set) var toolMode: EditorToolMode = .adjust
+    @Published public internal(set) var toolMode: EditorToolMode = .adjust
 
     /// Which entry in `adjustments.localAdjustments` the linear gradient
     /// overlay/panel is currently showing full drag handles and mini-
@@ -308,8 +308,8 @@ public final class EditorSession: ObservableObject {
     /// Typed selection for the two independent local-edit collections.  The
     /// legacy UUID property above remains source-compatible with existing UI;
     /// new brush-mask clients should use this discriminator.
-    @Published public private(set) var selectedAdjustmentIdentity: EditorSelectionIdentity?
-    @Published public private(set) var selectedBrushMaskID: UUID? {
+    @Published public internal(set) var selectedAdjustmentIdentity: EditorSelectionIdentity?
+    @Published public internal(set) var selectedBrushMaskID: UUID? {
         didSet {
             guard selectedBrushMaskID != oldValue else { return }
             if let id = selectedBrushMaskID {
@@ -328,14 +328,14 @@ public final class EditorSession: ObservableObject {
     @Published public var brushMaskGestureSettings = BrushMaskGestureSettings()
 
     /// Snapshots saved on this photo (spec §6.6).
-    @Published public private(set) var snapshots: [EditSnapshot] = []
+    @Published public internal(set) var snapshots: [EditSnapshot] = []
 
     /// Professional preview overlays and soft-proofing options (spec §7.4).
     @Published public var previewOptions: ProfessionalPreviewOptions = .standard
 
     /// Transient snapshot reference used for A/B comparison.
     /// Toggling comparison changes session state only; never mutates adjustments or writes sidecar.
-    @Published public private(set) var comparisonSnapshot: EditSnapshot? {
+    @Published public internal(set) var comparisonSnapshot: EditSnapshot? {
         didSet {
             if comparisonSnapshot != nil { resetBrushMaskPreviewState() }
         }
@@ -349,8 +349,8 @@ public final class EditorSession: ObservableObject {
     /// the browser — the neutral thumbnail is deliberately left alone.
     public var onSaved: ((PhotoID, Bool) -> Void)?
 
-    private var history = EditHistory<PhotoAdjustments>(initial: .neutral)
-    private var batchUndoActions: [UInt64: (id: UUID, action: () -> Void)] = [:]
+    internal var history = EditHistory<PhotoAdjustments>(initial: .neutral)
+    internal var batchUndoActions: [UInt64: (id: UUID, action: () -> Void)] = [:]
     /// What's actually on disk for this photo right now — set on `open()`, kept
     /// in step by a successful `save()`. `didChangeAdjustments()` compares
     /// `history.current` against this rather than just reacting to "an edit
@@ -360,34 +360,34 @@ public final class EditorSession: ObservableObject {
     /// to write next-to-nothing, and since `resetAll()`/`undo()` re-mark
     /// `.pending` unconditionally, there was no way back to a clean state and
     /// therefore no way to navigate away at all (found manually 2026-08-18).
-    private var lastSavedAdjustments: PhotoAdjustments? = .neutral
+    internal var lastSavedAdjustments: PhotoAdjustments? = .neutral
     /// Monotonic token for in-flight sidecar writes.  Every edit, photo
     /// transition, and save submission advances it so an older completion
     /// cannot claim a newer document is saved.
-    private var saveOperationGeneration: UInt64 = 0
-    private var services: EditorDependencies?
+    internal var saveOperationGeneration: UInt64 = 0
+    internal var services: EditorDependencies?
     private var eventTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var autosaveTask: Task<Void, Never>?
     private var histogramTask: Task<Void, Never>?
     private var originalRenderTask: Task<Void, Never>?
     private var previewSubmissionTask: Task<Void, Never>?
-    private var isReadOnlyLibrary = false
+    internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
-    private var lastDisplayedGeneration: UInt64 = 0
+    internal var lastDisplayedGeneration: UInt64 = 0
 
     /// The as-shot neutral for the currently open photo, captured from the
     /// first preview that reports one. Needed to turn a preset's absolute
     /// Kelvin/tint into LumaHarbor's relative offsets (spec §5.3); cleared on
     /// every `open()`/`close()` so a preset previewed for one photo can never
     /// be resolved against another's baseline.
-    @Published public private(set) var whiteBalanceBaseline: RawWhiteBalanceBaseline?
-    private var editRevision: UInt64 = 0
-    private var eyedropperCandidateRevision: UInt64?
-    private var eyedropperCandidatePhotoID: PhotoID?
+    @Published public internal(set) var whiteBalanceBaseline: RawWhiteBalanceBaseline?
+    internal var editRevision: UInt64 = 0
+    internal var eyedropperCandidateRevision: UInt64?
+    internal var eyedropperCandidatePhotoID: PhotoID?
     private var eyedropperCandidateDiagnostic: WhiteBalancePresentation.ResolutionDiagnostic = .none
-    private var committedWhiteBalanceDiagnostic: WhiteBalancePresentation.ResolutionDiagnostic = .none
+    internal var committedWhiteBalanceDiagnostic: WhiteBalancePresentation.ResolutionDiagnostic = .none
 
     public struct EyedropperSamplingContext: Equatable {
         public let photoID: PhotoID
@@ -398,7 +398,7 @@ public final class EditorSession: ObservableObject {
 
         public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     }
-    private var activeEyedropperContext: EyedropperSamplingContext? {
+    internal var activeEyedropperContext: EyedropperSamplingContext? {
         didSet {
             if activeEyedropperContext != oldValue {
                 eyedropperRefinementTask?.cancel()
@@ -407,8 +407,8 @@ public final class EditorSession: ObservableObject {
         }
     }
     private var eyedropperRefinementTask: Task<Void, Never>?
-    private var requiresFreshEyedropperGesture = false
-    private struct FrameContext: Sendable {
+    internal var requiresFreshEyedropperGesture = false
+    internal struct FrameContext: Sendable {
         let revision: UInt64
         let intent: UInt64
         let request: PreviewRequest
@@ -419,15 +419,15 @@ public final class EditorSession: ObservableObject {
 
         var recipe: PhotoAdjustments { request.adjustments }
     }
-    private var displayedFrameContext: FrameContext?
+    internal var displayedFrameContext: FrameContext?
 
-    private struct ActiveBrushMaskGesture {
+    internal struct ActiveBrushMaskGesture {
         let context: BrushMaskGestureContext
         let targetMaskID: UUID?
         var paths: [BrushMaskPath]
         var acceptsNextPoint: Bool
     }
-    private var activeBrushMaskGesture: ActiveBrushMaskGesture?
+    internal var activeBrushMaskGesture: ActiveBrushMaskGesture?
     private var activeBrushMaskPreviewRequest: BrushMaskPreviewRequest?
     /// A committed stroke already redraws through the canvas and local-panel
     /// views that observe `EditorSession` directly.  The app-level model uses
@@ -440,7 +440,7 @@ public final class EditorSession: ObservableObject {
     /// A preset applied via `previewPreset(_:mode:)`, not yet committed.
     /// Transient by construction: nothing here ever reaches `history`,
     /// `saveState` or autosave (spec §5.3/§9.1) -- only what's drawn changes.
-    private var previewedPresetAdjustments: PhotoAdjustments?
+    internal var previewedPresetAdjustments: PhotoAdjustments?
 
     /// A white balance eyedropper sample applied via `previewEyedropper
     /// (sample:)`, not yet committed. Same non-committing contract as
@@ -448,7 +448,7 @@ public final class EditorSession: ObservableObject {
     /// hover / preview 階段寫入 sidecar"), kept as its own field rather than
     /// reusing the preset one so an eyedropper drag and a preset-browser
     /// hover can never clobber each other's preview state.
-    private var previewedEyedropperAdjustments: PhotoAdjustments?
+    internal var previewedEyedropperAdjustments: PhotoAdjustments?
 
     /// A continuous-drag preview (slider tick, tone-curve control-point
     /// drag/insert/delete, ...) applied via `previewContinuousEdit(_:)`, not
@@ -460,14 +460,14 @@ public final class EditorSession: ObservableObject {
     /// generalized by the 2026-09-14 inspector hierarchy/preview spec §5.6
     /// from what was originally curve-only state under the name
     /// `previewedCurveAdjustments`).
-    private var continuousEdit: (id: UUID, adjustments: PhotoAdjustments)?
+    internal var continuousEdit: (id: UUID, adjustments: PhotoAdjustments)?
 
     /// What `previewPreset(_:mode:)` reported about the *currently previewed*
     /// preset -- e.g. a contextual leaf skipped for lack of a white-balance
     /// baseline yet. Published (not thrown away like `applying(_:mode:)`
     /// used to with `try?`) so the preset browser can show something
     /// non-blocking while hovering, without a modal firing on every row.
-    @Published public private(set) var presetPreviewDiagnostics: [PresetDiagnostic] = []
+    @Published public internal(set) var presetPreviewDiagnostics: [PresetDiagnostic] = []
 
     /// The exact, safe text `PresetBrowserView` shows for the current hover
     /// preview -- `nil` when there's nothing to say, so the caller can drop
@@ -490,7 +490,7 @@ public final class EditorSession: ObservableObject {
     /// interaction still owns a frame or failure, even if a newer intent
     /// deliberately skipped submitting a render. A continuous gesture
     /// shares one intent across its ticks.
-    private var previewIntentVersion: UInt64 = 0
+    internal var previewIntentVersion: UInt64 = 0
 
     /// The exact, safe text for a preview-context render failure -- e.g. a
     /// preset that genuinely changes the picture, hovered over a photo whose
@@ -500,7 +500,7 @@ public final class EditorSession: ObservableObject {
     /// `userMessage(for:)` below). A single overwritable value, not a list,
     /// so repeated failures for the same or different hovered presets
     /// de-duplicate onto one line instead of accumulating.
-    @Published public private(set) var previewRenderFailureMessage: String?
+    @Published public internal(set) var previewRenderFailureMessage: String?
 
     public var adjustments: PhotoAdjustments { history.current }
 
@@ -615,155 +615,6 @@ public final class EditorSession: ObservableObject {
         activeEyedropperContext = context
         requiresFreshEyedropperGesture = false
         return context
-    }
-
-    // MARK: - Opening
-
-    public func open(
-        photo: PhotoAsset,
-        sourceURL: URL,
-        adjustments: PhotoAdjustments,
-        isReadOnly: Bool,
-        snapshots: [EditSnapshot] = []
-    ) {
-        cancelPendingWork()
-        saveOperationGeneration &+= 1
-
-        self.photo = photo
-        self.sourceURL = sourceURL
-        self.history = EditHistory(initial: adjustments)
-        batchUndoActions.removeAll()
-        self.lastSavedAdjustments = adjustments
-        self.isReadOnlyLibrary = isReadOnly
-        self.snapshots = snapshots
-        self.previewOptions = .standard
-        self.comparisonSnapshot = nil
-        renderState.previewImage = nil
-        renderState.latestRawRenderRecipe = nil
-        renderState.decodeFailed = false
-        renderState.histogram = nil
-        renderState.vectorscope = nil
-        self.originalImage = nil
-        self.isShowingOriginal = false
-        self.compareMode = .single
-        self.wipePosition = 0.5
-        self.historyState.saveState = .unchanged
-        self.lastDisplayedGeneration = 0
-        self.advanceAdjustmentRevision()
-        self.whiteBalanceBaseline = nil
-        self.whiteBalanceCapability = .loading
-        self.whiteBalanceDiagnostic = .none
-        self.eyedropperIssue = nil
-        self.editRevision &+= 1
-        self.activeEyedropperContext = nil
-        self.requiresFreshEyedropperGesture = false
-        self.displayedFrameContext = nil
-        self.committedWhiteBalanceDiagnostic = .none
-        self.eyedropperCandidateRevision = nil
-        self.eyedropperCandidatePhotoID = nil
-        self.previewedPresetAdjustments = nil
-        self.previewedEyedropperAdjustments = nil
-        self.continuousEdit = nil
-        self.presetPreviewDiagnostics = []
-        self.previewRenderFailureMessage = nil
-        self.previewIntentVersion += 1
-        resetBrushMaskPreviewState()
-        self.toolMode = .adjust
-        self.selectedLocalAdjustmentID = nil
-        self.selectedBrushMaskID = nil
-        self.selectedAdjustmentIdentity = nil
-        self.brushMaskGestureSettings = BrushMaskGestureSettings()
-        self.activeBrushMaskGesture = nil
-        refreshUndoState()
-        self.focusLocation = nil
-
-        requestInteractivePreview()
-        scheduleSettledPreview()
-        renderOriginalReference()
-        loadFocusLocation(photoID: photo.id, url: sourceURL)
-    }
-
-    /// Reads the focus location off the main actor. A result for a photo
-    /// that is no longer open is dropped. Cancelling skips a read that has
-    /// not started yet.
-    private func loadFocusLocation(photoID: PhotoID, url: URL) {
-        focusLocationTask?.cancel()
-        let cache = focusLocationCache
-        focusLocationTask = Task { [weak self] in
-            defer { self?.focusLocationLoadsSettled &+= 1 }
-            // Cancellation happens only on the main actor, so after this check
-            // nothing can cancel the outer task before the handler below is
-            // installed.
-            guard self != nil, !Task.isCancelled else { return }
-            let read = Task.detached(priority: .utility) { () -> SonyFocusLocation? in
-                guard !Task.isCancelled else { return nil }
-                return cache.focusLocation(for: url)
-            }
-            let location = await withTaskCancellationHandler {
-                await read.value
-            } onCancel: {
-                read.cancel()
-            }
-            guard let self, !Task.isCancelled,
-                  self.photo?.id == photoID, self.sourceURL == url
-            else { return }
-            self.focusLocation = location
-        }
-    }
-
-    /// Tears the editor down.
-    ///
-    /// Callers must have called `flushPendingEdits()` first and seen it succeed
-    /// — this drops `history`, so anything unsaved at this point is gone.
-    public func close() {
-        cancelPendingWork()
-        saveOperationGeneration &+= 1
-        photo = nil
-        sourceURL = nil
-        focusLocation = nil
-        renderState.previewImage = nil
-        renderState.latestRawRenderRecipe = nil
-        renderState.decodeFailed = false
-        renderState.histogram = nil
-        renderState.vectorscope = nil
-        originalImage = nil
-        compareMode = .single
-        wipePosition = 0.5
-        snapshots = []
-        previewOptions = .standard
-        comparisonSnapshot = nil
-        history = EditHistory(initial: .neutral)
-        batchUndoActions.removeAll()
-        historyState.saveState = .unchanged
-        advanceAdjustmentRevision()
-        whiteBalanceBaseline = nil
-        whiteBalanceCapability = .unavailable
-        whiteBalanceDiagnostic = .none
-        eyedropperIssue = nil
-        previewedPresetAdjustments = nil
-        previewedEyedropperAdjustments = nil
-        continuousEdit = nil
-        editRevision &+= 1
-        activeEyedropperContext = nil
-        requiresFreshEyedropperGesture = true
-        displayedFrameContext = nil
-        committedWhiteBalanceDiagnostic = .none
-        eyedropperCandidateRevision = nil
-        eyedropperCandidatePhotoID = nil
-        presetPreviewDiagnostics = []
-        previewRenderFailureMessage = nil
-        previewIntentVersion += 1
-        resetBrushMaskPreviewState()
-        toolMode = .adjust
-        selectedLocalAdjustmentID = nil
-        selectedBrushMaskID = nil
-        selectedAdjustmentIdentity = nil
-        brushMaskGestureSettings = BrushMaskGestureSettings()
-        activeBrushMaskGesture = nil
-        refreshUndoState()
-        if let scheduler = services?.previewScheduler {
-            Task { await scheduler.cancelAll() }
-        }
     }
 
     // MARK: - Editing
@@ -1065,7 +916,7 @@ public final class EditorSession: ObservableObject {
         return true
     }
 
-    private func resetBrushMaskPreviewState() {
+    internal func resetBrushMaskPreviewState() {
         guard isBrushMaskPreviewVisible || brushMaskPreviewImage != nil || activeBrushMaskPreviewRequest != nil else {
             return
         }
@@ -1989,7 +1840,7 @@ public final class EditorSession: ObservableObject {
         commitContinuousEdit()
     }
 
-    private func advanceAdjustmentRevision(notifyObservers: Bool = true) {
+    internal func advanceAdjustmentRevision(notifyObservers: Bool = true) {
         if notifyObservers {
             objectWillChange.send()
         }
@@ -2040,7 +1891,7 @@ public final class EditorSession: ObservableObject {
         }
     }
 
-    private func refreshUndoState() {
+    internal func refreshUndoState() {
         if historyState.canUndo != history.canUndo {
             historyState.canUndo = history.canUndo
         }
@@ -2094,7 +1945,7 @@ public final class EditorSession: ObservableObject {
         }
     }
 
-    private func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
+    internal func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
@@ -2105,7 +1956,7 @@ public final class EditorSession: ObservableObject {
         scheduleSettledPreview(immediately: settleImmediately)
     }
 
-    private func scheduleSettledPreview(immediately: Bool = false) {
+    internal func scheduleSettledPreview(immediately: Bool = false) {
         guard continuousEdit == nil else { return }
         settleTask?.cancel()
         if immediately {
@@ -2122,7 +1973,7 @@ public final class EditorSession: ObservableObject {
 
     /// Renders the untouched photo once per open, so holding the compare key is
     /// instant instead of queueing a decode behind the edited preview.
-    private func renderOriginalReference() {
+    internal func renderOriginalReference() {
         guard let photo, let sourceURL, let services else { return }
         originalRenderTask?.cancel()
         let request = PreviewRequest(
@@ -2392,7 +2243,7 @@ public final class EditorSession: ObservableObject {
         Task { await save() }
     }
 
-    private func cancelPendingWork() {
+    internal func cancelPendingWork() {
         settleTask?.cancel()
         autosaveTask?.cancel()
         histogramTask?.cancel()
