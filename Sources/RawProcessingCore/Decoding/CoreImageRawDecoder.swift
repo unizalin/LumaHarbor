@@ -2,6 +2,11 @@ import CoreImage
 import Localization
 import Foundation
 import ImageIO
+import os
+
+enum RawDecodeSignposts {
+    static let signposter = OSSignposter(subsystem: "LumaHarbor", category: "RAWDecode")
+}
 
 /// The MVP decoder: Apple's `CIRAWFilter`.
 ///
@@ -36,6 +41,16 @@ public struct CoreImageRawDecoder: RawDecoding {
     }
 
     public func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
+        let signposter = RawDecodeSignposts.signposter
+        let interval = signposter.isEnabled
+            ? signposter.beginInterval(
+                "RAW Decode", id: signposter.makeSignpostID(),
+                "quality=\(String(describing: request.quality), privacy: .public)"
+            )
+            : nil
+        defer {
+            if let interval { signposter.endInterval("RAW Decode", interval) }
+        }
         let url = request.url
 
         // Establish *why* a decode would fail before asking CIRAWFilter, which

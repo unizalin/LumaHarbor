@@ -252,6 +252,48 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         XCTAssertEqual(recorder.count, 4, "two surfaces cannot fit within a one-surface budget")
     }
 
+    func testCancellingOneWaiterLeavesTheSharedDecodeRunning() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let decoder = BaselineReportingDecoder()
+        let request = RawDecodeRequest(url: url, quality: .interactive(maximumPixelDimension: 160))
+        let recipe = RawRenderRecipeResolver().resolve(
+            RawRenderRecipeInput(quality: request.quality),
+            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
+        )
+        let key = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        let cache = DecodedPreviewCache()
+        let gate = ManualPreviewRenderer.Gate()
+        let first = Task {
+            let decode = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+                await gate.wait(for: "shared decode")
+                try Task.checkCancellation()
+                return .uncached(try decoder.decode(request))
+            }
+            return try await decode.value()
+        }
+        await waitUntil("the shared decode to start") { await gate.started.contains("shared decode") }
+
+        let second = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            XCTFail("The second waiter should join the first decode")
+            return .uncached(try decoder.decode(request))
+        }
+        first.cancel()
+        await gate.releaseAll()
+
+        do {
+            _ = try await first.value
+            XCTFail("The cancelled waiter should receive CancellationError")
+        } catch is CancellationError {
+            // The other waiter can still consume the result.
+        }
+        let decoded = try await second.value()
+        XCTAssertEqual(decoded.image.decodedPixelSize, decoder.pixelSize)
+    }
+
     func testCacheBoundsResidentAndInFlightSurfacesAndSkipsDuplicateMaterialization() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([0x01]).write(to: url)
