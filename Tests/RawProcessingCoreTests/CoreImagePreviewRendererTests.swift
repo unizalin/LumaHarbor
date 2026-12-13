@@ -363,8 +363,8 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         let gate = ManualPreviewRenderer.Gate()
         let sharedCancelled = OSAllocatedUnfairLock(initialState: false)
         let first = Task {
-            let lookup = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { generation in
-                let base = await cache.materializedBase(for: key, bytes: 1, generation: generation) {
+            let lookup = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { context in
+                let base = await cache.materializedBase(for: key, bytes: 1, context: context) {
                     await withTaskCancellationHandler {
                         await gate.wait(for: "old materialization")
                     } onCancel: {
@@ -381,8 +381,8 @@ final class CoreImagePreviewRendererTests: XCTestCase {
 
         first.cancel()
         await waitUntil("the shared work to receive cancellation", timeout: 2) { sharedCancelled.withLock { $0 } }
-        let replacement = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { generation in
-            let base = await cache.materializedBase(for: key, bytes: 1, generation: generation) { newImage }
+        let replacement = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { context in
+            let base = await cache.materializedBase(for: key, bytes: 1, context: context) { newImage }
             return base.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(newImage)
         }
         // The old work simulates Core Image that cannot stop mid-call.
@@ -464,16 +464,16 @@ final class CoreImagePreviewRendererTests: XCTestCase {
             request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
         ))
 
-        let generation = await cache.lookup(first).generation
-        _ = await cache.materializedBase(for: first, bytes: layout.bytes, generation: generation) { makeBase() }
-        let retained = await cache.materializedBase(for: second, bytes: layout.bytes, generation: generation) {
+        let context = await cache.lookup(first).context
+        _ = await cache.materializedBase(for: first, bytes: layout.bytes, context: context) { makeBase() }
+        let retained = await cache.materializedBase(for: second, bytes: layout.bytes, context: context) {
             makeBase()
         }
         defer { withExtendedLifetime(retained) {} }
         XCTAssertNotNil(retained)
         XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
 
-        let oversized = await cache.materializedBase(for: third, bytes: cache.maxBytes + 1, generation: generation) {
+        let oversized = await cache.materializedBase(for: third, bytes: cache.maxBytes + 1, context: context) {
             XCTFail("A single oversized surface should never be allocated")
             return makeBase()
         }
@@ -483,7 +483,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
 
         let gate = ManualPreviewRenderer.Gate()
         let materializing = Task {
-            await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+            await cache.materializedBase(for: third, bytes: layout.bytes, context: context) {
                 let evicted = await cache.lookup(first).base
                 XCTAssertNil(evicted, "Eviction must happen before allocating")
                 XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The new surface must already be reserved")
@@ -494,7 +494,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         }
         await waitUntil("the new surface to be allocated") { await gate.started.contains("allocated") }
 
-        let duplicate = await cache.materializedBase(for: third, bytes: layout.bytes, generation: generation) {
+        let duplicate = await cache.materializedBase(for: third, bytes: layout.bytes, context: context) {
             XCTFail("A materialization for this key is already in flight")
             return makeBase()
         }
@@ -504,8 +504,8 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         await cache.removeAll()
         XCTAssertEqual(cache.allocatedBytes, cache.maxBytes, "The active render and in-flight surface still use the budget")
 
-        let nextGeneration = await cache.lookup(first).generation
-        let overflow = await cache.materializedBase(for: first, bytes: layout.bytes, generation: nextGeneration) {
+        let nextContext = await cache.lookup(first).context
+        let overflow = await cache.materializedBase(for: first, bytes: layout.bytes, context: nextContext) {
             XCTFail("Nothing can be reclaimed while both surfaces are in use")
             return makeBase()
         }
