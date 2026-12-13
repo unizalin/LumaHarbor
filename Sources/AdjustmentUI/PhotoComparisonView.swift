@@ -110,7 +110,7 @@ private struct PhotoComparisonPane: View {
     @State private var isSaving = false
     @State private var failure: String?
     @State private var loadFailed = false
-    @State private var gestureBaseline: PhotoComparisonViewport?
+    @State private var gesture = PhotoComparisonGesture()
     @GestureState private var isGesturing = false
 
     private var name: String { photo.variantName ?? photo.filename }
@@ -256,18 +256,16 @@ private struct PhotoComparisonPane: View {
                 .simultaneously(with: DragGesture(minimumDistance: 3))
                 .updating($isGesturing) { _, active, _ in active = true }
                 .onChanged { value in
-                    let baseline = gestureBaseline ?? model.viewport
-                    gestureBaseline = baseline
-                    model.applyGesture(
-                        from: baseline,
-                        magnification: value.first?.magnification ?? 1,
-                        translation: value.second?.translation ?? .zero,
+                    gesture.update(
+                        model: model,
+                        magnification: value.first?.magnification,
+                        translation: value.second?.translation,
                         fittedImage: fitted, pane: pane
                     )
                 }
         )
         .onChange(of: isGesturing) { _, active in
-            if !active { gestureBaseline = nil }
+            if !active { gesture = PhotoComparisonGesture() }
         }
     }
 }

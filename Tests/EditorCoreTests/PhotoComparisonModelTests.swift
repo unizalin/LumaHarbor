@@ -62,6 +62,41 @@ final class PhotoComparisonModelTests: XCTestCase {
         XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size), .zero)
     }
 
+    func testEndingMagnificationKeepsZoomWhileDragContinues() async {
+        let model = PhotoComparisonModel()
+        let size = CGSize(width: 400, height: 300)
+        var gesture = PhotoComparisonGesture()
+
+        gesture.update(model: model, magnification: 3, translation: CGSize(width: 40, height: 0),
+                       fittedImage: size, pane: size)
+        gesture.update(model: model, magnification: nil, translation: CGSize(width: 60, height: 0),
+                       fittedImage: size, pane: size)
+
+        XCTAssertEqual(model.viewport.scale, 3)
+        XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, 60, accuracy: 0.001)
+
+        gesture.update(model: model, magnification: 1.5, translation: CGSize(width: 60, height: 0),
+                       fittedImage: size, pane: size)
+        XCTAssertEqual(model.viewport.scale, 4.5)
+    }
+
+    func testEndingDragKeepsPanWhileMagnificationContinues() async {
+        let model = PhotoComparisonModel()
+        let size = CGSize(width: 400, height: 300)
+        var gesture = PhotoComparisonGesture()
+
+        gesture.update(model: model, magnification: 2, translation: CGSize(width: 60, height: 0),
+                       fittedImage: size, pane: size)
+        gesture.update(model: model, magnification: 3, translation: nil, fittedImage: size, pane: size)
+
+        XCTAssertEqual(model.viewport.scale, 3)
+        XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, 90, accuracy: 0.001)
+
+        gesture.update(model: model, magnification: 3, translation: CGSize(width: 10, height: 0),
+                       fittedImage: size, pane: size)
+        XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, 100, accuracy: 0.001)
+    }
+
     private func photo(_ path: String, in library: LibraryID) -> PhotoAsset {
         PhotoAsset(id: PhotoID(), libraryID: library, relativePath: path,
                    fingerprint: .init(fileSize: 1, edgeDigest: path))

@@ -95,6 +95,39 @@ public final class PhotoComparisonModel: ObservableObject {
     }
 }
 
+/// Gesture values are relative to the start of each recognizer. Keep the
+/// pinch's starting scale and the drag's last translation independently.
+public struct PhotoComparisonGesture {
+    private var magnificationBaseline: CGFloat?
+    private var translationBaseline: CGSize = .zero
+
+    public init() {}
+
+    @MainActor
+    public mutating func update(
+        model: PhotoComparisonModel, magnification: CGFloat?, translation: CGSize?,
+        fittedImage: CGSize, pane: CGSize
+    ) {
+        let current = model.viewport
+        var factor: CGFloat = 1
+        if let magnification, magnification.isFinite, magnification > 0 {
+            let baseline = magnificationBaseline ?? current.scale
+            magnificationBaseline = baseline
+            factor = baseline * magnification / current.scale
+        } else {
+            magnificationBaseline = nil
+        }
+
+        let delta = translation.map {
+            CGSize(width: $0.width - translationBaseline.width, height: $0.height - translationBaseline.height)
+        } ?? .zero
+        translationBaseline = translation ?? .zero
+
+        model.applyGesture(from: current, magnification: factor, translation: delta,
+                           fittedImage: fittedImage, pane: pane)
+    }
+}
+
 public struct PhotoComparisonPreview: Sendable {
     public let image: PreviewImage
     public let geometry: GeometryAdjustments
