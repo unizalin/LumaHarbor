@@ -41,11 +41,11 @@ enum PhotoDigitShortcut: Equatable {
 
     @MainActor
     static func route(
-        _ event: NSEvent, firstResponder: NSResponder?, handle: (Self) -> Bool
+        _ event: NSEvent, firstResponder: NSResponder?, isEnabled: () -> Bool, handle: (Self) -> Void
     ) -> NSEvent? {
-        guard let action = action(for: event, firstResponder: firstResponder) else { return event }
-        if event.isARepeat { return nil }
-        return handle(action) ? nil : event
+        guard let action = action(for: event, firstResponder: firstResponder), isEnabled() else { return event }
+        if !event.isARepeat { handle(action) }
+        return nil
     }
 
     @MainActor
@@ -57,16 +57,21 @@ enum PhotoDigitShortcut: Equatable {
 
 /// The background view anchors the monitor to the grid/editor's own window.
 struct PhotoDigitShortcuts: NSViewRepresentable {
-    var handle: (PhotoDigitShortcut) -> Bool
+    var isEnabled: () -> Bool
+    var handle: (PhotoDigitShortcut) -> Void
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
 
-    func updateNSView(_ view: Anchor, context: Context) { view.handle = handle }
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.route = { event, firstResponder in
+            PhotoDigitShortcut.route(event, firstResponder: firstResponder, isEnabled: isEnabled, handle: handle)
+        }
+    }
 
     static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.removeMonitor() }
 
     final class Anchor: NSView {
-        var handle: ((PhotoDigitShortcut) -> Bool)?
+        var route: ((NSEvent, NSResponder?) -> NSEvent?)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -76,9 +81,9 @@ struct PhotoDigitShortcuts: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.window,
                       event.window === window, window.isKeyWindow,
-                      window.attachedSheet == nil, NSApp.modalWindow == nil, let handle = self.handle
+                      window.attachedSheet == nil, NSApp.modalWindow == nil, let route = self.route
                 else { return event }
-                return PhotoDigitShortcut.route(event, firstResponder: window.firstResponder, handle: handle)
+                return route(event, window.firstResponder)
             }
         }
 

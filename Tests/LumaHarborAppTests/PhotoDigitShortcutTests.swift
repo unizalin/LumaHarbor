@@ -47,15 +47,33 @@ final class PhotoDigitShortcutTests: XCTestCase {
 
     func testDigitRepeatsAreSwallowedWithoutHandlingTheActionAgain() async throws {
         var handled: [PhotoDigitShortcut] = []
-        let handle: (PhotoDigitShortcut) -> Bool = { action in
-            handled.append(action)
-            return true
+        let handle: (PhotoDigitShortcut) -> Void = { handled.append($0) }
+        for key in [kVK_ANSI_5, kVK_ANSI_Keypad6] {
+            let initial = try keyEvent(key)
+            let repeated = try keyEvent(key, isARepeat: true)
+            XCTAssertNil(PhotoDigitShortcut.route(initial, firstResponder: nil, isEnabled: { true }, handle: handle))
+            XCTAssertNil(PhotoDigitShortcut.route(repeated, firstResponder: nil, isEnabled: { true }, handle: handle))
+        }
+        XCTAssertEqual(handled, [.rating(5), .colorLabel(.red)])
+    }
+
+    func testDigitsPassThroughWhenShortcutsAreInactive() async throws {
+        var isEnabled = false
+        var handled: [PhotoDigitShortcut] = []
+        let route: (NSEvent) -> NSEvent? = { event in
+            PhotoDigitShortcut.route(event, firstResponder: nil, isEnabled: { isEnabled }) {
+                handled.append($0)
+            }
         }
         for key in [kVK_ANSI_5, kVK_ANSI_Keypad6] {
             let initial = try keyEvent(key)
             let repeated = try keyEvent(key, isARepeat: true)
-            XCTAssertNil(PhotoDigitShortcut.route(initial, firstResponder: nil, handle: handle))
-            XCTAssertNil(PhotoDigitShortcut.route(repeated, firstResponder: nil, handle: handle))
+            XCTAssertTrue(route(initial) === initial)
+            XCTAssertTrue(route(repeated) === repeated)
+            isEnabled = true
+            XCTAssertNil(route(initial))
+            isEnabled = false
+            XCTAssertTrue(route(repeated) === repeated)
         }
         XCTAssertEqual(handled, [.rating(5), .colorLabel(.red)])
     }
@@ -63,12 +81,13 @@ final class PhotoDigitShortcutTests: XCTestCase {
     func testRepeatsOutsideShortcutContextArePassedThrough() async throws {
         let digit = try keyEvent(kVK_ANSI_6, isARepeat: true)
         let nonDigit = try keyEvent(kVK_ANSI_A, isARepeat: true)
-        let handle: (PhotoDigitShortcut) -> Bool = { _ in
+        let handle: (PhotoDigitShortcut) -> Void = { _ in
             XCTFail("A typing event must not invoke the shortcut handler")
-            return true
         }
-        XCTAssertTrue(PhotoDigitShortcut.route(digit, firstResponder: NSTextView(), handle: handle) === digit)
-        XCTAssertTrue(PhotoDigitShortcut.route(nonDigit, firstResponder: nil, handle: handle) === nonDigit)
+        let typing = PhotoDigitShortcut.route(digit, firstResponder: NSTextView(), isEnabled: { true }, handle: handle)
+        let other = PhotoDigitShortcut.route(nonDigit, firstResponder: nil, isEnabled: { true }, handle: handle)
+        XCTAssertTrue(typing === digit)
+        XCTAssertTrue(other === nonDigit)
     }
 
     private func action(
