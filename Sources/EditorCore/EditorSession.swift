@@ -249,8 +249,8 @@ public final class EditorSession: ObservableObject {
     public let brushDisplayState = EditorBrushDisplayState()
     /// Temporary iPad-only coverage preview state. The default is hidden so
     /// Mac and existing iPad callers retain their current brush appearance.
-    @Published public private(set) var isBrushMaskPreviewVisible = false
-    @Published public private(set) var brushMaskPreviewImage: CGImage?
+    @Published public internal(set) var isBrushMaskPreviewVisible = false
+    @Published public internal(set) var brushMaskPreviewImage: CGImage?
     @Published public var isShowingOriginal = false {
         didSet {
             if isShowingOriginal { resetBrushMaskPreviewState() }
@@ -428,7 +428,7 @@ public final class EditorSession: ObservableObject {
         var acceptsNextPoint: Bool
     }
     internal var activeBrushMaskGesture: ActiveBrushMaskGesture?
-    private var activeBrushMaskPreviewRequest: BrushMaskPreviewRequest?
+    internal var activeBrushMaskPreviewRequest: BrushMaskPreviewRequest?
     /// A committed stroke already redraws through the canvas and local-panel
     /// views that observe `EditorSession` directly.  The app-level model uses
     /// this synchronous scope to avoid forwarding the same burst of changes
@@ -615,85 +615,6 @@ public final class EditorSession: ObservableObject {
         activeEyedropperContext = context
         requiresFreshEyedropperGesture = false
         return context
-    }
-
-    // MARK: - iPad adjustment-brush coverage preview
-
-    public var canShowBrushMaskPreview: Bool {
-        guard photo != nil, toolMode == .brushMask, compareMode == .single,
-              !isShowingOriginal, comparisonSnapshot == nil,
-              let selectedBrushMaskID else { return false }
-        return history.current.brushMasks.contains { $0.id == selectedBrushMaskID }
-    }
-
-    /// Shows or hides temporary coverage without changing adjustments or history.
-    public func setBrushMaskPreviewVisible(_ visible: Bool) {
-        guard visible, canShowBrushMaskPreview else {
-            resetBrushMaskPreviewState()
-            return
-        }
-        guard !isBrushMaskPreviewVisible else { return }
-        isBrushMaskPreviewVisible = true
-    }
-
-    /// Captures the state required for a detached coverage worker. The frame
-    /// size is part of the token so a result for an old Split View width is
-    /// rejected even when the photo and edit revisions did not change.
-    public func makeBrushMaskPreviewRequest(frameSize: CGSize) -> BrushMaskPreviewRequest? {
-        guard isBrushMaskPreviewVisible,
-              let photo,
-              let maskID = selectedBrushMaskID,
-              history.current.brushMasks.contains(where: { $0.id == maskID }),
-              frameSize.width.isFinite, frameSize.height.isFinite,
-              frameSize.width > 0, frameSize.height > 0 else {
-            return nil
-        }
-        let request = BrushMaskPreviewRequest(
-            photoID: photo.id,
-            maskID: maskID,
-            adjustmentRevision: adjustmentRevision,
-            brushDisplayRevision: brushDisplayState.revision,
-            frameWidth: Double(frameSize.width),
-            frameHeight: Double(frameSize.height)
-        )
-        activeBrushMaskPreviewRequest = request
-        brushMaskPreviewImage = nil
-        return request
-    }
-
-    /// Publishes a worker result only when every captured UI/edit identity is
-    /// still current. Stale detached work becomes a no-op.
-    @discardableResult
-    public func setBrushMaskPreviewImage(
-        _ image: CGImage,
-        for request: BrushMaskPreviewRequest
-    ) -> Bool {
-        guard isBrushMaskPreviewVisible,
-              let photo,
-              request == activeBrushMaskPreviewRequest,
-              request.photoID == photo.id,
-              request.maskID == selectedBrushMaskID,
-              request.adjustmentRevision == adjustmentRevision,
-              request.brushDisplayRevision == brushDisplayState.revision else {
-            return false
-        }
-        brushMaskPreviewImage = image
-        return true
-    }
-
-    internal func resetBrushMaskPreviewState() {
-        guard isBrushMaskPreviewVisible || brushMaskPreviewImage != nil || activeBrushMaskPreviewRequest != nil else {
-            return
-        }
-        isBrushMaskPreviewVisible = false
-        brushMaskPreviewImage = nil
-        activeBrushMaskPreviewRequest = nil
-    }
-
-    private func invalidateBrushMaskPreviewImage() {
-        guard brushMaskPreviewImage != nil || activeBrushMaskPreviewRequest != nil else { return }
-        brushMaskPreviewImage = nil
-        activeBrushMaskPreviewRequest = nil
     }
 
     // MARK: - Adjustment brush gestures
