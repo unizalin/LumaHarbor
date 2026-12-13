@@ -6,10 +6,12 @@ extension EditorSession {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
+        if lastDisplayedGeneration == 0 { openingPreviewIntent = previewIntentVersion }
         if !renderState.isRendering { renderState.isRendering = true }
         // Capture the recipe and preview scope before crossing to the scheduler.
         let eyedropperPreview = previewedEyedropperAdjustments != nil
-        let isPreviewContext = previewedPresetAdjustments != nil || eyedropperPreview || continuousEdit != nil
+        let presetPreview = previewedPresetAdjustments.map { $0 != history.current } ?? false
+        let isPreviewContext = presetPreview || eyedropperPreview || continuousEdit != nil
         let adjustments = displayedAdjustments
         var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
@@ -44,6 +46,19 @@ extension EditorSession {
 
     internal func requestInteractivePreview(dragTick: PreviewLatencyInterval? = nil) {
         requestPreview(quality: .interactive, dragTick: dragTick)
+    }
+
+    internal func recoverSupersededOpeningPreview() {
+        guard openingPreviewIntent != nil else { return }
+        let intent = previewIntentVersion
+        // Let the intent change finish first. Most changes submit their own
+        // preview in the same turn. Snapshot creation and no-op hovers don't.
+        Task { [weak self] in
+            guard let self, self.previewIntentVersion == intent,
+                  let openingPreviewIntent = self.openingPreviewIntent, openingPreviewIntent != intent
+            else { return }
+            self.requestInteractivePreview()
+        }
     }
 
     internal func refreshPreview(settleImmediately: Bool) {
@@ -99,13 +114,13 @@ extension EditorSession {
             case .success(let image):
                 self.originalImage = image.cgImage
                 self.originalNeedsDecode = false
-            case .failure(let error) where error is PreviewDecodeNotCached:
+            case .failure(let error) where usingCachedDecodeOnly && error is PreviewDecodeNotCached:
                 self.originalNeedsDecode = true
                 if self.isShowingOriginal || self.compareMode != .single {
                     self.renderOriginalReference()
                 }
             case .failure:
-                self.originalNeedsDecode = false
+                self.originalNeedsDecode = true
                 self.isShowingOriginal = false
                 self.compareMode = .single
             }
@@ -169,6 +184,8 @@ extension EditorSession {
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
             if isFirstFrame {
+                openingPreviewIntent = nil
+                originalPreviewPixelDimension = frame.request.targetPixelDimension
                 renderOriginalReference(usingCachedDecodeOnly: true)
                 if result.quality == .interactive { scheduleSettledPreview() }
             }
@@ -179,6 +196,12 @@ extension EditorSession {
             renderState.latestRawRenderRecipe = nil
             if frame.isPreview {
                 previewRenderFailureMessage = Self.previewFailureMessage(for: error)
+                if lastDisplayedGeneration == 0, frame.continuousGestureID == nil,
+                   !frame.isEyedropperPreview, previewedPresetAdjustments != nil {
+                    // Keep the hover diagnostic and finish opening the committed edit.
+                    previewedPresetAdjustments = nil
+                    requestInteractivePreview()
+                }
                 return
             }
             // A failed decode must not leave the previous photo's frame on
@@ -193,9 +216,7 @@ extension EditorSession {
             histogramTask?.cancel()
             renderState.histogram = nil
             renderState.vectorscope = nil
-            if lastDisplayedGeneration == 0, frame.request.quality == .interactive {
-                scheduleSettledPreview(immediately: true)
-            }
+            openingPreviewIntent = nil
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't show this photo"), for: error)
         }
     }

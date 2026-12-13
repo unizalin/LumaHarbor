@@ -31,7 +31,6 @@ extension EditorSession {
         renderState.vectorscope = nil
         self.originalImage = nil
         self.originalNeedsDecode = false
-        self.originalPreviewPixelDimension = previewPixelDimension
         self.isShowingOriginal = false
         self.compareMode = .single
         self.wipePosition = 0.5

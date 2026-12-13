@@ -253,7 +253,8 @@ struct EditorView: View {
                         .controlSize(.large)
                 }
 
-                if model.editor.compareMode == .single, model.editor.isShowingOriginal {
+                if model.editor.compareMode == .single, model.editor.isShowingOriginal,
+                   model.editor.originalImage != nil {
                     Text(L10n.t("Original"))
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
@@ -696,11 +697,7 @@ struct EditorView: View {
 /// Hold to peek at the original, click to pin it (spec §6.2).
 private struct CompareButton: View {
     @EnvironmentObject private var model: LibraryViewModel
-    /// The persistent "pinned" state a click toggles. Kept separate from
-    /// `model.editor.isShowingOriginal`, which also gets driven transiently
-    /// while a hold is in progress.
-    @State private var isPinned = false
-    @State private var pressBeganAt: Date?
+    @State private var press: (beganAt: Date, wasShowingOriginal: Bool)?
     /// Below this, a press+release is a click; at or above it, a hold-to-peek.
     private static let holdThreshold: TimeInterval = 0.25
 
@@ -730,27 +727,20 @@ private struct CompareButton: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in
-                    guard model.editor.canCompareWithOriginal else { return }
-                    if pressBeganAt == nil {
-                        pressBeganAt = Date()
+                    guard press == nil, model.editor.canCompareWithOriginal,
+                          model.editor.compareMode == .single else { return }
+                    press = (beganAt: Date(), wasShowingOriginal: model.editor.isShowingOriginal)
+                    if !model.editor.isShowingOriginal {
+                        model.editor.isShowingOriginal = true
                     }
-                    // Immediate feedback for the whole press, tap or hold
-                    // alike -- onEnded below decides what happens on release.
-                    model.editor.isShowingOriginal = true
                 }
                 .onEnded { _ in
-                    defer { pressBeganAt = nil }
-                    let heldLongEnough = pressBeganAt.map {
-                        Date().timeIntervalSince($0) >= Self.holdThreshold
-                    } ?? false
-                    if heldLongEnough {
-                        // Hold-to-peek ends: back to whatever was pinned.
-                        model.editor.isShowingOriginal = isPinned
-                    } else {
-                        // A quick tap: toggle the pin.
-                        isPinned.toggle()
-                        model.editor.isShowingOriginal = isPinned
-                    }
+                    defer { press = nil }
+                    // An original decode can fail and reset the editor during the press.
+                    guard let press, model.editor.isShowingOriginal,
+                          model.editor.compareMode == .single else { return }
+                    let heldLongEnough = Date().timeIntervalSince(press.beganAt) >= Self.holdThreshold
+                    model.editor.isShowingOriginal = heldLongEnough ? press.wasShowingOriginal : !press.wasShowingOriginal
                 }
         )
     }

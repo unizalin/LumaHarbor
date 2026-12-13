@@ -30,7 +30,7 @@ extension EditorSession {
     /// Restores the render to the committed edit. Safe to call even if no
     /// preview is active.
     public func cancelPresetPreview() {
-        guard previewedPresetAdjustments != nil else { return }
+        guard previewedPresetAdjustments != nil || previewRenderFailureMessage != nil else { return }
         previewedPresetAdjustments = nil
         presetPreviewDiagnostics = []
         previewRenderFailureMessage = nil

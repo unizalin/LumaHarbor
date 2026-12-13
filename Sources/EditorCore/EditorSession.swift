@@ -195,6 +195,7 @@ public final class EditorSession: ObservableObject {
     @Published public internal(set) var photo: PhotoAsset?
     @Published public internal(set) var sourceURL: URL?
     public let renderState = EditorRenderState()
+    private var previewAvailabilityObservation: AnyCancellable?
     public var previewImage: CGImage? { renderState.previewImage }
     @Published public internal(set) var originalImage: CGImage?
     /// The Sony AF position for the open photo, read once per file into an
@@ -377,6 +378,7 @@ public final class EditorSession: ObservableObject {
     @Published internal var originalNeedsDecode = false
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
+    internal var openingPreviewIntent: UInt64?
     internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
@@ -495,7 +497,9 @@ public final class EditorSession: ObservableObject {
     /// interaction still owns a frame or failure, even if a newer intent
     /// deliberately skipped submitting a render. A continuous gesture
     /// shares one intent across its ticks.
-    internal var previewIntentVersion: UInt64 = 0
+    internal var previewIntentVersion: UInt64 = 0 {
+        didSet { recoverSupersededOpeningPreview() }
+    }
 
     /// The exact, safe text for a preview-context render failure -- e.g. a
     /// preset that genuinely changes the picture, hovered over a photo whose
@@ -567,6 +571,15 @@ public final class EditorSession: ObservableObject {
 
     init(orderedSnapshotWrites: Bool) {
         self.orderedSnapshotWrites = orderedSnapshotWrites
+        previewAvailabilityObservation = renderState.$previewImage
+            .map { $0 != nil }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in
+                // Only deferred comparison depends on whether a preview exists.
+                guard let self, self.originalNeedsDecode, self.originalImage == nil, self.hasEdits else { return }
+                self.objectWillChange.send()
+            }
     }
 
     deinit {
