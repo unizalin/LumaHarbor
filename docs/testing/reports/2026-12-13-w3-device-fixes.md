@@ -51,3 +51,45 @@ iPad 比較視圖改用並行的 UIKit 捏合與拖曳辨識器，各自處理�
 `SKIPPED` 25 項，包含 16 項需私有 RAW、3 項需私有 Lightroom XMP、6 項需明確啟用的效能驗收。原始碼字串斷言無須修改。Release 建置仍出現既有 Swift 警告，包含未修改的 `PhotoDocumentStore.swift`、`AdjustmentNativeTextField.swift` 與 `LocalAdjustmentsPanel.swift`。
 
 起始工作樹乾淨，`HEAD` 與本機 `origin/main` 均為本報告基準。唯讀查詢 `git ls-remote origin refs/heads/main` 因環境無法解析 GitHub 主機而出碼 128。測試及建置日誌保存在 Git 忽略的 `.build/w3-device-fixes/`。
+
+## 審查修正（第 2 輪）
+
+在 `codex/w3-device-fixes` 接續 `c54e133357c3e06d901e05447e6cf53cb229c84c`，分支基準為 `origin/main` 的 `a152e093eebebb00e5b762bf31525e5995ab0976`。接續時只有前次留下的 `EditorSessionOpeningPreviewTests.swift` 尚未追蹤。以下驗證涵蓋該提交加上本輪工作樹差異。
+
+| 審查項目 | 查證與修正 |
+| --- | --- |
+| BLOCKER 1 | 首幀前建立快照、懸停未改變調整的預設集，或離開預設集，都能讓開圖請求失效。現在若同一輪事件未送出取代請求，編輯器會用最新意圖補送互動預覽。首幀的預設集預覽若失敗，則保留提示並回到已提交的調整。首張互動預覽顯示後才排定高品質預覽。 |
+| BLOCKER 2、NIT 3 | UIKit 的累積倍率在觸點數改變後可能跳動。恢復雙指時以該次倍率作為基準，保持畫面縮放，後續位移才改變倍率。結束分支移除無效的倍率賦值。模型重播涵蓋 `2 → 3 → 2`、`2 → 1 → 2` 和從三指開始的 `3 → 2`。 |
+| SHOULD-FIX 1 | 審查所述「恢復幀完全沒有 `EditorSession` 通知」與程式不符。當時 `.produced` 仍會賦值給兩個 `@Published` 白平衡欄位，即使值相同也會通知。預覽圖本身確實只通知 `EditorRenderState`。這輪讓原圖仍待解碼時，預覽圖消失或恢復直接通知比較控制，連續替換仍存在的預覽幀不新增此通知。 |
+| SHOULD-FIX 2 | 原圖隨選解碼失敗後，退出當次比較並保持 `originalNeedsDecode`，可由「顯示原圖」或比較模式再試。Mac 按鈕在按下時讀取編輯器的顯示狀態，固定狀態跟隨編輯器，失敗後放開滑鼠不會重新開啟原圖。 |
+| SHOULD-FIX 3 | 開圖失敗顯示一次錯誤，停止渲染。測試確認失敗只送一次 `.interactive` 請求。 |
+| SHOULD-FIX 4 | Mac 保留編輯預覽直到原圖就緒，`Original` 標章隨原圖出現。 |
+| SHOULD-FIX 5 | 符合評分或色標快捷鍵的 `event.isARepeat` 直接吞掉，避免提示音與重複寫入。文字輸入、組字和非快捷鍵事件仍可傳遞。 |
+| SHOULD-FIX 6 | `SKIPPED`。依本輪使用範圍維持 US／注音的實體數字鍵行為。AZERTY 等需要 Shift 輸入數字的配置仍有已知限制。 |
+| NIT 1 | 原圖快取與隨選請求以第一張實際顯示的預覽所用 `targetPixelDimension` 為準。測試模擬首幀前改尺寸和調整，確認查詢使用 2,304 px。 |
+| NIT 2 | 已查證。等待原圖時，iPad 畫布顯示單圖，但仍以比較模式的尺寸限制平移。此項未列入本輪指定修正。 |
+
+既有的原始碼斷言均通過。新增三項原始碼斷言，核對 Mac 私有 SwiftUI 視圖的標章條件、比較按鈕接線，以及 UIKit 結束分支略過倍率。其餘新測試以預覽排程、比較模型或合成 AppKit 事件驗證行為。
+
+### 修正前後驗證
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| `swift test --filter EditorSessionOpeningPreviewTests`，修正前 | 1 | `FAIL`，6 項均重現問題，共 13 個失敗斷言。 |
+| `swift test --filter 'EditorSessionOpeningPreviewTests\|RawColdOpenTests\|EditorViewModelPreviewTests'`，修正後 | 0 | `PASS`，29 項通過，0 跳過、0 失敗。一般冷開的兩組合成測試仍維持首幀前 1 次解碼、比較前合計 2 次解碼及像素一致。 |
+| `swift test --filter PhotoComparisonModelTests`，修正前／後 | 1／0 | 修正前 `FAIL`，9 項中 2 項手勢重播失敗，共 6 個失敗斷言。修正後 `PASS`，9 項通過。 |
+| `swift test --filter testUIKitPinchHandlerReadsScaleOnlyForLiveSamples`，以 `c54e133` 的 UIKit 接線驗證 | 1 | `FAIL`，1 項失敗，結束分支讀取了無效的倍率。修正後納入下方完整測試。 |
+| `swift test --filter 'testDeferredOriginalControls\|testTransientOriginalFailure\|testOriginalCanvasBadge\|testCompareButtonUsesEditorState'`，修正前 | 1 | `FAIL`，4 項均失敗，共 11 個失敗斷言。 |
+| `swift test --filter 'EditorRenderStateIsolationTests\|EditorSessionOpeningPreviewTests\|EditorSessionCompareModeTests\|EditorWorkflowUXContractTests'`，修正後 | 0 | `PASS`，59 項通過，0 跳過、0 失敗。 |
+| `swift test --filter PhotoDigitShortcutTests`，修正前／後 | 1／0 | 修正前 `FAIL`，6 項中 1 項失敗，評分與色標各被呼叫兩次。修正後 `PASS`，6 項通過。 |
+| `swift test`，最終完整重跑 | 0 | `PASS`。7 套 XCTest 共 3,252 項，3,227 通過、25 跳過、0 失敗，包含 UIKit 結束分支測試。 |
+| `LUMAHARBOR_SCRATCH_PATH="$PWD/.build/w3-device-fixes/mac-release" Scripts/build-app-bundle.sh release` | 0 | `PASS`。Mac Release App bundle。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app`、`codesign --verify --deep --strict build/LumaHarbor.app` | 0／0 | `PASS`。Mac 產物隱私與本機簽章。 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$PWD/.build/w3-device-fixes/ipad-release" -clonedSourcePackagesDirPath "$PWD/.build/w3-device-fixes/ipad-source-packages" -disablePackageRepositoryCache -jobs 4 CODE_SIGNING_ALLOWED=NO build` | 0 | `PASS`。未簽章通用 iPad Release，涵蓋 UIKit 接線編譯。 |
+| `Scripts/verify-release-privacy.sh .build/w3-device-fixes/ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app` | 0 | `PASS`。iPad 產物隱私。 |
+| `git diff --check`、`git diff --check a152e09` | 0／0 | `PASS`。工作樹差異與分支基準至工作樹的差異。新增文字的私人絕對路徑掃描 0 命中。 |
+| Mac／iPad 實機複驗 | — | `NOT RUN`。未操作實體裝置，未驗實拍 RAW 冷開、實際捏合、Mac 原圖介面或快捷鍵。 |
+
+25 項 `SKIPPED` 包含 16 項私有 RAW、3 項私有 Lightroom XMP 與 6 項選擇性效能驗收。Mac Release 仍有未修改的調整控制項產生的 Swift 並行警告。本輪日誌保存在 Git 忽略的 `.build/w3-round2-evidence/`。
+
+交接狀態為 `BLOCKED`。各步驟按明確路徑執行 `git add` 時，沙箱拒絕建立索引鎖，出碼 128，因此程式、測試與報告留在工作樹，`HEAD` 仍為 `c54e133`。沙箱也拒絕寫入上層的 `progress.md`，續作紀錄存於 `.build/w3-round2-progress.md`。`docs/coordination/CURRENT.md` 與 `HEAD` 相同。
