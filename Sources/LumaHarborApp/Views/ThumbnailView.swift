@@ -83,6 +83,12 @@ struct PhotoGridCell: View {
     let isBatchSelected: Bool
     let provider: ThumbnailProvider?
 
+    private var curationHelp: String {
+        guard let label = photo.colorLabel else { return L10n.t("Photo rating and flag") }
+        if photo.rating == 0, photo.flag == .none { return label.localizedName }
+        return L10n.t("Photo rating, flag, and color label")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ThumbnailView(
@@ -146,7 +152,7 @@ struct PhotoGridCell: View {
                     .padding(.vertical, 4)
                     .background(.thinMaterial, in: Capsule())
                     .padding(4)
-                    .help(L10n.t("Photo rating and flag"))
+                    .help(curationHelp)
                 }
             }
             .overlay {

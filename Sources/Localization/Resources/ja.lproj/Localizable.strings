@@ -618,6 +618,7 @@
 "Filter" = "フィルタ";
 "Filter photos by curation state" = "選別状態で写真を絞り込む";
 "Photo rating and flag" = "写真の評価とフラグ";
+"Photo rating, flag, and color label" = "写真の評価、フラグ、カラーラベル";
 "Couldn't save rating" = "評価を保存できませんでした";
 "Couldn't save flag" = "フラグを保存できませんでした";
 "Include rejected photos" = "却下した写真を含める";

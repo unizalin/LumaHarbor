@@ -11,7 +11,7 @@ import RawProcessingCore
 /// synchronous SQLite call, and making callers `await` each row would push
 /// suspension points into the middle of scan batches for no benefit.
 public final class PhotoIndexStore: @unchecked Sendable {
-    public static let schemaVersion = 6
+    public static let schemaVersion = 7
 
     private let database: SQLiteDatabase
     /// Recursive because `transaction` re-enters through `upsertPhoto`.
@@ -225,6 +225,13 @@ public final class PhotoIndexStore: @unchecked Sendable {
 
                 if version < 6 {
                     try addColumnIfNeeded("color_label", to: "photo", definition: "TEXT")
+                }
+
+                if version < 7 {
+                    try database.execute("""
+                        CREATE INDEX IF NOT EXISTS photo_color_label
+                            ON photo (color_label, library_id);
+                        """)
                 }
 
                 try migrationHook()

@@ -618,6 +618,7 @@
 "Filter" = "Filter";
 "Filter photos by curation state" = "Filter photos by curation state";
 "Photo rating and flag" = "Photo rating and flag";
+"Photo rating, flag, and color label" = "Photo rating, flag, and color label";
 "Couldn't save rating" = "Couldn't save rating";
 "Couldn't save flag" = "Couldn't save flag";
 "Include rejected photos" = "Include rejected photos";

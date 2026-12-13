@@ -618,6 +618,7 @@
 "Filter" = "筛选";
 "Filter photos by curation state" = "按整理状态筛选照片";
 "Photo rating and flag" = "照片评分和标记";
+"Photo rating, flag, and color label" = "照片评分、标记和色标";
 "Couldn't save rating" = "无法保存评分";
 "Couldn't save flag" = "无法保存标记";
 "Include rejected photos" = "包含拒绝的照片";

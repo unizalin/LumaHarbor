@@ -618,6 +618,7 @@
 "Filter" = "Filterung";
 "Filter photos by curation state" = "Fotos nach Kurationsstatus filtern";
 "Photo rating and flag" = "Fotobewertung und Markierung";
+"Photo rating, flag, and color label" = "Fotobewertung, Markierung und Farbmarkierung";
 "Couldn't save rating" = "Bewertung konnte nicht gespeichert werden";
 "Couldn't save flag" = "Markierung konnte nicht gespeichert werden";
 "Include rejected photos" = "Abgelehnte Fotos einschließen";

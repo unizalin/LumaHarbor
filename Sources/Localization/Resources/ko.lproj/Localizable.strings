@@ -618,6 +618,7 @@
 "Filter" = "필터";
 "Filter photos by curation state" = "선별 상태로 사진 필터링";
 "Photo rating and flag" = "사진 평점 및 플래그";
+"Photo rating, flag, and color label" = "사진 평점, 플래그 및 색상 레이블";
 "Couldn't save rating" = "평점을 저장할 수 없음";
 "Couldn't save flag" = "플래그를 저장할 수 없음";
 "Include rejected photos" = "거부된 사진 포함";
