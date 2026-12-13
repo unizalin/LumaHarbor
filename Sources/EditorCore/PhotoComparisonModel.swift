@@ -130,6 +130,28 @@ public struct PhotoComparisonGesture {
     }
 }
 
+/// Converts samples from a touch recognizer that reports cumulative scale.
+public struct PhotoComparisonPinch {
+    private var scaleAnchor: CGFloat = 1
+    private var needsScaleAnchor = false
+
+    public init() {}
+
+    public mutating func magnification(scale: CGFloat, touchCount: Int) -> CGFloat? {
+        guard touchCount == 2, scale.isFinite, scale > 0 else {
+            needsScaleAnchor = true
+            return nil
+        }
+        if needsScaleAnchor {
+            // UIKit can change the cumulative scale as the touches change.
+            // The first sample from the restored pair starts at the current zoom.
+            scaleAnchor = scale
+            needsScaleAnchor = false
+        }
+        return scale / scaleAnchor
+    }
+}
+
 public struct PhotoComparisonPreview: Sendable {
     public let image: PreviewImage
     public let geometry: GeometryAdjustments

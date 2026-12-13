@@ -1,5 +1,6 @@
 import CoreGraphics
 import EditorCore
+import Foundation
 import ImageIO
 import PhotoLibraryCore
 import RawProcessingCore
@@ -124,6 +125,50 @@ final class PhotoComparisonModelTests: XCTestCase {
         gesture.update(model: model, magnification: 1.2, translation: CGSize(width: 52, height: 13),
                        fittedImage: size, pane: size)
         XCTAssertEqual(model.viewport.scale, 3.12, accuracy: 0.001)
+    }
+
+    func testPinchResumingAfterTouchCountChangesKeepsTheLastZoom() async {
+        for interruptedTouchCount in [1, 3] {
+            assertPinchZoom([
+                (2, 1, 1), (2, 2.5, 2.5), (interruptedTouchCount, 2.4, 2.5),
+                (2, 2.0, 2.5), (2, 2.4, 3.0)
+            ])
+        }
+    }
+
+    func testPinchStartingWithThreeTouchesWaitsForTwoTouchMovement() async {
+        assertPinchZoom([(3, 1.2, 1), (3, 1.6, 1), (2, 2.0, 1), (2, 2.5, 1.25)])
+    }
+
+    func testUIKitPinchHandlerReadsScaleOnlyForLiveSamples() async throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/AdjustmentUI/PhotoComparisonView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "func pinch(_ pinch: UIPinchGestureRecognizer)"))
+        let end = try XCTUnwrap(source.range(of: "func pan(", range: start.upperBound..<source.endIndex))
+        let handler = source[start.upperBound..<end.lowerBound]
+        let terminal = try XCTUnwrap(handler.range(of: ".ended, .cancelled, .failed:"))
+
+        XCTAssertTrue(handler[..<terminal.lowerBound].contains("pinch.scale"))
+        XCTAssertFalse(handler[terminal.upperBound...].contains("pinch.scale"),
+                       "The terminal branch must discard its scale sample")
+    }
+
+    private func assertPinchZoom(
+        _ samples: [(touchCount: Int, scale: CGFloat, zoom: CGFloat)], line: UInt = #line
+    ) {
+        let model = PhotoComparisonModel()
+        let size = CGSize(width: 400, height: 300)
+        var gesture = PhotoComparisonGesture()
+        var pinch = PhotoComparisonPinch()
+        for sample in samples {
+            gesture.update(model: model,
+                           magnification: pinch.magnification(scale: sample.scale, touchCount: sample.touchCount),
+                           translation: nil, fittedImage: size, pane: size)
+            XCTAssertEqual(model.viewport.scale, sample.zoom, accuracy: 0.001,
+                           "Touches: \(sample.touchCount), cumulative scale: \(sample.scale)", line: line)
+        }
     }
 
     func testAppCopyPreviewUsesSourceOrientationPaneSizeAndCameraProfile() async throws {

@@ -338,6 +338,7 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var surface: PhotoComparisonTouchSurface
         private var gesture = PhotoComparisonGesture()
+        private var pinchGesture = PhotoComparisonPinch()
         private var magnification: CGFloat?
         private var translation: CGSize?
         private var panTouches = 0
@@ -352,13 +353,13 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
 
         @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
             switch pinch.state {
-            case .began where pinch.numberOfTouches == 2, .changed where pinch.numberOfTouches == 2:
-                magnification = pinch.scale
+            case .began, .changed:
+                magnification = pinchGesture.magnification(scale: pinch.scale, touchCount: pinch.numberOfTouches)
                 update()
-            case .changed, .ended, .cancelled, .failed:
-                magnification = pinch.scale
-                update(magnificationEnded: true)
+            case .ended, .cancelled, .failed:
+                pinchGesture = PhotoComparisonPinch()
                 magnification = nil
+                update()
             default:
                 break
             }
@@ -385,9 +386,9 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
             }
         }
 
-        private func update(magnificationEnded: Bool = false) {
+        private func update() {
             gesture.update(model: surface.model, magnification: magnification, translation: translation,
-                           fittedImage: surface.fittedImage, pane: surface.pane, magnificationEnded: magnificationEnded)
+                           fittedImage: surface.fittedImage, pane: surface.pane)
         }
     }
 }
