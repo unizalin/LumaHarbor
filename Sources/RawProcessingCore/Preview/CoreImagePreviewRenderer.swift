@@ -112,9 +112,8 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         )
 
         let stageTimingObserver = self.stageTimingObserver
-        return try await runOffActor(
-            priority: request.quality == .interactive ? .userInitiated : .utility
-        ) {
+        let priority: TaskPriority = request.quality == .interactive ? .userInitiated : .utility
+        return try await runOffActor(priority: priority) {
             let stageCollector = PreviewStageTimingCollector()
             let totalStart = DispatchTime.now().uptimeNanoseconds
             defer {
@@ -132,34 +131,28 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             }
             try Task.checkCancellation()
             let decodeStart = DispatchTime.now().uptimeNanoseconds
-            var retainedBase: DecodedPreviewCache.Base?
-            defer { withExtendedLifetime(retainedBase) {} }
-            var decoded: DecodedRawImage
+            let base: DecodedPreviewCache.Decoded
             if let cacheKey {
-                let lookup = await decodedPreviewCache.lookup(cacheKey)
-                if let cached = lookup.base {
-                    retainedBase = cached
-                    decoded = cached.image
-                } else {
+                let lookup = try await decodedPreviewCache.lookupOrStartDecode(for: cacheKey, priority: priority) { generation in
                     let fresh = try decoder.decode(decodeRequest)
-                    try Task.checkCancellation()
-                    if let layout = ImageRenderService.PreviewBaseLayout(
+                    guard let layout = ImageRenderService.PreviewBaseLayout(
                         image: fresh.image, maxBytes: decodedPreviewCache.maxBytes
+                    ) else { return .uncached(fresh) }
+                    let retained = await decodedPreviewCache.materializedBase(
+                        for: cacheKey, bytes: layout.bytes, generation: generation
                     ) {
-                        retainedBase = await decodedPreviewCache.materializedBase(
-                            for: cacheKey, bytes: layout.bytes, generation: lookup.generation
-                        ) {
-                            guard !Task.isCancelled,
-                                  let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
-                            else { return nil }
-                            return fresh.replacingImage(image)
-                        }
+                        guard let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
+                        else { return nil }
+                        return fresh.replacingImage(image)
                     }
-                    decoded = retainedBase?.image ?? fresh
+                    return retained.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(fresh)
                 }
+                base = try await lookup.value()
             } else {
-                decoded = try decoder.decode(decodeRequest)
+                base = .uncached(try decoder.decode(decodeRequest))
             }
+            defer { withExtendedLifetime(base) {} }
+            var decoded = base.image
             stageCollector.record(.rawDecode, start: decodeStart, end: DispatchTime.now().uptimeNanoseconds)
 
             try Task.checkCancellation()
