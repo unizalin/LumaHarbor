@@ -2,8 +2,14 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-12，已驗證的產品基準為 `b46dee1`（[PR #87](https://github.com/unizalin/LumaHarbor/pull/87)）。Mac 與實體 iPad 均安裝 `b46dee1` 建置的 0.3.0（build 6）。
+截至 2026-12-13，已驗證的產品基準為 `b548e18`（[PR #92](https://github.com/unizalin/LumaHarbor/pull/92)）。Mac 與實體 iPad 均安裝 `b548e18` 建置的 0.3.0（build 6）。
 
+- 2026-12-13 從 `b548e18` 建置並安裝。Mac：`Scripts/build-app-bundle.sh release` 出碼 0、`codesign --verify --deep --strict` `PASS`、隱私掃描 `PASS`、複製後 `diff -rq` 相同、啟動 `PASS`。iPad：簽章 Release 建置出碼 0、codesign `PASS`、隱私掃描 `PASS`、`devicectl` 安裝出碼 0、讀回 0.3.0（6）、啟動出碼 0。
+- 2026-12-13 以 merge commit 合併 [PR #92](https://github.com/unizalin/LumaHarbor/pull/92)（W3-1 挑片流程，`b548e18`，[報告](../testing/reports/2026-12-12-w3-1-culling.md)）。撰寫者 Codex（`codex exec`）。色標（紅黃綠藍紫）存入圖庫索引（SQLite v6 欄位、v7 索引）與 XMP `xmp:Label`（Lightroom 名稱），未知標籤文字保留；Mac／iPad 設定、清除與篩選；雙照比較同步縮放平移。agy（`gemini-4-neon-high`，唯讀）審查找到 2 個 blocker（Mac 無修飾鍵數字快捷鍵吞掉文字框輸入，連帶修正既有 0–5 評分鍵；iPad 比較捏合結束後縮放跳回），Codex 修正並補測試；評分鍵改為套用整個選取。`NOT RUN`：Lightroom Classic 互通、Mac 實際按鍵、iPad 觸控、VoiceOver。
+- 2026-12-13 以 merge commit 合併 [PR #91](https://github.com/unizalin/LumaHarbor/pull/91)（W2-2 後續，`c9d858d`，[報告](../testing/reports/2026-12-13-w2-2-followup.md)）。最後一位等待者取消時取消共用解碼並釋出材質化名額；取消的等待者立即返回；補錯誤重試、`removeAll()` 世代隔離與部分取消測試。
+- 2026-12-13 以 merge commit 合併 [PR #90](https://github.com/unizalin/LumaHarbor/pull/90)（W2-2 RAW 冷開首幀，`c8479b3`，[報告](../testing/reports/2026-12-12-w2-2-raw-cold-open.md)）。測試先重現單次開圖重複解碼，改為同鍵共用進行中的解碼，像素不變。agy 審查無 blocker。實機首幀重測 `NOT RUN`。
+- PR #90–#92 合併前，`origin/main` 加三個分支的合併結果跑完整 `swift test`，出碼 0、0 失敗；`git diff --check` 通過。
+- 2026-12-12 以 merge commit 合併 [PR #89](https://github.com/unizalin/LumaHarbor/pull/89)（W1-6 實機量測與驗收補做，僅報告，`caebb80`，[報告](../testing/reports/2026-12-12-w1-6-device-measurement.md)）。執行者 Codex App。冷開至首幀 p95：Mac 472 ms、iPad 656 ms；iPad 曝光拖曳幀間隔 p95 57 ms；20,000 張圖庫篩選取樣峰值 934 MiB。ILCE-6400 固定小框由 Claude 依 W2-4 規格改判 `PASS`（交接提示預期寫錯）。
 - 2026-12-12 以 merge commit 合併 [PR #87](https://github.com/unizalin/LumaHarbor/pull/87)（W2-4：Sony 對焦點疊加顯示，`b46dee1`，[報告](../testing/reports/2026-12-11-sony-focus-overlay.md)）。撰寫者 agy（`gemini-4-neon-high`，`--mode accept-edits`，僅放行唯讀工具與 `swift build`／`swift test`），Claude 驗證。`AdjustmentUI` 新增對焦點幾何、策略與疊加視圖：方向 1–8、裁切／旋轉／拉直投影與多邊形裁切、無框機身固定小框、顯示開關、放大至對焦點（放大時自動開啟顯示）、8 語系、VoiceOver。Muse 無 blocker，SF1、SF2、SF4、SF5、SF6 與兩項 NIT 已修；SF3 查證不需修。合入 `ad40bcf` 後完整 `swift test` 出碼 0，3,210 項，3,185 通過、25 跳過、0 失敗。新增的「對焦點在目前裁切範圍外」提示，中英文以外 6 語系為機器輔助翻譯。實拍比對與 Mac／iPad 目視 `NOT RUN`。
 - 2026-12-12 以 merge commit 合併 [PR #86](https://github.com/unizalin/LumaHarbor/pull/86)（W2-3：裁切拖動數學 Mac／iPad 共用，`ad40bcf`，[報告](../testing/reports/2026-12-11-crop-math-shared.md)）。撰寫者 agy，Claude 驗證。`CropDragMath` 移到 `AdjustmentUI`，iPad 刪除 `PadCropDragMath` 改用共用版，鎖定比例以 Mac 主導軸規則為準；拖過固定角落改用有號距離，落到最小尺寸而非鏡射。Muse 無 blocker；Claude 新增單軸越過固定角落的釘住測試。合入 `afaeb8f` 後完整 `swift test` 出碼 0，3,167 項，3,142 通過、25 跳過、0 失敗。iPad 鎖定比例裁切手感目視 `NOT RUN`。
 - 2026-12-12 以 merge commit 合併 [PR #85](https://github.com/unizalin/LumaHarbor/pull/85)（W2-1：AI 天空 A，`afaeb8f`，[報告](../testing/reports/2026-12-11-ai-sky-a.md)）。新增 `.sky` 遮罩種類（單獨或組合元件）、未知遮罩種類原樣保留、ProRAW／HEIC 內嵌天空遮罩讀取與 App 快取（記憶體 64 MiB、磁碟 256 MiB、單張 16 MP 上限，讀檔前驗證大小）、開照片時預熱、無天空時空遮罩與提示、天空遮罩隱藏羽化滑桿、8 語系與 VoiceOver。行為變更：套用「取代」預設集改為保留局部遮罩。agy 兩輪、Codex 一輪、Muse 一輪審查，均無 blocker。`4b90b07` 完整 `swift test` 出碼 0，3,155 項，3,130 通過、25 跳過、0 失敗。W3-2 前置：遮罩來源改非同步、空內嵌遮罩是否讓位給模型、128 門檻是否用於算圖。目視（真實 ProRAW 對齊、無天空提示、VoiceOver）`NOT RUN`；App 目前只收 RAW，HEIC 開檔待使用者決定。
@@ -151,9 +157,11 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 第 1 波狀態：
 
 - 完成：W1-0 iPad 重新簽章、W1-1 AI 天空 spike（PR #80）、W1-2 降噪調查（PR #79）、W1-3 遮罩不透明度線性（PR #78）、W1-4 Sony 對焦點讀取器（PR #82）、W1-5 字串測試轉換第一批（PR #81）。
-- 未開始：W1-6 實機與效能量測加人工驗收補做（需使用者實機時段）。
+- 完成：W1-6 實機量測與驗收補做（PR #89）。手感、Pencil、實體鍵盤、VoiceOver 實際語音仍為 `BLOCKED`；ProRAW 天空、W1-3 與 T4b 前後對照為 `NOT RUN`。
 
-第 2 波（已核准）：W2-1 天空 A（PR #85）、W2-3 裁切共用（PR #86）、W2-4 對焦點疊加（PR #87）已完成並安裝；W2-2 RAW 冷開首幀等 W1-6 量測。第 3 波（W3-1 挑片流程、W3-2 AI 天空 B、W3-3 `EditorSession` 拆檔、W3-4 大型圖庫記憶體）待核准。
+第 2 波（已核准）：全部完成並安裝（W2-1 PR #85、W2-2 PR #90 與 #91、W2-3 PR #86、W2-4 PR #87）。
+
+第 3 波：W3-1 挑片流程經使用者同意派工，PR #92 已完成並安裝。W3-2 AI 天空 B（待速度上限與 U²-NetP 決定）、W3-3 `EditorSession` 拆檔（W2-2 已完成，可開工）、W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
 
 待使用者決定：
 
@@ -164,10 +172,11 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 待使用者操作或硬體：
 
-- 目視：W2-1 天空遮罩（真實 ProRAW）與無天空提示、W2-3 iPad 鎖定比例裁切手感、W2-4 對焦點位置與直拍方向、W1-3 舊編輯照片外觀不變（Mac 與 iPad）、T1／T3 拖動手感、T4a 局部分離色調與雙色漸層、T4b 調整面板、向量示波器真實 RAW、G1 拉直與透視後手繪。可與 W1-6 同一輪做。
+- 目視（W1-6 後剩餘）：W2-1 天空遮罩（真實 ProRAW）、W1-3 舊編輯照片外觀前後對照、T4b 調整面板前後對照、T4a 局部分離色調與雙色漸層、G1 透視後手繪、W2-3 iPad 裁切與 T1／T3 拖動手感。W1-6 已 `PASS`：向量示波器、對焦點橫直拍與 ILCE-6400、拉直後筆刷、iPad 鎖定比例裁切行為、無天空提示。
+- W3-1 實機：Lightroom Classic 開啟含色標的 XMP、Mac 數字鍵 0–9（含文字框不被攔截）、iPad 雙照比較捏合與拖曳、VoiceOver 色標朗讀。W2-2 實機快速切換照片與首幀重測。
 - iPad 描述檔 2026-12-18 到期前重新簽章安裝。
 - 是否讓 App 支援開啟 HEIC（W2-1 只能以合成 HEIC 驗證內嵌天空遮罩）。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
-- Mac 大型圖庫的次要項目（Shift 跨頁、排序與篩選切換、首批縮圖、切換來源、方向鍵、選取錨點、空圖庫）為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
+- Mac 大型圖庫的次要項目：Shift 跨頁、排序與篩選切換、首批縮圖已在 W1-6 `PASS`；切換來源、方向鍵、選取錨點、空圖庫仍為 `NOT RUN`，可沿用保留的 20,000 張合成圖庫補驗。
 - Lightroom Gate 2 等私人參考檔到位，四色滴管與 ROI 色差等合格 RAW 灰卡到位。
