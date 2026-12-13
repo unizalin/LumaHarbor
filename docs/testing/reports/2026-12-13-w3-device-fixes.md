@@ -93,3 +93,29 @@ iPad 比較視圖改用並行的 UIKit 捏合與拖曳辨識器，各自處理�
 25 項 `SKIPPED` 包含 16 項私有 RAW、3 項私有 Lightroom XMP 與 6 項選擇性效能驗收。Mac Release 仍有未修改的調整控制項產生的 Swift 並行警告。本輪日誌保存在 Git 忽略的 `.build/w3-round2-evidence/`。
 
 初次執行 `git add` 時，沙箱拒絕建立索引鎖，出碼 128。上層的 `progress.md` 當時也無法寫入。兩處寫入均已恢復，本輪修正依路徑分批提交，交接已寫入指定的 `progress.md`。`docs/coordination/CURRENT.md` 與分支基準相同。
+
+## 審查修正（第 3 輪）
+
+分支 `codex/w3-device-fixes` 從 `f705f4b14b844caa526080f4df841b86509f1455` 接續，基準為 `origin/main` 的 `a152e093eebebb00e5b762bf31525e5995ab0976`。受驗提交為 `0848454e17bace6105c54f68087fd45566033187`，包含 RAW 首幀恢復（`c1c4322`）與 Mac 數字鍵重複事件（`0848454`）。
+
+- **BLOCKER 1**。首幀顯示前，每個預覽請求都有自己的識別碼。最新請求若在提交前或回傳時無法通過有效性檢查，編輯器會依當前狀態重送互動預覽。已有更新的請求時，由它接手產生首幀。第一個有效幀顯示後即結束恢復流程。當前狀態的正式解碼失敗仍只顯示一次錯誤。
+- **SHOULD-FIX 1**。Mac 只在有挑片目標、且未開啟雙照比較時攔截數字鍵重複事件。啟用時只在首次按下執行評分或色標動作。停用後連續按鍵事件照常傳遞。
+
+開圖測試涵蓋同值或無白平衡基準的 `setAdjustment`、`resetAdjustment`、`resetAll`、`updateAdjustments`、無項目可復原的 `undo`，以及在提交前或渲染期間直接增加 `editRevision`。另驗證手勢失效、提交前取消預設預覽、過期的失敗回傳及較新的請求接手。快捷鍵測試用合成 AppKit 事件驗證數字列與數字鍵盤，包含按住期間停用快捷鍵。既有的原始碼文字斷言無需調整。
+
+### 修正前後驗證
+
+| 命令 | 出碼 | 結果 |
+| --- | ---: | --- |
+| `swift test --filter EditorSessionOpeningPreviewTests`，修正前 | 1 | `FAIL`。18 項中 8 項通過、0 項跳過、10 項失敗，共 30 個失敗斷言。 |
+| `swift test --filter 'EditorSessionOpeningPreviewTests\|RawColdOpenTests\|EditorViewModelPreviewTests'`，修正後 | 0 | `PASS`。41 項通過、0 項跳過、0 項失敗，包含 2 項合成 RAW 冷開測試。 |
+| `swift test --filter PhotoDigitShortcutTests`，修正前／後 | 1／0 | 修正前 `FAIL`，7 項中 6 項通過、0 項跳過、1 項失敗，共 4 個失敗斷言。修正後 `PASS`，7 項通過、0 項跳過、0 項失敗。 |
+| `swift test` | 0 | `PASS`。7 套 XCTest 共 3,264 項，3,239 項通過、25 項跳過、0 項失敗。 |
+| `LUMAHARBOR_SCRATCH_PATH="$PWD/.build/w3-device-fixes/mac-release" Scripts/build-app-bundle.sh release` | 0 | `PASS`。Mac Release App bundle。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app`、`codesign --verify --deep --strict build/LumaHarbor.app` | 0／0 | `PASS`。Mac 發行產物隱私與本機簽章。 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$PWD/.build/w3-device-fixes/ipad-release" -clonedSourcePackagesDirPath "$PWD/.build/w3-device-fixes/ipad-source-packages" -disablePackageRepositoryCache -jobs 4 CODE_SIGNING_ALLOWED=NO build` | 0 | `PASS`。未簽章通用 iPad Release。 |
+| `Scripts/verify-release-privacy.sh .build/w3-device-fixes/ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app` | 0 | `PASS`。iPad 發行產物隱私。 |
+| `git diff --check`、`git diff --check a152e09..HEAD`、`git diff --exit-code f705f4b -- docs/coordination/CURRENT.md` | 0／0／0 | `PASS`。工作樹、分支差異與協作狀態檔比對。 |
+| Mac／iPad 實機複驗 | — | `NOT RUN`。本輪使用合成渲染與鍵盤事件測試，未部署到裝置驗證實拍 RAW 冷開、Mac 實際按鍵或 iPad 觸控。 |
+
+25 項 `SKIPPED` 為 16 項私有 RAW、3 項私有 Lightroom XMP 與 6 項選擇性效能驗收。Mac Release 仍有既有的 Swift 並行警告，來源為 `AdjustmentNativeTextField.swift` 與 `LocalAdjustmentsPanel.swift`。驗證日誌位於 Git 忽略的 `.build/w3-round3-evidence/`。
