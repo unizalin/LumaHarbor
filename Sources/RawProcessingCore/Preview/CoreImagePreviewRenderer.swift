@@ -133,15 +133,17 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let decodeStart = DispatchTime.now().uptimeNanoseconds
             let base: DecodedPreviewCache.Decoded
             if let cacheKey {
-                let lookup = try await decodedPreviewCache.lookupOrStartDecode(for: cacheKey, priority: priority) { generation in
+                let lookup = try await decodedPreviewCache.lookupOrStartDecode(for: cacheKey, priority: priority) { context in
                     let fresh = try decoder.decode(decodeRequest)
+                    try Task.checkCancellation()
                     guard let layout = ImageRenderService.PreviewBaseLayout(
                         image: fresh.image, maxBytes: decodedPreviewCache.maxBytes
                     ) else { return .uncached(fresh) }
                     let retained = await decodedPreviewCache.materializedBase(
-                        for: cacheKey, bytes: layout.bytes, generation: generation
+                        for: cacheKey, bytes: layout.bytes, context: context
                     ) {
-                        guard let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
+                        guard !Task.isCancelled,
+                              let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
                         else { return nil }
                         return fresh.replacingImage(image)
                     }

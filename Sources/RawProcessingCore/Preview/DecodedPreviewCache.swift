@@ -92,18 +92,88 @@ internal actor DecodedPreviewCache {
 
     enum DecodeLookup: Sendable {
         case cached(Base)
-        case inFlight(Task<Decoded, Error>)
+        case inFlight(AsyncStream<Result<Decoded, Error>>)
 
+        /// Consumes this lookup's single waiter.
         func value() async throws -> Decoded {
-            try Task.checkCancellation()
             switch self {
             case .cached(let base):
-                return .retained(base)
-            case .inFlight(let task):
-                // The cache owns the task. A caller only cancels its own render.
-                let result = await task.result
                 try Task.checkCancellation()
+                return .retained(base)
+            case .inFlight(let results):
+                // Even a caller that is already cancelled must enter next() so
+                // the stream terminates and releases its waiter.
+                var iterator = results.makeAsyncIterator()
+                let result = await iterator.next()
+                try Task.checkCancellation()
+                guard let result else { throw CancellationError() }
                 return try result.get()
+            }
+        }
+    }
+
+    struct DecodeContext: Sendable {
+        fileprivate let generation: UInt64
+        fileprivate let flight: InFlight?
+    }
+
+    fileprivate final class InFlight: Sendable {
+        typealias Results = AsyncStream<Result<Decoded, Error>>
+
+        struct Waiter {
+            let id = UUID()
+            let results: Results
+            let continuation: Results.Continuation
+
+            init() {
+                (results, continuation) = Results.makeStream(bufferingPolicy: .bufferingNewest(1))
+            }
+        }
+
+        private struct State {
+            var task: Task<Void, Never>?
+            var waiters: [UUID: Results.Continuation] = [:]
+        }
+
+        // Stream cancellation can run off the cache actor. Close the flight
+        // synchronously when its last waiter leaves so no later request joins it.
+        private let state = OSAllocatedUnfairLock(initialState: State())
+
+        var isActive: Bool { state.withLock { $0.task != nil } }
+
+        func start(_ task: Task<Void, Never>, firstWaiter: Waiter) {
+            state.withLock {
+                $0.task = task
+                $0.waiters[firstWaiter.id] = firstWaiter.continuation
+            }
+        }
+
+        func join(_ waiter: Waiter) -> Bool {
+            state.withLock {
+                guard $0.task != nil else { return false }
+                $0.waiters[waiter.id] = waiter.continuation
+                return true
+            }
+        }
+
+        func cancelWaiter(_ id: UUID) -> Bool {
+            let task = state.withLock { state -> Task<Void, Never>? in
+                guard state.waiters.removeValue(forKey: id) != nil, state.waiters.isEmpty else { return nil }
+                defer { state.task = nil }
+                return state.task
+            }
+            task?.cancel()
+            return task != nil
+        }
+
+        func finish(_ result: Result<Decoded, Error>) {
+            let waiters = state.withLock { state in
+                defer { state = State() }
+                return state.waiters
+            }
+            for waiter in waiters.values {
+                waiter.yield(result)
+                waiter.finish()
             }
         }
     }
@@ -113,13 +183,18 @@ internal actor DecodedPreviewCache {
         var lastUse: UInt64
     }
 
+    private struct Materialization {
+        let id = UUID()
+        let flight: InFlight?
+    }
+
     private let maxEntries: Int
     nonisolated let maxBytes: Int
     private var clock: UInt64 = 0
     private var generation: UInt64 = 0
     private var entries: [Key: Entry] = [:]
-    private var inFlight: [Key: Task<Decoded, Error>] = [:]
-    private var materializing: Set<Key> = []
+    private var inFlight: [Key: InFlight] = [:]
+    private var materializing: [Key: Materialization] = [:]
     private let budget = OSAllocatedUnfairLock(initialState: 0)
 
     init(maxEntries: Int = 3, maxBytes: Int = 48 * 1_024 * 1_024) {
@@ -129,14 +204,15 @@ internal actor DecodedPreviewCache {
 
     nonisolated var allocatedBytes: Int { budget.withLock { $0 } }
 
-    func lookup(_ key: Key) -> (base: Base?, generation: UInt64) {
-        (cachedBase(for: key), generation)
+    /// Inspects the retained cache for tests. Renderers use `lookupOrStartDecode` to join in-flight work.
+    func lookup(_ key: Key) -> (base: Base?, context: DecodeContext) {
+        (cachedBase(for: key), DecodeContext(generation: generation, flight: nil))
     }
 
     func lookupOrStartDecode(
         for key: Key,
         priority: TaskPriority,
-        load: @escaping @Sendable (UInt64) async throws -> Decoded
+        load: @escaping @Sendable (DecodeContext) async throws -> Decoded
     ) throws -> DecodeLookup {
         try Task.checkCancellation()
         let signposter = RawDecodeSignposts.signposter
@@ -144,22 +220,43 @@ internal actor DecodedPreviewCache {
             signposter.emitEvent("Decoded Preview Cache Hit")
             return .cached(base)
         }
-        if let task = inFlight[key] {
+        let waiter = InFlight.Waiter()
+        if let flight = inFlight[key], flight.join(waiter) {
             signposter.emitEvent("Decoded Preview Cache In-Flight Join")
-            return .inFlight(task)
+            return lookup(for: waiter, key: key, flight: flight)
         }
 
         signposter.emitEvent("Decoded Preview Cache Miss")
-        let generation = self.generation
+        let flight = InFlight()
+        let context = DecodeContext(generation: generation, flight: flight)
         let task = Task(priority: priority) {
-            defer {
-                // Clearing the cache allows a replacement decode for the same key.
-                if self.generation == generation { inFlight[key] = nil }
+            let result: Result<Decoded, Error>
+            do {
+                try Task.checkCancellation()
+                result = .success(try await load(context))
+            } catch {
+                result = .failure(error)
             }
-            return try await load(generation)
+            removeFlight(flight, for: key)
+            flight.finish(result)
         }
-        inFlight[key] = task
-        return .inFlight(task)
+        flight.start(task, firstWaiter: waiter)
+        inFlight[key] = flight
+        return lookup(for: waiter, key: key, flight: flight)
+    }
+
+    private func lookup(for waiter: InFlight.Waiter, key: Key, flight: InFlight) -> DecodeLookup {
+        let id = waiter.id
+        waiter.continuation.onTermination = { [weak self, weak flight] termination in
+            guard case .cancelled = termination, let flight, flight.cancelWaiter(id) else { return }
+            Task { await self?.removeFlight(flight, for: key) }
+        }
+        return .inFlight(waiter.results)
+    }
+
+    private func removeFlight(_ flight: InFlight, for key: Key) {
+        if inFlight[key] === flight { inFlight[key] = nil }
+        if materializing[key]?.flight === flight { materializing[key] = nil }
     }
 
     private func cachedBase(for key: Key) -> Base? {
@@ -171,10 +268,13 @@ internal actor DecodedPreviewCache {
     }
 
     func materializedBase(
-        for key: Key, bytes: Int, generation: UInt64,
+        for key: Key, bytes: Int, context: DecodeContext,
         materialize: @Sendable () async -> DecodedRawImage?
     ) async -> Base? {
-        guard self.generation == generation, !materializing.contains(key),
+        // A replacement can arrive before the cancelled flight's actor cleanup.
+        materializing = materializing.filter { $0.value.flight?.isActive != false }
+        guard generation == context.generation, context.flight?.isActive != false, !Task.isCancelled,
+              materializing[key] == nil,
               bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
         if let cached = cachedBase(for: key) { return cached }
 
@@ -183,13 +283,16 @@ internal actor DecodedPreviewCache {
             entries[victim] = nil
         }
         let allocation = Allocation(bytes: bytes, budget: budget)
-        materializing.insert(key)
-        let image = await materialize()
-        materializing.remove(key)
-        guard let image else { return nil }
+        let reservation = Materialization(flight: context.flight)
+        materializing[key] = reservation
+        defer {
+            if materializing[key]?.id == reservation.id { materializing[key] = nil }
+        }
+        // Keep the byte reservation until even non-cooperative work returns.
+        guard let image = await materialize(), context.flight?.isActive != false, !Task.isCancelled else { return nil }
 
         let base = Base(image: image, allocation: allocation)
-        if self.generation == generation {
+        if generation == context.generation {
             clock &+= 1
             entries[key] = Entry(base: base, lastUse: clock)
         }
