@@ -467,18 +467,25 @@ public final class LibraryViewModel: ObservableObject {
     // MARK: - Curation metadata
 
     func setRatingForSelectedPhoto(_ rating: Int) {
-        guard let photoID = selectedPhotoID, let services, let photo = photo(for: photoID) else { return }
+        let targets = curationTargets
+        guard let services, !targets.isEmpty else { return }
         Task { [weak self] in
-            do {
-                try await services.libraryService.setRating(rating, for: photo)
-                await self?.reloadPhotos()
-            } catch {
-                self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: error)
+            var firstError: Error?
+            for photo in targets {
+                do {
+                    try await services.libraryService.setRating(rating, for: photo)
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            await self?.reloadPhotos()
+            if let firstError {
+                self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: firstError)
             }
         }
     }
 
-    var colorLabelTargets: [PhotoAsset] {
+    var curationTargets: [PhotoAsset] {
         if let selectedPhoto { return [selectedPhoto] }
         return photos.filter { selectedPhotoIDs.contains($0.id) }
     }

@@ -98,31 +98,25 @@ struct LumaHarborCommands: Commands {
             Menu(L10n.t("Rating")) {
                 ForEach(0...5, id: \.self) { value in
                     Button {
-                        guard Self.allowsPhotoShortcut else { return }
                         model.setRatingForSelectedPhoto(value)
                     } label: {
                         Label(value == 0 ? L10n.t("Unrated") : "\(value)", systemImage: "star.fill")
                     }
-                    .keyboardShortcut(KeyEquivalent(Character(String(value))), modifiers: [])
                 }
             }
+            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
 
             Menu(L10n.t("Color Label")) {
                 Button(L10n.t("No Color Label")) {
-                    model.setColorLabel(nil, for: model.colorLabelTargets)
+                    model.setColorLabel(nil, for: model.curationTargets)
                 }
-                ForEach(Array(PhotoColorLabel.allCases.enumerated()), id: \.element) { index, color in
+                ForEach(PhotoColorLabel.allCases, id: \.self) { color in
                     Button(color.localizedName) {
-                        guard Self.allowsPhotoShortcut else { return }
-                        model.setColorLabel(color, for: model.colorLabelTargets)
+                        model.setColorLabel(color, for: model.curationTargets)
                     }
-                    .keyboardShortcut(index < 4
-                        ? KeyboardShortcut(KeyEquivalent(Character(String(index + 6))), modifiers: [])
-                        : nil)
                 }
             }
-            .disabled((model.selectedPhotoID == nil && model.selectedPhotoIDs.isEmpty)
-                      || model.comparisonSelection != nil)
+            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
 
             Menu(L10n.t("Flag")) {
                 Button(L10n.t("Pick")) {

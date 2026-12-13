@@ -241,10 +241,25 @@ struct RootView: View {
     private var centerPane: some View {
         if model.libraries.isEmpty {
             WelcomeView()
-        } else if model.selectedPhotoID == nil {
-            LibraryGridView()
         } else {
-            EditorView()
+            Group {
+                if model.selectedPhotoID == nil {
+                    LibraryGridView()
+                } else {
+                    EditorView()
+                }
+            }
+            .background {
+                PhotoDigitShortcuts { action in
+                    guard model.comparisonSelection == nil, !model.curationTargets.isEmpty else { return false }
+                    switch action {
+                    case .rating(let rating): model.setRatingForSelectedPhoto(rating)
+                    case .colorLabel(let label): model.setColorLabel(label, for: model.curationTargets)
+                    }
+                    return true
+                }
+                .allowsHitTesting(false)
+            }
         }
     }
 }
