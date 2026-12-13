@@ -1,3 +1,4 @@
+import Foundation
 import Localization
 import RawProcessingCore
 
@@ -6,7 +7,8 @@ extension EditorSession {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
-        if lastDisplayedGeneration == 0 { openingPreviewIntent = previewIntentVersion }
+        let openingRequestID: UUID? = lastDisplayedGeneration == 0 ? UUID() : nil
+        openingPreviewRequestID = openingRequestID
         if !renderState.isRendering { renderState.isRendering = true }
         // Capture the recipe and preview scope before crossing to the scheduler.
         let eyedropperPreview = previewedEyedropperAdjustments != nil
@@ -22,7 +24,8 @@ extension EditorSession {
             previewOptions: previewOptions,
             cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
-            }
+            },
+            contextID: openingRequestID
         )
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         if request.isContinuousGesture, comparisonSnapshot == nil,
@@ -39,7 +42,11 @@ extension EditorSession {
         // the scheduler owns pacing and can finish the current render.
         previewSubmissionTask?.cancel()
         previewSubmissionTask = Task { [weak self] in
-            guard !Task.isCancelled, self?.isRelevant(frame) == true else { return }
+            guard !Task.isCancelled, let self else { return }
+            guard self.isRelevant(frame) else {
+                self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                return
+            }
             await services.previewScheduler.submit(request, dragTick: dragTick, context: frame)
         }
     }
@@ -48,17 +55,11 @@ extension EditorSession {
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
-    internal func recoverSupersededOpeningPreview() {
-        guard openingPreviewIntent != nil else { return }
-        let intent = previewIntentVersion
-        // Let the intent change finish first. Most changes submit their own
-        // preview in the same turn. Snapshot creation and no-op hovers don't.
-        Task { [weak self] in
-            guard let self, self.previewIntentVersion == intent,
-                  let openingPreviewIntent = self.openingPreviewIntent, openingPreviewIntent != intent
-            else { return }
-            self.requestInteractivePreview()
-        }
+    private func recoverRejectedOpeningPreview(requestID: UUID?) {
+        // The latest request still owns the first frame. If it was rejected
+        // without a replacement, capture the editor's current state and retry.
+        guard let requestID, requestID == openingPreviewRequestID else { return }
+        requestInteractivePreview()
     }
 
     internal func refreshPreview(settleImmediately: Bool) {
@@ -158,8 +159,12 @@ extension EditorSession {
         switch event {
         case .produced(let result):
             defer { result.displayInterval?.end("discarded") }
-            guard let frame = relevantFrame(for: result.token) else { return }
+            guard let frame = relevantFrame(for: result.token) else {
+                recoverRejectedOpeningPreview(requestID: result.token.contextID)
+                return
+            }
             let isFirstFrame = lastDisplayedGeneration == 0
+            openingPreviewRequestID = nil
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
@@ -184,14 +189,16 @@ extension EditorSession {
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
             if isFirstFrame {
-                openingPreviewIntent = nil
                 originalPreviewPixelDimension = frame.request.targetPixelDimension
                 renderOriginalReference(usingCachedDecodeOnly: true)
                 if result.quality == .interactive { scheduleSettledPreview() }
             }
 
         case .failed(let token, let error):
-            guard let frame = relevantFrame(for: token) else { return }
+            guard let frame = relevantFrame(for: token) else {
+                recoverRejectedOpeningPreview(requestID: token.contextID)
+                return
+            }
             renderState.isRendering = false
             renderState.latestRawRenderRecipe = nil
             if frame.isPreview {
@@ -216,7 +223,7 @@ extension EditorSession {
             histogramTask?.cancel()
             renderState.histogram = nil
             renderState.vectorscope = nil
-            openingPreviewIntent = nil
+            openingPreviewRequestID = nil
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't show this photo"), for: error)
         }
     }

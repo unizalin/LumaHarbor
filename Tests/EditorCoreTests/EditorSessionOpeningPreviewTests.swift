@@ -84,6 +84,67 @@ final class EditorSessionOpeningPreviewTests: XCTestCase {
         try await assertSettled(editor)
     }
 
+    func testSettingAnUnchangedAdjustmentBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.setAdjustment(.exposure, to: 0) }
+    }
+
+    func testSettingTemperatureWithoutBaselineBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { editor in
+            XCTAssertNil(editor.whiteBalanceBaseline)
+            editor.setAdjustment(.temperature, to: 400)
+        }
+    }
+
+    func testResettingAnUnchangedAdjustmentBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.resetAdjustment(.exposure) }
+    }
+
+    func testResettingAllOnANeutralPhotoBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.resetAll() }
+    }
+
+    func testUpdatingWithoutChangesBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.updateAdjustments { _ in } }
+    }
+
+    func testUndoingWithEmptyHistoryBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.undo() }
+    }
+
+    func testChangingOnlyEditRevisionBeforeFirstFrameStillSettles() async throws {
+        try await assertOpeningRecoversAfterNoOp { $0.editRevision &+= 1 }
+    }
+
+    func testChangingOnlyEditRevisionBeforeSubmissionStillSettles() async throws {
+        let (editor, renderer, _) = openEditor()
+        editor.editRevision &+= 1
+        await renderer.releaseOpeningFrame()
+        try await assertSettled(editor)
+        let interactiveRequests = await renderer.requests.filter {
+            $0.quality == .interactive && !$0.usesExistingDecodeOnly
+        }
+        XCTAssertEqual(interactiveRequests.count, 1)
+    }
+
+    func testCancellingPresetHoverBeforeSubmissionStillSettles() async throws {
+        let (editor, renderer, _) = openEditor()
+        editor.previewPreset(exposurePreset, mode: .merge)
+        editor.cancelPresetPreview()
+        await renderer.releaseOpeningFrame()
+        try await assertSettled(editor)
+        XCTAssertEqual(editor.displayedFrameContext?.recipe, editor.adjustments)
+    }
+
+    func testInvalidatingOnlyTheOpeningFrameGestureStillSettles() async throws {
+        let (editor, renderer, _) = try await open()
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await editor.previewSubmissionTask?.value
+        editor.continuousEdit = nil
+        await renderer.releaseOpeningFrame()
+        try await assertSettled(editor)
+        XCTAssertEqual(editor.displayedFrameContext?.recipe, editor.adjustments)
+    }
+
     func testFailedPresetHoverBeforeFirstFrameSettlesCommittedPreview() async throws {
         let (editor, renderer, _) = try await open()
         editor.previewPreset(exposurePreset, mode: .merge)
@@ -111,6 +172,18 @@ final class EditorSessionOpeningPreviewTests: XCTestCase {
         XCTAssertNil(editor.previewImage)
     }
 
+    func testRejectedOpeningFailureRetriesTheCurrentRevisionAndStopsOnFailure() async throws {
+        let (editor, renderer, scheduler) = try await open(failOpening: true)
+        editor.editRevision &+= 1
+        await renderer.releaseOpeningFrame()
+        try await waitUntil { editor.decodeFailed && editor.alert != nil }
+        await scheduler.waitUntilQuiescent()
+        let qualities = await renderer.requests.map(\.quality)
+        XCTAssertEqual(qualities, [.interactive, .interactive])
+        XCTAssertFalse(editor.isRendering)
+        XCTAssertNil(editor.previewImage)
+    }
+
     func testOriginalLookupUsesFirstDisplayedRequestSize() async throws {
         let (editor, renderer, _) = try await open()
         editor.previewPixelDimension = 2_304
@@ -121,6 +194,11 @@ final class EditorSessionOpeningPreviewTests: XCTestCase {
         XCTAssertEqual(editor.displayedFrameContext?.request.targetPixelDimension, 2_304)
         let lookup = await renderer.requests.first(where: \.usesExistingDecodeOnly)
         XCTAssertEqual(lookup?.targetPixelDimension, 2_304)
+        try await assertSettled(editor)
+        let interactiveRequests = await renderer.requests.filter {
+            $0.quality == .interactive && !$0.usesExistingDecodeOnly
+        }
+        XCTAssertEqual(interactiveRequests.map(\.targetPixelDimension), [1_600, 2_304])
     }
 
     func testTransientOriginalFailureClearsTheActiveComparisonAndAllowsRetry() async throws {
@@ -147,6 +225,16 @@ final class EditorSessionOpeningPreviewTests: XCTestCase {
     private func open(
         failOpening: Bool = false, adjustments: PhotoAdjustments = .neutral, failFirstOriginal: Bool = false
     ) async throws -> (EditorSession, OpeningPreviewRenderer, PreviewScheduler) {
+        let (editor, renderer, scheduler) = openEditor(
+            failOpening: failOpening, adjustments: adjustments, failFirstOriginal: failFirstOriginal
+        )
+        try await waitUntil { await renderer.requests.count == 1 }
+        return (editor, renderer, scheduler)
+    }
+
+    private func openEditor(
+        failOpening: Bool = false, adjustments: PhotoAdjustments = .neutral, failFirstOriginal: Bool = false
+    ) -> (EditorSession, OpeningPreviewRenderer, PreviewScheduler) {
         let renderer = OpeningPreviewRenderer(failOpening: failOpening, failFirstOriginal: failFirstOriginal)
         let scheduler = PreviewScheduler(renderer: renderer)
         let editor = EditorSession()
@@ -163,8 +251,19 @@ final class EditorSessionOpeningPreviewTests: XCTestCase {
             adjustments: adjustments,
             isReadOnly: false
         )
-        try await waitUntil { await renderer.requests.count == 1 }
         return (editor, renderer, scheduler)
+    }
+
+    private func assertOpeningRecoversAfterNoOp(_ edit: (EditorSession) -> Void) async throws {
+        let (editor, renderer, _) = try await open()
+        let revision = editor.editRevision
+        edit(editor)
+        XCTAssertEqual(editor.editRevision, revision &+ 1)
+        XCTAssertEqual(editor.adjustments, .neutral)
+        XCTAssertNil(editor.previewImage)
+        await renderer.releaseOpeningFrame()
+        try await assertSettled(editor)
+        XCTAssertEqual(editor.displayedFrameContext?.revision, editor.editRevision)
     }
 
     private func assertSettled(_ editor: EditorSession) async throws {
