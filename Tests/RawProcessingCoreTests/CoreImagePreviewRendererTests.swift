@@ -267,7 +267,9 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         ))
         let cache = DecodedPreviewCache()
         let gate = ManualPreviewRenderer.Gate()
+        let firstReturned = OSAllocatedUnfairLock(initialState: false)
         let first = Task {
+            defer { firstReturned.withLock { $0 = true } }
             let decode = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
                 await gate.wait(for: "shared decode")
                 try Task.checkCancellation()
@@ -282,6 +284,9 @@ final class CoreImagePreviewRendererTests: XCTestCase {
             return .uncached(try decoder.decode(request))
         }
         first.cancel()
+        await waitUntil("the cancelled waiter to return before the shared decode finishes", timeout: 2) {
+            firstReturned.withLock { $0 }
+        }
         await gate.releaseAll()
 
         do {
@@ -292,6 +297,134 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         }
         let decoded = try await second.value()
         XCTAssertEqual(decoded.image.decodedPixelSize, decoder.pixelSize)
+    }
+
+    func testFailedInFlightDecodeCanBeRetried() async throws {
+        enum ReadError: Error { case temporarilyUnavailable }
+        let (key, image) = try makeSingleFlightInput()
+        let cache = DecodedPreviewCache()
+        let gate = ManualPreviewRenderer.Gate()
+        let first = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            await gate.wait(for: "failed decode")
+            throw ReadError.temporarilyUnavailable
+        }
+        let second = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            XCTFail("Concurrent waiters should share the failing decode")
+            return .uncached(image)
+        }
+        await gate.releaseAll()
+        for waiter in [first, second] {
+            do {
+                _ = try await waiter.value()
+                XCTFail("Each waiter should receive the decode error")
+            } catch ReadError.temporarilyUnavailable {}
+        }
+
+        let retry = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in .uncached(image) }
+        let decoded = try await retry.value()
+        XCTAssertEqual(decoded.image.decodedPixelSize, image.decodedPixelSize)
+    }
+
+    func testClearingCacheDuringDecodeKeepsTheReplacementInFlight() async throws {
+        let (key, oldImage) = try makeSingleFlightInput()
+        let (_, newImage) = try makeSingleFlightInput(pixelSize: CGSize(width: 16, height: 12))
+        let cache = DecodedPreviewCache()
+        let gate = ManualPreviewRenderer.Gate()
+        let old = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            await gate.wait(for: "old decode")
+            return .uncached(oldImage)
+        }
+        await waitUntil("the old decode to start") { await gate.started.contains("old decode") }
+        await cache.removeAll()
+
+        let replacement = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            await gate.wait(for: "replacement decode")
+            return .uncached(newImage)
+        }
+        await gate.release("old decode")
+        let oldResult = try await old.value()
+        XCTAssertEqual(oldResult.image.decodedPixelSize, oldImage.decodedPixelSize)
+
+        let joined = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { _ in
+            XCTFail("The old decode must leave the replacement available to join")
+            return .uncached(oldImage)
+        }
+        await gate.releaseAll()
+        for waiter in [replacement, joined] {
+            let result = try await waiter.value()
+            XCTAssertEqual(result.image.decodedPixelSize, newImage.decodedPixelSize)
+        }
+    }
+
+    func testCancellingLastWaiterFreesMaterializationSlotAndStartsFreshDecode() async throws {
+        let (key, oldImage) = try makeSingleFlightInput()
+        let (_, newImage) = try makeSingleFlightInput(pixelSize: CGSize(width: 16, height: 12))
+        let cache = DecodedPreviewCache(maxEntries: 1, maxBytes: 2)
+        let gate = ManualPreviewRenderer.Gate()
+        let sharedCancelled = OSAllocatedUnfairLock(initialState: false)
+        let first = Task {
+            let lookup = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { generation in
+                let base = await cache.materializedBase(for: key, bytes: 1, generation: generation) {
+                    await withTaskCancellationHandler {
+                        await gate.wait(for: "old materialization")
+                    } onCancel: {
+                        sharedCancelled.withLock { $0 = true }
+                    }
+                    return oldImage
+                }
+                try Task.checkCancellation()
+                return base.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(oldImage)
+            }
+            return try await lookup.value()
+        }
+        await waitUntil("the old materialization to start") { await gate.started.contains("old materialization") }
+
+        first.cancel()
+        await waitUntil("the shared work to receive cancellation", timeout: 2) { sharedCancelled.withLock { $0 } }
+        let replacement = try await cache.lookupOrStartDecode(for: key, priority: .userInitiated) { generation in
+            let base = await cache.materializedBase(for: key, bytes: 1, generation: generation) { newImage }
+            return base.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(newImage)
+        }
+        // The old work simulates Core Image that cannot stop mid-call.
+        let replacementReturned = OSAllocatedUnfairLock(initialState: false)
+        let retry = Task {
+            defer { replacementReturned.withLock { $0 = true } }
+            return try await replacement.value()
+        }
+        await waitUntil("the replacement to finish while the old work is still blocked", timeout: 2) {
+            replacementReturned.withLock { $0 }
+        }
+        XCTAssertEqual(cache.allocatedBytes, 2, "The old allocation remains charged until the work unwinds")
+        await gate.releaseAll()
+
+        do {
+            _ = try await first.value
+            XCTFail("The last cancelled waiter should receive CancellationError")
+        } catch is CancellationError {}
+        let result = try await retry.value
+        if case .uncached = result { XCTFail("The replacement must be allowed to materialize") }
+        XCTAssertEqual(result.image.decodedPixelSize, newImage.decodedPixelSize)
+        await waitUntil("the old allocation to be released") { cache.allocatedBytes == 1 }
+        let cached = await cache.lookup(key).base
+        XCTAssertEqual(cached?.image.decodedPixelSize, newImage.decodedPixelSize)
+    }
+
+    private func makeSingleFlightInput(
+        pixelSize: CGSize = CGSize(width: 32, height: 24)
+    ) throws -> (DecodedPreviewCache.Key, DecodedRawImage) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let decoder = BaselineReportingDecoder(pixelSize: pixelSize)
+        let request = RawDecodeRequest(url: url, quality: .interactive(maximumPixelDimension: 160))
+        let recipe = RawRenderRecipeResolver().resolve(
+            RawRenderRecipeInput(quality: request.quality),
+            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
+        )
+        let key = try XCTUnwrap(DecodedPreviewCache.Key.make(
+            request: request, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+        return (key, try decoder.decode(request))
     }
 
     func testCacheBoundsResidentAndInFlightSurfacesAndSkipsDuplicateMaterialization() async throws {
