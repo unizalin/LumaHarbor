@@ -618,6 +618,7 @@
 "Filter" = "Filter";
 "Filter photos by curation state" = "Filter photos by curation state";
 "Photo rating and flag" = "Photo rating and flag";
+"Photo rating, flag, and color label" = "Photo rating, flag, and color label";
 "Couldn't save rating" = "Couldn't save rating";
 "Couldn't save flag" = "Couldn't save flag";
 "Include rejected photos" = "Include rejected photos";
@@ -966,3 +967,19 @@
 "Sky detected." = "Sky detected.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "No sky was found, so the inverted sky mask covers the whole photo.";
 "Focus point is outside the current crop" = "Focus point is outside the current crop";
+
+/* Culling workflow */
+"Color Label" = "Color Label";
+"No Color Label" = "No Color Label";
+"Any Color Label" = "Any Color Label";
+"Couldn't save color label" = "Couldn't save color label";
+"Compare Photos" = "Compare Photos";
+"Couldn't load comparison photo" = "Couldn't load comparison photo";
+"Reset Zoom" = "Reset Zoom";
+"Photo preview unavailable" = "Photo preview unavailable";
+"Mixed Color Labels" = "Mixed Color Labels";
+"Color Label Unavailable" = "Color Label Unavailable";
+"Couldn't load selected photos" = "Couldn't load selected photos";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label.";
+"Couldn't save the color label to the XMP file next to this photo." = "Couldn't save the color label to the XMP file next to this photo.";
+"Couldn't read the color label from the XMP file." = "Couldn't read the color label from the XMP file.";

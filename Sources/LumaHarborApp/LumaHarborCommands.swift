@@ -1,6 +1,7 @@
 import AdjustmentUI
 import SwiftUI
 import Localization
+import PhotoLibraryCore
 
 /// macOS menu bar and keyboard shortcuts (spec §4: AppKit-backed capabilities
 /// where SwiftUI alone isn't enough).
@@ -79,6 +80,9 @@ struct LumaHarborCommands: Commands {
 
             Divider()
 
+            Button(L10n.t("Compare Photos"), action: model.compareSelectedPhotos)
+                .disabled(model.selectedPhotoID != nil || model.selectedPhotoIDs.count != 2 || model.comparisonSelection != nil)
+
             Button(L10n.t("Show Original")) {
                 model.editor.isShowingOriginal.toggle()
             }
@@ -94,14 +98,25 @@ struct LumaHarborCommands: Commands {
             Menu(L10n.t("Rating")) {
                 ForEach(0...5, id: \.self) { value in
                     Button {
-                        guard Self.allowsPhotoShortcut else { return }
                         model.setRatingForSelectedPhoto(value)
                     } label: {
                         Label(value == 0 ? L10n.t("Unrated") : "\(value)", systemImage: "star.fill")
                     }
-                    .keyboardShortcut(KeyEquivalent(Character(String(value))), modifiers: [])
                 }
             }
+            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
+
+            Menu(L10n.t("Color Label")) {
+                Button(L10n.t("No Color Label")) {
+                    model.setColorLabel(nil, for: model.curationTargets)
+                }
+                ForEach(PhotoColorLabel.allCases, id: \.self) { color in
+                    Button(color.localizedName) {
+                        model.setColorLabel(color, for: model.curationTargets)
+                    }
+                }
+            }
+            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
 
             Menu(L10n.t("Flag")) {
                 Button(L10n.t("Pick")) {

@@ -25,6 +25,7 @@ final class PadAppServices {
     let libraryService: PhotoLibraryService
     let documentStore: PhotoDocumentStore
     let thumbnailProvider: ThumbnailProvider
+    private let previewRenderer: CoreImagePreviewRenderer
     let exporter: PhotoExporter
     let library: PadLibraryModel
     let editor: PadEditorModel
@@ -119,6 +120,7 @@ final class PadAppServices {
         self.locations = locations
         self.libraryService = libraryService
         self.documentStore = documentStore
+        self.previewRenderer = previewRenderer
         self.thumbnailProvider = ThumbnailProvider(
             cache: thumbnailCache, decoder: decoder, renderService: renderService
         )
@@ -137,6 +139,25 @@ final class PadAppServices {
     /// `LibraryBrowserDependencies.live(service:)`'s own `resolveOpenAsset`
     /// split between an indexed external photo and a projected App copy.
     ///
+    func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
+        let url: URL
+        let adjustments: PhotoAdjustments
+        if photo.libraryID == .appStorage {
+            url = try await documentStore.loadDocument(id: photo.id.rawValue).workingURL
+            adjustments = try await documentStore.loadAdjustments(documentID: photo.id.rawValue)
+        } else {
+            guard let source = library.folder(for: photo.libraryID), source.isOnline else {
+                throw LibraryBrowserResolutionError.sourceUnavailable
+            }
+            url = photo.url(inLibraryRootedAt: source.rootURL)
+            adjustments = try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: source.rootURL)
+        }
+        return try await .load(
+            photo: photo, url: url, adjustments: adjustments,
+            targetPixelDimension: targetPixelDimension, renderer: previewRenderer
+        )
+    }
+
     /// Deliberately does **not** use `PhotoLibraryService.sourceURL(for:)`
     /// for an `.appStorage` photo -- that method documents itself as unsafe
     /// to rely on for a projected App copy (its `rootURL` is a synthetic

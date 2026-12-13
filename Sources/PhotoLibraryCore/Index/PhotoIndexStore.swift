@@ -11,7 +11,7 @@ import RawProcessingCore
 /// synchronous SQLite call, and making callers `await` each row would push
 /// suspension points into the middle of scan batches for no benefit.
 public final class PhotoIndexStore: @unchecked Sendable {
-    public static let schemaVersion = 5
+    public static let schemaVersion = 7
 
     private let database: SQLiteDatabase
     /// Recursive because `transaction` re-enters through `upsertPhoto`.
@@ -223,6 +223,17 @@ public final class PhotoIndexStore: @unchecked Sendable {
                     )
                 }
 
+                if version < 6 {
+                    try addColumnIfNeeded("color_label", to: "photo", definition: "TEXT")
+                }
+
+                if version < 7 {
+                    try database.execute("""
+                        CREATE INDEX IF NOT EXISTS photo_color_label
+                            ON photo (color_label, library_id);
+                        """)
+                }
+
                 try migrationHook()
 
                 try database.run(
@@ -282,7 +293,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
         "pixel_width", "pixel_height", "iso_speed", "shutter_speed", "aperture", "orientation",
         "status", "failure_reason", "has_edits", "last_seen_at", "last_edit_at",
         "variant_of", "variant_name", "format_normalized", "rating", "flag",
-        "curation_migration_pending"
+        "curation_migration_pending", "color_label"
     ]
     private static let photoColumns = photoColumnList.joined(separator: ", ")
     private static let qualifiedPhotoColumns = photoColumnList.map { "p.\($0)" }.joined(separator: ", ")
@@ -485,7 +496,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
         try withLock { try upsertPhoto(photo) }
     }
 
-    /// `rating`/`flag`/`curation_migration_pending` are intentionally absent
+    /// Curation columns are intentionally absent
     /// from the `ON CONFLICT` `SET` list below, same as `rating`/`flag`
     /// already were before this column existed: a plain rescan upsert must
     /// never clobber curation state that only `setRating`/`setFlag`/
@@ -495,7 +506,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
             INSERT INTO photo (
                 \(Self.photoColumns), filename_normalized, relative_directory
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(photo_id) DO UPDATE SET
                 library_id          = excluded.library_id,
                 relative_path       = excluded.relative_path,
@@ -548,6 +559,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 .integer(Int64(photo.rating)),
                 .text(photo.flag.rawValue),
                 .integer(photo.curationMigrationPending ? 1 : 0),
+                photo.colorLabel.map { .text($0.rawValue) } ?? .null,
                 .text(Self.normalizeForSearch(Self.filenameComponent(of: photo.relativePath))),
                 .text(Self.directoryComponent(of: photo.relativePath))
             ])
@@ -654,6 +666,16 @@ public final class PhotoIndexStore: @unchecked Sendable {
             try database.run(
                 "UPDATE photo SET rating = ? WHERE photo_id = ?;",
                 [.integer(Int64(rating)), .text(photoID.description)]
+            )
+        }
+    }
+
+    public func setColorLabel(_ label: PhotoColorLabel?, for photoID: PhotoID) throws {
+        let value = label.map { SQLiteValue.text($0.rawValue) } ?? .null
+        try withLock {
+            try database.run(
+                "UPDATE photo SET color_label = ? WHERE photo_id = ? AND color_label IS NOT ?;",
+                [value, .text(photoID.description), value]
             )
         }
     }
@@ -858,6 +880,15 @@ public final class PhotoIndexStore: @unchecked Sendable {
                     }
                     conditions.append("p.rating = ?")
                     parameters.append(.integer(Int64(value)))
+                }
+            }
+            if let colorLabel = query.colorLabel {
+                switch colorLabel {
+                case .unlabeled:
+                    conditions.append("p.color_label IS NULL")
+                case .color(let color):
+                    conditions.append("p.color_label = ?")
+                    parameters.append(.text(color.rawValue))
                 }
             }
             if let flag = query.flag {
@@ -1162,6 +1193,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
             variantOf: row.optionalString(20).flatMap(PhotoID.init(uuidString:)),
             variantName: row.optionalString(21),
             rating: Int(row.int(23)),
+            colorLabel: row.optionalString(26).flatMap(PhotoColorLabel.init(rawValue:)),
             flag: PhotoFlag(rawValue: row.string(24)) ?? .none,
             curationMigrationPending: row.bool(25)
         )

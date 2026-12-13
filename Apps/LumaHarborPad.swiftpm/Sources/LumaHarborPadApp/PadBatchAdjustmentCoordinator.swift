@@ -151,11 +151,31 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
             return false
         }
         do {
-            try await libraryService.setRating(rating, for: asset)
-            library.updatePhotoCuration(photoID: photoID, rating: rating)
+            try await ratePhoto(rating, for: asset)
             return true
         } catch {
             return false
+        }
+    }
+
+    func ratePhoto(_ rating: Int, for photo: PhotoAsset) async throws {
+        try await libraryService.setRating(rating, for: photo)
+        library.updatePhotoCuration(photoID: photo.id, rating: rating)
+    }
+
+    func setColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        try await libraryService.setColorLabel(label, for: photo)
+        library.updatePhotoColorLabel(photoID: photo.id, label: label)
+    }
+
+    func colorLabel(for document: PhotoDocument) async throws -> PhotoColorLabel? {
+        try await libraryService.colorLabel(forDocumentID: document.id)
+    }
+
+    func setColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) async throws {
+        try await libraryService.setColorLabel(label, forDocumentID: document.id)
+        if let id = document.indexedPhotoID ?? (document.storageMode == .appCopy ? PhotoID(document.id) : nil) {
+            library.updatePhotoColorLabel(photoID: id, label: label)
         }
     }
 

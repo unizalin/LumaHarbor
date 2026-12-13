@@ -21,6 +21,10 @@ public struct XMPCodec: Sendable {
     // MARK: - Parse
 
     public func parse(_ data: Data) throws -> XMPDocument {
+        try XMPTreeInterpreter().interpretDocument(parseTree(data))
+    }
+
+    private func parseTree(_ data: Data, preservingXML: Bool = false) throws -> RawXMLElement {
         guard data.count <= Limits.maximumDocumentBytes else {
             throw PresetError.documentTooLarge(limitBytes: Limits.maximumDocumentBytes)
         }
@@ -41,7 +45,7 @@ public struct XMPCodec: Sendable {
             throw PresetError.unsafeXMLConstruct("DOCTYPE")
         }
 
-        let delegate = BoundedXMLTreeBuilder()
+        let delegate = BoundedXMLTreeBuilder(preservingXML: preservingXML)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.shouldProcessNamespaces = true
@@ -59,7 +63,69 @@ public struct XMPCodec: Sendable {
             throw PresetError.malformedXML("invalid XML")
         }
 
-        return try XMPTreeInterpreter().interpretDocument(root)
+        return root
+    }
+
+    /// Reads a simple property of the primary photo subject. An RDF packet can
+    /// carry other subjects with independent values for the same property.
+    public func photoTextProperty(_ id: XMPPropertyID, in data: Data) throws -> String? {
+        let descriptions = try XMPTreeInterpreter().photoDescriptions(in: parseTree(data))
+        return Self.photoTextProperty(id, in: descriptions)
+    }
+
+    /// Rewrites one simple property without flattening the original RDF graph.
+    /// Other subjects, typed nodes, qualifiers and namespace declarations stay
+    /// in the packet, including on shapes the preset mapping does not model.
+    /// Returning nil from the transform removes the property. An unchanged
+    /// value returns nil data so callers can leave the original bytes alone.
+    public func updatingPhotoTextProperty(
+        _ id: XMPPropertyID,
+        in data: Data,
+        transform: (String?) -> String?
+    ) throws -> Data? {
+        let root = try parseTree(data, preservingXML: true)
+        let descriptions = try XMPTreeInterpreter().photoDescriptions(in: root)
+        let previous = Self.photoTextProperty(id, in: descriptions)
+        let updated = transform(previous)
+        guard previous != updated else { return nil }
+        guard let first = descriptions.first else {
+            throw PresetError.unsupportedDocumentKind("no photo description")
+        }
+        for node in descriptions {
+            node.xmlAttributes.removeAll { $0.id == id }
+            node.xmlContent.removeAll {
+                guard case .element(let child) = $0 else { return false }
+                return child.namespaceURI == id.namespaceURI && child.localName == id.localName
+            }
+        }
+        if let updated {
+            let child = RawXMLElement(namespaceURI: id.namespaceURI, localName: id.localName)
+            child.xmlName = "xmp:\(id.localName)"
+            child.xmlNamespaces["xmp"] = id.namespaceURI
+            child.xmlContent = [.text(updated)]
+            first.xmlContent.append(.element(child))
+        }
+
+        var xml = ""
+        root.appendXML(to: &xml)
+        let output = Data(xml.utf8)
+        // Apply the same bounds to the resulting packet before replacing a file.
+        _ = try parseTree(output)
+        return output
+    }
+
+    private static func photoTextProperty(_ id: XMPPropertyID, in descriptions: [RawXMLElement]) -> String? {
+        var result: String?
+        for node in descriptions {
+            if let attribute = node.attributes.first(where: { $0.0 == id }) {
+                result = attribute.1
+            }
+            for child in node.children
+            where child.namespaceURI == id.namespaceURI && child.localName == id.localName {
+                result = child.children.isEmpty ? child.text : nil
+            }
+        }
+        return result
     }
 
     // MARK: - Serialize
@@ -142,6 +208,55 @@ private final class RawXMLElement {
     var children: [RawXMLElement] = []
     var text: String = ""
 
+    enum XMLContent {
+        case text(String)
+        case element(RawXMLElement)
+    }
+
+    // Each element retains its original QName and scope during a packet edit.
+    var xmlName = ""
+    var xmlNamespaces: [String: String] = [:]
+    var xmlAttributes: [(id: XMPPropertyID, name: String, value: String)] = []
+    var xmlContent: [XMLContent] = []
+
+    func appendXML(to output: inout String) {
+        output += "<\(xmlName)"
+        for (prefix, uri) in xmlNamespaces.sorted(by: { $0.key < $1.key }) {
+            let name = prefix.isEmpty ? "xmlns" : "xmlns:\(prefix)"
+            output += " \(name)=\"\(Self.escapeXML(uri, attribute: true))\""
+        }
+        for attribute in xmlAttributes {
+            output += " \(attribute.name)=\"\(Self.escapeXML(attribute.value, attribute: true))\""
+        }
+        guard !xmlContent.isEmpty else {
+            output += "/>"
+            return
+        }
+        output += ">"
+        for part in xmlContent {
+            switch part {
+            case .text(let value): output += Self.escapeXML(value, attribute: false)
+            case .element(let child): child.appendXML(to: &output)
+            }
+        }
+        output += "</\(xmlName)>"
+    }
+
+    private static func escapeXML(_ value: String, attribute: Bool) -> String {
+        var escaped = value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\r", with: "&#13;")
+        if attribute {
+            escaped = escaped
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "\n", with: "&#10;")
+                .replacingOccurrences(of: "\t", with: "&#9;")
+        }
+        return escaped
+    }
+
     init(namespaceURI: String, localName: String) {
         self.namespaceURI = namespaceURI
         self.localName = localName
@@ -163,6 +278,13 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
     private var prefixToURI: [String: String] = ["xml": XMPQualifier.xmlNamespace]
     private var prefixStack: [(prefix: String, previousURI: String?)] = []
 
+    private let preservingXML: Bool
+    private var pendingXMLNamespaces: [String: String] = [:]
+
+    init(preservingXML: Bool) {
+        self.preservingXML = preservingXML
+    }
+
     private static let structuralElements: Set<XMPPropertyID> = [
         XMPPropertyID(namespaceURI: "adobe:ns:meta/", localName: "xmpmeta"),
         XMPPropertyID(namespaceURI: XMPNamespace.rdf, localName: "RDF"),
@@ -172,6 +294,7 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartMappingPrefix prefix: String, toURI namespaceURI: String) {
         prefixStack.append((prefix, prefixToURI[prefix]))
         prefixToURI[prefix] = namespaceURI
+        if preservingXML { pendingXMLNamespaces[prefix] = namespaceURI }
     }
 
     func parser(_ parser: XMLParser, didEndMappingPrefix prefix: String) {
@@ -200,6 +323,11 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
 
         let resolvedNamespace = namespaceURI ?? ""
         let node = RawXMLElement(namespaceURI: resolvedNamespace, localName: elementName)
+        if preservingXML {
+            node.xmlName = qName ?? elementName
+            node.xmlNamespaces = pendingXMLNamespaces
+            pendingXMLNamespaces.removeAll(keepingCapacity: true)
+        }
 
         if !Self.structuralElements.contains(XMPPropertyID(namespaceURI: resolvedNamespace, localName: elementName)) {
             propertyCount += 1
@@ -245,6 +373,7 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
                 return
             }
             node.attributes.append((id, value))
+            if preservingXML { node.xmlAttributes.append((id, rawKey, value)) }
         }
 
         stack.append(node)
@@ -257,6 +386,11 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
             return
         }
         current.text += string
+        if preservingXML { current.xmlContent.append(.text(string)) }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        self.parser(parser, foundCharacters: String(decoding: CDATABlock, as: UTF8.self))
     }
 
     func parser(
@@ -270,6 +404,7 @@ private final class BoundedXMLTreeBuilder: NSObject, XMLParserDelegate {
         guard let node = stack.popLast() else { return }
         if let parent = stack.last {
             parent.children.append(node)
+            if preservingXML { parent.xmlContent.append(.element(node)) }
         } else {
             root = node
         }
@@ -349,6 +484,19 @@ private struct XMPTreeInterpreter {
             }
         }
         return XMPDocument(about: about, properties: properties)
+    }
+
+    func photoDescriptions(in root: RawXMLElement) throws -> [RawXMLElement] {
+        guard let rdf = findRDFElement(root) else {
+            throw PresetError.unsupportedDocumentKind("no rdf:RDF element")
+        }
+        let descriptions = rdf.children.filter {
+            $0.namespaceURI == XMPNamespace.rdf && $0.localName == "Description"
+        }
+        let about = XMPPropertyID(namespaceURI: XMPNamespace.rdf, localName: "about")
+        let subjects = descriptions.map { $0.attributes.first { $0.0 == about }?.1 }
+        let primary = subjects.contains("") ? "" : subjects.first ?? nil
+        return zip(descriptions, subjects).filter { $0.1 == primary }.map { $0.0 }
     }
 
     private func findRDFElement(_ node: RawXMLElement) -> RawXMLElement? {

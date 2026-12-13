@@ -137,6 +137,10 @@ public final class LibraryViewModel: ObservableObject {
         get { libraryQuery.parameters.rating }
         set { libraryQuery.updateParameters { $0.rating = newValue } }
     }
+    var colorLabelFilter: PhotoColorLabelFilter? {
+        get { libraryQuery.parameters.colorLabel }
+        set { libraryQuery.updateParameters { $0.colorLabel = newValue } }
+    }
     var flagFilter: PhotoFlag? {
         get { libraryQuery.parameters.flag }
         set { libraryQuery.updateParameters { $0.flag = newValue } }
@@ -208,6 +212,7 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var startupFailure: String?
     @Published var alert: UserAlert?
     @Published var sourceAddConfirmation: LibrarySourceAddConfirmation?
+    @Published var comparisonSelection: PhotoComparisonSelection?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -420,6 +425,36 @@ public final class LibraryViewModel: ObservableObject {
         libraryQuery.selectRange(to: photoID)
     }
 
+    func compareSelectedPhotos() {
+        guard selectedPhotoIDs.count == 2 else { return }
+        comparisonSelection = PhotoComparisonSelection(
+            selectedIDs: selectedPhotoIDs, photos: visiblePhotos
+        ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: photos)
+    }
+
+    func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
+        guard let services,
+              let folder = await services.libraryService.library(id: photo.libraryID),
+              folder.isOnline else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        let adjustments = try await services.loadAdjustments(photo)
+        return try await .load(
+            photo: photo, url: photo.url(inLibraryRootedAt: folder.rootURL),
+            adjustments: adjustments, targetPixelDimension: targetPixelDimension, renderer: services.previewRenderer
+        )
+    }
+
+    func setComparisonRating(_ rating: Int, for photo: PhotoAsset) async throws {
+        guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        try await services.libraryService.setRating(rating, for: photo)
+        await reloadPhotos()
+    }
+
+    func setComparisonColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        try await services.libraryService.setColorLabel(label, for: photo)
+        await reloadPhotos()
+    }
+
     func editSelectedPhotos() {
         guard let photoID = libraryQuery.photoToEdit else { return }
         requestSelectPhoto(photoID)
@@ -432,13 +467,43 @@ public final class LibraryViewModel: ObservableObject {
     // MARK: - Curation metadata
 
     func setRatingForSelectedPhoto(_ rating: Int) {
-        guard let photoID = selectedPhotoID, let services, let photo = photo(for: photoID) else { return }
+        let targets = curationTargets
+        guard let services, !targets.isEmpty else { return }
         Task { [weak self] in
-            do {
-                try await services.libraryService.setRating(rating, for: photo)
-                await self?.reloadPhotos()
-            } catch {
-                self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: error)
+            var firstError: Error?
+            for photo in targets {
+                do {
+                    try await services.libraryService.setRating(rating, for: photo)
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            await self?.reloadPhotos()
+            if let firstError {
+                self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: firstError)
+            }
+        }
+    }
+
+    var curationTargets: [PhotoAsset] {
+        if let selectedPhoto { return [selectedPhoto] }
+        return photos.filter { selectedPhotoIDs.contains($0.id) }
+    }
+
+    func setColorLabel(_ label: PhotoColorLabel?, for photos: [PhotoAsset]) {
+        guard let services, !photos.isEmpty else { return }
+        Task {
+            var firstError: Error?
+            for photo in photos {
+                do {
+                    try await services.libraryService.setColorLabel(label, for: photo)
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            await reloadPhotos()
+            if let firstError {
+                alert = UserAlert(title: L10n.t("Couldn't save color label"), error: firstError)
             }
         }
     }

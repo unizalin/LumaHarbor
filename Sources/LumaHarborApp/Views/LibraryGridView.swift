@@ -1,3 +1,4 @@
+import AdjustmentUI
 import AppKit
 import PhotoLibraryCore
 import Localization
@@ -48,6 +49,9 @@ struct LibraryGridView: View {
                             }
                         }
                         .contextMenu {
+                            PhotoColorLabelMenu(current: photo.colorLabel) {
+                                model.setColorLabel($0, for: [photo])
+                            }
                             Button {
                                 editingKeywordsPhoto = photo
                             } label: {
@@ -132,6 +136,14 @@ struct LibraryGridView: View {
             }
 
             ToolbarItem(placement: .automatic) {
+                if model.selectedPhotoIDs.count == 2 {
+                    Button(action: model.compareSelectedPhotos) {
+                        Label(L10n.t("Compare Photos"), systemImage: "rectangle.split.2x1")
+                    }
+                }
+            }
+
+            ToolbarItem(placement: .automatic) {
                 if model.selectedPhotoIDs.count > 1 {
                     Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
                         .disabled(model.isSyncingSettings)
@@ -170,6 +182,7 @@ struct LibraryGridView: View {
                             }
                         }
                     }
+                    PhotoColorLabelFilterPicker(selection: $model.colorLabelFilter)
                     Menu(L10n.t("Flag")) {
                         Button(L10n.t("Any Flag")) { model.flagFilter = nil }
                         Button(L10n.t("Pick")) { model.flagFilter = .pick }
@@ -252,6 +265,7 @@ struct LibraryGridView: View {
     private var filterLabel: String {
         let count = [
             model.ratingFilter != nil,
+            model.colorLabelFilter != nil,
             model.flagFilter != nil,
             model.hasEditsFilter != nil,
             model.formatFilter != nil,

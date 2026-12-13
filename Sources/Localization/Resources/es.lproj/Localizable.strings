@@ -618,6 +618,7 @@
 "Filter" = "Filtro";
 "Filter photos by curation state" = "Filtrar fotos por estado de selección";
 "Photo rating and flag" = "Valoración y marca de la foto";
+"Photo rating, flag, and color label" = "Valoración, marca y etiqueta de color de la foto";
 "Couldn't save rating" = "No se pudo guardar la valoración";
 "Couldn't save flag" = "No se pudo guardar la marca";
 "Include rejected photos" = "Incluir fotos rechazadas";
@@ -966,3 +967,19 @@
 "Sky detected." = "Cielo detectado.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "No se detectó cielo, así que la máscara de cielo invertida cubre toda la foto.";
 "Focus point is outside the current crop" = "El punto de enfoque está fuera del recorte actual";
+
+/* Culling workflow */
+"Color Label" = "Etiqueta de color";
+"No Color Label" = "Sin etiqueta de color";
+"Any Color Label" = "Cualquier etiqueta de color";
+"Couldn't save color label" = "No se pudo guardar la etiqueta de color";
+"Compare Photos" = "Comparar fotos";
+"Couldn't load comparison photo" = "No se pudo cargar la foto para comparar";
+"Reset Zoom" = "Restablecer zoom";
+"Photo preview unavailable" = "Vista previa de la foto no disponible";
+"Mixed Color Labels" = "Etiquetas de color diferentes";
+"Color Label Unavailable" = "Etiqueta de color no disponible";
+"Couldn't load selected photos" = "No se pudieron cargar las fotos seleccionadas";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "No se puede escribir un archivo XMP junto a esta foto. Ábrela como copia en la app para guardar su etiqueta de color.";
+"Couldn't save the color label to the XMP file next to this photo." = "No se pudo guardar la etiqueta de color en el archivo XMP junto a esta foto.";
+"Couldn't read the color label from the XMP file." = "No se pudo leer la etiqueta de color del archivo XMP.";

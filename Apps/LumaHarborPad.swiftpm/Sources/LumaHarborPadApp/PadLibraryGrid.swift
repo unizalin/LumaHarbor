@@ -58,6 +58,8 @@ struct PadLibraryGrid: View {
     @State private var isShowingBatchKeywords = false
     @State private var isShowingSyncSettings = false
     @State private var batchExportSelection: PadBatchExportSelection?
+    @State private var comparisonSelection: PhotoComparisonSelection?
+    @State private var offWindowColorLabelPhotos: [PhotoID: PhotoAsset] = [:]
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
 
@@ -80,8 +82,12 @@ struct PadLibraryGrid: View {
     }
 
     var body: some View {
+        let missingIDs = library.selectedPhotoIDs.subtracting(library.photos.lazy.map(\.id))
         innerContent
             .searchable(text: searchBinding, prompt: Text(L10n.t("Search by filename")))
+            .task(id: missingIDs) {
+                await loadOffWindowColorLabels(for: missingIDs)
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -108,6 +114,13 @@ struct PadLibraryGrid: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: openingPhotoID)
+            .fullScreenCover(item: $comparisonSelection) { selection in
+                PhotoComparisonView(
+                    selection: selection, load: services.loadComparisonPreview(for:targetPixelDimension:),
+                    setRating: batchCoordinator.ratePhoto(_:for:),
+                    setLabel: saveColorLabel(_:for:)
+                )
+            }
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
             }
@@ -338,6 +351,11 @@ struct PadLibraryGrid: View {
                 Task { await open(photo) }
             }
         }
+        .contextMenu {
+            PhotoColorLabelMenu(current: photo.colorLabel) { label in
+                applyColorLabel(label, to: [photo.id])
+            }
+        }
         .onAppear {
             guard let index = library.photos.firstIndex(where: { $0.id == photo.id }) else { return }
             if index >= library.photos.count - Self.prefetchThreshold {
@@ -445,6 +463,10 @@ struct PadLibraryGrid: View {
                 }
             }
 
+            PhotoColorLabelFilterPicker(selection: Binding(
+                get: { library.colorLabelFilter },
+                set: { library.setColorLabelFilter($0) }
+            ))
             Divider()
             Button {
                 library.setFlagFilter(nil)
@@ -551,7 +573,67 @@ struct PadLibraryGrid: View {
                 .contentShape(Rectangle())
         }
 
+        if library.selectedPhotoIDs.count == 2 {
+            Button {
+                Task { await presentComparison() }
+            } label: {
+                Image(systemName: "rectangle.split.2x1")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .accessibilityLabel(Text(L10n.t("Compare Photos")))
+            }
+            .disabled(batchCoordinator.isSyncing)
+        }
         batchActionsMenu
+    }
+
+    private func presentComparison() async {
+        let ids = library.selectedPhotoIDs
+        guard ids.count == 2 else { return }
+        await batchCoordinator.waitForPendingAutomaticSync()
+        guard ids == library.selectedPhotoIDs else { return }
+        do {
+            let photos = try await resolveSelection(ids)
+            guard ids == library.selectedPhotoIDs else { return }
+            comparisonSelection = PhotoComparisonSelection(selectedIDs: ids, photos: photos)
+        } catch {
+            guard ids == library.selectedPhotoIDs else { return }
+            batchMessage = L10n.t("Couldn't load comparison photo")
+        }
+    }
+
+    private func resolveSelection(_ ids: Set<PhotoID>) async throws -> [PhotoAsset] {
+        let visible = library.photos.filter { ids.contains($0.id) }
+        let remaining = ids.subtracting(visible.lazy.map(\.id))
+        return visible + (try await indexedPhotos(with: remaining))
+    }
+
+    private func indexedPhotos(with ids: Set<PhotoID>) async throws -> [PhotoAsset] {
+        guard !ids.isEmpty else { return [] }
+        let index = await services.libraryService.indexStore
+        return try ids.map { id in
+            try Task.checkCancellation()
+            guard let photo = try index.photo(id: id) else { throw LibraryBrowserResolutionError.photoNotFound }
+            return photo
+        }
+    }
+
+    private func loadOffWindowColorLabels(for ids: Set<PhotoID>) async {
+        do {
+            let photos = try await indexedPhotos(with: ids)
+            guard !Task.isCancelled else { return }
+            offWindowColorLabelPhotos = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0) })
+        } catch {
+            if !Task.isCancelled { offWindowColorLabelPhotos = [:] }
+        }
+    }
+
+    private var batchColorLabelSelection: PhotoColorLabelMenu.Selection {
+        let ids = library.selectedPhotoIDs
+        let visible = library.photos.filter { ids.contains($0.id) }
+        let remaining = ids.subtracting(visible.lazy.map(\.id))
+        let photos = visible + remaining.compactMap { offWindowColorLabelPhotos[$0] }
+        guard photos.count == ids.count, let first = photos.first else { return .unavailable }
+        return photos.allSatisfy { $0.colorLabel == first.colorLabel } ? .uniform(first.colorLabel) : .mixed
     }
 
     private var batchActionsMenu: some View {
@@ -594,6 +676,11 @@ struct PadLibraryGrid: View {
             } label: {
                 Label(L10n.t("Rating"), systemImage: "star")
             }
+
+            PhotoColorLabelMenu(selection: batchColorLabelSelection) { label in
+                applyColorLabel(label, to: library.selectedPhotoIDs)
+            }
+            .disabled(batchCoordinator.isSyncing)
 
             Menu {
                 ForEach(PhotoFlag.allCases, id: \.self) { flag in
@@ -671,6 +758,32 @@ struct PadLibraryGrid: View {
                 ? String(format: L10n.t("Created %d virtual copies."), created)
                 : String(format: L10n.t("Created %d of %d virtual copies."), created, selected.count)
         }
+    }
+
+    private func applyColorLabel(_ label: PhotoColorLabel?, to ids: Set<PhotoID>) {
+        Task {
+            let photos: [PhotoAsset]
+            do {
+                photos = try await resolveSelection(ids)
+            } catch {
+                batchMessage = L10n.t("Couldn't load selected photos")
+                return
+            }
+            var failed = false
+            for photo in photos {
+                do {
+                    try await saveColorLabel(label, for: photo)
+                } catch {
+                    failed = true
+                }
+            }
+            if failed { batchMessage = L10n.t("Couldn't save color label") }
+        }
+    }
+
+    private func saveColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
+        try await batchCoordinator.setColorLabel(label, for: photo)
+        offWindowColorLabelPhotos[photo.id]?.colorLabel = label
     }
 
     private func applyRatingToSelected(_ rating: Int) {

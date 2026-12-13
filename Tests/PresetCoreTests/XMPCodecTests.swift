@@ -33,6 +33,34 @@ final class XMPCodecTests: XCTestCase {
         XCTAssertEqual(qualifiers[XMPQualifier.lang], .text("x-default"))
     }
 
+    func testPhotoLabelUpdatePreservesSeparateSubjectsAndUnknownRDF() throws {
+        let input = Data("""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                   xmlns:a="http://ns.adobe.com/xap/1.0/" xmlns:u="urn:future">
+            <rdf:Description rdf:about="" a:Label="Red">
+              <u:Origin rdf:resource="urn:camera"/>
+              <u:Content><![CDATA[1 < 2]]></u:Content>
+            </rdf:Description>
+            <rdf:Description rdf:about="urn:related" a:Label="Custom"/>
+            <u:CustomType rdf:about="urn:typed" u:State="Ready"/>
+          </rdf:RDF>
+        </x:xmpmeta>
+        """.utf8)
+        let codec = XMPCodec()
+        let key = XMPPropertyID(namespaceURI: XMPNamespace.xmpBasic, localName: "Label")
+        XCTAssertEqual(try codec.photoTextProperty(key, in: input), "Red")
+        let packet = try XCTUnwrap(codec.updatingPhotoTextProperty(key, in: input) { _ in "Blue" })
+        XCTAssertEqual(try codec.photoTextProperty(key, in: packet), "Blue")
+        let xml = String(decoding: packet, as: UTF8.self)
+        XCTAssertTrue(xml.contains("a:Label=\"Custom\""))
+        XCTAssertTrue(xml.contains("rdf:about=\"urn:related\""))
+        XCTAssertTrue(xml.contains("rdf:resource=\"urn:camera\""))
+        XCTAssertTrue(xml.contains("<u:CustomType"))
+        XCTAssertTrue(xml.contains("u:State=\"Ready\""))
+        XCTAssertEqual(try codec.parse(packet).property(namespaceURI: "urn:future", localName: "Content"), .text("1 < 2"))
+    }
+
     // MARK: - Unknown namespace / nested structure round-trip
 
     func testUnknownNamespaceStructureSurvivesSemanticRoundTrip() throws {

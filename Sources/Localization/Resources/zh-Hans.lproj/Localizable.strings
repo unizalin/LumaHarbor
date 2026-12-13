@@ -618,6 +618,7 @@
 "Filter" = "筛选";
 "Filter photos by curation state" = "按整理状态筛选照片";
 "Photo rating and flag" = "照片评分和标记";
+"Photo rating, flag, and color label" = "照片评分、标记和色标";
 "Couldn't save rating" = "无法保存评分";
 "Couldn't save flag" = "无法保存标记";
 "Include rejected photos" = "包含拒绝的照片";
@@ -966,3 +967,19 @@
 "Sky detected." = "已检测到天空。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "未检测到天空，反转后的天空蒙版会覆盖整张照片。";
 "Focus point is outside the current crop" = "对焦点位于当前裁切范围外";
+
+/* Culling workflow */
+"Color Label" = "色标";
+"No Color Label" = "无色标";
+"Any Color Label" = "不限色标";
+"Couldn't save color label" = "无法保存色标";
+"Compare Photos" = "比较照片";
+"Couldn't load comparison photo" = "无法载入对比照片";
+"Reset Zoom" = "重置缩放";
+"Photo preview unavailable" = "无法显示照片预览";
+"Mixed Color Labels" = "混合色标";
+"Color Label Unavailable" = "色标不可用";
+"Couldn't load selected photos" = "无法加载所选照片";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "无法在这张照片旁写入 XMP 文件。请以应用副本打开照片以保存色标。";
+"Couldn't save the color label to the XMP file next to this photo." = "无法将色标保存到这张照片旁的 XMP 文件。";
+"Couldn't read the color label from the XMP file." = "无法从 XMP 文件读取色标。";

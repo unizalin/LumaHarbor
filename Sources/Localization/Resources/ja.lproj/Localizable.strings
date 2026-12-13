@@ -618,6 +618,7 @@
 "Filter" = "フィルタ";
 "Filter photos by curation state" = "選別状態で写真を絞り込む";
 "Photo rating and flag" = "写真の評価とフラグ";
+"Photo rating, flag, and color label" = "写真の評価、フラグ、カラーラベル";
 "Couldn't save rating" = "評価を保存できませんでした";
 "Couldn't save flag" = "フラグを保存できませんでした";
 "Include rejected photos" = "却下した写真を含める";
@@ -966,3 +967,19 @@
 "Sky detected." = "空を検出しました。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";
 "Focus point is outside the current crop" = "フォーカスポイントが現在の切り抜き範囲外にあります";
+
+/* Culling workflow */
+"Color Label" = "カラーラベル";
+"No Color Label" = "カラーラベルなし";
+"Any Color Label" = "すべてのカラーラベル";
+"Couldn't save color label" = "カラーラベルを保存できませんでした";
+"Compare Photos" = "写真を比較";
+"Couldn't load comparison photo" = "比較する写真を読み込めませんでした";
+"Reset Zoom" = "ズームをリセット";
+"Photo preview unavailable" = "写真のプレビューを表示できません";
+"Mixed Color Labels" = "複数のカラーラベル";
+"Color Label Unavailable" = "カラーラベルを取得できません";
+"Couldn't load selected photos" = "選択した写真を読み込めませんでした";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "写真と同じフォルダに XMP ファイルを書き込めません。カラーラベルを保存するには、App コピーとして開いてください。";
+"Couldn't save the color label to the XMP file next to this photo." = "写真と同じフォルダの XMP ファイルにカラーラベルを保存できませんでした。";
+"Couldn't read the color label from the XMP file." = "XMP ファイルからカラーラベルを読み込めませんでした。";

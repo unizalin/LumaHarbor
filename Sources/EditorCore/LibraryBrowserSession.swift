@@ -126,6 +126,7 @@ public final class LibraryBrowserSession: ObservableObject {
     public var sort: PhotoSort { currentQuery.sort }
     public var searchText: String { query.searchText }
     public var ratingFilter: PhotoRatingFilter? { currentQuery.rating }
+    public var colorLabelFilter: PhotoColorLabelFilter? { currentQuery.colorLabel }
     public var flagFilter: PhotoFlag? { currentQuery.flag }
     public var hasEditsFilter: Bool? { currentQuery.hasEdits }
     public var formatFilter: String? { currentQuery.format }
@@ -220,6 +221,7 @@ public final class LibraryBrowserSession: ObservableObject {
 
     public func setCatalogFilters(
         rating: PhotoRatingFilter? = nil,
+        colorLabel: PhotoColorLabelFilter? = nil,
         flag: PhotoFlag? = nil,
         hasEdits: Bool? = nil,
         format: String? = nil,
@@ -230,6 +232,7 @@ public final class LibraryBrowserSession: ObservableObject {
     ) {
         query.updateParameters {
             $0.rating = rating
+            $0.colorLabel = colorLabel
             $0.flag = flag
             $0.hasEdits = hasEdits
             $0.format = format
@@ -246,6 +249,10 @@ public final class LibraryBrowserSession: ObservableObject {
 
     public func setRatingFilter(_ rating: PhotoRatingFilter?) {
         query.updateParameters { $0.rating = rating }
+    }
+
+    public func setColorLabelFilter(_ filter: PhotoColorLabelFilter?) {
+        query.updateParameters { $0.colorLabel = filter }
     }
 
     public func setFlagFilter(_ flag: PhotoFlag?) {
@@ -289,6 +296,11 @@ public final class LibraryBrowserSession: ObservableObject {
             photo.hasEdits = hasEdits
             photo.lastEditAt = hasEdits ? Date() : nil
         }
+    }
+
+    public func updatePhotoColorLabel(photoID: PhotoID, label: PhotoColorLabel?) {
+        query.updatePhoto(photoID) { $0.colorLabel = label }
+        if colorLabelFilter != nil { query.reload() }
     }
 
     public func updatePhotoCuration(

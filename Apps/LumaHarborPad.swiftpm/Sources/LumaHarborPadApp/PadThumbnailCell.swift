@@ -1,3 +1,4 @@
+import AdjustmentUI
 import Localization
 import PhotoLibraryCore
 import SwiftUI
@@ -69,6 +70,12 @@ struct PadThumbnailCell: View {
                             .padding(4)
                             .background(.thinMaterial, in: Circle())
                             .padding(4)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if let color = photo.colorLabel {
+                        PhotoColorLabelMark(color)
+                            .padding(6)
                     }
                 }
                 .overlay(alignment: .topLeading) {
@@ -198,6 +205,9 @@ struct PadThumbnailCell: View {
             components.append(message)
         } else if let sourceStatusMessage {
             components.append(sourceStatusMessage)
+        }
+        if let color = photo.colorLabel {
+            components.append(color.localizedName)
         }
         if photo.hasEdits {
             components.append(L10n.t("Edited"))

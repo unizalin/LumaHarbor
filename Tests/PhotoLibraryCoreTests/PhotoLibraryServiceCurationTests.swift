@@ -1,4 +1,5 @@
 import XCTest
+import PresetCore
 @testable import PhotoLibraryCore
 @testable import RawProcessingCore
 
@@ -63,6 +64,75 @@ final class PhotoLibraryServiceCurationTests: TemporaryDirectoryTestCase {
         object["schemaVersion"] = PhotoSidecar.currentSchemaVersion + 1
         let bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         try bytes.write(to: url, options: .atomic)
+    }
+
+    func testLightroomLabelImportsAndRoundTripsWithOtherProperties() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        let url = root.appendingPathComponent("DSC0001.xmp")
+        let original = Data("""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about=""
+              xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+              xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+              xmlns:dc="http://purl.org/dc/elements/1.1/"
+              xmp:Label="Yellow" xmp:Rating="4" crs:Exposure2012="+0.50">
+              <dc:subject><rdf:Bag><rdf:li>Landscape</rdf:li></rdf:Bag></dc:subject>
+            </rdf:Description>
+          </rdf:RDF>
+        </x:xmpmeta>
+        """.utf8)
+        try writeFile(original, at: url)
+        try await runScan(service, libraryID: photo.libraryID)
+        let index = await service.indexStore
+        XCTAssertEqual(try index.photo(id: photo.id)?.colorLabel, .yellow)
+
+        let codec = XMPCodec()
+        var expected = try codec.parse(original)
+        let key = XMPPropertyID(namespaceURI: XMPNamespace.xmpBasic, localName: "Label")
+        for color in PhotoColorLabel.allCases {
+            try await service.setColorLabel(color, for: photo)
+            expected.properties[key] = .text(color.rawValue)
+            XCTAssertEqual(try codec.parse(Data(contentsOf: url)), expected)
+            XCTAssertEqual(try index.photo(id: photo.id)?.colorLabel, color)
+        }
+
+        try await service.setColorLabel(nil, for: photo)
+        expected.properties.removeValue(forKey: key)
+        XCTAssertEqual(try codec.parse(Data(contentsOf: url)), expected)
+        XCTAssertNil(try index.photo(id: photo.id)?.colorLabel)
+    }
+
+    func testUnknownXMPLabelRemainsAfterScanAndClear() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        let url = root.appendingPathComponent("DSC0001.XMP")
+        let key = XMPPropertyID(namespaceURI: XMPNamespace.xmpBasic, localName: "Label")
+        let original = try XMPCodec().serialize(XMPDocument(properties: [key: .text("Client & proof")]))
+        try writeFile(original, at: url)
+        try await runScan(service, libraryID: photo.libraryID)
+        try await service.setRating(3, for: photo)
+        try await service.setColorLabel(nil, for: photo)
+
+        let index = await service.indexStore
+        XCTAssertNil(try index.photo(id: photo.id)?.colorLabel)
+        XCTAssertEqual(try Data(contentsOf: url), original)
+    }
+
+    func testUnreadableXMPIsNotOverwrittenAndIndexDoesNotChange() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        let url = root.appendingPathComponent("DSC0001.xmp")
+        let original = Data("<invalid".utf8)
+        try await service.setColorLabel(.blue, for: photo)
+        try original.write(to: url)
+        do {
+            try await service.setColorLabel(.red, for: photo)
+            XCTFail("An unreadable sidecar must not be overwritten")
+        } catch is PresetError {}
+        try await runScan(service, libraryID: photo.libraryID)
+
+        let index = await service.indexStore
+        XCTAssertEqual(try index.photo(id: photo.id)?.colorLabel, .blue)
+        XCTAssertEqual(try Data(contentsOf: url), original)
     }
 
     func testSetRatingWritesSidecarFirstThenProjectsIntoSQLite() async throws {

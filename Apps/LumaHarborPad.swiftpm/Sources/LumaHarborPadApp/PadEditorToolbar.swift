@@ -1,6 +1,7 @@
 import AdjustmentUI
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import SwiftUI
 
 /// The document toolbar is kept separate from the editor root so toolbar
@@ -78,6 +79,12 @@ struct PadEditorToolbar: ToolbarContent {
                 .accessibilityLabel(Text(L10n.t("Save to Files")))
             }
 
+            if let document = model.document {
+                PadDocumentColorLabelAction(
+                    document: document, coordinator: batchCoordinator, onFailure: onBatchMessage
+                )
+                .id(document.id)
+            }
             compareMenu
             adjustmentClipboardMenu
         }
@@ -218,6 +225,52 @@ struct PadEditorToolbar: ToolbarContent {
             .disabled(batchCoordinator.lastTransaction == nil)
         } label: {
             Label(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
+        }
+    }
+}
+
+
+private struct PadDocumentColorLabelAction: View {
+    let document: PhotoDocument
+    let coordinator: PadBatchAdjustmentCoordinator
+    let onFailure: (String) -> Void
+
+    @State private var label: PhotoColorLabel?
+    @State private var ready = false
+    @State private var isSaving = false
+
+    var body: some View {
+        PhotoColorLabelMenu(selection: ready ? .uniform(label) : .unavailable) { value in
+            guard !isSaving else { return }
+            isSaving = true
+            Task {
+                defer { isSaving = false }
+                do {
+                    try await coordinator.setColorLabel(value, for: document)
+                    label = value
+                } catch {
+                    if document.storageMode == .inPlace, document.indexedPhotoID == nil,
+                       let writeError = error as? AtomicWriteError,
+                       case .destinationNotWritable = writeError {
+                        onFailure(L10n.t("Can't write an XMP file next to this photo. Open it as an App Copy to save its color label."))
+                    } else if document.storageMode == .inPlace, document.indexedPhotoID == nil {
+                        onFailure(L10n.t("Couldn't save the color label to the XMP file next to this photo."))
+                    } else {
+                        onFailure(L10n.t("Couldn't save color label"))
+                    }
+                }
+            }
+        }
+        .disabled(!ready || isSaving)
+        .task(id: document.id) {
+            do {
+                let loaded = try await coordinator.colorLabel(for: document)
+                guard !Task.isCancelled else { return }
+                label = loaded
+                ready = true
+            } catch {
+                if !Task.isCancelled { onFailure(L10n.t("Couldn't read the color label from the XMP file.")) }
+            }
         }
     }
 }
