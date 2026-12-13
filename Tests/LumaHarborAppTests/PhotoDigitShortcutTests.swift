@@ -45,18 +45,50 @@ final class PhotoDigitShortcutTests: XCTestCase {
         XCTAssertEqual(try action(kVK_ANSI_5, firstResponder: client), .rating(5))
     }
 
+    func testDigitRepeatsAreSwallowedWithoutHandlingTheActionAgain() async throws {
+        var handled: [PhotoDigitShortcut] = []
+        let handle: (PhotoDigitShortcut) -> Bool = { action in
+            handled.append(action)
+            return true
+        }
+        for key in [kVK_ANSI_5, kVK_ANSI_Keypad6] {
+            let initial = try keyEvent(key)
+            let repeated = try keyEvent(key, isARepeat: true)
+            XCTAssertNil(PhotoDigitShortcut.route(initial, firstResponder: nil, handle: handle))
+            XCTAssertNil(PhotoDigitShortcut.route(repeated, firstResponder: nil, handle: handle))
+        }
+        XCTAssertEqual(handled, [.rating(5), .colorLabel(.red)])
+    }
+
+    func testRepeatsOutsideShortcutContextArePassedThrough() async throws {
+        let digit = try keyEvent(kVK_ANSI_6, isARepeat: true)
+        let nonDigit = try keyEvent(kVK_ANSI_A, isARepeat: true)
+        let handle: (PhotoDigitShortcut) -> Bool = { _ in
+            XCTFail("A typing event must not invoke the shortcut handler")
+            return true
+        }
+        XCTAssertTrue(PhotoDigitShortcut.route(digit, firstResponder: NSTextView(), handle: handle) === digit)
+        XCTAssertTrue(PhotoDigitShortcut.route(nonDigit, firstResponder: nil, handle: handle) === nonDigit)
+    }
+
     private func action(
         _ keyCode: Int,
         characters: String = "",
         modifiers: NSEvent.ModifierFlags = [],
         firstResponder: NSResponder? = nil
     ) throws -> PhotoDigitShortcut? {
-        let event = try XCTUnwrap(NSEvent.keyEvent(
+        let event = try keyEvent(keyCode, characters: characters, modifiers: modifiers)
+        return PhotoDigitShortcut.action(for: event, firstResponder: firstResponder)
+    }
+
+    private func keyEvent(
+        _ keyCode: Int, characters: String = "", modifiers: NSEvent.ModifierFlags = [], isARepeat: Bool = false
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: 0, context: nil, characters: characters, charactersIgnoringModifiers: characters,
-            isARepeat: false, keyCode: UInt16(keyCode)
+            isARepeat: isARepeat, keyCode: UInt16(keyCode)
         ))
-        return PhotoDigitShortcut.action(for: event, firstResponder: firstResponder)
     }
 }
 

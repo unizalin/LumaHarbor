@@ -40,6 +40,15 @@ enum PhotoDigitShortcut: Equatable {
     }
 
     @MainActor
+    static func route(
+        _ event: NSEvent, firstResponder: NSResponder?, handle: (Self) -> Bool
+    ) -> NSEvent? {
+        guard let action = action(for: event, firstResponder: firstResponder) else { return event }
+        if event.isARepeat { return nil }
+        return handle(action) ? nil : event
+    }
+
+    @MainActor
     private static func isTextInput(_ responder: NSResponder?) -> Bool {
         responder is NSText || responder is NSTextField
             || (responder as? NSTextInputClient)?.hasMarkedText() == true
@@ -67,11 +76,9 @@ struct PhotoDigitShortcuts: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.window,
                       event.window === window, window.isKeyWindow,
-                      window.attachedSheet == nil, NSApp.modalWindow == nil,
-                      let action = PhotoDigitShortcut.action(for: event, firstResponder: window.firstResponder),
-                      self.handle?(action) == true
+                      window.attachedSheet == nil, NSApp.modalWindow == nil, let handle = self.handle
                 else { return event }
-                return nil
+                return PhotoDigitShortcut.route(event, firstResponder: window.firstResponder, handle: handle)
             }
         }
 
