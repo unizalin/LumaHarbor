@@ -976,3 +976,9 @@
 "Couldn't load comparison photo" = "无法载入对比照片";
 "Reset Zoom" = "重置缩放";
 "Photo preview unavailable" = "无法显示照片预览";
+"Mixed Color Labels" = "混合色标";
+"Color Label Unavailable" = "色标不可用";
+"Couldn't load selected photos" = "无法加载所选照片";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "无法在这张照片旁写入 XMP 文件。请以应用副本打开照片以保存色标。";
+"Couldn't save the color label to the XMP file next to this photo." = "无法将色标保存到这张照片旁的 XMP 文件。";
+"Couldn't read the color label from the XMP file." = "无法从 XMP 文件读取色标。";

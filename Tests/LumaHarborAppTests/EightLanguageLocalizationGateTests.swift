@@ -110,7 +110,11 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
         let keys = [
             "Color Label", "No Color Label", "Any Color Label", "Couldn't save color label",
             "Red", "Yellow", "Green", "Blue", "Purple",
-            "Compare Photos", "Couldn't load comparison photo", "Reset Zoom", "Photo preview unavailable"
+            "Compare Photos", "Couldn't load comparison photo", "Reset Zoom", "Photo preview unavailable",
+            "Mixed Color Labels", "Color Label Unavailable", "Couldn't load selected photos",
+            "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label.",
+            "Couldn't save the color label to the XMP file next to this photo.",
+            "Couldn't read the color label from the XMP file."
         ]
         for language in Self.requiredLanguageCodes {
             let strings = try Self.stringsDictionary(for: language)

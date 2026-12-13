@@ -976,3 +976,9 @@
 "Couldn't load comparison photo" = "Impossible de charger la photo à comparer";
 "Reset Zoom" = "Réinitialiser le zoom";
 "Photo preview unavailable" = "Aperçu de la photo indisponible";
+"Mixed Color Labels" = "Libellés de couleur différents";
+"Color Label Unavailable" = "Libellé de couleur indisponible";
+"Couldn't load selected photos" = "Impossible de charger les photos sélectionnées";
+"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "Impossible d’écrire un fichier XMP dans le dossier de cette photo. Ouvrez la photo en tant que copie dans l’app pour enregistrer son libellé de couleur.";
+"Couldn't save the color label to the XMP file next to this photo." = "Impossible d’enregistrer le libellé de couleur dans le fichier XMP à côté de cette photo.";
+"Couldn't read the color label from the XMP file." = "Impossible de lire le libellé de couleur dans le fichier XMP.";

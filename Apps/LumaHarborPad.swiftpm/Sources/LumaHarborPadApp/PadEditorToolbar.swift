@@ -240,7 +240,7 @@ private struct PadDocumentColorLabelAction: View {
     @State private var isSaving = false
 
     var body: some View {
-        PhotoColorLabelMenu(current: label) { value in
+        PhotoColorLabelMenu(selection: ready ? .uniform(label) : .unavailable) { value in
             guard !isSaving else { return }
             isSaving = true
             Task {
@@ -249,16 +249,28 @@ private struct PadDocumentColorLabelAction: View {
                     try await coordinator.setColorLabel(value, for: document)
                     label = value
                 } catch {
-                    onFailure(L10n.t("Couldn't save color label"))
+                    if document.storageMode == .inPlace, document.indexedPhotoID == nil,
+                       let writeError = error as? AtomicWriteError,
+                       case .destinationNotWritable = writeError {
+                        onFailure(L10n.t("Can't write an XMP file next to this photo. Open it as an App Copy to save its color label."))
+                    } else if document.storageMode == .inPlace, document.indexedPhotoID == nil {
+                        onFailure(L10n.t("Couldn't save the color label to the XMP file next to this photo."))
+                    } else {
+                        onFailure(L10n.t("Couldn't save color label"))
+                    }
                 }
             }
         }
         .disabled(!ready || isSaving)
         .task(id: document.id) {
-            let loaded = try? await coordinator.colorLabel(for: document)
-            guard !Task.isCancelled else { return }
-            label = loaded
-            ready = true
+            do {
+                let loaded = try await coordinator.colorLabel(for: document)
+                guard !Task.isCancelled else { return }
+                label = loaded
+                ready = true
+            } catch {
+                if !Task.isCancelled { onFailure(L10n.t("Couldn't read the color label from the XMP file.")) }
+            }
         }
     }
 }

@@ -35,14 +35,26 @@ public struct PhotoColorLabelMark: View {
 }
 
 public struct PhotoColorLabelMenu: View {
-    private let current: PhotoColorLabel?
+    public enum Selection: Equatable {
+        case uniform(PhotoColorLabel?)
+        case mixed
+        case unavailable
+    }
+
+    private let selection: Selection
     private let minimumTargetSize: CGFloat?
     private let onSelect: (PhotoColorLabel?) -> Void
 
     public init(
         current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, onSelect: @escaping (PhotoColorLabel?) -> Void
     ) {
-        self.current = current
+        self.init(selection: .uniform(current), minimumTargetSize: minimumTargetSize, onSelect: onSelect)
+    }
+
+    public init(
+        selection: Selection, minimumTargetSize: CGFloat? = nil, onSelect: @escaping (PhotoColorLabel?) -> Void
+    ) {
+        self.selection = selection
         self.minimumTargetSize = minimumTargetSize
         self.onSelect = onSelect
     }
@@ -50,19 +62,19 @@ public struct PhotoColorLabelMenu: View {
     public var body: some View {
         Menu {
             Button { onSelect(nil) } label: {
-                Label(L10n.t("No Color Label"), systemImage: current == nil ? "checkmark" : "circle")
+                Label(L10n.t("No Color Label"), systemImage: selection == .uniform(nil) ? "checkmark" : "circle")
             }
             ForEach(PhotoColorLabel.allCases, id: \.self) { color in
                 Button { onSelect(color) } label: {
-                    Label(color.localizedName, systemImage: current == color ? "checkmark" : "circle.fill")
+                    Label(color.localizedName, systemImage: selection == .uniform(color) ? "checkmark" : "circle.fill")
                 }
             }
         } label: {
             Label {
-                Text(current?.localizedName ?? L10n.t("Color Label"))
+                Text(title)
             } icon: {
-                if let current {
-                    Image(systemName: "circle.fill").foregroundStyle(current.swatch)
+                if case .uniform(let color?) = selection {
+                    Image(systemName: "circle.fill").foregroundStyle(color.swatch)
                 } else {
                     Image(systemName: "circle")
                 }
@@ -71,7 +83,23 @@ public struct PhotoColorLabelMenu: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Color Label")))
-        .accessibilityValue(Text(current?.localizedName ?? L10n.t("No Color Label")))
+        .accessibilityValue(Text(accessibilityValue))
+    }
+
+    private var title: String {
+        switch selection {
+        case .uniform(let color?): return color.localizedName
+        case .mixed: return L10n.t("Mixed Color Labels")
+        case .uniform(nil), .unavailable: return L10n.t("Color Label")
+        }
+    }
+
+    private var accessibilityValue: String {
+        switch selection {
+        case .uniform(nil): return L10n.t("No Color Label")
+        case .unavailable: return L10n.t("Color Label Unavailable")
+        case .uniform, .mixed: return title
+        }
     }
 }
 
