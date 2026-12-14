@@ -54,9 +54,22 @@ if [[ "$(basename "${package}")" != "${name}.mlpackage" ]]; then
     package="${work}/${name}.mlpackage"
 fi
 xcrun coremlcompiler compile "${package}" "${work}/compiled"
-# Prevent readers from seeing an incomplete compilation.
+# Staging and destination share a volume. Swap directories in one operation
+# so a concurrent build can see either complete model. The trap cleans up the
+# replaced model at the staging path.
+compiled="${work}/compiled/${name}.mlmodelc"
 destination="${vendor}/${name}.mlmodelc"
-if [[ ! -e "${destination}" ]]; then
-    mv "${work}/compiled/${name}.mlmodelc" "${destination}"
-fi
+[[ -d "${compiled}" ]]
+xcrun swift -module-cache-path "${work}/module-cache" - "${compiled}" "${destination}" <<'SWIFT'
+import Darwin
+
+let compiled = CommandLine.arguments[1]
+let destination = CommandLine.arguments[2]
+if renamex_np(compiled, destination, UInt32(RENAME_SWAP)) != 0 {
+    if errno != ENOENT || rename(compiled, destination) != 0 {
+        perror("Could not install the compiled sky model")
+        exit(1)
+    }
+}
+SWIFT
 echo "Compiled sky model available in Vendor/Models."

@@ -11,13 +11,24 @@ model="${model%/}"
 
 mkdir -p "${resources}"
 cp "${root}/Resources/THIRD-PARTY-NOTICES.txt" "${resources}/"
+# Clear generated artifacts from earlier incremental builds before packaging.
+# Old standalone invocations could also park a retired model beside Resources.
+for directory in "${resources}" "$(dirname "${resources}")"; do
+    for retired in "${directory}"/retired-sky-model.*; do
+        if [[ -d "${retired}/${name}" ]]; then
+            rm -rf -- "${retired}/${name}"
+            rmdir "${retired}" 2>/dev/null || true
+        fi
+    done
+done
+if [[ "${model}" -ef "${resources}/${name}" ]]; then
+    exit 0
+fi
+if [[ -e "${resources}/${name}" || -L "${resources}/${name}" ]]; then
+    rm -rf -- "${resources}/${name}"
+fi
 if [[ -d "${model}" ]]; then
     ditto "${model}" "${resources}/${name}"
 else
-    if [[ -d "${resources}/${name}" ]]; then
-        # An incremental Xcode build may still have the previous model.
-        retired="$(mktemp -d "${TARGET_TEMP_DIR:-$(dirname "${resources}")}/retired-sky-model.XXXXXX")"
-        mv "${resources}/${name}" "${retired}/"
-    fi
     echo "Sky model unavailable at build time; embedded mattes remain available."
 fi
