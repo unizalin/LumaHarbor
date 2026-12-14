@@ -29,6 +29,8 @@ extension EditorSession {
         isPreparingSkyModel = false
         skyMaskTask?.cancel()
         skyMaskTask = nil
+        let store = skyMaskStore
+        Task(priority: .utility) { await store.releaseModelCaches() }
     }
 
     internal func prepareSkyMaskIfNeeded(_ adjustments: PhotoAdjustments) {

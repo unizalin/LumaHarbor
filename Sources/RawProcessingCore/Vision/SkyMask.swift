@@ -234,6 +234,10 @@ public final class SkyMaskStore: @unchecked Sendable {
         return SkyMaskStore(cacheDirectory: defaultCacheDirectory(), sources: sources)
     }()
 
+    package func releaseModelCaches() async {
+        _ = try? await runOffActor(priority: .utility) { ModelSkyMaskSource.clearPreprocessingCaches() }
+    }
+
     package func prewarmModel(progress: @Sendable (Bool) async -> Void) async {
         guard let source = sources.compactMap({ $0 as? ModelSkyMaskSource }).first,
               let model = source.model as? DETRSkyModel else { return }

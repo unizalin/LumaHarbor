@@ -8,6 +8,23 @@ import Foundation
 /// Rows follow the orientation of the prepared preview.
 struct SkyModelInput: @unchecked Sendable {
     let pixels: CVPixelBuffer
+    let content: CGRect
+
+    func removingPadding(from mask: SkyCoarseMask, matching primary: SkyCoarseMask) -> SkyCoarseMask {
+        let canvas = CGFloat(CVPixelBufferGetWidth(pixels))
+        let top = canvas - content.maxY
+        let sourceColumns = (0..<primary.width).map {
+            Int((content.minX + (CGFloat($0) + 0.5) / CGFloat(primary.width) * content.width) / canvas * CGFloat(mask.width))
+        }
+        var values: [UInt8] = []
+        values.reserveCapacity(primary.pixels.count)
+        for y in 0..<primary.height {
+            let rowCenter = top + (CGFloat(y) + 0.5) / CGFloat(primary.height) * content.height
+            let sourceRow = Int(rowCenter / canvas * CGFloat(mask.height))
+            for x in sourceColumns { values.append(mask.value(x: x, y: sourceRow)) }
+        }
+        return SkyCoarseMask(width: primary.width, height: primary.height, pixels: values)
+    }
 }
 
 struct SkyModelScores: Sendable {
@@ -35,7 +52,7 @@ struct ModelSkyMaskSource: SkyMaskSource {
 
     let refinesEdges = true
 
-    var identifier: String { "\(model.version)/srgb8-stretch-v1/\(model.inputSize)" }
+    var identifier: String { "\(model.version)/srgb8-stretch-consistency-v2/\(model.inputSize)" }
 
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
         guard let preview = request.preview,
@@ -43,7 +60,25 @@ struct ModelSkyMaskSource: SkyMaskSource {
         do {
             let scores = try await model.predict(input)
             try Task.checkCancellation()
-            return scores.coarseMask
+            guard let primary = scores.coarseMask else { return nil }
+            guard SkyMaskConfidence.isSuspicious(primary) else { return primary }
+
+            let empty = SkyCoarseMask(
+                width: primary.width, height: primary.height, pixels: Array(repeating: 0, count: primary.pixels.count)
+            )
+            try Task.checkCancellation()
+            guard let letterbox = Self.modelInput(from: preview, size: model.inputSize, letterbox: true) else { return empty }
+            let second: SkyCoarseMask?
+            do {
+                second = try await model.predict(letterbox).coarseMask
+            } catch {
+                try Task.checkCancellation()
+                return empty
+            }
+            try Task.checkCancellation()
+            guard let second else { return empty }
+            let aligned = letterbox.removingPadding(from: second, matching: primary)
+            return SkyMaskConfidence.agrees(primary, with: aligned) ? primary : empty
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -58,20 +93,35 @@ struct ModelSkyMaskSource: SkyMaskSource {
         .cacheIntermediates: false
     ])
 
-    static func modelInput(from preview: CIImage, size: Int) -> SkyModelInput? {
+    static func modelInput(from preview: CIImage, size: Int, letterbox: Bool = false) -> SkyModelInput? {
         let extent = preview.extent
         guard !extent.isInfinite, !extent.isEmpty, size > 0 else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
-        let image = preview
+        let content: CGRect
+        if letterbox {
+            let scale = min(bounds.width / extent.width, bounds.height / extent.height)
+            let width = max(1, (extent.width * scale).rounded())
+            let height = max(1, (extent.height * scale).rounded())
+            content = CGRect(
+                x: floor((bounds.width - width) / 2), y: floor((bounds.height - height) / 2), width: width, height: height
+            )
+        } else {
+            // Panoramas use the same stretch transform. Their quality is part
+            // of the hard-sample gate, independent of the coordinate mapping.
+            content = bounds
+        }
+        var image = preview
             .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
-            .transformed(by: CGAffineTransform(scaleX: bounds.width / extent.width, y: bounds.height / extent.height))
+            .transformed(by: CGAffineTransform(scaleX: content.width / extent.width, y: content.height / extent.height))
+            .transformed(by: CGAffineTransform(translationX: content.minX, y: content.minY))
+        if letterbox { image = image.composited(over: CIImage(color: .black).cropped(to: bounds)) }
         var buffer: CVPixelBuffer?
         guard CVPixelBufferCreate(
             kCFAllocatorDefault, size, size, kCVPixelFormatType_32BGRA,
             [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer
         ) == kCVReturnSuccess, let buffer else { return nil }
         context.render(image, to: buffer, bounds: bounds, colorSpace: srgb)
-        return SkyModelInput(pixels: buffer)
+        return SkyModelInput(pixels: buffer, content: content)
     }
 }
 
@@ -124,7 +174,6 @@ actor DETRSkyModel: SkySegmentationModel {
 
     func predict(_ input: SkyModelInput) throws -> SkyModelScores {
         try Task.checkCancellation()
-        defer { ModelSkyMaskSource.clearPreprocessingCaches() }
         return try autoreleasepool {
             let configuration = MLModelConfiguration()
             configuration.computeUnits = .cpuAndNeuralEngine
@@ -141,9 +190,14 @@ actor DETRSkyModel: SkySegmentationModel {
             let scores: [Float] = array.withUnsafeBufferPointer(ofType: Int32.self) { labels in
                 let rowStride = array.strides[0].intValue
                 let columnStride = array.strides[1].intValue
-                return (0..<size).flatMap { y in
-                    (0..<size).map { x in labels[y * rowStride + x * columnStride] == Self.skyClass ? 1 : 0 }
+                var scores = [Float]()
+                scores.reserveCapacity(size * size)
+                for y in 0..<size {
+                    for x in 0..<size {
+                        scores.append(labels[y * rowStride + x * columnStride] == Self.skyClass ? 1 : 0)
+                    }
                 }
+                return scores
             }
             warmed = true
             return SkyModelScores(width: size, height: size, scores: scores, encoding: .classIDs)
