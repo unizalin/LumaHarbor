@@ -149,3 +149,15 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: 使用者決定結案 ChatGPT 照片分析候選（`codex/chatgpt-subscription-design`，`236d12f`），不再續驗，也不列入任何版本路線。`origin/main` 的 `Sources`、`Apps`、`Tests` 與 `Package.swift` 都沒有這個候選的程式碼，不需要搬移。本機分支保留為歷史快照，沒有遠端分支；刪除需使用者另行明確同意。
 - Reason: 候選依賴 ChatGPT 訂閱與雲端上傳，與路線圖的「不用訂閱、完全本機」定位衝突。[漂移評估](../testing/reports/2026-12-09-chatgpt-candidate-drift.md) 也已建議凍結。使用者要先完成已排定的工作。
 - Impact: `CURRENT.md` 中「ChatGPT 候選的真實登入與方案……」這列 `BLOCKED` gate 不再追蹤，於下次更新 `CURRENT.md` 時移除或標為已結案。之後若要重新評估雲端 AI 功能，需另立決策。
+
+## D-021 — W3-2 AI 天空 B：背景偵測、速度上限與模型來源
+
+- Date: 2026-12-13（2026-12-14 寫入）
+- Decision: 使用者對 W3-2 AI 天空 B 做出以下決定：
+  - 天空偵測在背景執行，不得讓編輯器卡頓。拖動滑桿、縮放與平移維持流暢，遮罩完成後淡入。
+  - 速度上限從已解碼預覽算到粗遮罩：Mac ≤ 0.5 s、iPad ≤ 1 s。RAW 解碼不計入。首次模型編譯在背景完成。
+  - 驗收以 W1-6 方法量測偵測進行中與閒置時的拖動幀間隔並比較。
+  - 不自行訓練 U²-NetP；改用能輸出天空機率的 DETR 版本（依 [W1-1 spike](../testing/reports/2026-12-11-ai-sky-spike.md) 建議）。
+  - W3-2 在 W3-3（`EditorSession` 拆檔）合併後開工，因為兩者都改 `EditorSession`。
+- Reason: 使用者優先要求編輯手感不受偵測影響。速度上限採用 W1-1 spike 的建議值。W1-1 也建議先轉出既有 DETR 版本，不自行訓練。
+- Impact: W3-3 已由 [PR #95](https://github.com/unizalin/LumaHarbor/pull/95) 合併，W3-2 可以開工。DETR 訓練資料權利是否可接受仍待使用者決定；W3-2 規格需記錄模型來源與授權，派工前先取得使用者確認。

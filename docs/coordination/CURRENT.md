@@ -2,7 +2,13 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-13，已驗證的產品基準為 `b548e18`（[PR #92](https://github.com/unizalin/LumaHarbor/pull/92)）。Mac 與實體 iPad 均安裝 `b548e18` 建置的 0.3.0（build 6）。
+截至 2026-12-14，已驗證的產品基準為 `a54299b`（[PR #96](https://github.com/unizalin/LumaHarbor/pull/96)）。Mac 與實體 iPad 均安裝 `a54299b` 建置的 0.3.0（build 6）。iPad 描述檔 2026-12-18 到期。
+
+- 2026-12-13 [PR #96](https://github.com/unizalin/LumaHarbor/pull/96) 複驗（[PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，[報告](https://github.com/unizalin/LumaHarbor/blob/codex/w3-device-recheck/docs/testing/reports/2026-12-13-w3-device-recheck.md)），執行者 Codex App。`PASS`：兩端 RAW 冷開首幀前 1 次解碼、完整開圖 2 次，冷開 p95 Mac 334 ms、iPad 454 ms；Mac 原圖像素一致；Mac 注音格線數字鍵、欄位數字輸入與注音組字、按住數字鍵只寫一次；無障礙色標名稱。`FAIL`：Mac 從多張選取進入編輯器時數字鍵只改目前照片（相對第一輪驗收為回歸）；iPad 雙照比較在手指數改變時倍率跳動（抬一指 245%→242%、2→3→2 指、三指開始後抬一指）；Mac 純色標縮圖色點 `AXHelp` 讀到檔名。`BLOCKED`：iPad 原地編輯顯示「無法從 XMP 檔案讀取色標。」並停用色標控制。iPad 快速切換的跨組間隔超過 1 秒，Claude 判定為測試工具捲動造成的量測限制，不改產品程式。第 4 輪修正已派給 Codex（`codex/w3-device-fixes-2`）。
+- 2026-12-13 從 `a54299b` 建置並安裝 Mac 與實體 iPad 0.3.0（6）。建置、簽章、隱私掃描、安裝與啟動均 `PASS`。
+- 2026-12-13 以 merge commit 合併 [PR #96](https://github.com/unizalin/LumaHarbor/pull/96)（W3 實機驗收三項修正，`a54299b`，[報告](../testing/reports/2026-12-13-w3-device-fixes.md)）。撰寫者 Codex，三輪修正與三輪 agy 審查，最後一輪無 blocker。RAW 冷開將解碼快取身分正規化，首幀前 1 次、完整開圖 2 次，原始對照延後到開啟比較時才解碼；Mac 數字鍵改以實體鍵碼對應，文字輸入與組字時不攔截，按住只觸發一次；iPad 比較捏合結束後續拖沿用當下倍率。完整 `swift test` 出碼 0，3,264 項，3,239 通過、25 跳過、0 失敗。
+- 2026-12-13 以 merge commit 合併 [PR #95](https://github.com/unizalin/LumaHarbor/pull/95)（W3-3 第一步：`EditorSession` 依 10 個 `MARK` 拆成擴充檔，主檔 2,409 → 619 行，不改行為，[報告](../testing/reports/2026-12-13-w3-3-editor-split.md)）與 [PR #94](https://github.com/unizalin/LumaHarbor/pull/94)（W3-1 與 W2-2 實機驗收報告，[報告](../testing/reports/2026-12-13-w3-1-device-acceptance.md)）。#94 的 3 項 `FAIL` 由 PR #96 處理；Lightroom Classic 色標雙向互通 `PASS`。
+- 2026-12-13 [PR #93](https://github.com/unizalin/LumaHarbor/pull/93) 更新本頁至 `b548e18`。
 
 - 2026-12-13 從 `b548e18` 建置並安裝。Mac：`Scripts/build-app-bundle.sh release` 出碼 0、`codesign --verify --deep --strict` `PASS`、隱私掃描 `PASS`、複製後 `diff -rq` 相同、啟動 `PASS`。iPad：簽章 Release 建置出碼 0、codesign `PASS`、隱私掃描 `PASS`、`devicectl` 安裝出碼 0、讀回 0.3.0（6）、啟動出碼 0。
 - 2026-12-13 以 merge commit 合併 [PR #92](https://github.com/unizalin/LumaHarbor/pull/92)（W3-1 挑片流程，`b548e18`，[報告](../testing/reports/2026-12-12-w3-1-culling.md)）。撰寫者 Codex（`codex exec`）。色標（紅黃綠藍紫）存入圖庫索引（SQLite v6 欄位、v7 索引）與 XMP `xmp:Label`（Lightroom 名稱），未知標籤文字保留；Mac／iPad 設定、清除與篩選；雙照比較同步縮放平移。agy（`gemini-4-neon-high`，唯讀）審查找到 2 個 blocker（Mac 無修飾鍵數字快捷鍵吞掉文字框輸入，連帶修正既有 0–5 評分鍵；iPad 比較捏合結束後縮放跳回），Codex 修正並補測試；評分鍵改為套用整個選取。`NOT RUN`：Lightroom Classic 互通、Mac 實際按鍵、iPad 觸控、VoiceOver。
@@ -62,9 +68,10 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/chatgpt-subscription-design` | `236d12f51d94405e229d7213c3b9b21984e23f51`（產品提交 `712dcdf`） | Codex | 獨立候選，未合入。漂移評估建議凍結（main 多 109 提交、11 檔衝突、移植約 M），待使用者決定 |
-| `codex/preview-fluency-2` | `810f231c2b7e0092d4b1b97c8d949fa5cb5e9ea4`（受驗產品提交） | Codex，待 Claude 複核 | T3 基底 `bbbf3d2`。五項審查修正已驗證。完整 `swift test` 出碼 0，2,947 項、2,923 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。150 ms 組曝光／白平衡 p95 為 157.96／157.80 ms，Mac 實拍 RAW 後十幀中位數為 1.273／1.032 ms。工作樹乾淨。雙端安裝、啟動、前景拖曳與實體 iPad 記憶體峰值 `NOT RUN`。[T3 審查修正](../testing/reports/2026-12-10-preview-fluency-2.md#審查修正) |
-| `codex/local-color-grading` | `99f010bf8c7e8ebe2e9f56bc175bdbb2e5c58a41`（受驗產品提交） | Codex，待 Claude 與獨立 Codex 審查 | T4a 基底 `f8b7709`。線性雙色漸層與局部分離色調已接上 Mac／iPad 共用面板。完整 `swift test` 重跑出碼 0，2,954 項、2,930 通過、24 跳過、0 失敗。Mac Release、Mac 驗簽、未簽章 iPad Release 與雙端隱私掃描 `PASS`。工作檔與提交一致，預設 Git 索引因沙箱限制停留在基底。雙端人工視覺、安裝與啟動 `NOT RUN`。[T4a 驗證報告](../testing/reports/2026-12-10-local-color-grading.md) |
+| `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。等第 4 輪修正合併後一併處理 |
+| `codex/w3-device-fixes-2` | 進行中（基準 `a54299b`） | Codex（`codex exec`），Claude 審查 | 修 PR #97 的 Mac 編輯器選取範圍、iPad 比較觸點變化、iPad 原地編輯 XMP、色點 `AXHelp`。完成後 Claude 審查、跑完整 `swift test` 並開 PR，再安排實機複驗 |
+
+舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
 ## 12 月 8 日與 9 日已通過的驗收
 
@@ -161,19 +168,19 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 第 2 波（已核准）：全部完成並安裝（W2-1 PR #85、W2-2 PR #90 與 #91、W2-3 PR #86、W2-4 PR #87）。
 
-第 3 波：W3-1 挑片流程經使用者同意派工，PR #92 已完成並安裝。W3-2 AI 天空 B（待速度上限與 U²-NetP 決定）、W3-3 `EditorSession` 拆檔（W2-2 已完成，可開工）、W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
+第 3 波：W3-1 挑片流程（PR #92、#96）已安裝，實機複驗剩 PR #97 的失敗項，第 4 輪修正進行中。W3-3 `EditorSession` 拆檔第一步已合併（PR #95）。W3-2 AI 天空 B 的方向已定（[D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源)），W3-3 已合併，可以開工；派工前需確認 DETR 訓練資料權利。W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
 
 待使用者決定：
 
-- AI 天空速度上限定案值（W1-1 建議：預覽已解碼到粗遮罩可顯示，Mac ≤ 0.5 s、iPad ≤ 1 s，RAW 解碼不計入，首次模型編譯在背景完成）。
-- 是否自訓 U²-NetP（W1-1 建議先不要，先轉出能輸出天空機率的 DETR 版本）；DETR 訓練資料權利是否可接受。
+- DETR 訓練資料權利是否可接受（W3-2 開工前）。速度上限與不自訓 U²-NetP 已由 D-021 決定。
+- 是否核准 W3-4 大型圖庫記憶體。
 - 降噪調查第 5 節的 6 項決定（0.4.0 開工前）。
 - 是否清理 15 個已合併的舊工作樹（保留分支）。
 
 待使用者操作或硬體：
 
 - 目視（W1-6 後剩餘）：W2-1 天空遮罩（真實 ProRAW）、W1-3 舊編輯照片外觀前後對照、T4b 調整面板前後對照、T4a 局部分離色調與雙色漸層、G1 透視後手繪、W2-3 iPad 裁切與 T1／T3 拖動手感。W1-6 已 `PASS`：向量示波器、對焦點橫直拍與 ILCE-6400、拉直後筆刷、iPad 鎖定比例裁切行為、無天空提示。
-- W3-1 實機：Lightroom Classic 開啟含色標的 XMP、Mac 數字鍵 0–9（含文字框不被攔截）、iPad 雙照比較捏合與拖曳、VoiceOver 色標朗讀。W2-2 實機快速切換照片與首幀重測。
+- W3 第 4 輪修正合併後實機複驗：Mac 從多張選取進入編輯器的數字鍵、iPad 比較三種觸點變化、iPad 原地編輯色標與 XMP 寫入、Mac 色點提示，以及不捲動的 iPad 快速切換。VoiceOver 實際語音 `NOT RUN`。
 - iPad 描述檔 2026-12-18 到期前重新簽章安裝。
 - 是否讓 App 支援開啟 HEIC（W2-1 只能以合成 HEIC 驗證內嵌天空遮罩）。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
