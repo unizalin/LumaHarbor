@@ -983,3 +983,5 @@
 "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "无法在这张照片旁写入 XMP 文件。请以应用副本打开照片以保存色标。";
 "Couldn't save the color label to the XMP file next to this photo." = "无法将色标保存到这张照片旁的 XMP 文件。";
 "Couldn't read the color label from the XMP file." = "无法从 XMP 文件读取色标。";
+
+"Preparing the sky model…" = "正在准备天空识别模型…";

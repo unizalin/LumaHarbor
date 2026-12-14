@@ -1,22 +1,37 @@
 import EditorCore
-import RawProcessingCore
+import Localization
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
-struct SkyMaskPrewarm: ViewModifier {
+private struct SkyMaskPrewarm: ViewModifier {
     @ObservedObject var editor: EditorSession
-
-    nonisolated static func eligibleSourceURL(_ url: URL?, adjustments: [LocalAdjustment]) -> URL? {
-        guard let url, LocalAdjustmentRenderer.usesSkyMask(adjustments) else { return nil }
-        return url
-    }
 
     func body(content: Content) -> some View {
         content
+            .overlay(alignment: .topTrailing) {
+                if editor.isPreparingSkyModel {
+                    ProgressView {
+                        Text(L10n.t("Preparing the sky model…"))
+                    }
+                    .padding(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .padding()
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(Text(L10n.t("Preparing the sky model…")))
+                }
+            }
+        #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                editor.releaseSkyModelForMemoryPressure()
+            }
+        #endif
     }
 }
 
 public extension View {
-    /// Attaches sky model preparation to the editor surface.
+    /// Displays first-use model preparation without blocking the editor.
     @MainActor
     func prewarmSkyMask(for editor: EditorSession) -> some View {
         modifier(SkyMaskPrewarm(editor: editor))

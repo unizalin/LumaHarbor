@@ -369,10 +369,12 @@ public final class EditorSession: ObservableObject {
     /// transition, and save submission advances it so an older completion
     /// cannot claim a newer document is saved.
     internal var saveOperationGeneration: UInt64 = 0
+    @Published public internal(set) var isPreparingSkyModel = false
     @Published public internal(set) var skyMaskAvailability: SkyMaskAvailability?
     internal var skyMaskInput: SkyMaskSourceRequest?
     internal var skyMaskResolution: SkyMaskResolution?
     internal var skyMaskTask: Task<Void, Never>?
+    internal var skyModelPrewarmTask: Task<Void, Never>?
 
     internal var services: EditorDependencies?
     internal var eventTask: Task<Void, Never>?
@@ -587,6 +589,7 @@ public final class EditorSession: ObservableObject {
 
     deinit {
         skyMaskTask?.cancel()
+        skyModelPrewarmTask?.cancel()
         eventTask?.cancel()
         settleTask?.cancel()
         autosaveTask?.cancel()

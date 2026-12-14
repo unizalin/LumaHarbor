@@ -48,6 +48,7 @@ cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
 cp "${ROOT_DIR}/Resources/Info.plist" "${APP_DIR}/Contents/Info.plist"
 cp "${ROOT_DIR}/Resources/LumaHarbor.icns" "${APP_DIR}/Contents/Resources/LumaHarbor.icns"
 printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
+"${ROOT_DIR}/Scripts/bundle-sky-model.sh" "${APP_DIR}/Contents/Resources"
 
 # App-bundle builds use Bundle.main.resourceURL instead of SwiftPM's generated
 # absolute fallback path. Both bundles are required: Localization is used

@@ -198,10 +198,20 @@ public struct SkyMaskResolution: @unchecked Sendable {
 /// cache file is rebuilt from the sources. Results are also kept in a small
 /// memory cache, because every preview render with a sky mask asks for one.
 public final class SkyMaskStore: @unchecked Sendable {
-    public static let shared = SkyMaskStore(
-        cacheDirectory: SkyMaskStore.defaultCacheDirectory(),
-        sources: [EmbeddedSkyMatteSource()]
-    )
+    public static let shared: SkyMaskStore = {
+        var sources: [any SkyMaskSource] = [EmbeddedSkyMatteSource()]
+        if let model = DETRSkyModel.installed() {
+            sources.append(ModelSkyMaskSource(model: model))
+        }
+        return SkyMaskStore(cacheDirectory: defaultCacheDirectory(), sources: sources)
+    }()
+
+    package func prewarmModel(progress: @Sendable (Bool) async -> Void) async {
+        guard let source = sources.compactMap({ $0 as? ModelSkyMaskSource }).first,
+              let model = source.model as? DETRSkyModel else { return }
+        await model.prewarm(progress: progress)
+    }
+
 
     /// `<user caches>/LumaHarbor/SkyMasks`. The system may purge it; masks
     /// are then rebuilt on the next use.
