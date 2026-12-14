@@ -2,6 +2,7 @@
 import CoreGraphics
 import CoreVideo
 import CryptoKit
+import Darwin
 import Foundation
 import ImageIO
 
@@ -81,10 +82,27 @@ public struct SkyCoarseMask: Hashable, Sendable {
 public struct SkyMaskSourceRequest: @unchecked Sendable {
     public let url: URL
     public let preview: CIImage?
+    public let decodeVersion: String
+    package let decoderLensCorrection: Bool
 
-    public init(url: URL, preview: CIImage? = nil) {
+    public init(url: URL, preview: CIImage? = nil, decodeVersion: String = "oriented-preview-v1") {
         self.url = url
         self.preview = preview
+        self.decodeVersion = decodeVersion
+        self.decoderLensCorrection = false
+    }
+
+    init(url: URL, preview: CIImage, recipe: ResolvedRawRenderRecipe) {
+        self.url = url
+        self.preview = preview
+        self.decoderLensCorrection = recipe.lensCorrection.decoderEnabled
+        let decoder = recipe.decoder.decoderIdentifier
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        self.decodeVersion = [
+            "oriented-preview-v1", decoder.kind, decoder.version, recipe.decoderOptionVectorID,
+            recipe.workingColorSpaceID, "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
+            "decoder-lens=\(decoderLensCorrection)"
+        ].joined(separator: "|")
     }
 }
 
@@ -93,9 +111,14 @@ public protocol SkyMaskSource: Sendable {
     /// Stable name plus revision. It is part of the cache key, so a new
     /// revision never reuses masks from an older one.
     var identifier: String { get }
+    var refinesEdges: Bool { get }
     /// `nil` when this source cannot produce a mask for the file, for
     /// example a RAW without an embedded matte. Throws on cancellation.
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask?
+}
+
+public extension SkyMaskSource {
+    var refinesEdges: Bool { false }
 }
 
 /// Reads the sky matte that Apple cameras embed in ProRAW DNG and HEIC files
@@ -169,9 +192,11 @@ public enum SkyMaskAvailability: Equatable, Sendable {
 public struct SkyMaskResolution: @unchecked Sendable {
     public let mask: SkyCoarseMask?
     private let image: CIImage?
+    let refinesEdges: Bool
 
-    fileprivate init(_ mask: SkyCoarseMask?) {
+    fileprivate init(_ mask: SkyCoarseMask?, refinesEdges: Bool = false) {
         self.mask = mask
+        self.refinesEdges = refinesEdges
         self.image = mask.flatMap { $0.hasSky ? $0.makeImage() : nil }
     }
 
@@ -182,19 +207,22 @@ public struct SkyMaskResolution: @unchecked Sendable {
 
     fileprivate var byteCost: Int { mask.map { $0.pixels.count * (image == nil ? 1 : 2) } ?? 256 }
 
-    public func renderMask(sourceExtent: CGRect, geometry: GeometryAdjustments) -> CIImage? {
+    public func renderMask(
+        sourceExtent: CGRect, geometry: GeometryAdjustments, lens: LensCorrectionAdjustments = .neutral
+    ) -> CIImage? {
         guard sourceExtent.width > 0, sourceExtent.height > 0, let mask, let image else { return nil }
         let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
             .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
         let stretched = image.samplingLinear().clampedToExtent().transformed(by: transform).cropped(to: sourceExtent)
-        return GeometryRenderer.apply(geometry, to: stretched)
+        let corrected = AdjustmentPipeline.applyLensDistortion(lens, to: stretched)
+        return GeometryRenderer.apply(geometry, to: corrected)
     }
 }
 
 /// Finds, caches, and serves coarse sky masks.
 ///
 /// D-018 item 3: the mask is stored only in the app cache directory, keyed by
-/// a hash of the file identity and the source revision. A missing or damaged
+/// the photo content, source revisions, and decode version. A missing or damaged
 /// cache file is rebuilt from the sources. Results are also kept in a small
 /// memory cache, because every preview render with a sky mask asks for one.
 public final class SkyMaskStore: @unchecked Sendable {
@@ -221,8 +249,8 @@ public final class SkyMaskStore: @unchecked Sendable {
             .appendingPathComponent("SkyMasks", isDirectory: true)
     }
 
-    private static let fileMagic = Data("LHSKY001".utf8)
-    private static let headerByteCount = fileMagic.count + 8
+    private static let fileMagic = Data("LHSKY002".utf8)
+    private static let headerByteCount = fileMagic.count + 9
     private static let diskLock = NSLock()
 
     private let cacheDirectory: URL?
@@ -234,6 +262,7 @@ public final class SkyMaskStore: @unchecked Sendable {
     private var memoryBytes = 0
     private var order: [String] = []
     private var inFlight: [String: PendingEntry] = [:]
+    private var contentDigests: [FileStamp: SHA256.Digest] = [:]
     private var didTrimDisk = false // Access under diskLock.
 
     /// Defaults to 64 MiB of mask pixels in memory and 256 MiB of cache files on disk.
@@ -276,8 +305,9 @@ public final class SkyMaskStore: @unchecked Sendable {
     public func resolve(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
         try await runOffActor(priority: .utility) {
             try Task.checkCancellation()
-            guard let key = self.cacheKey(for: request.url) else {
-                return try await SkyMaskResolution(self.compute(request))
+            guard let key = self.cacheKey(for: request.url, decodeVersion: request.decodeVersion) else {
+                try Task.checkCancellation()
+                return try await self.compute(request)
             }
             return try await self.join(request, key: key)
         }
@@ -301,15 +331,14 @@ public final class SkyMaskStore: @unchecked Sendable {
                         pending.worker = Task.detached(priority: .utility) {
                             let result: Result<SkyMaskResolution, Error>
                             do {
-                                let mask: SkyCoarseMask?
                                 if let cached = self.readDisk(key) {
-                                    mask = cached
+                                    result = .success(cached)
                                 } else {
-                                    mask = try await self.compute(request)
+                                    let computed = try await self.compute(request)
                                     try Task.checkCancellation()
-                                    if let mask { self.writeDisk(mask, key: key) }
+                                    self.writeDisk(computed, key: key)
+                                    result = .success(computed)
                                 }
-                                result = .success(SkyMaskResolution(mask))
                             } catch {
                                 result = .failure(error)
                             }
@@ -341,14 +370,14 @@ public final class SkyMaskStore: @unchecked Sendable {
     }
 
     /// The cache file that holds the mask for `url`, whether or not it exists.
-    func cacheFileURL(for url: URL) -> URL? {
-        guard let cacheDirectory, let key = cacheKey(for: url) else { return nil }
+    func cacheFileURL(for url: URL, decodeVersion: String = "oriented-preview-v1") -> URL? {
+        guard let cacheDirectory, let key = cacheKey(for: url, decodeVersion: decodeVersion) else { return nil }
         return cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
     }
 
     /// Inserts a mask while a source request is still in flight.
     func seedMemoryForTesting(_ mask: SkyCoarseMask, for url: URL) {
-        guard let key = cacheKey(for: url) else { return }
+        guard let key = cacheKey(for: url, decodeVersion: "oriented-preview-v1") else { return }
         memoryLock.withLock {
             _ = remember(SkyMaskResolution(mask), for: key)
         }
@@ -358,33 +387,72 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     private var sourceIdentifier: String { sources.map(\.identifier).joined(separator: "+") }
 
-    private func compute(_ request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
+    private func compute(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
         for source in sources {
             try Task.checkCancellation()
             let mask = try await source.coarseSkyMask(for: request)
             try Task.checkCancellation()
-            if let mask { return mask }
+            if let mask { return SkyMaskResolution(mask, refinesEdges: source.refinesEdges) }
         }
-        return nil
+        return SkyMaskResolution(nil)
     }
 
-    /// The resolved path, volume UUID, inode, size, and modification date
-    /// identify the file version. The hash keeps file names out of the cache folder.
-    private func cacheKey(for url: URL) -> String? {
-        let resolvedURL = url.resolvingSymlinksInPath().standardizedFileURL
-        let path = resolvedURL.path
-        // Foundation can leave a broken symlink unresolved and report metadata for the link itself.
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              attributes[.type] as? FileAttributeType != .typeSymbolicLink,
-              let inode = attributes[.systemFileNumber] as? NSNumber,
-              let values = try? resolvedURL.resourceValues(
-                forKeys: [.fileSizeKey, .contentModificationDateKey, .volumeUUIDStringKey]
-              ),
-              let size = values.fileSize,
-              let modified = values.contentModificationDate else { return nil }
-        let volumeUUID = values.volumeUUIDString ?? ""
-        let identity = "3|\(sourceIdentifier)|\(volumeUUID)|\(path)|\(inode.uint64Value)|\(size)|\(modified.timeIntervalSinceReferenceDate)"
-        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    /// Metadata only memoizes the content digest. Copies of identical bytes
+    /// share the disk key, and replacement files cannot inherit a path key.
+    private struct FileStamp: Hashable {
+        let device: Int32
+        let inode: UInt64
+        let size: Int64
+        let modifiedSeconds: Int
+        let modifiedNanoseconds: Int
+        let changedSeconds: Int
+        let changedNanoseconds: Int
+
+        init?(_ url: URL) {
+            var info = stat()
+            guard url.withUnsafeFileSystemRepresentation({ path in
+                guard let path else { return false }
+                return lstat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+            }) else { return nil }
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            modifiedSeconds = info.st_mtimespec.tv_sec
+            modifiedNanoseconds = info.st_mtimespec.tv_nsec
+            changedSeconds = info.st_ctimespec.tv_sec
+            changedNanoseconds = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    private func cacheKey(for url: URL, decodeVersion: String) -> String? {
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        guard let stamp = FileStamp(resolved) else { return nil }
+        let digest: SHA256.Digest
+        if let cached = memoryLock.withLock({ contentDigests[stamp] }) {
+            digest = cached
+        } else {
+            guard let computed = try? Self.hashContents(resolved), FileStamp(resolved) == stamp else { return nil }
+            memoryLock.withLock {
+                if contentDigests.count >= 64 { contentDigests.removeAll(keepingCapacity: true) }
+                contentDigests[stamp] = computed
+            }
+            digest = computed
+        }
+        var key = SHA256()
+        key.update(data: Data(digest))
+        key.update(data: Data("v4|\(sourceIdentifier)|\(decodeVersion)".utf8))
+        return key.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func hashContents(_ url: URL) throws -> SHA256.Digest {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let bytes = try handle.read(upToCount: 1_048_576), !bytes.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: bytes)
+        }
+        return hash.finalize()
     }
 
     private func lookup(_ key: String) -> SkyMaskResolution? {
@@ -412,7 +480,7 @@ public final class SkyMaskStore: @unchecked Sendable {
         return value
     }
 
-    private func readDisk(_ key: String) -> SkyCoarseMask? {
+    private func readDisk(_ key: String) -> SkyMaskResolution? {
         guard let cacheDirectory else { return nil }
         let file = cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
         let fileManager = FileManager.default
@@ -429,7 +497,7 @@ public final class SkyMaskStore: @unchecked Sendable {
         }
     }
 
-    private func readDiskMask(from file: URL) throws -> SkyCoarseMask? {
+    private func readDiskMask(from file: URL) throws -> SkyMaskResolution? {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         guard let header = try handle.read(upToCount: Self.headerByteCount),
@@ -446,21 +514,24 @@ public final class SkyMaskStore: @unchecked Sendable {
         guard try handle.seekToEnd() == UInt64(Self.headerByteCount + pixelCount) else { return nil }
         try handle.seek(toOffset: UInt64(Self.headerByteCount))
         guard let pixels = try handle.read(upToCount: pixelCount), pixels.count == pixelCount else { return nil }
-        return SkyCoarseMask(width: width, height: height, pixels: Array(pixels))
+        let mask = SkyCoarseMask(width: width, height: height, pixels: Array(pixels))
+        return SkyMaskResolution(mask, refinesEdges: header.last == 1)
     }
 
-    private func writeDisk(_ mask: SkyCoarseMask, key: String) {
-        guard let cacheDirectory,
+    private func writeDisk(_ result: SkyMaskResolution, key: String) {
+        guard let cacheDirectory, let mask = result.mask,
               mask.pixels.count <= SkyCoarseMask.maximumPixelCount,
               mask.pixels.count + Self.headerByteCount <= diskByteBudget else { return }
         var data = Self.fileMagic
         for value in [UInt32(mask.width), UInt32(mask.height)] {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         }
+        data.append(result.refinesEdges ? 1 : 0)
         data.append(contentsOf: mask.pixels)
 
         let fileManager = FileManager.default
         Self.diskLock.withLock {
+            guard !Task.isCancelled else { return }
             do {
                 try fileManager.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
                 try data.write(to: cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask"), options: .atomic)

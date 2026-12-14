@@ -390,8 +390,12 @@ public actor PhotoExporter {
             // reverting to a geometry-only render.
             let skyMask: CIImage?
             if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
-                let prepared = try await skyMaskStore.resolve(.init(url: request.sourceURL, preview: decoded.image))
-                skyMask = prepared.renderMask(sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry)
+                let prepared = try await skyMaskStore.resolve(.init(
+                    url: request.sourceURL, preview: decoded.image, recipe: decoded.rawRenderRecipe ?? resolvedRecipe
+                ))
+                skyMask = prepared.renderMask(
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry, lens: parameters.lensCorrection
+                )
             } else {
                 skyMask = nil
             }

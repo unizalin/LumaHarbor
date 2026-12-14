@@ -33,6 +33,8 @@ protocol SkySegmentationModel: Sendable {
 struct ModelSkyMaskSource: SkyMaskSource {
     let model: any SkySegmentationModel
 
+    let refinesEdges = true
+
     var identifier: String { "\(model.version)/srgb8-stretch-v1/\(model.inputSize)" }
 
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {

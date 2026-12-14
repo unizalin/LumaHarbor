@@ -272,10 +272,10 @@ final class SkyMaskSourceTests: XCTestCase {
         let source = FakeSkySource(masks: [:])
         let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
         let invalidFiles: [(String, Data, UInt64)] = [
-            ("bad-magic", Data(repeating: 0, count: 16), 17),
-            ("truncated", cacheHeader(width: 2, height: 1), 17),
-            ("trailing-data", cacheHeader(width: 2, height: 1), 19),
-            ("oversized", cacheHeader(width: 4_096, height: 4_097), 16 + 4_096 * 4_097)
+            ("bad-magic", Data(repeating: 0, count: 17), 18),
+            ("truncated", cacheHeader(width: 2, height: 1), 18),
+            ("trailing-data", cacheHeader(width: 2, height: 1), 20),
+            ("oversized", cacheHeader(width: 4_096, height: 4_097), 17 + 4_096 * 4_097)
         ]
 
         for (name, header, size) in invalidFiles {
@@ -294,10 +294,11 @@ final class SkyMaskSourceTests: XCTestCase {
     }
 
     private func cacheHeader(width: UInt32, height: UInt32) -> Data {
-        var header = Data("LHSKY001".utf8)
+        var header = Data("LHSKY002".utf8)
         for dimension in [width, height] {
             withUnsafeBytes(of: dimension.littleEndian) { header.append(contentsOf: $0) }
         }
+        header.append(0)
         return header
     }
 
@@ -310,7 +311,7 @@ final class SkyMaskSourceTests: XCTestCase {
         ]
         let source = FakeSkySource(masks: Dictionary(uniqueKeysWithValues: zip(photos.map(\.lastPathComponent), masks)))
         let cacheDirectory = directory.appendingPathComponent("cache")
-        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source], diskByteBudget: 38)
+        let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source], diskByteBudget: 40)
         let files = try photos.map { try XCTUnwrap(store.cacheFileURL(for: $0)) }
         let fileManager = FileManager.default
 
@@ -328,7 +329,7 @@ final class SkyMaskSourceTests: XCTestCase {
         let totalBytes = try remaining.reduce(0) { total, file in
             total + (try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize))
         }
-        XCTAssertEqual(totalBytes, 36)
+        XCTAssertEqual(totalBytes, 38)
     }
 
     func testMemoryByteBudgetEvictsLeastRecentlyUsedMask() async throws {
@@ -429,7 +430,7 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(source.calls, 2)
     }
 
-    func testSubsecondModificationDateChangeUsesDifferentCacheFile() throws {
+    func testSameBytesShareCacheAcrossLocationsAndModificationDates() throws {
         let photo = try touch("photo.dng")
         let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [])
         let modified = Date(timeIntervalSinceReferenceDate: 123_456_789)
@@ -443,12 +444,17 @@ final class SkyMaskSourceTests: XCTestCase {
             URL(fileURLWithPath: photo.path).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         )
         XCTAssertEqual(actual.timeIntervalSince(modified), 0.25, accuracy: 0.000_001)
-        XCTAssertNotEqual(try XCTUnwrap(store.cacheFileURL(for: photo)), originalKey)
+        let copy = directory.appendingPathComponent("copy.dng")
+        try fileManager.copyItem(at: photo, to: copy)
+        XCTAssertEqual(store.cacheFileURL(for: photo), originalKey)
+        XCTAssertEqual(store.cacheFileURL(for: copy), originalKey)
+        XCTAssertNotEqual(store.cacheFileURL(for: photo, decodeVersion: "next-decoder"), originalKey)
     }
 
     func testReplacementWithSameSizeAndModificationDateUsesDifferentCacheFile() throws {
         let photo = try touch("photo.dng")
-        let replacement = try touch("replacement.dng")
+        let replacement = directory.appendingPathComponent("replacement.dng")
+        try Data(repeating: 9, count: Data(contentsOf: photo).count).write(to: replacement)
         let fileManager = FileManager.default
         let modified = Date(timeIntervalSinceReferenceDate: 123_456_789)
         for url in [photo, replacement] {
@@ -548,11 +554,46 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertNil(absent.renderMask(sourceExtent: extent, geometry: .neutral))
     }
 
+    func testMaskUsesSameDistortionAndGeometryAsPhotoForEveryOrientation() async throws {
+        let photo = try touch("geometry.dng")
+        let asymmetric = SkyCoarseMask(width: 6, height: 4, pixels: [
+            0, 255, 255, 255, 0, 0,
+            0, 255, 255, 0, 0, 0,
+            0, 255, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0,
+        ])
+        let lens = LensCorrectionAdjustments(mode: .manual, distortionAmount: 80)
+        var geometry = GeometryAdjustments.neutral
+        geometry.straightenDegrees = 8
+        geometry.perspectiveHorizontal = 10
+        geometry.crop = NormalizedCropRect(x: 0.1, y: 0.08, width: 0.76, height: 0.8)
+        let context = CIContext(options: [.workingColorSpace: NSNull()])
+        for orientation in UInt32(1)...8 {
+            let grid = asymmetric.oriented(exifOrientation: orientation)
+            let source = FakeSkySource(masks: [photo.lastPathComponent: grid])
+            let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
+            let prepared = try await store.resolve(.init(url: photo))
+            let extent = CGRect(x: 0, y: 0, width: grid.width * 20, height: grid.height * 20)
+            let baseline = grid.makeImage().samplingLinear().clampedToExtent()
+                .transformed(by: CGAffineTransform(scaleX: 20, y: 20)).cropped(to: extent)
+            let warped = AdjustmentPipeline().apply(PhotoAdjustments(lensCorrection: lens), to: baseline)
+            let expected = GeometryRenderer.apply(geometry, to: warped)
+            let actual = try XCTUnwrap(prepared.renderMask(sourceExtent: extent, geometry: geometry, lens: lens))
+            XCTAssertEqual(actual.extent, expected.extent)
+            for y in stride(from: 5, to: Int(expected.extent.height), by: 7) {
+                for x in stride(from: 5, to: Int(expected.extent.width), by: 7) {
+                    XCTAssertEqual(value(actual, x: x, y: y, context: context),
+                                   value(expected, x: x, y: y, context: context), accuracy: 0.01)
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func touch(_ name: String) throws -> URL {
         let url = directory.appendingPathComponent(name)
-        try Data([0, 1]).write(to: url)
+        try Data(name.utf8).write(to: url)
         return url
     }
 

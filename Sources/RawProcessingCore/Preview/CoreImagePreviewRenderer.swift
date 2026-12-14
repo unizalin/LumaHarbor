@@ -216,7 +216,8 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let withGeometry = GeometryRenderer.apply(request.adjustments.geometry, to: withBrushMasks)
             let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
                 ? request.skyMask?.renderMask(
-                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry,
+                    lens: parameters.lensCorrection
                 )
                 : nil
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
@@ -240,7 +241,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 brushCoordinateMapping: brushMapping
             )
             if request.capturesSkyMaskInput {
-                result.skyMaskInput = SkyMaskSourceRequest(url: request.url, preview: base.image.image)
+                result.skyMaskInput = SkyMaskSourceRequest(url: request.url, preview: base.image.image, recipe: renderRecipe)
             }
             return result
         }

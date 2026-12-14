@@ -27,6 +27,10 @@ extension EditorSession {
             },
             contextID: openingRequestID
         )
+        if let input = skyMaskInput,
+           input.decoderLensCorrection != adjustments.lensCorrection.decoderShouldEnableLensCorrection {
+            resetSkyMask()
+        }
         request.capturesSkyMaskInput = skyMaskInput == nil
         request.skyMask = skyMaskResolution
         prepareSkyMaskIfNeeded(adjustments)
