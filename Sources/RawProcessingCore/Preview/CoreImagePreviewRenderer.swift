@@ -15,7 +15,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
     private let brushRenderObserverFactory: @Sendable () -> BrushMaskRenderObserver?
     private let stageTimingObserver: @Sendable (PreviewStageTimings) -> Void
     private let decodedPreviewCache: DecodedPreviewCache
-    private let skyMaskStore: SkyMaskStore
+    package let skyMaskStore: SkyMaskStore
 
     public init(
         decoder: any RawDecoding = CoreImageRawDecoder(),
@@ -215,8 +215,8 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             )
             let withGeometry = GeometryRenderer.apply(request.adjustments.geometry, to: withBrushMasks)
             let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
-                ? skyMaskStore.renderMask(
-                    for: request.url, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+                ? request.skyMask?.renderMask(
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
                 )
                 : nil
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
@@ -229,7 +229,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let cgImage = try renderService.makeCGImage(withPreviewOptions)
             stageCollector.record(.finalMakeCGImage, start: materializeStart, end: DispatchTime.now().uptimeNanoseconds)
 
-            return PreviewImage(
+            var result = PreviewImage(
                 cgImage: cgImage,
                 pixelSize: CGSize(width: cgImage.width, height: cgImage.height),
                 whiteBalanceBaseline: RawWhiteBalanceBaseline(
@@ -239,6 +239,10 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 rawRenderRecipe: renderRecipe,
                 brushCoordinateMapping: brushMapping
             )
+            if request.capturesSkyMaskInput {
+                result.skyMaskInput = SkyMaskSourceRequest(url: request.url, preview: base.image.image)
+            }
+            return result
         }
     }
 

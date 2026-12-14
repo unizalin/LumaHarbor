@@ -15,7 +15,7 @@ public struct SkyCoarseMask: Hashable, Sendable {
     public let height: Int
     public let pixels: [UInt8]
 
-    /// A value at or above this counts as sky for the "detected" check.
+    /// A mask must have at least one pixel at this level to be displayed.
     public static let presenceThreshold: UInt8 = 128
     /// Largest accepted mask, in pixels. Larger auxiliary images are rejected.
     public static let maximumPixelCount = 16_777_216
@@ -77,26 +77,25 @@ public struct SkyCoarseMask: Hashable, Sendable {
     }
 }
 
-/// What a `SkyMaskSource` needs to build a coarse mask. W3-2 can add fields
-/// here (for example the decoded preview a model runs on) without breaking
-/// existing sources.
-public struct SkyMaskSourceRequest: Sendable {
+/// The oriented, uncropped decoded image is shared with the editor when available.
+public struct SkyMaskSourceRequest: @unchecked Sendable {
     public let url: URL
+    public let preview: CIImage?
 
-    public init(url: URL) {
+    public init(url: URL, preview: CIImage? = nil) {
         self.url = url
+        self.preview = preview
     }
 }
 
-/// Produces a coarse sky mask for a photo. Sources run in order and the first
-/// mask wins. W2-1 ships only `EmbeddedSkyMatteSource`; W3-2 adds a model.
+/// Sources run in priority order. An empty mask is still a successful result.
 public protocol SkyMaskSource: Sendable {
     /// Stable name plus revision. It is part of the cache key, so a new
     /// revision never reuses masks from an older one.
     var identifier: String { get }
     /// `nil` when this source cannot produce a mask for the file, for
-    /// example a RAW without an embedded matte. Never throws.
-    func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask?
+    /// example a RAW without an embedded matte. Throws on cancellation.
+    func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask?
 }
 
 /// Reads the sky matte that Apple cameras embed in ProRAW DNG and HEIC files
@@ -107,8 +106,9 @@ public struct EmbeddedSkyMatteSource: SkyMaskSource {
 
     public init() {}
 
-    public func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
-        Self.read(contentsOf: request.url)
+    public func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
+        try Task.checkCancellation()
+        return Self.read(contentsOf: request.url)
     }
 
     public static func read(contentsOf url: URL) -> SkyCoarseMask? {
@@ -160,9 +160,35 @@ public enum SkyMaskAvailability: Equatable, Sendable {
     case detected
     /// A source ran but found no sky. The mask is empty.
     case noSkyDetected
-    /// No source could build a mask for this file (no embedded matte, no
-    /// model yet). The mask is empty.
+    /// No source could build a mask for this file. The mask is empty.
     case sourceUnavailable
+}
+
+/// A prepared result. The render path only maps this immutable mask, without
+/// starting a source, touching disk, or waiting on another task.
+public struct SkyMaskResolution: @unchecked Sendable {
+    public let mask: SkyCoarseMask?
+    private let image: CIImage?
+
+    fileprivate init(_ mask: SkyCoarseMask?) {
+        self.mask = mask
+        self.image = mask.flatMap { $0.hasSky ? $0.makeImage() : nil }
+    }
+
+    public var availability: SkyMaskAvailability {
+        guard mask != nil else { return .sourceUnavailable }
+        return image == nil ? .noSkyDetected : .detected
+    }
+
+    fileprivate var byteCost: Int { mask.map { $0.pixels.count * (image == nil ? 1 : 2) } ?? 256 }
+
+    public func renderMask(sourceExtent: CGRect, geometry: GeometryAdjustments) -> CIImage? {
+        guard sourceExtent.width > 0, sourceExtent.height > 0, let mask, let image else { return nil }
+        let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
+            .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
+        let stretched = image.samplingLinear().clampedToExtent().transformed(by: transform).cropped(to: sourceExtent)
+        return GeometryRenderer.apply(geometry, to: stretched)
+    }
 }
 
 /// Finds, caches, and serves coarse sky masks.
@@ -193,8 +219,8 @@ public final class SkyMaskStore: @unchecked Sendable {
     private let sources: [any SkyMaskSource]
     private let memoryByteBudget: Int
     private let diskByteBudget: Int
-    private let memoryCondition: NSCondition
-    private var memory: [String: MemoryEntry] = [:]
+    private let memoryLock = NSLock()
+    private var memory: [String: SkyMaskResolution] = [:]
     private var memoryBytes = 0
     private var order: [String] = []
     private var inFlight: [String: PendingEntry] = [:]
@@ -214,8 +240,7 @@ public final class SkyMaskStore: @unchecked Sendable {
         self.init(
             cacheDirectory: cacheDirectory, sources: sources,
             memoryByteBudget: memoryByteBudget ?? max(1, min(memoryCapacity, 8)) * 8 * 1_048_576,
-            diskByteBudget: diskByteBudget ?? max(1, min(diskCapacity, 256)) * 1_048_576,
-            memoryCondition: NSCondition()
+            diskByteBudget: diskByteBudget ?? max(1, min(diskCapacity, 256)) * 1_048_576
         )
     }
 
@@ -223,97 +248,86 @@ public final class SkyMaskStore: @unchecked Sendable {
         cacheDirectory: URL?,
         sources: [any SkyMaskSource],
         memoryByteBudget: Int,
-        diskByteBudget: Int = 256 * 1_048_576,
-        memoryCondition: NSCondition
+        diskByteBudget: Int = 256 * 1_048_576
     ) {
         self.cacheDirectory = cacheDirectory
         self.sources = sources
         self.memoryByteBudget = max(0, memoryByteBudget)
         self.diskByteBudget = max(0, diskByteBudget)
-        self.memoryCondition = memoryCondition
     }
 
-    /// A memory-cache entry. `image` is built once, so repeated preview
-    /// renders do not copy the pixels again.
-    private struct MemoryEntry {
-        let mask: SkyCoarseMask?
-        let image: CIImage?
+    // Each waiter can cancel independently. Only the last cancellation stops
+    // the worker, so an export can still finish if the editor closes the photo.
+    private final class PendingEntry: @unchecked Sendable {
+        var waiters: [UUID: CheckedContinuation<SkyMaskResolution, Error>] = [:]
+        var worker: Task<Void, Never>?
+    }
 
-        // Charge metadata for absent masks so negative cache entries also expire.
-        var byteCost: Int { mask?.pixels.count ?? 256 }
-
-        init(_ mask: SkyCoarseMask?) {
-            self.mask = mask
-            self.image = mask.flatMap { $0.hasSky ? $0.makeImage() : nil }
+    public func resolve(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
+        try await runOffActor(priority: .utility) {
+            try Task.checkCancellation()
+            guard let key = self.cacheKey(for: request.url) else {
+                return try await SkyMaskResolution(self.compute(request))
+            }
+            return try await self.join(request, key: key)
         }
     }
 
-    private final class PendingEntry {
-        // Access under memoryCondition. Waiters keep the result even if the LRU evicts it.
-        var result: MemoryEntry?
-    }
-
-    /// The coarse mask for `url`, or `nil` when no source can build one.
-    public func coarseMask(for url: URL) -> SkyCoarseMask? {
-        entry(for: url).mask
-    }
-
-    private func entry(for url: URL) -> MemoryEntry {
-        guard let key = cacheKey(for: url) else {
-            return MemoryEntry(compute(url))
-        }
-        memoryCondition.lock()
-        if let hit = lookup(key) {
-            memoryCondition.unlock()
-            return hit
-        }
-        if let pending = inFlight[key] {
-            defer { memoryCondition.unlock() }
-            while true {
-                if let result = pending.result { return result }
-                memoryCondition.wait()
+    private func join(_ request: SkyMaskSourceRequest, key: String) async throws -> SkyMaskResolution {
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                memoryLock.withLock {
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else if let hit = lookup(key) {
+                        continuation.resume(returning: hit)
+                    } else if let pending = inFlight[key] {
+                        pending.waiters[id] = continuation
+                    } else {
+                        let pending = PendingEntry()
+                        pending.waiters[id] = continuation
+                        inFlight[key] = pending
+                        pending.worker = Task.detached(priority: .utility) {
+                            let result: Result<SkyMaskResolution, Error>
+                            do {
+                                let mask: SkyCoarseMask?
+                                if let cached = self.readDisk(key) {
+                                    mask = cached
+                                } else {
+                                    mask = try await self.compute(request)
+                                    try Task.checkCancellation()
+                                    if let mask { self.writeDisk(mask, key: key) }
+                                }
+                                result = .success(SkyMaskResolution(mask))
+                            } catch {
+                                result = .failure(error)
+                            }
+                            self.finish(pending, for: key, result: result)
+                        }
+                    }
+                }
+            }
+        } onCancel: {
+            self.memoryLock.withLock {
+                guard let pending = self.inFlight[key], let waiter = pending.waiters.removeValue(forKey: id) else { return }
+                if pending.waiters.isEmpty {
+                    self.inFlight.removeValue(forKey: key)
+                    pending.worker?.cancel()
+                }
+                waiter.resume(throwing: CancellationError())
             }
         }
-        let pending = PendingEntry()
-        inFlight[key] = pending
-        memoryCondition.unlock()
+    }
 
-        let resolved: MemoryEntry
-        if let cached = readDisk(key) {
-            resolved = MemoryEntry(cached)
-        } else {
-            let computed = compute(url)
-            if let computed { writeDisk(computed, key: key) }
-            resolved = MemoryEntry(computed)
+    private func finish(_ pending: PendingEntry, for key: String, result: Result<SkyMaskResolution, Error>) {
+        memoryLock.withLock {
+            guard inFlight[key] === pending else { return }
+            inFlight.removeValue(forKey: key)
+            let published = result.map { remember($0, for: key) }
+            for waiter in pending.waiters.values { waiter.resume(with: published) }
+            pending.waiters.removeAll()
         }
-
-        memoryCondition.lock()
-        defer { memoryCondition.unlock() }
-        let entry = remember(resolved, for: key)
-        pending.result = entry
-        inFlight.removeValue(forKey: key)
-        memoryCondition.broadcast()
-        return entry
-    }
-
-    public func availability(for url: URL) -> SkyMaskAvailability {
-        guard let mask = coarseMask(for: url) else { return .sourceUnavailable }
-        return mask.hasSky ? .detected : .noSkyDetected
-    }
-
-    /// The sky mask in the rendered (post-geometry) space, or `nil` for an
-    /// empty mask. `sourceExtent` is the decoded image before geometry; the
-    /// coarse mask is stretched over it, then sent through the same
-    /// `GeometryRenderer` pass as the photo, so preview and export match.
-    public func renderMask(for url: URL, sourceExtent: CGRect, geometry: GeometryAdjustments) -> CIImage? {
-        guard sourceExtent.width > 0, sourceExtent.height > 0 else { return nil }
-        let entry = entry(for: url)
-        guard let mask = entry.mask, let maskImage = entry.image else { return nil }
-        let image = maskImage.samplingLinear().clampedToExtent()
-        let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
-            .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
-        let stretched = image.transformed(by: transform).cropped(to: sourceExtent)
-        return GeometryRenderer.apply(geometry, to: stretched)
     }
 
     /// The cache file that holds the mask for `url`, whether or not it exists.
@@ -325,8 +339,8 @@ public final class SkyMaskStore: @unchecked Sendable {
     /// Inserts a mask while a source request is still in flight.
     func seedMemoryForTesting(_ mask: SkyCoarseMask, for url: URL) {
         guard let key = cacheKey(for: url) else { return }
-        memoryCondition.withLock {
-            _ = remember(MemoryEntry(mask), for: key)
+        memoryLock.withLock {
+            _ = remember(SkyMaskResolution(mask), for: key)
         }
     }
 
@@ -334,10 +348,12 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     private var sourceIdentifier: String { sources.map(\.identifier).joined(separator: "+") }
 
-    private func compute(_ url: URL) -> SkyCoarseMask? {
-        let request = SkyMaskSourceRequest(url: url)
+    private func compute(_ request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
         for source in sources {
-            if let mask = source.coarseSkyMask(for: request) { return mask }
+            try Task.checkCancellation()
+            let mask = try await source.coarseSkyMask(for: request)
+            try Task.checkCancellation()
+            if let mask { return mask }
         }
         return nil
     }
@@ -361,14 +377,14 @@ public final class SkyMaskStore: @unchecked Sendable {
         return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func lookup(_ key: String) -> MemoryEntry? {
+    private func lookup(_ key: String) -> SkyMaskResolution? {
         guard let value = memory[key] else { return nil }
         order.removeAll { $0 == key }
         order.append(key)
         return value
     }
 
-    private func remember(_ value: MemoryEntry, for key: String) -> MemoryEntry {
+    private func remember(_ value: SkyMaskResolution, for key: String) -> SkyMaskResolution {
         if value.mask == nil, let existing = lookup(key), existing.mask != nil {
             return existing
         }

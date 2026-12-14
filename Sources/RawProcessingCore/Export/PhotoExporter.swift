@@ -388,13 +388,13 @@ public actor PhotoExporter {
             // what makes "export renders from full-resolution source and
             // applies local edits" true rather than the export silently
             // reverting to a geometry-only render.
-            // Same sky mask construction as the preview: the cached coarse
-            // mask stretched over the decoded extent, then the same geometry.
-            let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
-                ? skyMaskStore.renderMask(
-                    for: request.sourceURL, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
-                )
-                : nil
+            let skyMask: CIImage?
+            if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
+                let prepared = try await skyMaskStore.resolve(.init(url: request.sourceURL, preview: decoded.image))
+                skyMask = prepared.renderMask(sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry)
+            } else {
+                skyMask = nil
+            }
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
                 request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
             )

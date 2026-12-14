@@ -20,7 +20,7 @@ import Foundation
 /// heal/clone is a content operation, not a tonal one.
 public enum LocalAdjustmentRenderer {
     /// `skyMask` is the sky mask in the same (post-geometry) space as `image`,
-    /// from `SkyMaskStore.renderMask`. `nil` renders every `.sky` mask empty.
+    /// from `SkyMaskResolution.renderMask`. `nil` renders every `.sky` mask empty.
     public static func apply(
         _ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1, skyMask: CIImage? = nil
     ) -> CIImage {

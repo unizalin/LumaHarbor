@@ -930,7 +930,9 @@ public struct LocalAdjustmentsPanel: View {
                 .foregroundStyle(.secondary)
 
         case .sky:
-            SkyMaskStatusView(url: editor.sourceURL, isInverted: mask.isInverted)
+            SkyMaskStatusView(
+                url: editor.sourceURL, isInverted: mask.isInverted, availability: editor.skyMaskAvailability
+            )
 
         case .spotHeal:
             EmptyView()

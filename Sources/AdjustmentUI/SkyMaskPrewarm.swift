@@ -11,18 +11,12 @@ struct SkyMaskPrewarm: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let url = Self.eligibleSourceURL(editor.sourceURL, adjustments: editor.adjustments.localAdjustments)
-        content.task(id: url) {
-            guard let url, !Task.isCancelled else { return }
-            await Task.detached(priority: .utility) {
-                _ = SkyMaskStore.shared.coarseMask(for: url)
-            }.value
-        }
+        content
     }
 }
 
 public extension View {
-    /// Starts preparing the open photo's sky mask alongside preview decoding.
+    /// Attaches sky model preparation to the editor surface.
     @MainActor
     func prewarmSkyMask(for editor: EditorSession) -> some View {
         modifier(SkyMaskPrewarm(editor: editor))

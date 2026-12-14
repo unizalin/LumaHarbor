@@ -139,9 +139,11 @@ final class SkyMaskRenderTests: XCTestCase {
         adjustments.geometry = geometry
 
         let renderer = CoreImagePreviewRenderer(decoder: decoder, skyMaskStore: store)
-        let preview = try await renderer.render(PreviewRequest(
+        var request = PreviewRequest(
             subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .full
-        ))
+        )
+        request.skyMask = try await store.resolve(.init(url: sourceURL))
+        let preview = try await renderer.render(request)
         var neutral = PhotoAdjustments.neutral
         neutral.geometry = geometry
         let baseline = try await renderer.render(PreviewRequest(

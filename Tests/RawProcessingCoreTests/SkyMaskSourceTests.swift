@@ -146,7 +146,7 @@ final class SkyMaskSourceTests: XCTestCase {
 
     // MARK: - Store and cache
 
-    func testStoreReportsAvailabilityForEachPath() throws {
+    func testStoreReportsAvailabilityForEachPath() async throws {
         let sky = try touch("sky.dng")
         let flat = try touch("flat.dng")
         let none = try touch("none.ARW")
@@ -156,12 +156,15 @@ final class SkyMaskSourceTests: XCTestCase {
         ])
         let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
 
-        XCTAssertEqual(store.availability(for: sky), .detected)
-        XCTAssertEqual(store.availability(for: flat), .noSkyDetected)
-        XCTAssertEqual(store.availability(for: none), .sourceUnavailable)
+        let resolved1 = (try await store.resolve(.init(url: sky))).availability
+        XCTAssertEqual(resolved1, .detected)
+        let resolved2 = (try await store.resolve(.init(url: flat))).availability
+        XCTAssertEqual(resolved2, .noSkyDetected)
+        let resolved3 = (try await store.resolve(.init(url: none))).availability
+        XCTAssertEqual(resolved3, .sourceUnavailable)
     }
 
-    func testStoreUsesFirstSourceThatProducesAMask() throws {
+    func testStoreUsesFirstSourceThatProducesAMask() async throws {
         let photo = try touch("photo.ARW")
         let empty = FakeSkySource(identifier: "embedded", masks: [:])
         let model = FakeSkySource(identifier: "model", masks: [
@@ -169,19 +172,53 @@ final class SkyMaskSourceTests: XCTestCase {
         ])
         let store = SkyMaskStore(cacheDirectory: nil, sources: [empty, model])
 
-        XCTAssertEqual(store.coarseMask(for: photo)?.pixels, [255])
+        let resolved4 = (try await store.resolve(.init(url: photo))).mask?.pixels
+        XCTAssertEqual(resolved4, [255])
         XCTAssertEqual(empty.calls, 1)
         XCTAssertEqual(model.calls, 1)
     }
 
-    func testCoarseMaskIsCachedOnDiskOutsideThePhotoFolder() throws {
+    func testEmptyEmbeddedMaskWinsAndDoesNotRenderSubthresholdGray() async throws {
+        let photo = try touch("empty.dng")
+        let embedded = FakeSkySource(masks: ["empty.dng": SkyCoarseMask(width: 1, height: 1, pixels: [127])])
+        let model = FakeSkySource(masks: ["empty.dng": SkyCoarseMask(width: 1, height: 1, pixels: [255])])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [embedded, model])
+        let result = try await store.resolve(.init(url: photo))
+
+        XCTAssertEqual(result.availability, .noSkyDetected)
+        XCTAssertNil(result.renderMask(sourceExtent: CGRect(x: 0, y: 0, width: 30, height: 20), geometry: .neutral))
+        XCTAssertEqual(model.calls, 0)
+    }
+
+    func testCancelledSourceDoesNotStartFallbackOrPublishAnEmptyResult() async throws {
+        let photo = try touch("cancelled.dng")
+        let started = expectation(description: "detection started")
+        let source = ControlledSkySource { _ in
+            started.fulfill()
+            try await Task.sleep(for: .seconds(30))
+            return nil
+        }
+        let fallback = FakeSkySource(masks: [:])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source, fallback])
+        let detection = Task { try await store.resolve(.init(url: photo)) }
+        await fulfillment(of: [started], timeout: 5)
+        detection.cancel()
+        do {
+            _ = try await detection.value
+            XCTFail("cancelled detection returned a result")
+        } catch is CancellationError {}
+        XCTAssertEqual(fallback.calls, 0)
+    }
+
+    func testCoarseMaskIsCachedOnDiskOutsideThePhotoFolder() async throws {
         let photo = try touch("photo.dng")
         let cacheDirectory = directory.appendingPathComponent("cache")
         let mask = SkyCoarseMask(width: 4, height: 2, pixels: [255, 255, 255, 255, 0, 0, 0, 10])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
         let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
 
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        let resolved5 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved5, mask)
         let cacheFile = try XCTUnwrap(store.cacheFileURL(for: photo))
         XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
         XCTAssertEqual(cacheFile.deletingLastPathComponent().standardizedFileURL, cacheDirectory.standardizedFileURL)
@@ -191,41 +228,45 @@ final class SkyMaskSourceTests: XCTestCase {
 
         // A new store (next launch) reads the disk cache instead of the source.
         let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
-        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        let resolved6 = (try await relaunched.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved6, mask)
         XCTAssertEqual(source.calls, 1)
     }
 
-    func testMissingCacheIsRebuiltFromSource() throws {
+    func testMissingCacheIsRebuiltFromSource() async throws {
         let photo = try touch("photo.dng")
         let cacheDirectory = directory.appendingPathComponent("cache")
         let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
         let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        let resolved7 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved7, mask)
 
         try FileManager.default.removeItem(at: cacheDirectory)
         let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
 
-        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        let resolved8 = (try await relaunched.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved8, mask)
         XCTAssertEqual(source.calls, 2, "a lost cache is recomputed")
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(relaunched.cacheFileURL(for: photo)).path))
     }
 
-    func testCorruptCacheIsRebuiltFromSource() throws {
+    func testCorruptCacheIsRebuiltFromSource() async throws {
         let photo = try touch("photo.dng")
         let cacheDirectory = directory.appendingPathComponent("cache")
         let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
         let store = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
-        _ = store.coarseMask(for: photo)
+        _ = (try await store.resolve(.init(url: photo))).mask
         try Data("garbage".utf8).write(to: try XCTUnwrap(store.cacheFileURL(for: photo)))
 
         let relaunched = SkyMaskStore(cacheDirectory: cacheDirectory, sources: [source])
-        XCTAssertEqual(relaunched.coarseMask(for: photo), mask)
+        let resolved9 = (try await relaunched.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved9, mask)
         XCTAssertEqual(source.calls, 2)
     }
 
-    func testInvalidDiskMasksAreRemovedEvenWhenTheSourceReturnsNil() throws {
+    func testInvalidDiskMasksAreRemovedEvenWhenTheSourceReturnsNil() async throws {
         let cacheDirectory = directory.appendingPathComponent("cache")
         try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
         let source = FakeSkySource(masks: [:])
@@ -245,7 +286,8 @@ final class SkyMaskSourceTests: XCTestCase {
             try handle.truncate(atOffset: size)
             try handle.close()
 
-            XCTAssertTrue(store.coarseMask(for: photo) == nil, name)
+            let resolved10 = (try await store.resolve(.init(url: photo))).mask
+            XCTAssertTrue(resolved10 == nil, name)
             XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), name)
         }
         XCTAssertEqual(source.calls, invalidFiles.count)
@@ -259,7 +301,7 @@ final class SkyMaskSourceTests: XCTestCase {
         return header
     }
 
-    func testDiskByteBudgetEvictsOldestFileByModificationDate() throws {
+    func testDiskByteBudgetEvictsOldestFileByModificationDate() async throws {
         let photos = try ["first.dng", "oldest.dng", "newest.dng"].map(touch)
         let masks = [
             SkyCoarseMask(width: 2, height: 1, pixels: [255, 0]),
@@ -272,11 +314,14 @@ final class SkyMaskSourceTests: XCTestCase {
         let files = try photos.map { try XCTUnwrap(store.cacheFileURL(for: $0)) }
         let fileManager = FileManager.default
 
-        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
-        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
+        let resolved11 = (try await store.resolve(.init(url: photos[0]))).mask
+        XCTAssertEqual(resolved11, masks[0])
+        let resolved12 = (try await store.resolve(.init(url: photos[1]))).mask
+        XCTAssertEqual(resolved12, masks[1])
         try fileManager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 200)], ofItemAtPath: files[0].path)
         try fileManager.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: files[1].path)
-        XCTAssertEqual(store.coarseMask(for: photos[2]), masks[2])
+        let resolved13 = (try await store.resolve(.init(url: photos[2]))).mask
+        XCTAssertEqual(resolved13, masks[2])
 
         let remaining = try fileManager.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: [.fileSizeKey])
         XCTAssertEqual(Set(remaining.map(\.lastPathComponent)), Set([files[0], files[2]].map(\.lastPathComponent)))
@@ -286,7 +331,7 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(totalBytes, 36)
     }
 
-    func testMemoryByteBudgetEvictsLeastRecentlyUsedMask() throws {
+    func testMemoryByteBudgetEvictsLeastRecentlyUsedMask() async throws {
         let photos = try ["a.dng", "b.dng", "c.dng"].map(touch)
         let masks = [
             SkyCoarseMask(width: 2, height: 1, pixels: [255, 0]),
@@ -294,19 +339,25 @@ final class SkyMaskSourceTests: XCTestCase {
             SkyCoarseMask(width: 2, height: 1, pixels: [0, 255])
         ]
         let source = FakeSkySource(masks: Dictionary(uniqueKeysWithValues: zip(photos.map(\.lastPathComponent), masks)))
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 4)
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 8)
 
-        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
-        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
-        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0], "makes A more recent than B")
-        XCTAssertEqual(store.coarseMask(for: photos[2]), masks[2])
-        XCTAssertEqual(store.coarseMask(for: photos[0]), masks[0])
+        let resolved14 = (try await store.resolve(.init(url: photos[0]))).mask
+        XCTAssertEqual(resolved14, masks[0])
+        let resolved15 = (try await store.resolve(.init(url: photos[1]))).mask
+        XCTAssertEqual(resolved15, masks[1])
+        let resolved16 = (try await store.resolve(.init(url: photos[0]))).mask
+        XCTAssertEqual(resolved16, masks[0], "makes A more recent than B")
+        let resolved17 = (try await store.resolve(.init(url: photos[2]))).mask
+        XCTAssertEqual(resolved17, masks[2])
+        let resolved18 = (try await store.resolve(.init(url: photos[0]))).mask
+        XCTAssertEqual(resolved18, masks[0])
         XCTAssertEqual(source.calls, 3)
-        XCTAssertEqual(store.coarseMask(for: photos[1]), masks[1])
+        let resolved19 = (try await store.resolve(.init(url: photos[1]))).mask
+        XCTAssertEqual(resolved19, masks[1])
         XCTAssertEqual(source.calls, 4, "B was evicted")
     }
 
-    func testMaskOverTheCacheBudgetsIsReturnedWithoutBeingKept() throws {
+    func testMaskOverTheCacheBudgetsIsReturnedWithoutBeingKept() async throws {
         let photo = try touch("photo.dng")
         let mask = SkyCoarseMask(width: 2, height: 1, pixels: [255, 0])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
@@ -315,22 +366,28 @@ final class SkyMaskSourceTests: XCTestCase {
             memoryByteBudget: 1, diskByteBudget: 17
         )
 
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        let resolved20 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved20, mask)
+        let resolved21 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved21, mask)
         XCTAssertEqual(source.calls, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.cacheFileURL(for: photo)).path))
     }
 
-    func testMemoryCacheAvoidsRepeatedSourceReads() throws {
+    func testMemoryCacheAvoidsRepeatedSourceReads() async throws {
         let photo = try touch("photo.dng")
         let source = FakeSkySource(masks: [photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])])
         let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
-        for _ in 0..<5 { _ = store.coarseMask(for: photo) }
-        XCTAssertEqual(store.availability(for: photo), .detected)
+        for _ in 0..<5 { _ = (try await store.resolve(.init(url: photo))).mask }
+        let resolved22 = (try await store.resolve(.init(url: photo))).availability
+        XCTAssertEqual(resolved22, .detected)
         XCTAssertEqual(source.calls, 1)
 
         let missing = try touch("missing.ARW")
-        for _ in 0..<3 { XCTAssertNil(store.coarseMask(for: missing)) }
+        for _ in 0..<3 {
+            let resolved23 = (try await store.resolve(.init(url: missing))).mask
+            XCTAssertNil(resolved23)
+        }
         XCTAssertEqual(source.calls, 2, "a missing mask is remembered too")
     }
 
@@ -357,7 +414,7 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.cacheFileURL(for: link)), try XCTUnwrap(store.cacheFileURL(for: photo)))
     }
 
-    func testBrokenSymlinkBypassesCacheAndRetriesSourceAfterNil() throws {
+    func testBrokenSymlinkBypassesCacheAndRetriesSourceAfterNil() async throws {
         let link = directory.appendingPathComponent("alias.dng")
         let missing = directory.appendingPathComponent("missing.dng")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: missing)
@@ -365,8 +422,10 @@ final class SkyMaskSourceTests: XCTestCase {
         let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
 
         XCTAssertNil(store.cacheFileURL(for: link))
-        XCTAssertNil(store.coarseMask(for: link))
-        XCTAssertNil(store.coarseMask(for: link))
+        let resolved24 = (try await store.resolve(.init(url: link))).mask
+        XCTAssertNil(resolved24)
+        let resolved25 = (try await store.resolve(.init(url: link))).mask
+        XCTAssertNil(resolved25)
         XCTAssertEqual(source.calls, 2)
     }
 
@@ -409,112 +468,60 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertNotEqual(try XCTUnwrap(store.cacheFileURL(for: photo)), originalKey)
     }
 
-    func testMissingFileMetadataBypassesCacheAndStillComputes() {
+    func testMissingFileMetadataBypassesCacheAndStillComputes() async throws {
         let photo = directory.appendingPathComponent("missing.dng")
         let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
         let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
 
         XCTAssertNil(store.cacheFileURL(for: photo))
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        let resolved26 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved26, mask)
+        let resolved27 = (try await store.resolve(.init(url: photo))).mask
+        XCTAssertEqual(resolved27, mask)
         XCTAssertEqual(source.calls, 2)
     }
 
-    func testConcurrentRequestsForSamePhotoComputeOnce() throws {
+    func testConcurrentRequestsReceiveOneResultEvenWithoutMemoryRetention() async throws {
         let photo = try touch("photo.dng")
         let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask], delay: 0.1)
-        let store = SkyMaskStore(cacheDirectory: directory.appendingPathComponent("cache"), sources: [source])
-        let results = OSAllocatedUnfairLock(initialState: [SkyCoarseMask?]())
-
-        DispatchQueue.concurrentPerform(iterations: 8) { _ in
-            let result = store.coarseMask(for: photo)
-            results.withLock { $0.append(result) }
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 0)
+        let results = try await withThrowingTaskGroup(of: SkyCoarseMask?.self) { group in
+            for _ in 0..<8 {
+                group.addTask { try await store.resolve(.init(url: photo)).mask }
+            }
+            var results: [SkyCoarseMask?] = []
+            for try await result in group { results.append(result) }
+            return results
         }
 
         XCTAssertEqual(source.calls, 1)
-        XCTAssertEqual(results.withLock { $0 }, Array(repeating: mask, count: 8))
+        XCTAssertEqual(results, Array(repeating: mask, count: 8))
     }
 
-    func testCoalescedWaiterReceivesResultAfterMemoryEviction() throws {
-        let photoA = try touch("a.dng")
-        let photoB = try touch("b.dng")
-        let maskA = SkyCoarseMask(width: 1, height: 1, pixels: [255])
-        let maskB = SkyCoarseMask(width: 1, height: 1, pixels: [128])
-        let started = expectation(description: "source started computing A")
-        let waiterEntered = expectation(description: "second request joined A")
-        let firstFinished = expectation(description: "first request finished")
-        let waiterFinished = expectation(description: "second request finished")
-        let finishA = DispatchSemaphore(value: 0)
-        let resumeWaiter = DispatchSemaphore(value: 0)
-        defer {
-            finishA.signal()
-            resumeWaiter.signal()
-        }
-        let callsForA = OSAllocatedUnfairLock(initialState: 0)
-        let source = ControlledSkySource { request in
-            guard request.url == photoA else { return maskB }
-            let isFirstCall = callsForA.withLock { calls in
-                calls += 1
-                return calls == 1
-            }
-            guard isFirstCall else { return nil }
-            started.fulfill()
-            XCTAssertEqual(finishA.wait(timeout: .now() + 10), .success)
-            return maskA
-        }
-        let condition = PausedWakeCondition(waiterEntered: waiterEntered, resumeWaiter: resumeWaiter)
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 1, memoryCondition: condition)
-
-        DispatchQueue.global().async {
-            XCTAssertEqual(store.coarseMask(for: photoA), maskA)
-            firstFinished.fulfill()
-        }
-        wait(for: [started], timeout: 5)
-        DispatchQueue.global().async {
-            XCTAssertEqual(store.coarseMask(for: photoA), maskA)
-            waiterFinished.fulfill()
-        }
-        wait(for: [waiterEntered], timeout: 5)
-        finishA.signal()
-        wait(for: [firstFinished], timeout: 5)
-
-        // Filling the cache's one-byte budget with B evicts A before the waiter reads its result.
-        XCTAssertEqual(store.coarseMask(for: photoB), maskB)
-        XCTAssertNil(store.coarseMask(for: photoA), "A should now miss the cache")
-        resumeWaiter.signal()
-        wait(for: [waiterFinished], timeout: 5)
-        XCTAssertEqual(callsForA.withLock { $0 }, 2, "only the first request and the probe should compute A")
-    }
-
-    func testNilSourceResultDoesNotReplaceMaskCachedDuringComputation() throws {
+    func testNilSourceResultDoesNotReplaceMaskCachedDuringComputation() async throws {
         let photo = try touch("photo.dng")
         let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let seed = AsyncStream<Void>.makeStream()
         let started = expectation(description: "source started computing")
-        let finished = expectation(description: "source result was published")
-        let finishSource = DispatchSemaphore(value: 0)
-        defer { finishSource.signal() }
         let source = ControlledSkySource { _ in
             started.fulfill()
-            XCTAssertEqual(finishSource.wait(timeout: .now() + 10), .success)
+            for await _ in seed.stream { break }
             return nil
         }
         let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
-
-        DispatchQueue.global().async {
-            XCTAssertEqual(store.coarseMask(for: photo), mask)
-            finished.fulfill()
-        }
-        wait(for: [started], timeout: 5)
+        let task = Task { try await store.resolve(.init(url: photo)) }
+        await fulfillment(of: [started], timeout: 5)
         store.seedMemoryForTesting(mask, for: photo)
-        finishSource.signal()
-        wait(for: [finished], timeout: 5)
-
-        XCTAssertEqual(store.coarseMask(for: photo), mask)
+        seed.continuation.finish()
+        let result = try await task.value
+        XCTAssertEqual(result.mask, mask)
+        let cached = try await store.resolve(.init(url: photo))
+        XCTAssertEqual(cached.mask, mask)
     }
 
-    func testRenderMaskFollowsSourceExtentAndGeometry() throws {
+    func testRenderMaskFollowsSourceExtentAndGeometry() async throws {
         let photo = try touch("photo.dng")
         // Top half sky in a 4×2 coarse mask.
         let source = FakeSkySource(masks: [
@@ -524,19 +531,21 @@ final class SkyMaskSourceTests: XCTestCase {
         let extent = CGRect(x: 0, y: 0, width: 40, height: 20)
         let context = CIContext(options: [.workingColorSpace: NSNull()])
 
-        let upright = try XCTUnwrap(store.renderMask(for: photo, sourceExtent: extent, geometry: .neutral))
+        let prepared = try await store.resolve(.init(url: photo))
+        let upright = try XCTUnwrap(prepared.renderMask(sourceExtent: extent, geometry: .neutral))
         XCTAssertEqual(upright.extent, extent)
         XCTAssertGreaterThan(value(upright, x: 20, y: 17, context: context), 0.95, "top of the frame is sky")
         XCTAssertLessThan(value(upright, x: 20, y: 2, context: context), 0.05, "bottom of the frame is not")
 
         var flipped = GeometryAdjustments.neutral
         flipped.flipVertical = true
-        let mirrored = try XCTUnwrap(store.renderMask(for: photo, sourceExtent: extent, geometry: flipped))
+        let mirrored = try XCTUnwrap(prepared.renderMask(sourceExtent: extent, geometry: flipped))
         XCTAssertEqual(mirrored.extent.size, extent.size)
         XCTAssertLessThan(value(mirrored, x: 20, y: Int(mirrored.extent.minY) + 17, context: context), 0.05)
         XCTAssertGreaterThan(value(mirrored, x: 20, y: Int(mirrored.extent.minY) + 2, context: context), 0.95)
 
-        XCTAssertNil(store.renderMask(for: try touch("none.ARW"), sourceExtent: extent, geometry: .neutral))
+        let absent = try await store.resolve(.init(url: touch("none.ARW")))
+        XCTAssertNil(absent.renderMask(sourceExtent: extent, geometry: .neutral))
     }
 
     // MARK: - Helpers
@@ -618,37 +627,18 @@ final class FakeSkySource: SkyMaskSource, @unchecked Sendable {
 
     var calls: Int { lock.withLock { callCount } }
 
-    func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
+    func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
         lock.withLock { callCount += 1 }
-        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
         return masks[request.url.lastPathComponent]
     }
 }
 
 private struct ControlledSkySource: SkyMaskSource {
     let identifier = "controlled-v1"
-    let resolve: @Sendable (SkyMaskSourceRequest) -> SkyCoarseMask?
+    let resolve: @Sendable (SkyMaskSourceRequest) async throws -> SkyCoarseMask?
 
-    func coarseSkyMask(for request: SkyMaskSourceRequest) -> SkyCoarseMask? {
-        resolve(request)
-    }
-}
-
-private final class PausedWakeCondition: NSCondition, @unchecked Sendable {
-    private let waiterEntered: XCTestExpectation
-    private let resumeWaiter: DispatchSemaphore
-
-    init(waiterEntered: XCTestExpectation, resumeWaiter: DispatchSemaphore) {
-        self.waiterEntered = waiterEntered
-        self.resumeWaiter = resumeWaiter
-    }
-
-    override func wait() {
-        waiterEntered.fulfill()
-        super.wait()
-        // Let the test evict the result while this waiter is paused.
-        unlock()
-        XCTAssertEqual(resumeWaiter.wait(timeout: .now() + 10), .success)
-        lock()
+    func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
+        try await resolve(request)
     }
 }
