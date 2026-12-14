@@ -86,3 +86,58 @@ Mac 與實體 iPad 複驗均為 `NOT RUN`，由 Claude 安排。實機依據為 
 | `b7c2ebc` | iPad 比較以 UIKit 觸點更新共用 viewport，重播三組實機情境。 |
 | `1d737e0` | iPad 原地色標、協調式 XMP 存取、暫存索引及非模態提示。 |
 | `5256c3c` | Mac 色點提示、八語格式及格項測試。 |
+
+## 審查修正
+
+Round 4b 從獨立審查的 `9206801feb52689d3a6aeb303acb24a124773b26` 繼續，受驗產品提交為 `890119d5c110ad893013afad222258fa6ee4dfde`。分支為 `codex/w3-device-fixes-2`，基底為 `a54299be9bc36e6c83d6614abdebf925b2f1b83d`。派工基底到本機 `origin/main` 的差異只涉及協作文件。
+
+| 審查項目 | 判定與修正 | 驗證 |
+| --- | --- | --- |
+| 1. 圖庫 actor 同步等待檔案協調 | 成立。未綁定索引的原地文件將協調讀寫與存檔前的 RAW 指紋檢查移至專用序列 `DispatchQueue`，由 continuation 回傳。圖庫 actor 依序完成 XMP 與索引覆寫的整個操作，同一 RAW 以不同文件 ID 重開也沿用此順序。XMP 讀不到仍回傳無色標，寫入失敗仍回退索引，RAW 指紋不符及索引失敗仍向呼叫端回報。 | `testSlowInPlaceLabelReadDoesNotBlockTheLibraryActor` 模擬提供者阻塞，要求 `knownLibraries()` 能在讀取解除之前回傳。修正前等待逾時，修正後通過。 |
+| 2. XMP 在必須讀取舊內容時使用取代協調 | 成立。改用 `.forMerging` 並讀取協調器交付的新版本。探測到的封包若在寫入協調中讀不到就回退索引。建立封包只使用拒絕取代既有目的檔的移動方式。已確認存在的項目若在開檔或讀取時失敗，該錯誤會中止寫入。[Apple 的 iCloud 文件合併](https://developer.apple.com/documentation/UIKit/synchronizing-documents-in-the-icloud-environment) · [Apple 的檔案移動行為](https://developer.apple.com/documentation/Foundation/FileManager/moveItem%28at%3Ato%3A%29) | `testCoordinatedLabelWriteMergesTheCurrentRatingKeywordsAndDevelopSettings` 模擬供應者在取得合併協調時提供新版 `.XMP`，驗證 4 星、關鍵字與曝光設定隨新色標保留。另以 `testInPlaceLabelFallsBackIfKnownPacketCannotBeReadUnderTheWriteClaim` 模擬寫入協調期間讀不到原封包，確認原位元組與索引回退。兩項修正前失敗，修正後通過。原有缺檔、損壞、唯讀目錄和恢復寫入測試亦通過。 |
+| 3. 橫圖重設直圖的垂直平移 | 成立。該側影像在某軸無法平移時，保留該軸共用的正規化位移。 | `testLandscapeDragKeepsVerticalPanInPortraitPane` 使用 580×387 橫圖、467×700 直圖與 580×700 雙窗格，放大至 1.5× 後由直圖垂直平移 120 pt，再由橫圖水平拖曳。修正前直圖回到 0 pt，修正後維持 120 pt。 |
+| 4. 跨畫布抬指後沿用失效錨點 | 成立。錨點失效、畫布拆除或原畫布已無觸點時，改由仍持有觸點的畫布提供平移幾何。觸點加入或退出仍會重設中心與捏合基準。 | `testComparisonUsesAnActiveCanvasAndDisablesInteractiveDismissal` 檢查 iPad 專用接線，修正前未通過，修正後通過。UIKit 在真機分派跨畫布觸點為 `NOT RUN`。 |
+| 5. 捏合達倍率上、下限後反向無反應 | 成立。倍率超出範圍時，以該次觸點距離和實際套用的倍率重設基準。 | `testPinchReversesImmediatelyAfterClampingToFit` 和 `testPinchReversesImmediatelyAfterClampingToMaximum` 修正前分別卡在 1× 和 5×，修正後反向首筆即到約 1.47× 和 4.5×。 |
+| 6. 上層手勢可能取消比較拖曳 | 核對兩個所列來源。iPad 唯一的比較入口是格線的 `.fullScreenCover`。比較畫面本身是 `VStack` 與雙窗格，沒有在導覽堆疊中推入比較頁。保留全螢幕入口並加上 `.interactiveDismissDisabled()`，由「完成」或取消快捷鍵關閉。[Apple 的呈現修飾符](https://developer.apple.com/documentation/swiftui/view-presentation) · [Apple 的互動關閉說明](https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled%28_%3A%29) | 同一接線測試確認比較畫面由全螢幕入口呈現，並停用互動關閉。以靠近左緣及向下的拖曳確認系統不會取消觸點為 `NOT RUN`。 |
+| 7. Mac 多選數字鍵的篩選與導覽範圍 | 篩選造成 `photos` 清空的情境不適用目前查詢路徑。`reloadPhotos()` 讀取全圖庫的編輯器清單，篩選只作用於 `visiblePhotos`。數字鍵沿用完整清單解析多選。若完整清單無目前項目，使用已開啟且 ID 相符的編輯器資產。若目前照片在多選之外，評分與色標都只套用目前照片。一般導覽在 `LibraryQueryEngine.setOpenedPhoto` 已把選取縮為目前照片，修正另外涵蓋編輯器仍保留其他選取的情境。 | `testEditorDigitsStillReachSelectedPhotosThatFallOutOfTheRatingFilter` 修正前後均通過，三張照片按 0 離開格線，按 5 後全數返回。`testEditorDigitsApplyOnlyToCurrentPhotoOutsideThePreviousSelection` 先導航到選取外的照片，再重建不包含目前照片的多選。修正前改到先前所選的兩張，修正後只改目前照片。 |
+| 8. 原地色標索引的符號連結別名 | 成立。先解析符號連結再標準化 URL，讀取、更新與移除都以相同路徑和 RAW 指紋組成索引鍵。基底 schema v7 沒有該表，v8 為本分支新增。 | `testInPlaceLabelUsesOneRowForSymlinkedAndCanonicalPaths` 以兩個路徑寫入及清除，核對單一列與交叉移除。修正前形成兩列，修正後通過。另在 Mac 確認 `/var` 與 `/private/var` 解析為同一路徑。 |
+| N1. 數字鍵寫入測試只等一張 | 成立。每一鍵都等所有目標列在模型中更新，再核對 SQLite 觸發器和儲存值。 | `testEditorDigitShortcutsWriteAllThreeSelectedPhotosOncePerPress` 及單張版本通過。原測試在本機未重現時序失敗。 |
+| N2. 縮圖下方檔名與狀態缺少提示 | 成立。兩個截斷文字各有完整路徑或狀態的 `.help`，色點沿用自己的提示。 | 檔名、狀態和縮圖的接線測試，以及色點提示與八語測試通過。正式 App 的滑鼠停留與 AXHelp 為 `NOT RUN`。 |
+| N3. iPad 通知按鈕寬度不足 | 成立。把 `44×44 pt` 的最小尺寸與矩形觸控範圍套在 OK 按鈕標籤。 | `testColorLabelNoticeSizesTheButtonLabelForTouch` 修正前失敗，修正後通過。實機觸控範圍為 `NOT RUN`。 |
+| N4. 相同 viewport 重複發布 | 成立。計算下一個 viewport，值有變動才賦值。重設已是 1× 的畫面也不發布。 | `testAnUnchangedViewportDoesNotPublish` 修正前收到重複發布，修正後只收到實際放大的一次。 |
+| N5. 四個舊本地化鍵 | 成立。搜尋全庫後，使用端只剩舊翻譯閘門與字串表。刪除八語中的四個舊鍵，改測現行通知、色標提示及星等旗標提示，另逐語驗證舊鍵已移除。 | `testCullingStringsArePresentInAllEightLanguages` 和 `testRetiredCullingStringsAreAbsentFromAllEightLanguages` 通過。舊鍵移除測試在刪除字串前失敗。 |
+
+新增的 iPad 呈現、觸點、通知及 Mac 文字提示接線測試讀取原始碼。觸點數學、資料庫與按鍵範圍另外由行為測試覆蓋。原有接線測試保留。八語測試從四個已退役的鍵改驗現行鍵，並保留原有其他挑片字串檢查。
+
+### Round 4b 驗證結果
+
+| 命令 | 出碼 | 結果 |
+| --- | --- | --- |
+| `swift test --filter PhotoComparisonModelTests` | 1／0 | 修正前 15 項中 4 項 `FAIL`，共 5 個失敗斷言。修正後 15 項 `PASS`。 |
+| `swift test --filter testComparisonUsesAnActiveCanvasAndDisablesInteractiveDismissal` | 1／0 | 修正前 1 項 `FAIL`。修正後 1 項 `PASS`。 |
+| `swift test --filter 'testSlowInPlaceLabelRead\|testCoordinatedLabelWrite\|testInPlaceLabelFallsBackIfKnownPacket'` | 1 | 修正前 3 項 `FAIL`，涉及 actor 等待逾時、未合併新封包及未使用索引回退。加入模擬協調器的接線後，以原有同步與取代行為重現。 |
+| `swift test --filter 'PhotoDocumentStoreListingTests\|PhotoLibraryServiceCurationTests'` | 0 | 32 項 `PASS`。 |
+| `swift test --filter 'PhotoDigitShortcutTests\|testInPlaceLabelUsesOneRow'` | 1 | 修正前 12 項中 2 項 `FAIL`，涉及選取外的目前照片與符號連結路徑。篩選回歸案例已通過。 |
+| `swift test --filter 'PhotoDigitShortcutTests\|PhotoIndexMigrationTests'` | 0 | 25 項 `PASS`。 |
+| `swift test --filter 'testColorLabelNoticeSizesTheButtonLabelForTouch\|PhotoGridCellAccessibilityTests\|testRetiredCullingStrings\|testCullingStringsArePresent'` | 1／0 | 修正前 6 項中 3 項 `FAIL`。修正後 6 項 `PASS`。 |
+| `swift test` | 0 | 7 套共 3,287 項，3,262 項 `PASS`、25 項 `SKIPPED`、0 項 `FAIL`。 |
+| `LUMAHARBOR_SCRATCH_PATH="$PWD/.build/w3-round4-mac-release" Scripts/build-app-bundle.sh release` | 0 | Mac Release 建置 `PASS`。 |
+| `Scripts/verify-release-privacy.sh build/LumaHarbor.app`、`codesign --verify --deep --strict build/LumaHarbor.app` | 0／0 | Mac bundle 隱私掃描與 ad hoc 驗簽 `PASS`。 |
+| `xcodebuild -project Apps/LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$PWD/.build/w3-round4-ipad" -clonedSourcePackagesDirPath "$PWD/.build/w3-round4-packages" -disablePackageRepositoryCache -jobs 4 CODE_SIGNING_ALLOWED=NO build` | 0 | 未簽章通用 iPad Release 建置 `PASS`，包含 UIKit 觸點及通知程式碼。 |
+| `Scripts/verify-release-privacy.sh .build/w3-round4-ipad/Build/Products/Release-iphoneos/LumaHarborPad.app` | 0 | iPad bundle 隱私掃描 `PASS`。 |
+| `git diff --check`、`git diff --cached --check`、`git diff --check 9206801..HEAD`、`git diff --exit-code 9206801 -- docs/coordination/CURRENT.md` | 0／0／0／0 | `PASS`。已掃描本輪差異的新增行，私人路徑與憑證樣式 0 筆。 |
+| Mac 實際操作、實體 iPad 安裝、啟動與驗收 | — | `NOT RUN`。由 Claude 安排兩端實機複驗。 |
+
+25 項 `SKIPPED` 涉及私有 RAW、私有 Lightroom XMP、選擇性效能測試等既有條件。Release 日誌仍有既有的 Swift 並行警告。命令輸出與出碼保存在 Git 忽略的 `.build/w3-round4b-evidence/`。
+
+iPad 待實機重播橫圖與直圖的交叉拖曳、抬掉起始側手指後接續拖曳、兩端倍率反向移動、向下及靠左緣拖曳、實際 Files 提供者的 XMP 合併與拒絕存取，以及 OK 的觸控範圍。Mac 待複驗真實數字鍵、長檔名與狀態文字的提示及色點 AXHelp。
+
+沙箱禁止建立 worktree 預設索引的 `index.lock`。提交使用暫存替代索引，僅 stage 明確路徑。該索引與工作檔皆和最後提交一致。預設索引仍在本輪起點，預設 `git status` 因此會顯示這些已提交檔案的差異。
+
+| 產品提交 | 改動 |
+| --- | --- |
+| `edcc8cb` | 保留混合長寬比的平移、修正倍率反向死區並抑制重複發布。 |
+| `ef5db2c` | 轉移比較觸點錨點並停用互動關閉。 |
+| `91a7ce5` | 將 XMP 協調移出圖庫 actor，安全合併最新內容並保留索引回退。 |
+| `8035054` | Mac 快捷鍵的選取範圍及回歸測試、原地色標索引路徑正規化。 |
+| `890119d` | Mac 格線提示、iPad 通知觸控範圍與八語清理。 |
