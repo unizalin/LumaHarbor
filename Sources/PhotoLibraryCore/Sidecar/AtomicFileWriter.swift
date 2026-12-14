@@ -49,6 +49,15 @@ public enum AtomicFileWriter {
         to url: URL,
         fileManager: FileManager = .default
     ) throws {
+        try write(data, to: url, replaceExisting: true, fileManager: fileManager)
+    }
+
+    static func write(
+        _ data: Data,
+        to url: URL,
+        replaceExisting: Bool,
+        fileManager: FileManager = .default
+    ) throws {
         let directory = url.deletingLastPathComponent()
 
         do {
@@ -82,7 +91,7 @@ public enum AtomicFileWriter {
                 throw error
             }
 
-            if fileManager.fileExists(atPath: url.path) {
+            if replaceExisting, fileManager.fileExists(atPath: url.path) {
                 _ = try fileManager.replaceItemAt(url, withItemAt: temporaryURL)
             } else {
                 try fileManager.moveItem(at: temporaryURL, to: url)

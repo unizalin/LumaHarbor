@@ -19,8 +19,8 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(PhotoIndexStore.schemaVersion, 7)
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(PhotoIndexStore.schemaVersion, 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_name", at: url))
         XCTAssertTrue(try columnExists("photo", "rating", at: url))
@@ -65,7 +65,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_name", at: url))
         XCTAssertTrue(try columnExists("photo", "rating", at: url))
@@ -173,7 +173,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
         XCTAssertTrue(try columnExists("photo", "filename_normalized", at: url))
         XCTAssertTrue(try columnExists("library", "source_kind", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
@@ -194,8 +194,8 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(PhotoIndexStore.schemaVersion, 7)
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(PhotoIndexStore.schemaVersion, 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
         XCTAssertTrue(try columnExists("photo", "curation_migration_pending", at: url))
         XCTAssertEqual(try store.photoCount(inLibrary: fixtureLibraryID), 2)
     }
@@ -231,7 +231,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(photo.rating, 4)
         XCTAssertEqual(photo.flag, .pick)
         XCTAssertNil(photo.colorLabel)
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
     }
 
     func testOpeningV6IndexAddsColorLabelIndexAndPreservesExistingLabel() throws {
@@ -250,12 +250,68 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         defer { store.close() }
         let labeled = LibraryQuery(scope: .all, sort: .filenameAscending, colorLabel: .color(.red))
         XCTAssertEqual(try store.page(matching: labeled, after: nil, limit: 1).photos.first?.colorLabel, .red)
-        XCTAssertEqual(try readSchemaVersion(at: url), 7)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
 
         let migrated = try SQLiteDatabase(url: url)
         defer { migrated.close() }
         let columns = try migrated.query("PRAGMA index_info(photo_color_label);") { $0.string(2) }
         XCTAssertEqual(columns, ["color_label", "library_id"])
+    }
+
+    func testOpeningV7IndexAddsLocalInPlaceLabelStorage() throws {
+        let url = temporaryDirectory.appendingPathComponent("v7.sqlite")
+        try PhotoIndexStore(databaseURL: url).close()
+        let legacy = try SQLiteDatabase(url: url)
+        try legacy.execute("""
+            DROP TABLE in_place_color_label;
+            UPDATE schema_info SET value = '7' WHERE key = 'schemaVersion';
+            """)
+        legacy.close()
+
+        let store = try PhotoIndexStore(databaseURL: url)
+        defer { store.close() }
+        let source = temporaryDirectory.appendingPathComponent("fixture.DNG")
+        let fingerprint = FileFingerprint(fileSize: 4, edgeDigest: "fixture")
+        let document = PhotoDocument(storageMode: .inPlace, workingURL: source, sourceURL: source,
+                                     sourceBookmarkData: nil, sourceFingerprint: fingerprint,
+                                     workingFingerprint: fingerprint)
+        try store.setInPlaceColorLabel(.purple, for: document)
+        let saved = try XCTUnwrap(store.inPlaceColorLabel(for: document))
+        XCTAssertEqual(saved, .purple)
+        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+    }
+
+    func testInPlaceLabelUsesOneRowForSymlinkedAndCanonicalPaths() throws {
+        let databaseURL = temporaryDirectory.appendingPathComponent("labels.sqlite")
+        let store = try PhotoIndexStore(databaseURL: databaseURL)
+        defer { store.close() }
+        let root = try makeSubdirectory("RAWs")
+        let alias = temporaryDirectory.appendingPathComponent("Alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+        let source = root.appendingPathComponent("fixture.DNG")
+        let alternate = alias.appendingPathComponent(source.lastPathComponent)
+        try Data([1, 2, 3, 4]).write(to: source)
+        let fingerprint = FileFingerprint(fileSize: 4, edgeDigest: "fixture")
+        func document(at url: URL) -> PhotoDocument {
+            PhotoDocument(storageMode: .inPlace, workingURL: url, sourceURL: url,
+                          sourceBookmarkData: nil, sourceFingerprint: fingerprint, workingFingerprint: fingerprint)
+        }
+        let canonicalDocument = document(at: source)
+        let symlinkedDocument = document(at: alternate)
+
+        try store.setInPlaceColorLabel(.purple, for: symlinkedDocument)
+        let saved = try store.inPlaceColorLabel(for: canonicalDocument)
+        XCTAssertEqual(saved, .some(.purple))
+        try store.setInPlaceColorLabel(nil, for: canonicalDocument)
+        let cleared = try store.inPlaceColorLabel(for: symlinkedDocument)
+        XCTAssertEqual(cleared, .some(nil))
+
+        let database = try SQLiteDatabase(url: databaseURL)
+        defer { database.close() }
+        XCTAssertEqual(try database.query("SELECT working_path FROM in_place_color_label") { $0.string(0) },
+                       [source.resolvingSymlinksInPath().standardizedFileURL.path])
+        try store.removeInPlaceColorLabel(for: symlinkedDocument)
+        XCTAssertNil(try store.inPlaceColorLabel(for: canonicalDocument) as Any?)
     }
 
     // MARK: - Fixture helpers

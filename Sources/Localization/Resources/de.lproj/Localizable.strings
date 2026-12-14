@@ -618,7 +618,6 @@
 "Filter" = "Filterung";
 "Filter photos by curation state" = "Fotos nach Kurationsstatus filtern";
 "Photo rating and flag" = "Fotobewertung und Markierung";
-"Photo rating, flag, and color label" = "Fotobewertung, Markierung und Farbmarkierung";
 "Couldn't save rating" = "Bewertung konnte nicht gespeichert werden";
 "Couldn't save flag" = "Markierung konnte nicht gespeichert werden";
 "Include rejected photos" = "Abgelehnte Fotos einschließen";
@@ -980,6 +979,5 @@
 "Mixed Color Labels" = "Gemischte Farbmarkierungen";
 "Color Label Unavailable" = "Farbmarkierung nicht verfügbar";
 "Couldn't load selected photos" = "Ausgewählte Fotos konnten nicht geladen werden";
-"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "Im Ordner dieses Fotos kann keine XMP-Datei geschrieben werden. Öffne das Foto als App-Kopie, um die Farbmarkierung zu speichern.";
-"Couldn't save the color label to the XMP file next to this photo." = "Die Farbmarkierung konnte nicht in der XMP-Datei neben diesem Foto gespeichert werden.";
-"Couldn't read the color label from the XMP file." = "Die Farbmarkierung konnte nicht aus der XMP-Datei gelesen werden.";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "Die Farbmarkierung wurde in LumaHarbor gespeichert. Die XMP-Datei konnte nicht geschrieben werden.";
+"Color Label: %@" = "Farbmarkierung: %@";

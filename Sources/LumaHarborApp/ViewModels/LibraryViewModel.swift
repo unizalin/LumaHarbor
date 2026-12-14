@@ -466,8 +466,8 @@ public final class LibraryViewModel: ObservableObject {
 
     // MARK: - Curation metadata
 
-    func setRatingForSelectedPhoto(_ rating: Int) {
-        let targets = curationTargets
+    func setRatingForSelectedPhoto(_ rating: Int, targets: [PhotoAsset]? = nil) {
+        let targets = targets ?? curationTargets
         guard let services, !targets.isEmpty else { return }
         Task { [weak self] in
             var firstError: Error?
@@ -488,6 +488,33 @@ public final class LibraryViewModel: ObservableObject {
     var curationTargets: [PhotoAsset] {
         if let selectedPhoto { return [selectedPhoto] }
         return photos.filter { selectedPhotoIDs.contains($0.id) }
+    }
+
+    private var digitShortcutTargets: [PhotoAsset] {
+        let current = selectedPhoto ?? (editor.photo?.id == selectedPhotoID ? editor.photo : nil)
+        if let current, selectedPhotoIDs.count <= 1 || !selectedPhotoIDs.contains(current.id) {
+            return [current]
+        }
+
+        // Resolve the retained selection against the editor's unfiltered
+        // source list, since the shortcut can remove rows from the grid.
+        var targets = photos.filter { selectedPhotoIDs.contains($0.id) }
+        if let current, !targets.contains(where: { $0.id == current.id }) {
+            targets.append(current)
+        }
+        return targets
+    }
+
+    var canApplyPhotoDigitShortcut: Bool {
+        comparisonSelection == nil && !digitShortcutTargets.isEmpty
+    }
+
+    func applyPhotoDigitShortcut(_ action: PhotoDigitShortcut) {
+        let targets = digitShortcutTargets
+        switch action {
+        case .rating(let rating): setRatingForSelectedPhoto(rating, targets: targets)
+        case .colorLabel(let label): setColorLabel(label, for: targets)
+        }
     }
 
     func setColorLabel(_ label: PhotoColorLabel?, for photos: [PhotoAsset]) {

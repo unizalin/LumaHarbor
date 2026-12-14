@@ -184,6 +184,7 @@ extension LibraryError: LocalizedError {
 /// background scans both reach for.
 public actor PhotoLibraryService {
     private static let removalLogger = Logger(subsystem: "org.lumaharbor.LumaHarbor", category: "LibraryRemoval")
+    private static let inPlaceLabelIOQueue = DispatchQueue(label: "org.lumaharbor.in-place-label", qos: .userInitiated)
 
     private let locations: ApplicationSupportLocations
     private let bookmarkStore: any BookmarkStoring
@@ -195,6 +196,8 @@ public actor PhotoLibraryService {
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
     private let indexedEditStore: PhotoDocumentStore?
+    private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
+    private var pendingInPlaceLabelOperation: Task<Void, Never>?
 
     /// Held for the app's lifetime: dropping a `FolderAccessHandle` releases
     /// the security scope, so these must outlive every read of the folder.
@@ -274,7 +277,8 @@ public actor PhotoLibraryService {
         indexedEditStore: PhotoDocumentStore? = nil,
         providerTimeoutSleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
-        }
+        },
+        makeLabelFileCoordinator: @escaping @Sendable () -> NSFileCoordinator = { NSFileCoordinator() }
     ) throws {
         try locations.createDirectories()
         self.locations = locations
@@ -290,6 +294,7 @@ public actor PhotoLibraryService {
         self.resourceIdentityResolver = resourceIdentityResolver
         self.bookmarkDataCreator = bookmarkDataCreator
         self.providerTimeoutSleep = providerTimeoutSleep
+        self.makeLabelFileCoordinator = makeLabelFileCoordinator
     }
 
     public var indexStore: PhotoIndexStore { index }
@@ -2474,7 +2479,7 @@ public actor PhotoLibraryService {
             guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
                 throw SidecarError.sourceMismatch
             }
-            try saveColorLabel(label, for: document)
+            _ = try await saveColorLabel(label, for: document)
         } else {
             try recoverPendingRegistryTransaction()
             try saveColorLabel(label, for: photo)
@@ -2484,14 +2489,28 @@ public actor PhotoLibraryService {
     public func colorLabel(forDocumentID id: UUID) async throws -> PhotoColorLabel? {
         let document = try await labelDocument(id: id)
         if let photo = try boundLabelPhoto(for: document) {
-            return try validatedLabelSidecar(for: photo).read()
+            do { return try validatedLabelSidecar(for: photo).read() }
+            catch { return photo.colorLabel }
         }
-        return try PhotoLabelSidecar(rawURL: document.workingURL).read()
+        if document.storageMode == .inPlace {
+            let makeCoordinator = makeLabelFileCoordinator
+            return try await withOrderedInPlaceLabelAccess { service in
+                if let localLabel = try service.index.inPlaceColorLabel(for: document) { return localLabel }
+                return try? await Self.runInPlaceLabelIO {
+                    try PhotoLabelSidecar(rawURL: document.workingURL, coordinatesAccess: true,
+                                          makeCoordinator: makeCoordinator).read()
+                }
+            }
+        }
+        return try? PhotoLabelSidecar(rawURL: document.workingURL).read()
     }
 
-    public func setColorLabel(_ label: PhotoColorLabel?, forDocumentID id: UUID) async throws {
+    @discardableResult
+    public func setColorLabel(
+        _ label: PhotoColorLabel?, forDocumentID id: UUID
+    ) async throws -> PhotoDocumentColorLabelDestination {
         let document = try await labelDocument(id: id)
-        try saveColorLabel(label, for: document)
+        return try await saveColorLabel(label, for: document)
     }
 
     private func labelDocument(id: UUID) async throws -> PhotoDocument {
@@ -2509,17 +2528,70 @@ public actor PhotoLibraryService {
         return asset
     }
 
-    private func saveColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) throws {
+    private func saveColorLabel(
+        _ label: PhotoColorLabel?, for document: PhotoDocument
+    ) async throws -> PhotoDocumentColorLabelDestination {
         if let photo = try boundLabelPhoto(for: document) {
             try saveColorLabel(label, for: photo)
-            return
+            return .sidecar
         }
+        switch document.storageMode {
+        case .appCopy:
+            try Self.verifyLabelDocumentFingerprint(document)
+            try PhotoLabelSidecar(rawURL: document.workingURL).write(label)
+            try index.setColorLabel(label, for: PhotoID(document.id))
+            return .sidecar
+        case .inPlace:
+            let makeCoordinator = makeLabelFileCoordinator
+            return try await withOrderedInPlaceLabelAccess { service in
+                let destination: PhotoDocumentColorLabelDestination = try await Self.runInPlaceLabelIO {
+                    try Self.verifyLabelDocumentFingerprint(document)
+                    do {
+                        try PhotoLabelSidecar(rawURL: document.workingURL, coordinatesAccess: true,
+                                              makeCoordinator: makeCoordinator).write(label)
+                        return .sidecar
+                    } catch {
+                        // A RAW grant can still deny access to its neighboring XMP.
+                        return .libraryIndex
+                    }
+                }
+                switch destination {
+                case .sidecar: try service.index.removeInPlaceColorLabel(for: document)
+                case .libraryIndex: try service.index.setInPlaceColorLabel(label, for: document)
+                }
+                return destination
+            }
+        }
+    }
+
+    private static func verifyLabelDocumentFingerprint(_ document: PhotoDocument) throws {
         guard try FingerprintCalculator.fingerprint(forFileAt: document.workingURL) == document.workingFingerprint else {
             throw SidecarError.sourceMismatch
         }
-        try PhotoLabelSidecar(rawURL: document.workingURL).write(label)
-        if document.storageMode == .appCopy {
-            try index.setColorLabel(label, for: PhotoID(document.id))
+    }
+
+    // Serialize the XMP and index changes together, including across document
+    // IDs that refer to the same RAW. A later read must see the final override.
+    private func withOrderedInPlaceLabelAccess<T: Sendable>(
+        _ operation: @escaping @Sendable (isolated PhotoLibraryService) async throws -> T
+    ) async throws -> T {
+        let previous = pendingInPlaceLabelOperation
+        return try await withCheckedThrowingContinuation { continuation in
+            pendingInPlaceLabelOperation = Task {
+                await previous?.value
+                do { continuation.resume(returning: try await operation(self)) }
+                catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+
+    private static func runInPlaceLabelIO<T: Sendable>(
+        _ operation: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            inPlaceLabelIOQueue.async {
+                continuation.resume(with: Result(catching: operation))
+            }
         }
     }
 

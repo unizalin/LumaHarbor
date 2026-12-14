@@ -618,7 +618,6 @@
 "Filter" = "筛选";
 "Filter photos by curation state" = "按整理状态筛选照片";
 "Photo rating and flag" = "照片评分和标记";
-"Photo rating, flag, and color label" = "照片评分、标记和色标";
 "Couldn't save rating" = "无法保存评分";
 "Couldn't save flag" = "无法保存标记";
 "Include rejected photos" = "包含拒绝的照片";
@@ -980,6 +979,5 @@
 "Mixed Color Labels" = "混合色标";
 "Color Label Unavailable" = "色标不可用";
 "Couldn't load selected photos" = "无法加载所选照片";
-"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "无法在这张照片旁写入 XMP 文件。请以应用副本打开照片以保存色标。";
-"Couldn't save the color label to the XMP file next to this photo." = "无法将色标保存到这张照片旁的 XMP 文件。";
-"Couldn't read the color label from the XMP file." = "无法从 XMP 文件读取色标。";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "色标已保存在 LumaHarbor。无法写入 XMP 文件。";
+"Color Label: %@" = "色标：%@";

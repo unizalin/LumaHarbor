@@ -14,6 +14,9 @@ public struct PhotoComparisonView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = PhotoComparisonModel()
+    #if os(iOS)
+    @State private var touchInput = PhotoComparisonTouchInput()
+    #endif
 
     public init(
         selection: PhotoComparisonSelection,
@@ -101,8 +104,14 @@ public struct PhotoComparisonView: View {
     }
 
     private func pane(for photo: PhotoAsset) -> some View {
+        #if os(iOS)
+        PhotoComparisonPane(photo: photo, model: model, load: load, setRating: setRating, setLabel: setLabel,
+                            touchInput: touchInput)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
         PhotoComparisonPane(photo: photo, model: model, load: load, setRating: setRating, setLabel: setLabel)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 
@@ -112,6 +121,9 @@ private struct PhotoComparisonPane: View {
     let load: (PhotoAsset, Int) async throws -> PhotoComparisonPreview
     let setRating: (Int, PhotoAsset) async throws -> Void
     let setLabel: (PhotoColorLabel?, PhotoAsset) async throws -> Void
+    #if os(iOS)
+    let touchInput: PhotoComparisonTouchInput
+    #endif
 
     @Environment(\.displayScale) private var displayScale
     @State private var rating: Int?
@@ -290,7 +302,8 @@ private struct PhotoComparisonPane: View {
         .contentShape(Rectangle())
         #if os(iOS)
         .overlay {
-            PhotoComparisonTouchSurface(model: model, fittedImage: fitted, pane: pane)
+            PhotoComparisonTouchSurface(input: touchInput, model: model, fittedImage: fitted, pane: pane)
+                .accessibilityHidden(true)
         }
         #else
         .gesture(
@@ -315,81 +328,87 @@ private struct PhotoComparisonPane: View {
 
 #if os(iOS)
 private struct PhotoComparisonTouchSurface: UIViewRepresentable {
+    let input: PhotoComparisonTouchInput
     let model: PhotoComparisonModel
     let fittedImage: CGSize
     let pane: CGSize
 
-    func makeCoordinator() -> Coordinator { Coordinator(surface: self) }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        let coordinator = context.coordinator
-        let pinch = UIPinchGestureRecognizer(target: coordinator, action: #selector(Coordinator.pinch(_:)))
-        let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.pan(_:)))
-        pinch.delegate = coordinator
-        pan.delegate = coordinator
-        view.addGestureRecognizer(pinch)
-        view.addGestureRecognizer(pan)
+    func makeUIView(context: Context) -> Canvas {
+        let view = Canvas()
+        view.isMultipleTouchEnabled = true
+        view.surface = self
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) { context.coordinator.surface = self }
+    func updateUIView(_ view: Canvas, context: Context) { view.surface = self }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var surface: PhotoComparisonTouchSurface
-        private var gesture = PhotoComparisonGesture()
-        private var pinchGesture = PhotoComparisonPinch()
-        private var magnification: CGFloat?
-        private var translation: CGSize?
-        private var panTouches = 0
+    static func dismantleUIView(_ view: Canvas, coordinator: ()) {
+        view.removeTouches(view.activeTouches)
+        view.surface = nil
+    }
 
-        init(surface: PhotoComparisonTouchSurface) { self.surface = surface }
+    final class Canvas: UIView {
+        var surface: PhotoComparisonTouchSurface?
+        private(set) var activeTouches: Set<UITouch> = []
 
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool {
-            gestureRecognizer.view === other.view
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            activeTouches.formUnion(touches)
+            surface?.input.add(touches, from: self)
         }
 
-        @objc func pinch(_ pinch: UIPinchGestureRecognizer) {
-            switch pinch.state {
-            case .began, .changed:
-                magnification = pinchGesture.magnification(scale: pinch.scale, touchCount: pinch.numberOfTouches)
-                update()
-            case .ended, .cancelled, .failed:
-                pinchGesture = PhotoComparisonPinch()
-                magnification = nil
-                update()
-            default:
-                break
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            surface?.input.update()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { removeTouches(touches) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { removeTouches(touches) }
+
+        func removeTouches(_ touches: Set<UITouch>) {
+            guard !touches.isEmpty else { return }
+            activeTouches.subtract(touches)
+            surface?.input.remove(touches)
+        }
+    }
+}
+
+/// Both canvases feed one contact set. A canvas with active touches supplies the pan geometry.
+@MainActor
+private final class PhotoComparisonTouchInput {
+    private var touches: Set<UITouch> = []
+    private weak var anchor: PhotoComparisonTouchSurface.Canvas?
+    private var gesture = PhotoComparisonTouchGesture<ObjectIdentifier>()
+
+    func add(_ added: Set<UITouch>, from canvas: PhotoComparisonTouchSurface.Canvas) {
+        if touches.isEmpty { anchor = canvas }
+        touches.formUnion(added)
+        update()
+    }
+
+    func remove(_ removed: Set<UITouch>) {
+        touches.subtract(removed)
+        update()
+        if touches.isEmpty {
+            anchor = nil
+            gesture = PhotoComparisonTouchGesture()
+        }
+    }
+
+    func update() {
+        if anchor?.activeTouches.isDisjoint(with: touches) != false || anchor?.surface == nil {
+            anchor = touches.lazy.compactMap { touch -> PhotoComparisonTouchSurface.Canvas? in
+                guard let canvas = touch.view as? PhotoComparisonTouchSurface.Canvas,
+                      canvas.surface != nil, canvas.activeTouches.contains(touch) else { return nil }
+                return canvas
+            }.first
+        }
+        guard let surface = anchor?.surface else { return }
+        let contacts: [ObjectIdentifier: CGPoint] = Dictionary(uniqueKeysWithValues: touches.compactMap { touch in
+            switch touch.phase {
+            case .ended, .cancelled: return nil
+            default: return (ObjectIdentifier(touch), touch.location(in: nil))
             }
-        }
-
-        @objc func pan(_ pan: UIPanGestureRecognizer) {
-            switch pan.state {
-            case .began, .changed:
-                if pan.state == .changed, panTouches != pan.numberOfTouches {
-                    // Rebase the pan when its centroid changes with the touch count.
-                    let previous = translation ?? .zero
-                    pan.setTranslation(CGPoint(x: previous.width, y: previous.height), in: pan.view)
-                }
-                panTouches = pan.numberOfTouches
-                let value = pan.translation(in: pan.view)
-                translation = CGSize(width: value.x, height: value.y)
-                update()
-            case .ended, .cancelled, .failed:
-                panTouches = 0
-                translation = nil
-                update()
-            default:
-                break
-            }
-        }
-
-        private func update() {
-            gesture.update(model: surface.model, magnification: magnification, translation: translation,
-                           fittedImage: surface.fittedImage, pane: surface.pane)
-        }
+        })
+        gesture.update(contacts: contacts, model: surface.model, fittedImage: surface.fittedImage, pane: surface.pane)
     }
 }
 #endif

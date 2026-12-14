@@ -86,4 +86,39 @@ final class PadEditorCompositionContractTests: XCTestCase {
             XCTAssertTrue(project.contains("\(fileName) in Sources"), "missing PBXSourcesBuildPhase entry for \(fileName)")
         }
     }
+
+    // UIKit touch routing and the iPad host are outside the macOS test target.
+    func testComparisonUsesAnActiveCanvasAndDisablesInteractiveDismissal() throws {
+        let comparison = try source("Sources/AdjustmentUI/PhotoComparisonView.swift")
+        XCTAssertTrue(comparison.contains("anchor?.activeTouches.isDisjoint(with: touches)"))
+        XCTAssertTrue(comparison.contains("touch.view as? PhotoComparisonTouchSurface.Canvas"))
+
+        let grid = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
+        let cover = try XCTUnwrap(grid.range(of: ".fullScreenCover(item: $comparisonSelection)"))
+        let presentation = grid[cover.lowerBound...].prefix(while: { $0 != "}" })
+        XCTAssertTrue(presentation.contains("PhotoComparisonView("))
+        XCTAssertTrue(presentation.contains(".interactiveDismissDisabled()"))
+    }
+
+    func testColorLabelNoticeSizesTheButtonLabelForTouch() throws {
+        let editor = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+        let notice = try XCTUnwrap(editor.range(of: "if let colorLabelNotice"))
+        let noticeContent = editor[notice.lowerBound...].components(separatedBy: ".padding(.horizontal, 12)")[0]
+        XCTAssertTrue(noticeContent.contains(#"Text(L10n.t("OK"))"#))
+        XCTAssertTrue(noticeContent.contains(".frame(minWidth: 44, minHeight: 44)"))
+        XCTAssertTrue(noticeContent.contains(".contentShape(Rectangle())"))
+    }
+
+    // The iPad toolbar isn't part of the host SwiftPM test target.
+    func testDocumentColorLabelReadFinishesLoadingEvenWhenXMPIsUnavailable() throws {
+        let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
+        let action = try XCTUnwrap(toolbar.range(of: "private struct PadDocumentColorLabelAction"))
+        let labelControl = toolbar[action.lowerBound...]
+        let load = try XCTUnwrap(labelControl.range(of: ".task(id: document.id)"))
+        let readPath = labelControl[load.lowerBound...]
+        XCTAssertTrue(labelControl.contains(".disabled(isLoading || isSaving)"))
+        XCTAssertTrue(readPath.contains("let loaded = try? await coordinator.colorLabel(for: document)"))
+        XCTAssertTrue(readPath.contains("isLoading = false"))
+        XCTAssertFalse(readPath.contains("onFailure("))
+    }
 }
