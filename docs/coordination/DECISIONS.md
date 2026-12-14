@@ -160,4 +160,4 @@ This file is append-only. When a decision is replaced, retain the original entry
   - 不自行訓練 U²-NetP；改用能輸出天空機率的 DETR 版本（依 [W1-1 spike](../testing/reports/2026-12-11-ai-sky-spike.md) 建議）。
   - W3-2 在 W3-3（`EditorSession` 拆檔）合併後開工，因為兩者都改 `EditorSession`。
 - Reason: 使用者優先要求編輯手感不受偵測影響。速度上限採用 W1-1 spike 的建議值。W1-1 也建議先轉出既有 DETR 版本，不自行訓練。
-- Impact: W3-3 已由 [PR #95](https://github.com/unizalin/LumaHarbor/pull/95) 合併，W3-2 可以開工。DETR 訓練資料權利是否可接受仍待使用者決定；W3-2 規格需記錄模型來源與授權，派工前先取得使用者確認。
+- Impact: W3-3 已由 [PR #95](https://github.com/unizalin/LumaHarbor/pull/95) 合併，W3-2 可以開工。2026-12-14 使用者確認 DETR 訓練資料權利可以接受，DETR 可進入發行版，並核准 W3-2 開工。模型（Apple `apple/coreml-detr-semantic-segmentation` `F16P8`，Apache-2.0）不提交進 Git，以固定 commit 與 SHA-256 取得。

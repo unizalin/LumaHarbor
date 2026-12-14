@@ -6,10 +6,17 @@ import PresetCore
 struct PhotoLabelSidecar {
     private static let property = XMPPropertyID(namespaceURI: XMPNamespace.xmpBasic, localName: "Label")
     private let rawURL: URL
+    private let coordinatesAccess: Bool
+    private let makeCoordinator: @Sendable () -> NSFileCoordinator
     private let codec = XMPCodec()
 
-    init(rawURL: URL) {
+    init(
+        rawURL: URL, coordinatesAccess: Bool = false,
+        makeCoordinator: @escaping @Sendable () -> NSFileCoordinator = { NSFileCoordinator() }
+    ) {
         self.rawURL = rawURL
+        self.coordinatesAccess = coordinatesAccess
+        self.makeCoordinator = makeCoordinator
     }
 
     func read() throws -> PhotoColorLabel? {
@@ -18,18 +25,26 @@ struct PhotoLabelSidecar {
     }
 
     func write(_ label: PhotoColorLabel?) throws {
-        if let (url, data) = try existingPacket() {
-            guard let output = try codec.updatingPhotoTextProperty(Self.property, in: data, transform: { previous in
-                // Clear a recognized color. A custom label still belongs
-                // to the originating XMP label set until explicitly replaced.
-                if let label { return label.rawValue }
-                if let previous, PhotoColorLabel(rawValue: previous) == nil { return previous }
-                return nil
-            }) else { return }
-            try AtomicFileWriter.write(output, to: url)
-        } else if let label {
-            let output = try codec.serialize(XMPDocument(properties: [Self.property: .text(label.rawValue)]))
-            try AtomicFileWriter.write(output, to: sidecarURL(extension: "xmp"))
+        let existing = try existingPacket()
+        guard existing != nil || label != nil else { return }
+        let url = existing?.0 ?? sidecarURL(extension: "xmp")
+        try access(url, writing: true) { destination in
+            // The read probe selects the spelling. Merge the current contents
+            // that the provider materializes under the write claim.
+            let data = coordinatesAccess ? try readPacket(at: destination) : existing?.1
+            guard existing == nil || data != nil else { throw CocoaError(.fileReadNoSuchFile) }
+            if let data {
+                guard let output = try codec.updatingPhotoTextProperty(Self.property, in: data, transform: { previous in
+                    // Clear a recognized color. A custom label stays until explicitly replaced.
+                    if let label { return label.rawValue }
+                    if let previous, PhotoColorLabel(rawValue: previous) == nil { return previous }
+                    return nil
+                }) else { return }
+                try AtomicFileWriter.write(output, to: destination)
+            } else if let label {
+                let output = try codec.serialize(XMPDocument(properties: [Self.property: .text(label.rawValue)]))
+                try AtomicFileWriter.write(output, to: destination, replaceExisting: false)
+            }
         }
     }
 
@@ -47,24 +62,63 @@ struct PhotoLabelSidecar {
     private func existingPacket() throws -> (URL, Data)? {
         for suffix in ["xmp", "XMP"] {
             let url = sidecarURL(extension: suffix)
-            do {
-                let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-                guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                    throw PresetError.unsupportedDocumentKind("XMP sidecar is not a regular file")
-                }
-                let handle = try FileHandle(forReadingFrom: url)
-                defer { try? handle.close() }
-                let limit = XMPCodec.Limits.maximumDocumentBytes
-                let data = try handle.read(upToCount: limit + 1) ?? Data()
-                guard data.count <= limit else {
-                    throw PresetError.documentTooLarge(limitBytes: limit)
-                }
+            if let data = try access(url, writing: false, onMissing: { nil }, readPacket(at:)) {
                 return (url, data)
-            } catch let error as CocoaError
-                where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-                continue
             }
         }
         return nil
+    }
+
+    private func readPacket(at url: URL) throws -> Data? {
+        let attributes: [FileAttributeKey: Any]
+        do {
+            attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        } catch let error as CocoaError where Self.isMissing(error) {
+            return nil
+        }
+        guard attributes[.type] as? FileAttributeType == .typeRegular else {
+            throw PresetError.unsupportedDocumentKind("XMP sidecar is not a regular file")
+        }
+        // Once the item is known to exist, even a missing-file error from
+        // opening or reading it must abort the edit.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let limit = XMPCodec.Limits.maximumDocumentBytes
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else {
+            throw PresetError.documentTooLarge(limitBytes: limit)
+        }
+        return data
+    }
+
+    private static func isMissing(_ error: CocoaError) -> Bool {
+        error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
+    }
+
+    private func access<T>(
+        _ url: URL, writing: Bool, onMissing: (() -> T)? = nil, _ body: (URL) throws -> T
+    ) throws -> T {
+        guard coordinatesAccess else { return try body(url) }
+        let coordinator = makeCoordinator()
+        var error: NSError?
+        var result: Result<T, Error>?
+        let accessor: (URL) -> Void = { coordinatedURL in
+            result = Result { try body(coordinatedURL) }
+        }
+        if writing {
+            coordinator.coordinate(writingItemAt: url, options: .forMerging, error: &error, byAccessor: accessor)
+        } else {
+            coordinator.coordinate(readingItemAt: url, options: [], error: &error, byAccessor: accessor)
+        }
+        if let error {
+            // A File Provider can report absence before calling the accessor.
+            if result == nil, let onMissing, let missing = (error as Error) as? CocoaError,
+               Self.isMissing(missing) {
+                return onMissing()
+            }
+            throw error
+        }
+        guard let result else { throw CocoaError(.fileReadUnknown) }
+        return try result.get()
     }
 }

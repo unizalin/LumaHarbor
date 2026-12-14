@@ -83,13 +83,12 @@ struct PhotoGridCell: View {
     let isBatchSelected: Bool
     let provider: ThumbnailProvider?
 
-    private var curationHelp: String {
-        guard let label = photo.colorLabel else { return L10n.t("Photo rating and flag") }
-        if photo.rating == 0, photo.flag == .none { return label.localizedName }
-        return L10n.t("Photo rating, flag, and color label")
+    var colorLabelMark: PhotoColorLabelMark? {
+        photo.colorLabel.map(PhotoColorLabelMark.init)
     }
 
     var body: some View {
+        let fileHelp = photo.statusMessage ?? photo.relativePath
         VStack(alignment: .leading, spacing: 4) {
             ThumbnailView(
                 photo: photo,
@@ -98,6 +97,7 @@ struct PhotoGridCell: View {
                 provider: provider
             )
             .frame(height: 150)
+            .help(fileHelp)
             .overlay(alignment: .topTrailing) {
                 if photo.hasEdits {
                     Image(systemName: "slider.horizontal.3")
@@ -135,16 +135,21 @@ struct PhotoGridCell: View {
             .overlay(alignment: .bottomLeading) {
                 if photo.rating > 0 || photo.flag != .none || photo.colorLabel != nil {
                     HStack(spacing: 4) {
-                        if let color = photo.colorLabel {
-                            PhotoColorLabelMark(color)
+                        if let colorLabelMark {
+                            colorLabelMark
                         }
-                        if photo.rating > 0 {
-                            Label("\(photo.rating)", systemImage: "star.fill")
-                                .foregroundStyle(.yellow)
-                        }
-                        if photo.flag != .none {
-                            Image(systemName: photo.flag == .pick ? "flag.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(photo.flag == .pick ? .green : .red)
+                        if photo.rating > 0 || photo.flag != .none {
+                            HStack(spacing: 4) {
+                                if photo.rating > 0 {
+                                    Label("\(photo.rating)", systemImage: "star.fill")
+                                        .foregroundStyle(.yellow)
+                                }
+                                if photo.flag != .none {
+                                    Image(systemName: photo.flag == .pick ? "flag.fill" : "xmark.octagon.fill")
+                                        .foregroundStyle(photo.flag == .pick ? .green : .red)
+                                }
+                            }
+                            .help(L10n.t("Photo rating and flag"))
                         }
                     }
                     .font(.caption2)
@@ -152,7 +157,6 @@ struct PhotoGridCell: View {
                     .padding(.vertical, 4)
                     .background(.thinMaterial, in: Capsule())
                     .padding(4)
-                    .help(curationHelp)
                 }
             }
             .overlay {
@@ -171,13 +175,14 @@ struct PhotoGridCell: View {
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(fileHelp)
 
             Text(subtitle)
                 .font(.caption2)
                 .foregroundStyle(statusColor)
                 .lineLimit(1)
+                .help(fileHelp)
         }
-        .help(photo.statusMessage ?? photo.relativePath)
     }
 
     private var subtitle: String {

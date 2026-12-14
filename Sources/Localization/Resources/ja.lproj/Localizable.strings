@@ -618,7 +618,6 @@
 "Filter" = "フィルタ";
 "Filter photos by curation state" = "選別状態で写真を絞り込む";
 "Photo rating and flag" = "写真の評価とフラグ";
-"Photo rating, flag, and color label" = "写真の評価、フラグ、カラーラベル";
 "Couldn't save rating" = "評価を保存できませんでした";
 "Couldn't save flag" = "フラグを保存できませんでした";
 "Include rejected photos" = "却下した写真を含める";
@@ -985,3 +984,5 @@
 "Couldn't read the color label from the XMP file." = "XMP ファイルからカラーラベルを読み込めませんでした。";
 
 "Preparing the sky model…" = "空の検出モデルを準備しています…";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "カラーラベルを LumaHarbor に保存しました。XMP ファイルには書き込めませんでした。";
+"Color Label: %@" = "カラーラベル：%@";

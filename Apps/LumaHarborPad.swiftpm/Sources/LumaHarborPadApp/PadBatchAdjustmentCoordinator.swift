@@ -172,11 +172,14 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         try await libraryService.colorLabel(forDocumentID: document.id)
     }
 
-    func setColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) async throws {
-        try await libraryService.setColorLabel(label, forDocumentID: document.id)
+    func setColorLabel(
+        _ label: PhotoColorLabel?, for document: PhotoDocument
+    ) async throws -> PhotoDocumentColorLabelDestination {
+        let destination = try await libraryService.setColorLabel(label, forDocumentID: document.id)
         if let id = document.indexedPhotoID ?? (document.storageMode == .appCopy ? PhotoID(document.id) : nil) {
             library.updatePhotoColorLabel(photoID: id, label: label)
         }
+        return destination
     }
 
     func setFlag(_ flag: PhotoFlag, for photoID: PhotoID) async -> Bool {

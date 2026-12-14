@@ -618,7 +618,6 @@
 "Filter" = "Filter";
 "Filter photos by curation state" = "Filter photos by curation state";
 "Photo rating and flag" = "Photo rating and flag";
-"Photo rating, flag, and color label" = "Photo rating, flag, and color label";
 "Couldn't save rating" = "Couldn't save rating";
 "Couldn't save flag" = "Couldn't save flag";
 "Include rejected photos" = "Include rejected photos";
@@ -985,3 +984,5 @@
 "Couldn't read the color label from the XMP file." = "Couldn't read the color label from the XMP file.";
 
 "Preparing the sky model…" = "Preparing the sky model…";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "Color label saved in LumaHarbor. The XMP file couldn't be written.";
+"Color Label: %@" = "Color Label: %@";

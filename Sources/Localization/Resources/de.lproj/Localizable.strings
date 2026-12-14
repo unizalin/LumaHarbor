@@ -618,7 +618,6 @@
 "Filter" = "Filterung";
 "Filter photos by curation state" = "Fotos nach Kurationsstatus filtern";
 "Photo rating and flag" = "Fotobewertung und Markierung";
-"Photo rating, flag, and color label" = "Fotobewertung, Markierung und Farbmarkierung";
 "Couldn't save rating" = "Bewertung konnte nicht gespeichert werden";
 "Couldn't save flag" = "Markierung konnte nicht gespeichert werden";
 "Include rejected photos" = "Abgelehnte Fotos einschließen";
@@ -985,3 +984,5 @@
 "Couldn't read the color label from the XMP file." = "Die Farbmarkierung konnte nicht aus der XMP-Datei gelesen werden.";
 
 "Preparing the sky model…" = "Modell zur Himmelserkennung wird vorbereitet…";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "Die Farbmarkierung wurde in LumaHarbor gespeichert. Die XMP-Datei konnte nicht geschrieben werden.";
+"Color Label: %@" = "Farbmarkierung: %@";

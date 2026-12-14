@@ -618,7 +618,6 @@
 "Filter" = "篩選";
 "Filter photos by curation state" = "依整理狀態篩選照片";
 "Photo rating and flag" = "照片評分與旗標";
-"Photo rating, flag, and color label" = "照片評分、旗標與色標";
 "Couldn't save rating" = "無法儲存評分";
 "Couldn't save flag" = "無法儲存旗標";
 "Include rejected photos" = "包含拒絕的照片";
@@ -985,3 +984,5 @@
 "Couldn't read the color label from the XMP file." = "無法從 XMP 檔案讀取色標。";
 
 "Preparing the sky model…" = "正在準備天空辨識模型…";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "色標已儲存在 LumaHarbor。無法寫入 XMP 檔案。";
+"Color Label: %@" = "色標：%@";
