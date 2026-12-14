@@ -193,7 +193,11 @@ final class EditorSessionSkyMaskTests: XCTestCase {
         defer { editor.close() }
         openSkyPhoto(editor)
         try await waitForSky(editor, .detected)
-        while editor.skyMaskStrength < 1 { try await Task.sleep(for: .milliseconds(5)) }
+        let fadeDeadline = ContinuousClock.now + .seconds(5)
+        while editor.skyMaskStrength < 1 {
+            guard ContinuousClock.now < fadeDeadline else { throw PreviewTimedOut() }
+            try await Task.sleep(for: .milliseconds(5))
+        }
         editor.setComparisonSnapshot(EditSnapshot(name: "Before", adjustments: .neutral))
         try await waitForSettled(editor)
         XCTAssertEqual(editor.skyMaskAvailability, .detected)
