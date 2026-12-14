@@ -70,6 +70,7 @@
 | --- | --- | --- | --- |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。等第 4 輪修正合併後一併處理 |
 | `codex/w3-device-fixes-2` | 進行中（基準 `a54299b`） | Codex（`codex exec`），Claude 審查 | 修 PR #97 的 Mac 編輯器選取範圍、iPad 比較觸點變化、iPad 原地編輯 XMP、色點 `AXHelp`。完成後 Claude 審查、跑完整 `swift test` 並開 PR，再安排實機複驗 |
+| `codex/w3-2-ai-sky-b` | 進行中（基準 `1610d69`） | Codex（`codex exec`），Claude 審查，agy 與 Muse 獨立審查 | W3-2 AI 天空 B：非同步來源、DETR 模型來源、粗遮罩快取與座標映射、低信心規則、邊緣細化、預覽與匯出一致。與第 4 輪修正並行，合併時由 Claude 處理衝突 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
@@ -168,11 +169,10 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 第 2 波（已核准）：全部完成並安裝（W2-1 PR #85、W2-2 PR #90 與 #91、W2-3 PR #86、W2-4 PR #87）。
 
-第 3 波：W3-1 挑片流程（PR #92、#96）已安裝，實機複驗剩 PR #97 的失敗項，第 4 輪修正進行中。W3-3 `EditorSession` 拆檔第一步已合併（PR #95）。W3-2 AI 天空 B 的方向已定（[D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源)），W3-3 已合併，可以開工；派工前需確認 DETR 訓練資料權利。W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
+第 3 波：W3-1 挑片流程（PR #92、#96）已安裝，實機複驗剩 PR #97 的失敗項，第 4 輪修正進行中。W3-3 `EditorSession` 拆檔第一步已合併（PR #95）。W3-2 AI 天空 B 依 [D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源) 於 2026-12-14 開工（使用者已接受 DETR 訓練資料權利），由 Codex 在 `codex/w3-2-ai-sky-b` 撰寫。W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
 
 待使用者決定：
 
-- DETR 訓練資料權利是否可接受（W3-2 開工前）。速度上限與不自訓 U²-NetP 已由 D-021 決定。
 - 是否核准 W3-4 大型圖庫記憶體。
 - 降噪調查第 5 節的 6 項決定（0.4.0 開工前）。
 - 是否清理 15 個已合併的舊工作樹（保留分支）。
