@@ -15,7 +15,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
     private let brushRenderObserverFactory: @Sendable () -> BrushMaskRenderObserver?
     private let stageTimingObserver: @Sendable (PreviewStageTimings) -> Void
     private let decodedPreviewCache: DecodedPreviewCache
-    private let skyMaskStore: SkyMaskStore
+    package let skyMaskStore: SkyMaskStore
 
     public init(
         decoder: any RawDecoding = CoreImageRawDecoder(),
@@ -175,6 +175,27 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                     decoded.rawRenderRecipe?.diagnostics.filter { $0.code == .metadataFallback } ?? []
                 )
             }
+            let skyInput: SkyMaskSourceRequest?
+            if request.capturesSkyMaskInput {
+                switch base {
+                case .retained(let retained):
+                    skyInput = SkyMaskSourceRequest(
+                        url: request.url, preview: decoded.image, recipe: renderRecipe, retainedBase: retained
+                    )
+                case .uncached:
+                    // Reuse one evaluated decode even when the bounded cache
+                    // declined this opening frame. Never hand a lazy RAW graph
+                    // to the detector as a second consumer of that decode.
+                    let layout = ImageRenderService.PreviewBaseLayout(
+                        image: decoded.image, maxBytes: decodedPreviewCache.maxBytes
+                    )
+                    let materialized = layout.flatMap { try? renderService.materializePreviewBase(decoded.image, layout: $0) }
+                    if let materialized { decoded = decoded.replacingImage(materialized) }
+                    skyInput = SkyMaskSourceRequest(url: request.url, preview: materialized, recipe: renderRecipe)
+                }
+            } else {
+                skyInput = nil
+            }
             stageCollector.record(.rawDecode, start: decodeStart, end: DispatchTime.now().uptimeNanoseconds)
 
             try Task.checkCancellation()
@@ -215,12 +236,14 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             )
             let withGeometry = GeometryRenderer.apply(request.adjustments.geometry, to: withBrushMasks)
             let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
-                ? skyMaskStore.renderMask(
-                    for: request.url, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+                ? request.skyMask?.renderMask(
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry,
+                    lens: parameters.lensCorrection, guide: decoded.image
                 )
                 : nil
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
-                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
+                request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor,
+                skyMask: skyMask, skyMaskStrength: request.skyMaskStrength
             )
             let withPreviewOptions = ProfessionalPreviewRenderer.apply(request.previewOptions, to: withLocalAdjustments)
 
@@ -229,7 +252,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
             let cgImage = try renderService.makeCGImage(withPreviewOptions)
             stageCollector.record(.finalMakeCGImage, start: materializeStart, end: DispatchTime.now().uptimeNanoseconds)
 
-            return PreviewImage(
+            var result = PreviewImage(
                 cgImage: cgImage,
                 pixelSize: CGSize(width: cgImage.width, height: cgImage.height),
                 whiteBalanceBaseline: RawWhiteBalanceBaseline(
@@ -239,6 +262,8 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 rawRenderRecipe: renderRecipe,
                 brushCoordinateMapping: brushMapping
             )
+            result.skyMaskInput = skyInput
+            return result
         }
     }
 

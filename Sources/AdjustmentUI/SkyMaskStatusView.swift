@@ -44,18 +44,15 @@ public enum SkyMaskStatusPresentation {
     }
 }
 
-/// Looks up the sky mask for the open photo off the main thread and shows
-/// whether it is empty. Shared by the Mac and iPad local panels.
+/// Presents the editor’s current sky detection state on Mac and iPad.
 struct SkyMaskStatusView: View {
     let url: URL?
     let isInverted: Bool
-    var store: SkyMaskStore = .shared
-    @State private var availability: SkyMaskAvailability?
-    @State private var loadedURL: URL?
+    var availability: SkyMaskAvailability? = nil
 
     var body: some View {
-        if let url {
-            let presentation = SkyMaskStatusPresentation(loadedURL == url ? availability : nil, isInverted: isInverted)
+        if url != nil {
+            let presentation = SkyMaskStatusPresentation(availability, isInverted: isInverted)
             VStack(alignment: .leading, spacing: 4) {
                 Label(presentation.title, systemImage: symbol(for: presentation))
                     .fontWeight(presentation.isEmptyMask ? .semibold : .regular)
@@ -68,7 +65,6 @@ struct SkyMaskStatusView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(presentation.accessibilityText))
-            .task(id: url) { await load(url) }
         } else {
             EmptyView()
         }
@@ -82,13 +78,4 @@ struct SkyMaskStatusView: View {
         }
     }
 
-    private func load(_ url: URL) async {
-        let store = self.store
-        let result = await Task.detached(priority: .userInitiated) {
-            store.availability(for: url)
-        }.value
-        guard !Task.isCancelled else { return }
-        availability = result
-        loadedURL = url
-    }
 }

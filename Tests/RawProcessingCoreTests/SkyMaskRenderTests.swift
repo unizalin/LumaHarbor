@@ -36,6 +36,33 @@ final class SkyMaskRenderTests: XCTestCase {
         XCTAssertGreaterThan(value(output, x: 20, y: 3), value(source, x: 20, y: 3) + 0.1)
     }
 
+    func testPendingAndFadingSkyKeepBrushCoverage() {
+        let source = gray(0.4)
+        let stroke = BrushStroke(points: [BrushPoint(x: 0.5, y: 0.85)], radius: 0.2, feather: 0)
+        var brush = LocalAdjustment(kind: .brush, adjustments: .init(exposure: 1))
+        brush.geometry = LocalAdjustmentGeometry(brushStrokes: [stroke])
+        let brushOnly = LocalAdjustmentRenderer.apply([brush], to: source)
+        brush.appendComponent(LocalMaskComponent(kind: .sky, operation: .add))
+
+        let pending = LocalAdjustmentRenderer.apply([brush], to: source, skyMaskStrength: 0)
+        let fading = LocalAdjustmentRenderer.apply([brush], to: source, skyMask: topHalfMask(), skyMaskStrength: 0.5)
+        let ready = LocalAdjustmentRenderer.apply([brush], to: source, skyMask: topHalfMask())
+        for frame in [pending, fading, ready] {
+            XCTAssertEqual(value(frame, x: 24, y: 5), value(brushOnly, x: 24, y: 5), accuracy: 0.002)
+        }
+        let original = value(source, x: 24, y: 28)
+        XCTAssertEqual(value(pending, x: 24, y: 28), original, accuracy: 0.002)
+        XCTAssertEqual(value(fading, x: 24, y: 28), (original + value(ready, x: 24, y: 28)) / 2, accuracy: 0.002)
+    }
+
+    func testInvertedSkyWithNoPixelsMatchesExportAtAnyPreviewStrength() {
+        let source = gray(0.4)
+        let sky = LocalAdjustment(kind: .sky, isInverted: true, adjustments: .init(exposure: 1))
+        let preview = LocalAdjustmentRenderer.apply([sky], to: source, skyMaskStrength: 0)
+        let exported = LocalAdjustmentRenderer.apply([sky], to: source)
+        XCTAssertEqual(pixels(preview), pixels(exported))
+    }
+
     func testSingleSkyMaskUsesLinearOpacity() {
         let source = gray(0.3)
         var sky = LocalAdjustment(kind: .sky, adjustments: .init(exposure: 1))
@@ -114,9 +141,16 @@ final class SkyMaskRenderTests: XCTestCase {
         )
     }
 
+    func testTIFFExportDetectsSkyAfterPreviewMaterializationExceedsCacheBudget() async throws {
+        try await assertPreviewAndExportSkyMask(
+            geometry: .neutral, expectedSize: extent.size,
+            sky: (7, 27), ground: [(40, 27), (7, 4)], startWithOversizedPreview: true
+        )
+    }
+
     private func assertPreviewAndExportSkyMask(
         geometry: GeometryAdjustments, expectedSize: CGSize,
-        sky: (x: Int, y: Int), ground: [(x: Int, y: Int)],
+        sky: (x: Int, y: Int), ground: [(x: Int, y: Int)], startWithOversizedPreview: Bool = false,
         file: StaticString = #filePath, line: UInt = #line
     ) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -131,7 +165,8 @@ final class SkyMaskRenderTests: XCTestCase {
               0,   0, 0, 0,
               0,   0, 0, 0
         ])
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [FakeSkySource(masks: ["S1.dng": mask])])
+        let source = FakeSkySource(masks: ["S1.dng": mask], requiresPreview: true)
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
         let decoder = SyntheticRawDecoder(pixelSize: extent.size, contentImage: gray(0.4))
         var adjustments = PhotoAdjustments(localAdjustments: [
             LocalAdjustment(kind: .sky, opacity: 70, adjustments: .init(exposure: 1))
@@ -139,18 +174,44 @@ final class SkyMaskRenderTests: XCTestCase {
         adjustments.geometry = geometry
 
         let renderer = CoreImagePreviewRenderer(decoder: decoder, skyMaskStore: store)
-        let preview = try await renderer.render(PreviewRequest(
-            subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .full
-        ))
+        var request = PreviewRequest(
+            subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .interactive
+        )
+        let exporter = PhotoExporter(decoder: decoder, skyMaskStore: store)
+        let exportRequest = ExportRequest(
+            sourceURL: sourceURL, adjustments: adjustments, destinationDirectory: directory,
+            baseFilename: "S1", format: .tiff, bitDepth: .eightBit
+        )
+        request.capturesSkyMaskInput = true
+        let initialExport: ExportOutcome?
+        if startWithOversizedPreview {
+            let tinyRenderer = CoreImagePreviewRenderer(
+                decoder: decoder, brushRenderObserverFactory: { nil },
+                decodedPreviewCache: DecodedPreviewCache(maxBytes: 1), skyMaskStore: store
+            )
+            let preview = try await tinyRenderer.render(request)
+            let input = try XCTUnwrap(preview.skyMaskInput)
+            XCTAssertNil(input.preview)
+            let unavailable = try await store.resolve(input)
+            XCTAssertEqual(unavailable.availability, .sourceUnavailable)
+            initialExport = try await exporter.export(exportRequest)
+        } else {
+            initialExport = nil
+        }
+        let first = try await renderer.render(request)
+        let input = try XCTUnwrap(first.skyMaskInput)
+        request.capturesSkyMaskInput = false
+        request.skyMask = try await store.resolve(input)
+        let preview = try await renderer.render(request)
         var neutral = PhotoAdjustments.neutral
         neutral.geometry = geometry
         let baseline = try await renderer.render(PreviewRequest(
             subject: PreviewSubject(UUID()), url: sourceURL, adjustments: neutral, targetPixelDimension: 48, quality: .full
         ))
-        let exported = try await PhotoExporter(decoder: decoder, skyMaskStore: store).export(ExportRequest(
-            sourceURL: sourceURL, adjustments: adjustments, destinationDirectory: directory,
-            baseFilename: "S1", format: .tiff, bitDepth: .eightBit
-        ))
+        let exported: ExportOutcome
+        if let initialExport { exported = initialExport }
+        else { exported = try await exporter.export(exportRequest) }
+        XCTAssertEqual(source.calls, startWithOversizedPreview ? 2 : 1, "preview and export share the definitive mask")
         let tiff = try XCTUnwrap(CGImageSourceCreateWithURL(exported.url as CFURL, nil))
         let tiffImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(tiff, 0, nil))
 

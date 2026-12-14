@@ -81,6 +81,9 @@ public struct PreviewRequest: Sendable {
     package var dragWhiteBalanceAnchor: RawWhiteBalance?
     /// A comparison can reuse an existing base without starting a separate decode.
     package var usesExistingDecodeOnly = false
+    package var capturesSkyMaskInput = false
+    package var skyMask: SkyMaskResolution?
+    package var skyMaskStrength: Double = 1
 
     public init(
         subject: PreviewSubject,
@@ -130,6 +133,7 @@ public struct PreviewImage: @unchecked Sendable {
     /// rendered revision. Kept optional for synthetic callers that construct a
     /// bitmap directly without geometry metadata.
     public let brushCoordinateMapping: BrushCoordinateMapping?
+    package var skyMaskInput: SkyMaskSourceRequest?
 
     public init(
         cgImage: CGImage,

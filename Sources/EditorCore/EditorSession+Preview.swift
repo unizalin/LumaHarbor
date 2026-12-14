@@ -27,6 +27,7 @@ extension EditorSession {
             },
             contextID: openingRequestID
         )
+        configureSkyMask(for: &request)
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         if request.isContinuousGesture, comparisonSnapshot == nil,
            adjustments.temperature != history.current.temperature || adjustments.tint != history.current.tint {
@@ -168,6 +169,7 @@ extension EditorSession {
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
+            acceptSkyMaskInput(from: result.image, for: frame.request)
             result.displayInterval?.end("displayed")
             renderState.latestRawRenderRecipe = result.image.rawRenderRecipe
             renderState.decodeFailed = false

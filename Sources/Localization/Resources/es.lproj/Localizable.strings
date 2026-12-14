@@ -979,5 +979,7 @@
 "Mixed Color Labels" = "Etiquetas de color diferentes";
 "Color Label Unavailable" = "Etiqueta de color no disponible";
 "Couldn't load selected photos" = "No se pudieron cargar las fotos seleccionadas";
+
+"Preparing the sky model…" = "Preparando el modelo de detección del cielo…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "La etiqueta de color se guardó en LumaHarbor. No se pudo escribir el archivo XMP.";
 "Color Label: %@" = "Etiqueta de color: %@";

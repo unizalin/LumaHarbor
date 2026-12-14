@@ -123,6 +123,7 @@ extension EditorSession {
     }
 
     internal func cancelPendingWork() {
+        resetSkyMask()
         settleTask?.cancel()
         autosaveTask?.cancel()
         histogramTask?.cancel()

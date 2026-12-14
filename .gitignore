@@ -43,3 +43,6 @@ Fixtures/Private/
 *.crt
 *.der
 *.secret
+
+# Optional compiled sky segmentation model and downloaded package.
+/Vendor/Models/

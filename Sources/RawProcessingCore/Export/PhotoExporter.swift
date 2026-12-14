@@ -312,13 +312,15 @@ public actor PhotoExporter {
         temporaryURL: URL
     ) async throws -> ResolvedRawRenderRecipe {
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
+        let cameraProfileRequest = request.cameraProfileRequest
+            ?? request.adjustments.rawCameraProfile.requestedName.map { RawCameraProfileRequest(sourceName: $0) }
         var recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(
                 policy: request.adjustments.rawRenderingCompatibility,
                 quality: .full,
                 whiteBalance: parameters.whiteBalance,
                 lensCorrection: request.adjustments.lensCorrection,
-                cameraProfileRequest: request.cameraProfileRequest
+                cameraProfileRequest: cameraProfileRequest
             ),
             capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
         )
@@ -333,7 +335,7 @@ public actor PhotoExporter {
             whiteBalance: parameters.whiteBalance,
             lensCorrection: request.adjustments.lensCorrection,
             rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
-            cameraProfileRequest: request.cameraProfileRequest,
+            cameraProfileRequest: cameraProfileRequest,
             rawRenderRecipe: recipe
         )
         let decoder = self.decoder
@@ -388,13 +390,18 @@ public actor PhotoExporter {
             // what makes "export renders from full-resolution source and
             // applies local edits" true rather than the export silently
             // reverting to a geometry-only render.
-            // Same sky mask construction as the preview: the cached coarse
-            // mask stretched over the decoded extent, then the same geometry.
-            let skyMask = LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments)
-                ? skyMaskStore.renderMask(
-                    for: request.sourceURL, sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry
+            let skyMask: CIImage?
+            if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
+                let prepared = try await skyMaskStore.resolve(.init(
+                    url: request.sourceURL, preview: decoded.image, recipe: decoded.rawRenderRecipe ?? resolvedRecipe
+                ))
+                skyMask = prepared.renderMask(
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry,
+                    lens: parameters.lensCorrection, guide: decoded.image
                 )
-                : nil
+            } else {
+                skyMask = nil
+            }
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
                 request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
             )

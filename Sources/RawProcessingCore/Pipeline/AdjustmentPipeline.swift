@@ -343,10 +343,7 @@ public struct AdjustmentPipeline: Sendable {
     /// polynomial radial model, not a literal match.
     private static func applyLensCorrection(_ lens: LensCorrectionAdjustments, to image: CIImage) -> CIImage {
         guard lens.mode == .manual || lens.mode == .bundledProfile else { return image }
-        var working = image
-        if lens.distortionAmount != 0 {
-            working = Self.applyLensDistortion(amount: lens.distortionAmount, to: working)
-        }
+        var working = Self.applyLensDistortion(lens, to: image)
         if lens.vignettingAmount != 0 {
             working = Self.applyLensVignetting(amount: lens.vignettingAmount, to: working)
         }
@@ -354,6 +351,12 @@ public struct AdjustmentPipeline: Sendable {
             working = Self.applyLensTCA(amount: lens.tcaAmount, to: working)
         }
         return working
+    }
+
+    // Keep the photo and any source-space sky matte in the same lens space.
+    static func applyLensDistortion(_ lens: LensCorrectionAdjustments, to image: CIImage) -> CIImage {
+        guard (lens.mode == .manual || lens.mode == .bundledProfile), lens.distortionAmount != 0 else { return image }
+        return applyLensDistortion(amount: lens.distortionAmount, to: image)
     }
 
     /// Positive corrects barrel distortion (pulls the frame in from the

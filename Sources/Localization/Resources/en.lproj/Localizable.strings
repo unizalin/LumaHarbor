@@ -979,5 +979,7 @@
 "Mixed Color Labels" = "Mixed Color Labels";
 "Color Label Unavailable" = "Color Label Unavailable";
 "Couldn't load selected photos" = "Couldn't load selected photos";
+
+"Preparing the sky model…" = "Preparing the sky model…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "Color label saved in LumaHarbor. The XMP file couldn't be written.";
 "Color Label: %@" = "Color Label: %@";

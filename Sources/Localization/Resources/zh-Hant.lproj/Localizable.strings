@@ -979,5 +979,7 @@
 "Mixed Color Labels" = "混合色標";
 "Color Label Unavailable" = "色標無法取得";
 "Couldn't load selected photos" = "無法載入所選照片";
+
+"Preparing the sky model…" = "正在準備天空辨識模型…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "色標已儲存在 LumaHarbor。無法寫入 XMP 檔案。";
 "Color Label: %@" = "色標：%@";
