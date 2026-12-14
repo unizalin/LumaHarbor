@@ -276,8 +276,14 @@ public final class SkyMaskStore: @unchecked Sendable {
     private var memory: [String: SkyMaskResolution] = [:]
     private var memoryBytes = 0
     private var order: [String] = []
-    private var inFlight: [String: PendingEntry] = [:]
+    private struct PendingKey: Hashable {
+        let cacheKey: String
+        let hasPreview: Bool
+    }
+
+    private var inFlight: [PendingKey: PendingEntry] = [:]
     private var contentDigests: [FileStamp: SHA256.Digest] = [:]
+    private var digestOrder: [FileStamp] = []
     private var didTrimDisk = false // Access under diskLock.
 
     /// Defaults to 64 MiB of mask pixels in memory and 256 MiB of cache files on disk.
@@ -332,6 +338,7 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     private func join(_ request: SkyMaskSourceRequest, key: String) async throws -> SkyMaskResolution {
         let id = UUID()
+        let pendingKey = PendingKey(cacheKey: key, hasPreview: request.preview != nil)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 memoryLock.withLock {
@@ -339,12 +346,12 @@ public final class SkyMaskStore: @unchecked Sendable {
                         continuation.resume(throwing: CancellationError())
                     } else if let hit = lookup(key) {
                         continuation.resume(returning: hit)
-                    } else if let pending = inFlight[key] {
+                    } else if let pending = inFlight[pendingKey] {
                         pending.waiters[id] = continuation
                     } else {
                         let pending = PendingEntry()
                         pending.waiters[id] = continuation
-                        inFlight[key] = pending
+                        inFlight[pendingKey] = pending
                         pending.worker = Task.detached(priority: .utility) {
                             let result: Result<SkyMaskResolution, Error>
                             do {
@@ -363,16 +370,16 @@ public final class SkyMaskStore: @unchecked Sendable {
                             } catch {
                                 result = .failure(error)
                             }
-                            self.finish(pending, for: key, result: result)
+                            self.finish(pending, for: pendingKey, result: result)
                         }
                     }
                 }
             }
         } onCancel: {
             self.memoryLock.withLock {
-                guard let pending = self.inFlight[key], let waiter = pending.waiters.removeValue(forKey: id) else { return }
+                guard let pending = self.inFlight[pendingKey], let waiter = pending.waiters.removeValue(forKey: id) else { return }
                 if pending.waiters.isEmpty {
-                    self.inFlight.removeValue(forKey: key)
+                    self.inFlight.removeValue(forKey: pendingKey)
                     pending.worker?.cancel()
                 }
                 waiter.resume(throwing: CancellationError())
@@ -380,11 +387,11 @@ public final class SkyMaskStore: @unchecked Sendable {
         }
     }
 
-    private func finish(_ pending: PendingEntry, for key: String, result: Result<SkyMaskResolution, Error>) {
+    private func finish(_ pending: PendingEntry, for pendingKey: PendingKey, result: Result<SkyMaskResolution, Error>) {
         memoryLock.withLock {
-            guard inFlight[key] === pending else { return }
-            inFlight.removeValue(forKey: key)
-            let published = result.map { remember($0, for: key) }
+            guard inFlight[pendingKey] === pending else { return }
+            inFlight.removeValue(forKey: pendingKey)
+            let published = result.map { remember($0, for: pendingKey.cacheKey) }
             for waiter in pending.waiters.values { waiter.resume(with: published) }
             pending.waiters.removeAll()
         }
@@ -449,19 +456,28 @@ public final class SkyMaskStore: @unchecked Sendable {
         let resolved = url.resolvingSymlinksInPath().standardizedFileURL
         guard let stamp = FileStamp(resolved) else { return nil }
         let digest: SHA256.Digest
-        if let cached = memoryLock.withLock({ contentDigests[stamp] }) {
+        if let cached = memoryLock.withLock({ () -> SHA256.Digest? in
+            guard let digest = contentDigests[stamp] else { return nil }
+            digestOrder.removeAll { $0 == stamp }
+            digestOrder.append(stamp)
+            return digest
+        }) {
             digest = cached
         } else {
             guard let computed = try? Self.hashContents(resolved), FileStamp(resolved) == stamp else { return nil }
             memoryLock.withLock {
-                if contentDigests.count >= 64 { contentDigests.removeAll(keepingCapacity: true) }
+                digestOrder.removeAll { $0 == stamp }
+                if digestOrder.count >= 64 {
+                    contentDigests.removeValue(forKey: digestOrder.removeFirst())
+                }
+                digestOrder.append(stamp)
                 contentDigests[stamp] = computed
             }
             digest = computed
         }
         var key = SHA256()
         key.update(data: Data(digest))
-        key.update(data: Data("v4|\(sourceIdentifier)|\(decodeVersion)".utf8))
+        key.update(data: Data("v5|\(sourceIdentifier)|\(decodeVersion)".utf8))
         return key.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -484,9 +500,7 @@ public final class SkyMaskStore: @unchecked Sendable {
     }
 
     private func remember(_ value: SkyMaskResolution, for key: String) -> SkyMaskResolution {
-        if value.mask == nil, let existing = lookup(key), existing.mask != nil {
-            return existing
-        }
+        guard value.mask != nil else { return lookup(key) ?? value }
         let byteCost = value.byteCost
         guard byteCost <= memoryByteBudget else { return value }
         memoryBytes -= memory.removeValue(forKey: key)?.byteCost ?? 0
@@ -523,7 +537,8 @@ public final class SkyMaskStore: @unchecked Sendable {
         defer { try? handle.close() }
         guard let header = try handle.read(upToCount: Self.headerByteCount),
               header.count == Self.headerByteCount,
-              header.prefix(Self.fileMagic.count) == Self.fileMagic else { return nil }
+              header.prefix(Self.fileMagic.count) == Self.fileMagic,
+              let refinement = header.last, refinement <= 1 else { return nil }
         let (width, height) = header.withUnsafeBytes { bytes in
             let offset = Self.fileMagic.count
             let width = bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
@@ -536,7 +551,7 @@ public final class SkyMaskStore: @unchecked Sendable {
         try handle.seek(toOffset: UInt64(Self.headerByteCount))
         guard let pixels = try handle.read(upToCount: pixelCount), pixels.count == pixelCount else { return nil }
         let mask = SkyCoarseMask(width: width, height: height, pixels: Array(pixels))
-        return SkyMaskResolution(mask, refinesEdges: header.last == 1)
+        return SkyMaskResolution(mask, refinesEdges: refinement == 1)
     }
 
     private func writeDisk(_ result: SkyMaskResolution, key: String) {

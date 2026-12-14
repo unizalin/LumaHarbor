@@ -56,6 +56,32 @@ final class SkyMaskConfidenceTests: XCTestCase {
         XCTAssertEqual(predictions, 2)
     }
 
+    func testTransientErrorsOnEitherPassLeaveExportAndDiskCacheRetryable() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fragmented = grid { x, y in (x < 4 && y < 4) || (x > 20 && y > 20) }
+        let open = grid { _, y in y < 12 }
+        for failurePass in [1, 2] {
+            let photo = folder.appendingPathComponent("photo-\(failurePass).dng")
+            try Data([UInt8(failurePass)]).write(to: photo)
+            let source = ModelSkyMaskSource(model: ConfidenceTestModel(
+                outputs: failurePass == 1 ? [nil, open] : [fragmented, nil, open]
+            ))
+            let cache = folder.appendingPathComponent("masks")
+            let store = SkyMaskStore(cacheDirectory: cache, sources: [source])
+            let failed = try await store.resolve(.init(url: photo, preview: request.preview))
+            XCTAssertEqual(failed.availability, .sourceUnavailable)
+            let file = try XCTUnwrap(store.cacheFileURL(for: photo))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            let exported = try await store.resolve(.init(url: photo, preview: request.preview))
+            XCTAssertEqual(exported.mask, open)
+            let reopened = SkyMaskStore(cacheDirectory: cache, sources: [source])
+            let persisted = try await reopened.resolve(.init(url: photo, preview: request.preview))
+            XCTAssertEqual(persisted.mask, open)
+        }
+    }
+
     private var request: SkyMaskSourceRequest {
         let preview = CIImage(color: .gray).cropped(to: CGRect(x: 7, y: 3, width: 96, height: 48))
         return SkyMaskSourceRequest(url: URL(fileURLWithPath: "/synthetic"), preview: preview)
@@ -72,10 +98,10 @@ final class SkyMaskConfidenceTests: XCTestCase {
 private actor ConfidenceTestModel: SkySegmentationModel {
     nonisolated let inputSize = 32
     nonisolated let version: String
-    private let outputs: [SkyCoarseMask]
+    private let outputs: [SkyCoarseMask?]
     private(set) var predictions = 0
 
-    init(outputs: [SkyCoarseMask], version: String = "confidence-fake-v1") {
+    init(outputs: [SkyCoarseMask?], version: String = "confidence-fake-v1") {
         self.outputs = outputs
         self.version = version
     }
@@ -84,8 +110,9 @@ private actor ConfidenceTestModel: SkySegmentationModel {
         XCTAssertEqual(CVPixelBufferGetWidth(input.pixels), inputSize)
         XCTAssertEqual(CVPixelBufferGetHeight(input.pixels), inputSize)
         guard predictions < outputs.count else { throw UnexpectedInference() }
-        let mask = outputs[predictions]
+        let output = outputs[predictions]
         predictions += 1
+        guard let mask = output else { throw UnexpectedInference() }
         return SkyModelScores(
             width: mask.width, height: mask.height, scores: mask.pixels.map { Float($0) / 255 }, encoding: .classIDs
         )

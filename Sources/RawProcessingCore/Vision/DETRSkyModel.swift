@@ -67,16 +67,9 @@ struct ModelSkyMaskSource: SkyMaskSource {
                 width: primary.width, height: primary.height, pixels: Array(repeating: 0, count: primary.pixels.count)
             )
             try Task.checkCancellation()
-            guard let letterbox = Self.modelInput(from: preview, size: model.inputSize, letterbox: true) else { return empty }
-            let second: SkyCoarseMask?
-            do {
-                second = try await model.predict(letterbox).coarseMask
-            } catch {
-                try Task.checkCancellation()
-                return empty
-            }
+            guard let letterbox = Self.modelInput(from: preview, size: model.inputSize, letterbox: true),
+                  let second = try await model.predict(letterbox).coarseMask else { return nil }
             try Task.checkCancellation()
-            guard let second else { return empty }
             let aligned = letterbox.removingPadding(from: second, matching: primary)
             return SkyMaskConfidence.agrees(primary, with: aligned) ? primary : empty
         } catch is CancellationError {

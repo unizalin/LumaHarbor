@@ -375,6 +375,65 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(store.cacheFileURL(for: photo)).path))
     }
 
+    func testImageBackedExportRecoversAfterPreviewWithoutPixels() async throws {
+        let photo = try touch("photo.dng")
+        let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let source = ControlledSkySource { $0.preview == nil ? nil : mask }
+        let cache = directory.appendingPathComponent("cache")
+        let store = SkyMaskStore(cacheDirectory: cache, sources: [source])
+
+        let preview = try await store.resolve(.init(url: photo))
+        XCTAssertEqual(preview.availability, .sourceUnavailable)
+        let cacheFile = try XCTUnwrap(store.cacheFileURL(for: photo))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheFile.path))
+        let exported = try await store.resolve(.init(url: photo, preview: CIImage.empty()))
+        XCTAssertEqual(exported.mask, mask)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+    }
+
+    func testImageBackedExportDoesNotJoinAnUnfinishedRequestWithoutPixels() async throws {
+        let photo = try touch("photo.dng")
+        let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let gate = AsyncStream<Void>.makeStream()
+        let previewStarted = expectation(description: "preview without pixels started")
+        let exportFinished = expectation(description: "export resolved while preview is blocked")
+        let source = ControlledSkySource { request in
+            if request.preview != nil { return mask }
+            previewStarted.fulfill()
+            for await _ in gate.stream { break }
+            return nil
+        }
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
+        let preview = Task { try await store.resolve(.init(url: photo)) }
+        await fulfillment(of: [previewStarted], timeout: 5)
+        let export = Task {
+            let result = try await store.resolve(.init(url: photo, preview: CIImage.empty()))
+            exportFinished.fulfill()
+            return result
+        }
+        await fulfillment(of: [exportFinished], timeout: 1)
+        gate.continuation.finish()
+        let exported = try await export.value
+        XCTAssertEqual(exported.mask, mask)
+        _ = try await preview.value
+    }
+
+    func testDiskCacheRejectsUnknownRefinementFlag() async throws {
+        let photo = try touch("photo.dng")
+        let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
+        let source = FakeSkySource(masks: [photo.lastPathComponent: mask])
+        let cache = directory.appendingPathComponent("cache")
+        let store = SkyMaskStore(cacheDirectory: cache, sources: [source], memoryByteBudget: 0)
+        _ = try await store.resolve(.init(url: photo))
+        let file = try XCTUnwrap(store.cacheFileURL(for: photo))
+        var data = try Data(contentsOf: file)
+        data[16] = 2
+        try data.write(to: file)
+        _ = try await store.resolve(.init(url: photo))
+        XCTAssertEqual(source.calls, 2)
+        XCTAssertEqual(try Data(contentsOf: file)[16], 0)
+    }
+
     func testMemoryCacheAvoidsRepeatedSourceReads() async throws {
         let photo = try touch("photo.dng")
         let source = FakeSkySource(masks: [photo.lastPathComponent: SkyCoarseMask(width: 1, height: 1, pixels: [255])])
@@ -389,7 +448,7 @@ final class SkyMaskSourceTests: XCTestCase {
             let resolved23 = (try await store.resolve(.init(url: missing))).mask
             XCTAssertNil(resolved23)
         }
-        XCTAssertEqual(source.calls, 2, "a missing mask is remembered too")
+        XCTAssertEqual(source.calls, 4, "unavailable sources remain eligible for retry")
     }
 
     func testChangedFileOrNewSourceRevisionMissesTheCache() throws {
