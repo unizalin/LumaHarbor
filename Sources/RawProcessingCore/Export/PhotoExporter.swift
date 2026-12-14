@@ -394,7 +394,8 @@ public actor PhotoExporter {
                     url: request.sourceURL, preview: decoded.image, recipe: decoded.rawRenderRecipe ?? resolvedRecipe
                 ))
                 skyMask = prepared.renderMask(
-                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry, lens: parameters.lensCorrection
+                    sourceExtent: decoded.image.extent, geometry: request.adjustments.geometry,
+                    lens: parameters.lensCorrection, guide: decoded.image
                 )
             } else {
                 skyMask = nil

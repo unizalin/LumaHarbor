@@ -26,6 +26,20 @@ private struct SkyMaskPrewarm: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 editor.releaseSkyModelForMemoryPressure()
             }
+        #elseif os(macOS)
+            .task {
+                let warnings = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                let pressure = DispatchSource.makeMemoryPressureSource(
+                    eventMask: [.warning, .critical], queue: .global(qos: .utility)
+                )
+                pressure.setEventHandler { warnings.continuation.yield(()) }
+                warnings.continuation.onTermination = { _ in pressure.cancel() }
+                pressure.resume()
+                defer { pressure.cancel() }
+                for await _ in warnings.stream {
+                    editor.releaseSkyModelForMemoryPressure()
+                }
+            }
         #endif
     }
 }

@@ -3,6 +3,34 @@ import XCTest
 @testable import RawProcessingCore
 
 final class DETRSkyMaskTests: XCTestCase {
+    // Run this filter in a fresh process for each cold-with-cache sample.
+    func testCoarseLatencyFromDecodedPreview() async throws {
+        let model = try Self.localModel()
+        let store = SkyMaskStore(
+            cacheDirectory: nil, sources: [ModelSkyMaskSource(model: model)], memoryByteBudget: 0
+        )
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(count: 40 * 1_024 * 1_024).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let preview = Self.preview
+        let context = CIContext(options: [.cacheIntermediates: false])
+        var times: [Double] = []
+        var reportedAvailability: SkyMaskAvailability?
+        for _ in 0..<11 {
+            let start = ContinuousClock.now
+            let result = try await store.resolve(.init(url: url, preview: preview))
+            if let image = result.renderMask(sourceExtent: preview.extent, geometry: .neutral) {
+                XCTAssertNotNil(context.createCGImage(image, from: image.extent))
+            }
+            let duration = start.duration(to: .now).components
+            times.append(Double(duration.seconds) * 1_000 + Double(duration.attoseconds) / 1e15)
+            reportedAvailability = result.availability
+            XCTAssertEqual(result.mask?.pixels.count, 448 * 448)
+        }
+        let durations = times.map { String(format: "%.3f", $0) }.joined(separator: ",")
+        print("SkyCoarseLatencyMS availability=\(String(describing: reportedAvailability)) values=\(durations)")
+    }
+
     func testMissingCompiledModelReportsSourceUnavailable() async throws {
         let modelURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SkyMaskStore(

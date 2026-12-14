@@ -22,10 +22,16 @@ public enum LocalAdjustmentRenderer {
     /// `skyMask` is the sky mask in the same (post-geometry) space as `image`,
     /// from `SkyMaskResolution.renderMask`. `nil` renders every `.sky` mask empty.
     public static func apply(
-        _ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1, skyMask: CIImage? = nil
+        _ localAdjustments: [LocalAdjustment], to image: CIImage, scaleFactor: Double = 1, skyMask: CIImage? = nil,
+        skyMaskStrength: Double = 1
     ) -> CIImage {
         var working = image
-        for adjustment in localAdjustments where adjustment.isEnabled {
+        for originalAdjustment in localAdjustments where originalAdjustment.isEnabled {
+            var adjustment = originalAdjustment
+            if skyMaskStrength < 1, usesSkyMask(adjustment) {
+                guard skyMaskStrength > 0 else { continue }
+                adjustment.opacity *= skyMaskStrength
+            }
             if adjustment.kind == .spotHeal {
                 working = applySpotHeal(adjustment, to: working)
                 continue
@@ -51,13 +57,15 @@ public enum LocalAdjustmentRenderer {
     /// `true` when an enabled entry uses a `.sky` mask, as its base or as a
     /// component. Renderers fetch the sky mask only then.
     public static func usesSkyMask(_ localAdjustments: [LocalAdjustment]) -> Bool {
-        localAdjustments.contains { adjustment in
-            guard adjustment.isEnabled, adjustment.kind != .spotHeal else { return false }
-            if adjustment.components?.isEmpty == false {
-                return adjustment.components?.contains { $0.kind == .sky } ?? false
-            }
-            return adjustment.kind == .sky
+        localAdjustments.contains(where: usesSkyMask)
+    }
+
+    private static func usesSkyMask(_ adjustment: LocalAdjustment) -> Bool {
+        guard adjustment.isEnabled, adjustment.kind != .spotHeal else { return false }
+        if let components = adjustment.components, !components.isEmpty {
+            return components.contains { $0.kind == .sky }
         }
+        return adjustment.kind == .sky
     }
 
     private static func applyMaskedAdjustment(

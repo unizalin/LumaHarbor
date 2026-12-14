@@ -84,18 +84,22 @@ public struct SkyMaskSourceRequest: @unchecked Sendable {
     public let preview: CIImage?
     public let decodeVersion: String
     package let decoderLensCorrection: Bool
+    // Keep the cache's memory-budget lease alive while the editor borrows the surface.
+    private let retainedBase: DecodedPreviewCache.Base?
 
     public init(url: URL, preview: CIImage? = nil, decodeVersion: String = "oriented-preview-v1") {
         self.url = url
         self.preview = preview
         self.decodeVersion = decodeVersion
         self.decoderLensCorrection = false
+        self.retainedBase = nil
     }
 
-    init(url: URL, preview: CIImage, recipe: ResolvedRawRenderRecipe) {
+    init(url: URL, preview: CIImage?, recipe: ResolvedRawRenderRecipe, retainedBase: DecodedPreviewCache.Base? = nil) {
         self.url = url
         self.preview = preview
         self.decoderLensCorrection = recipe.lensCorrection.decoderEnabled
+        self.retainedBase = retainedBase
         let decoder = recipe.decoder.decoderIdentifier
         let system = ProcessInfo.processInfo.operatingSystemVersion
         self.decodeVersion = [
@@ -208,13 +212,20 @@ public struct SkyMaskResolution: @unchecked Sendable {
     fileprivate var byteCost: Int { mask.map { $0.pixels.count * (image == nil ? 1 : 2) } ?? 256 }
 
     public func renderMask(
-        sourceExtent: CGRect, geometry: GeometryAdjustments, lens: LensCorrectionAdjustments = .neutral
+        sourceExtent: CGRect, geometry: GeometryAdjustments, lens: LensCorrectionAdjustments = .neutral,
+        guide: CIImage? = nil
     ) -> CIImage? {
         guard sourceExtent.width > 0, sourceExtent.height > 0, let mask, let image else { return nil }
         let transform = CGAffineTransform(translationX: sourceExtent.minX, y: sourceExtent.minY)
             .scaledBy(x: sourceExtent.width / CGFloat(mask.width), y: sourceExtent.height / CGFloat(mask.height))
         let stretched = image.samplingLinear().clampedToExtent().transformed(by: transform).cropped(to: sourceExtent)
-        let corrected = AdjustmentPipeline.applyLensDistortion(lens, to: stretched)
+        let refined: CIImage
+        if refinesEdges, let guide {
+            refined = SkyMaskRefiner.refine(mask, coarse: stretched, guide: guide) ?? stretched
+        } else {
+            refined = stretched
+        }
+        let corrected = AdjustmentPipeline.applyLensDistortion(lens, to: refined)
         return GeometryRenderer.apply(geometry, to: corrected)
     }
 }
@@ -307,7 +318,7 @@ public final class SkyMaskStore: @unchecked Sendable {
     }
 
     public func resolve(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
-        try await runOffActor(priority: .utility) {
+        let result: SkyMaskResolution = try await runOffActor(priority: .utility) {
             try Task.checkCancellation()
             guard let key = self.cacheKey(for: request.url, decodeVersion: request.decodeVersion) else {
                 try Task.checkCancellation()
@@ -315,6 +326,8 @@ public final class SkyMaskStore: @unchecked Sendable {
             }
             return try await self.join(request, key: key)
         }
+        try Task.checkCancellation()
+        return result
     }
 
     private func join(_ request: SkyMaskSourceRequest, key: String) async throws -> SkyMaskResolution {
@@ -340,8 +353,12 @@ public final class SkyMaskStore: @unchecked Sendable {
                                 } else {
                                     let computed = try await self.compute(request)
                                     try Task.checkCancellation()
-                                    self.writeDisk(computed, key: key)
-                                    result = .success(computed)
+                                    if self.cacheKey(for: request.url, decodeVersion: request.decodeVersion) == key {
+                                        self.writeDisk(computed, key: key)
+                                        result = .success(computed)
+                                    } else {
+                                        result = .failure(CancellationError())
+                                    }
                                 }
                             } catch {
                                 result = .failure(error)

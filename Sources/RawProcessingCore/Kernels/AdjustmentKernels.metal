@@ -339,3 +339,41 @@ float4 combineLocalMaskWeights(sample_t left, sample_t right, float operation) {
 
 } // namespace coreimage
 } // extern "C"
+
+namespace {
+    // Log luminance expands shadow contrast while keeping bright guides bounded.
+    float skyGuide(float4 pixel) {
+        const float3 weights(0.2126, 0.7152, 0.0722);
+        float luminance = clamp(dot(pixel.rgb, weights), 0.0, 1.0);
+        return log2(1.0 + 31.0 * luminance) / 5.0;
+    }
+}
+
+extern "C" {
+namespace coreimage {
+
+float4 skyGuidedMoments(sample_t guide, sample_t mask) {
+    float i = skyGuide(guide);
+    return float4(i, i * i, i * mask.r, 1.0);
+}
+
+float4 skyGuidedCoefficients(sample_t moments, sample_t meanMask, float epsilon) {
+    float meanI = moments.r;
+    float meanP = meanMask.r;
+    float variance = max(0.0, moments.g - meanI * meanI);
+    float a = (moments.b - meanI * meanP) / (variance + epsilon);
+    float b = meanP - a * meanI;
+    return float4(a, b, 0.0, 1.0);
+}
+
+float4 skyGuidedReconstruction(sample_t coefficients, sample_t guide, sample_t coarse, sample_t band) {
+    float alpha = coarse.r;
+    if (band.r > 0.0) {
+        float reconstructed = clamp(coefficients.r * skyGuide(guide) + coefficients.g, 0.0, 1.0);
+        alpha = mix(alpha, reconstructed, clamp(band.r, 0.0, 1.0));
+    }
+    return float4(alpha, alpha, alpha, 1.0);
+}
+
+} // namespace coreimage
+} // extern "C"

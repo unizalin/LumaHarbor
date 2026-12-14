@@ -373,6 +373,8 @@ public final class EditorSession: ObservableObject {
     @Published public internal(set) var skyMaskAvailability: SkyMaskAvailability?
     internal var skyMaskInput: SkyMaskSourceRequest?
     internal var skyMaskResolution: SkyMaskResolution?
+    internal var skyMaskStrength: Double = 0
+    internal var skyMaskFadeTask: Task<Void, Never>?
     internal var skyMaskTask: Task<Void, Never>?
     internal var skyModelPrewarmTask: Task<Void, Never>?
 
@@ -589,6 +591,7 @@ public final class EditorSession: ObservableObject {
 
     deinit {
         skyMaskTask?.cancel()
+        skyMaskFadeTask?.cancel()
         skyModelPrewarmTask?.cancel()
         eventTask?.cancel()
         settleTask?.cancel()

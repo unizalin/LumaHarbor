@@ -83,6 +83,7 @@ public struct PreviewRequest: Sendable {
     package var usesExistingDecodeOnly = false
     package var capturesSkyMaskInput = false
     package var skyMask: SkyMaskResolution?
+    package var skyMaskStrength: Double = 1
 
     public init(
         subject: PreviewSubject,

@@ -131,7 +131,8 @@ final class SkyMaskRenderTests: XCTestCase {
               0,   0, 0, 0,
               0,   0, 0, 0
         ])
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [FakeSkySource(masks: ["S1.dng": mask])])
+        let source = FakeSkySource(masks: ["S1.dng": mask])
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source])
         let decoder = SyntheticRawDecoder(pixelSize: extent.size, contentImage: gray(0.4))
         var adjustments = PhotoAdjustments(localAdjustments: [
             LocalAdjustment(kind: .sky, opacity: 70, adjustments: .init(exposure: 1))
@@ -142,7 +143,11 @@ final class SkyMaskRenderTests: XCTestCase {
         var request = PreviewRequest(
             subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .full
         )
-        request.skyMask = try await store.resolve(.init(url: sourceURL))
+        request.capturesSkyMaskInput = true
+        let first = try await renderer.render(request)
+        let input = try XCTUnwrap(first.skyMaskInput)
+        request.capturesSkyMaskInput = false
+        request.skyMask = try await store.resolve(input)
         let preview = try await renderer.render(request)
         var neutral = PhotoAdjustments.neutral
         neutral.geometry = geometry
@@ -153,6 +158,7 @@ final class SkyMaskRenderTests: XCTestCase {
             sourceURL: sourceURL, adjustments: adjustments, destinationDirectory: directory,
             baseFilename: "S1", format: .tiff, bitDepth: .eightBit
         ))
+        XCTAssertEqual(source.calls, 1, "export reuses the opening preview’s resolved mask")
         let tiff = try XCTUnwrap(CGImageSourceCreateWithURL(exported.url as CFURL, nil))
         let tiffImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(tiff, 0, nil))
 

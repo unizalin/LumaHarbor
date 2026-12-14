@@ -162,7 +162,8 @@ actor DETRSkyModel: SkySegmentationModel {
         await progress(true)
         do {
             let dummy = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: inputSize, height: inputSize))
-            if let input = ModelSkyMaskSource.modelInput(from: dummy, size: inputSize) {
+            if !warmed, !Task.isCancelled,
+               let input = ModelSkyMaskSource.modelInput(from: dummy, size: inputSize) {
                 _ = try predict(input)
             }
         } catch {

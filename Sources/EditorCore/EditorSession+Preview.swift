@@ -33,6 +33,7 @@ extension EditorSession {
         }
         request.capturesSkyMaskInput = skyMaskInput == nil
         request.skyMask = skyMaskResolution
+        request.skyMaskStrength = skyMaskStrength
         prepareSkyMaskIfNeeded(adjustments)
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         if request.isContinuousGesture, comparisonSnapshot == nil,
