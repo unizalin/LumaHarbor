@@ -214,6 +214,132 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(packet.contains("Green"))
     }
 
+    func testSlowInPlaceLabelReadDoesNotBlockTheLibraryActor() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "slow.DNG")
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let waitingOnProvider = expectation(description: "the coordinator is waiting for a sidecar")
+        let releaseProvider = DispatchSemaphore(value: 0)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("SlowXMPIndex")),
+            registryTransactionStore: nil, indexedEditStore: store,
+            makeLabelFileCoordinator: {
+                LabelFileCoordinator(onRead: { url in
+                    guard url.pathExtension == "xmp" else { return }
+                    waitingOnProvider.fulfill()
+                    XCTAssertEqual(releaseProvider.wait(timeout: .now() + 3), .success)
+                })
+            }
+        )
+
+        async let label = service.colorLabel(forDocumentID: creation.document.id)
+        await fulfillment(of: [waitingOnProvider], timeout: 3)
+        _ = await service.knownLibraries()
+        releaseProvider.signal()
+        let loaded = try await label
+        XCTAssertNil(loaded)
+    }
+
+    func testCoordinatedLabelWriteMergesTheCurrentRatingKeywordsAndDevelopSettings() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "merge.DNG")
+        let sidecar = source.deletingPathExtension().appendingPathExtension("XMP")
+        let initialPacket = labelPacket(rating: 2, keyword: "before", exposure: "+0.25")
+        let currentPacket = labelPacket(rating: 4, keyword: "after", exposure: "+1.25")
+        try initialPacket.write(to: sidecar)
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("MergeXMPIndex")),
+            registryTransactionStore: nil, indexedEditStore: store,
+            makeLabelFileCoordinator: {
+                LabelFileCoordinator(writeURL: { url, options in
+                    // Simulate a provider publishing a newer packet as it grants access.
+                    // Only a merge claim materializes that version for reading.
+                    guard options.contains(.forMerging) else { throw CocoaError(.fileReadNoPermission) }
+                    try currentPacket.write(to: url)
+                    return url
+                })
+            }
+        )
+
+        let destination = try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        XCTAssertEqual(destination, .sidecar)
+        let packet = try String(contentsOf: sidecar, encoding: .utf8)
+        for value in [#"xmp:Rating="4""#, "<rdf:li>after</rdf:li>", #"crs:Exposure2012="+1.25""#, "Green"] {
+            XCTAssertTrue(packet.contains(value), "Missing XMP field: \(value)")
+        }
+    }
+
+    func testInPlaceLabelFallsBackIfKnownPacketCannotBeReadUnderTheWriteClaim() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "unavailable-during-write.DNG")
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let original = labelPacket(rating: 4, keyword: "keep", exposure: "+1.25")
+        try original.write(to: sidecar)
+        let unavailable = sidecar.deletingLastPathComponent().appendingPathComponent("unavailable.xmp")
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("EvictedXMPIndex")),
+            registryTransactionStore: nil, indexedEditStore: store,
+            makeLabelFileCoordinator: {
+                LabelFileCoordinator(writeURL: { _, _ in unavailable })
+            }
+        )
+
+        let destination = try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        XCTAssertEqual(destination, .libraryIndex)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unavailable.path))
+        XCTAssertEqual(try Data(contentsOf: sidecar), original)
+        let saved = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertEqual(saved, .green)
+    }
+
+    private func labelPacket(rating: Int, keyword: String, exposure: String) -> Data {
+        Data("""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+                xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+                xmp:Label="Red" xmp:Rating="\(rating)" crs:Exposure2012="\(exposure)">
+              <dc:subject><rdf:Bag><rdf:li>\(keyword)</rdf:li></rdf:Bag></dc:subject>
+            </rdf:Description>
+          </rdf:RDF>
+        </x:xmpmeta>
+        """.utf8)
+    }
+
+    private final class LabelFileCoordinator: NSFileCoordinator {
+        private let onRead: (URL) -> Void
+        private let writeURL: (URL, WritingOptions) throws -> URL
+
+        init(
+            onRead: @escaping (URL) -> Void = { _ in },
+            writeURL: @escaping (URL, WritingOptions) throws -> URL = { url, _ in url }
+        ) {
+            self.onRead = onRead
+            self.writeURL = writeURL
+            super.init(filePresenter: nil)
+        }
+
+        override func coordinate(
+            readingItemAt url: URL, options: ReadingOptions, error: NSErrorPointer, byAccessor reader: (URL) -> Void
+        ) {
+            onRead(url)
+            reader(url)
+        }
+
+        override func coordinate(
+            writingItemAt url: URL, options: WritingOptions, error outError: NSErrorPointer,
+            byAccessor writer: (URL) -> Void
+        ) {
+            do { writer(try writeURL(url, options)) }
+            catch { outError?.pointee = error as NSError }
+        }
+    }
+
     func testUnreadableInPlaceLabelRemainsEditableWithoutOverwritingXMP() async throws {
         let (store, _) = makeStore()
         let source = try makeSourceFile(named: "unreadable.DNG")
