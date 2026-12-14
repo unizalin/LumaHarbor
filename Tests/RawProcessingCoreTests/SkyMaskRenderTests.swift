@@ -36,6 +36,33 @@ final class SkyMaskRenderTests: XCTestCase {
         XCTAssertGreaterThan(value(output, x: 20, y: 3), value(source, x: 20, y: 3) + 0.1)
     }
 
+    func testPendingAndFadingSkyKeepBrushCoverage() {
+        let source = gray(0.4)
+        let stroke = BrushStroke(points: [BrushPoint(x: 0.5, y: 0.85)], radius: 0.2, feather: 0)
+        var brush = LocalAdjustment(kind: .brush, adjustments: .init(exposure: 1))
+        brush.geometry = LocalAdjustmentGeometry(brushStrokes: [stroke])
+        let brushOnly = LocalAdjustmentRenderer.apply([brush], to: source)
+        brush.appendComponent(LocalMaskComponent(kind: .sky, operation: .add))
+
+        let pending = LocalAdjustmentRenderer.apply([brush], to: source, skyMaskStrength: 0)
+        let fading = LocalAdjustmentRenderer.apply([brush], to: source, skyMask: topHalfMask(), skyMaskStrength: 0.5)
+        let ready = LocalAdjustmentRenderer.apply([brush], to: source, skyMask: topHalfMask())
+        for frame in [pending, fading, ready] {
+            XCTAssertEqual(value(frame, x: 24, y: 5), value(brushOnly, x: 24, y: 5), accuracy: 0.002)
+        }
+        let original = value(source, x: 24, y: 28)
+        XCTAssertEqual(value(pending, x: 24, y: 28), original, accuracy: 0.002)
+        XCTAssertEqual(value(fading, x: 24, y: 28), (original + value(ready, x: 24, y: 28)) / 2, accuracy: 0.002)
+    }
+
+    func testInvertedSkyWithNoPixelsMatchesExportAtAnyPreviewStrength() {
+        let source = gray(0.4)
+        let sky = LocalAdjustment(kind: .sky, isInverted: true, adjustments: .init(exposure: 1))
+        let preview = LocalAdjustmentRenderer.apply([sky], to: source, skyMaskStrength: 0)
+        let exported = LocalAdjustmentRenderer.apply([sky], to: source)
+        XCTAssertEqual(pixels(preview), pixels(exported))
+    }
+
     func testSingleSkyMaskUsesLinearOpacity() {
         let source = gray(0.3)
         var sky = LocalAdjustment(kind: .sky, adjustments: .init(exposure: 1))
@@ -141,7 +168,7 @@ final class SkyMaskRenderTests: XCTestCase {
 
         let renderer = CoreImagePreviewRenderer(decoder: decoder, skyMaskStore: store)
         var request = PreviewRequest(
-            subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .full
+            subject: PreviewSubject(UUID()), url: sourceURL, adjustments: adjustments, targetPixelDimension: 48, quality: .interactive
         )
         request.capturesSkyMaskInput = true
         let first = try await renderer.render(request)

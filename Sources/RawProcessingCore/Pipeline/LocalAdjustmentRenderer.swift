@@ -26,12 +26,8 @@ public enum LocalAdjustmentRenderer {
         skyMaskStrength: Double = 1
     ) -> CIImage {
         var working = image
-        for originalAdjustment in localAdjustments where originalAdjustment.isEnabled {
-            var adjustment = originalAdjustment
-            if skyMaskStrength < 1, usesSkyMask(adjustment) {
-                guard skyMaskStrength > 0 else { continue }
-                adjustment.opacity *= skyMaskStrength
-            }
+        let strength = min(max(skyMaskStrength, 0), 1)
+        for adjustment in localAdjustments where adjustment.isEnabled {
             if adjustment.kind == .spotHeal {
                 working = applySpotHeal(adjustment, to: working)
                 continue
@@ -40,15 +36,20 @@ public enum LocalAdjustmentRenderer {
             let original = working
             if !adjustment.adjustments.isMaskedPatchEmpty {
                 if adjustment.components?.isEmpty == false {
-                    guard let mask = combinedMask(for: adjustment, in: original, skyMask: skyMask) else { continue }
+                    guard let mask = combinedMask(
+                        for: adjustment, in: original, skyMask: skyMask, skyMaskStrength: strength
+                    ) else { continue }
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor, isCombined: true)
                 } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
-                    let mask = makeMask(kind, geometry: adjustment.geometry, in: original, skyMask: skyMask)
+                    var mask = makeMask(kind, geometry: adjustment.geometry, in: original, skyMask: skyMask)
+                    if kind == .sky { mask = fadeSkyCoverage(mask, strength: strength, baseline: 0) }
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor)
                 }
             }
             if adjustment.kind == .linearGradient, let colors = adjustment.adjustments.gradientColors, !colors.isIdentity {
-                working = applyGradientColors(colors, for: adjustment, to: working, maskSource: original, skyMask: skyMask)
+                working = applyGradientColors(
+                    colors, for: adjustment, to: working, maskSource: original, skyMask: skyMask, skyMaskStrength: strength
+                )
             }
         }
         return working
@@ -116,7 +117,7 @@ public enum LocalAdjustmentRenderer {
 
     private static func applyGradientColors(
         _ colors: LinearGradientColors, for adjustment: LocalAdjustment, to image: CIImage, maskSource: CIImage,
-        skyMask: CIImage?
+        skyMask: CIImage?, skyMaskStrength: Double
     ) -> CIImage {
         guard adjustment.opacity > 0 else { return image }
         let extent = image.extent
@@ -130,7 +131,9 @@ public enum LocalAdjustmentRenderer {
         // mix tints, and start the coverage stack at 1 for this effect alone.
         let white = CIImage(color: .white).cropped(to: extent)
         if (adjustment.components?.count ?? 0) > 1 {
-            guard let mask = combinedMask(for: adjustment, in: maskSource, baseWeight: white, skyMask: skyMask) else { return image }
+            guard let mask = combinedMask(
+                for: adjustment, in: maskSource, baseWeight: white, skyMask: skyMask, skyMaskStrength: skyMaskStrength
+            ) else { return image }
             return blend(tinted, over: image, mask: mask, opacity: adjustment.opacity, opaqueMask: true)
         }
         if adjustment.opacity >= 100 { return tinted }
@@ -148,13 +151,14 @@ public enum LocalAdjustmentRenderer {
     }()
 
     static func combinedMask(
-        for adjustment: LocalAdjustment, in image: CIImage, baseWeight: CIImage? = nil, skyMask: CIImage? = nil
+        for adjustment: LocalAdjustment, in image: CIImage, baseWeight: CIImage? = nil,
+        skyMask: CIImage? = nil, skyMaskStrength: Double = 1
     ) -> CIImage? {
         guard let components = adjustment.components, let base = components.first else { return nil }
         let extent = image.extent
         var foreground: CIImage?
 
-        func weights(for component: LocalMaskComponent) -> CIImage? {
+        func weights(for component: LocalMaskComponent, isBase: Bool = false) -> CIImage? {
             let mask: CIImage
             switch component.kind {
             case .subject, .background:
@@ -165,16 +169,34 @@ public enum LocalAdjustmentRenderer {
                 mask = makeMask(component.kind, geometry: component.geometry, in: image, skyMask: skyMask)
             }
             let inverted = component.isInverted != (component.kind == .background)
-            return maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
+            let weight = maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
+            guard component.kind == .sky, let weight else { return weight }
+            // Intersection starts at its identity weight while sky detection
+            // is pending. The preceding brush or gradient stays visible.
+            let baseline: CGFloat = inverted || (!isBase && component.operation == .intersect) ? 1 : 0
+            return fadeSkyCoverage(weight, strength: skyMaskStrength, baseline: baseline)
         }
 
-        guard var result = baseWeight ?? weights(for: base) else { return nil }
+        guard var result = baseWeight ?? weights(for: base, isBase: true) else { return nil }
         for component in components.dropFirst() {
             guard let next = weights(for: component),
                   let combined = combine(result, next, using: component.operation, extent: extent) else { return nil }
             result = combined
         }
         return result
+    }
+
+    private static func fadeSkyCoverage(_ mask: CIImage, strength: Double, baseline: CGFloat) -> CIImage {
+        guard strength < 1 else { return mask }
+        let scale = CGFloat(strength)
+        let bias = baseline * (1 - scale)
+        let matrix = CIFilter.colorMatrix()
+        matrix.inputImage = mask
+        matrix.rVector = CIVector(x: scale, y: 0, z: 0, w: 0)
+        matrix.gVector = CIVector(x: 0, y: scale, z: 0, w: 0)
+        matrix.bVector = CIVector(x: 0, y: 0, z: scale, w: 0)
+        matrix.biasVector = CIVector(x: bias, y: bias, z: bias, w: 0)
+        return matrix.outputImage?.cropped(to: mask.extent) ?? mask
     }
 
     static func combine(_ a: CIImage, _ b: CIImage, using operation: LocalMaskOperation, extent: CGRect) -> CIImage? {

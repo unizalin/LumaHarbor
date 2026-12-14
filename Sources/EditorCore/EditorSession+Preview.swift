@@ -27,14 +27,7 @@ extension EditorSession {
             },
             contextID: openingRequestID
         )
-        if let input = skyMaskInput,
-           input.decoderLensCorrection != adjustments.lensCorrection.decoderShouldEnableLensCorrection {
-            resetSkyMask()
-        }
-        request.capturesSkyMaskInput = skyMaskInput == nil
-        request.skyMask = skyMaskResolution
-        request.skyMaskStrength = skyMaskStrength
-        prepareSkyMaskIfNeeded(adjustments)
+        configureSkyMask(for: &request)
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
         if request.isContinuousGesture, comparisonSnapshot == nil,
            adjustments.temperature != history.current.temperature || adjustments.tint != history.current.tint {
@@ -176,10 +169,7 @@ extension EditorSession {
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
-            if skyMaskInput == nil, let input = result.image.skyMaskInput {
-                skyMaskInput = input
-                prepareSkyMaskIfNeeded(displayedAdjustments)
-            }
+            acceptSkyMaskInput(from: result.image, for: frame.request)
             result.displayInterval?.end("displayed")
             renderState.latestRawRenderRecipe = result.image.rawRenderRecipe
             renderState.decodeFailed = false

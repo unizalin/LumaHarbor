@@ -83,7 +83,6 @@ public struct SkyMaskSourceRequest: @unchecked Sendable {
     public let url: URL
     public let preview: CIImage?
     public let decodeVersion: String
-    package let decoderLensCorrection: Bool
     // Keep the cache's memory-budget lease alive while the editor borrows the surface.
     private let retainedBase: DecodedPreviewCache.Base?
 
@@ -91,22 +90,31 @@ public struct SkyMaskSourceRequest: @unchecked Sendable {
         self.url = url
         self.preview = preview
         self.decodeVersion = decodeVersion
-        self.decoderLensCorrection = false
         self.retainedBase = nil
     }
 
     init(url: URL, preview: CIImage?, recipe: ResolvedRawRenderRecipe, retainedBase: DecodedPreviewCache.Base? = nil) {
         self.url = url
         self.preview = preview
-        self.decoderLensCorrection = recipe.lensCorrection.decoderEnabled
         self.retainedBase = retainedBase
+        self.decodeVersion = Self.decodeVersion(for: recipe)
+    }
+
+    package static func decodeVersion(for recipe: ResolvedRawRenderRecipe) -> String {
         let decoder = recipe.decoder.decoderIdentifier
         let system = ProcessInfo.processInfo.operatingSystemVersion
-        self.decodeVersion = [
-            "oriented-preview-v1", decoder.kind, decoder.version, recipe.decoderOptionVectorID,
+        // The recipe appends the requested pixel size and quality. The
+        // coarse mask is normalized to the photo, so ignore that suffix.
+        let vector = recipe.decoderOptionVectorID.split(separator: "/", omittingEmptySubsequences: false)
+        let options = vector.count >= 3 ? vector.dropLast().joined(separator: "/") : recipe.decoderOptionVectorID
+        let profile = recipe.cameraProfile
+        let profileVersion = profile.fallbackVersion.map(String.init) ?? ""
+        return [
+            "oriented-preview-v2", decoder.kind, decoder.version, options,
             recipe.workingColorSpaceID, "\(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
-            "decoder-lens=\(decoderLensCorrection)"
-        ].joined(separator: "|")
+            String(recipe.lensCorrection.decoderEnabled), profile.requestedName ?? "",
+            profile.appliedName ?? "", profile.fallbackID ?? "", profileVersion
+        ].map { "\($0.utf8.count):\($0)" }.joined()
     }
 }
 

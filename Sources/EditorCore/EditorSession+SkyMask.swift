@@ -1,6 +1,20 @@
 import Foundation
 import RawProcessingCore
 
+// The render recipe's non-quality decoder options come from these edit
+// inputs. Track intent separately from the decoder's resolved capabilities.
+struct SkyMaskDecodeOptions: Equatable {
+    let policy: RawRenderingCompatibility
+    let decoderLensCorrection: Bool
+    let profile: RawCameraProfileSelection
+
+    init(_ adjustments: PhotoAdjustments) {
+        policy = adjustments.rawRenderingCompatibility
+        decoderLensCorrection = adjustments.lensCorrection.decoderShouldEnableLensCorrection
+        profile = adjustments.rawCameraProfile
+    }
+}
+
 extension EditorSession {
     private var skyMaskStore: SkyMaskStore {
         (services?.previewRenderer as? CoreImagePreviewRenderer)?.skyMaskStore ?? .shared
@@ -27,28 +41,61 @@ extension EditorSession {
         skyModelPrewarmTask?.cancel()
         skyModelPrewarmTask = nil
         isPreparingSkyModel = false
-        if let task = skyMaskTask {
-            task.cancel()
-            skyMaskTask = nil
-            skyMaskAvailability = .sourceUnavailable
+        skyMaskRetryBlocked = true
+        if skyMaskResolution == nil, LocalAdjustmentRenderer.usesSkyMask(displayedAdjustments.localAdjustments) {
+            markSkyMaskUnavailable()
         }
         let store = skyMaskStore
         Task(priority: .utility) { await store.releaseModelCaches() }
     }
 
-    internal func prepareSkyMaskIfNeeded(_ adjustments: PhotoAdjustments) {
-        guard skyMaskTask == nil, skyMaskResolution == nil, let input = skyMaskInput,
-              LocalAdjustmentRenderer.usesSkyMask(adjustments.localAdjustments)
-        else { return }
+    internal func configureSkyMask(for request: inout PreviewRequest) {
+        guard LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) else {
+            if skyMaskDecodeOptions != nil { clearSkyMaskResult() }
+            skyMaskDecodeOptions = nil
+            return
+        }
+        let options = SkyMaskDecodeOptions(request.adjustments)
+        if skyMaskDecodeOptions != options {
+            clearSkyMaskResult()
+            skyMaskDecodeOptions = options
+        }
+        if skyMaskRetryBlocked, skyMaskResolution == nil {
+            if skyMaskAvailability != .sourceUnavailable { skyMaskAvailability = .sourceUnavailable }
+            skyMaskStrength = 1
+        }
+        request.capturesSkyMaskInput = !skyMaskRetryBlocked && skyMaskTask == nil && skyMaskResolution == nil
+        request.skyMask = skyMaskResolution
+        request.skyMaskStrength = skyMaskStrength
+    }
+
+    internal func acceptSkyMaskInput(from frame: PreviewImage, for request: PreviewRequest) {
+        guard !skyMaskRetryBlocked, let options = skyMaskDecodeOptions,
+              SkyMaskDecodeOptions(request.adjustments) == options,
+              SkyMaskDecodeOptions(displayedAdjustments) == options,
+              LocalAdjustmentRenderer.usesSkyMask(displayedAdjustments.localAdjustments),
+              let recipe = frame.rawRenderRecipe else { return }
+        let version = SkyMaskSourceRequest.decodeVersion(for: recipe)
+        if let previous = skyMaskDecodeVersion, previous != version {
+            clearSkyMaskResult()
+            // This frame may have used the older resolution. Capture a new
+            // source on the next render if this frame did not carry one.
+            if frame.skyMaskInput == nil {
+                refreshPreview(settleImmediately: false)
+                return
+            }
+        }
+        guard skyMaskTask == nil, skyMaskResolution == nil, let input = frame.skyMaskInput,
+              input.url == sourceURL, input.decodeVersion == version else { return }
+        skyMaskDecodeVersion = version
         let store = skyMaskStore
-        if skyMaskAvailability != nil { skyMaskAvailability = nil }
         skyMaskTask = Task { [weak self] in
             let result = try? await store.resolve(input)
             guard let self, !Task.isCancelled else { return }
             self.skyMaskTask = nil
-            guard let result else {
-                self.skyMaskAvailability = .sourceUnavailable
-                self.skyMaskStrength = 1
+            guard let result, result.availability != .sourceUnavailable else {
+                self.skyMaskRetryBlocked = true
+                self.markSkyMaskUnavailable()
                 return
             }
             self.skyMaskResolution = result
@@ -60,6 +107,14 @@ extension EditorSession {
                 self.refreshPreview(settleImmediately: false)
             }
         }
+    }
+
+    private func markSkyMaskUnavailable() {
+        skyMaskTask?.cancel()
+        skyMaskTask = nil
+        skyMaskAvailability = .sourceUnavailable
+        skyMaskStrength = 1
+        refreshPreview(settleImmediately: false)
     }
 
     private func fadeInSkyMask() {
@@ -79,12 +134,18 @@ extension EditorSession {
     }
 
     internal func resetSkyMask() {
+        clearSkyMaskResult()
+        skyMaskDecodeOptions = nil
+        skyMaskRetryBlocked = false
+    }
+
+    private func clearSkyMaskResult() {
         skyMaskTask?.cancel()
         skyMaskFadeTask?.cancel()
         skyMaskTask = nil
         skyMaskFadeTask = nil
         skyMaskStrength = 0
-        skyMaskInput = nil
+        skyMaskDecodeVersion = nil
         skyMaskResolution = nil
         skyMaskAvailability = nil
     }

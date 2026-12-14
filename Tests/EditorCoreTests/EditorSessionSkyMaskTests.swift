@@ -35,7 +35,13 @@ final class EditorSessionSkyMaskTests: XCTestCase {
             sourceURL: file, adjustments: .neutral, isReadOnly: false
         )
         try await waitForSettled(editor)
-        let input = try XCTUnwrap(editor.skyMaskInput)
+        var detectorRequest = PreviewRequest(
+            subject: PreviewSubject(UUID()), url: file, adjustments: .neutral,
+            targetPixelDimension: 1_536, quality: .high
+        )
+        detectorRequest.capturesSkyMaskInput = true
+        let detectorFrame = try await renderer.render(detectorRequest)
+        let input = try XCTUnwrap(detectorFrame.skyMaskInput)
 
         // ABBA order from the preview-fluency harness. Count elapsed time
         // between adjacent published frames within each 60 Hz drag.
@@ -114,6 +120,96 @@ final class EditorSessionSkyMaskTests: XCTestCase {
         let baseline = try XCTUnwrap(before.image.cgImage.dataProvider?.data) as Data
         let adjusted = try XCTUnwrap(after.image.cgImage.dataProvider?.data) as Data
         XCTAssertNotEqual(baseline, adjusted)
+    }
+
+    func testSkySourceFailureDoesNotRetryOnEditsAndReopenAllowsDetection() async throws {
+        let source = TrackingSkySource(failFirst: true)
+        let editor = makeEditor(source)
+        defer { editor.close() }
+        let photo = openSkyPhoto(editor)
+        try await waitForSky(editor, .sourceUnavailable)
+        editor.updateAdjustments { $0.exposure = 1 }
+        try await waitForSettled(editor)
+        let attemptsAfterEdit = await source.versions.count
+        XCTAssertEqual(attemptsAfterEdit, 1)
+
+        openSkyPhoto(editor, photo: photo)
+        try await waitForSky(editor, .detected)
+        let finalAttempts = await source.versions.count
+        XCTAssertEqual(finalAttempts, 2)
+    }
+
+    func testMemoryPressureCancelsDetectionAndSliderDoesNotRestartIt() async throws {
+        let started = expectation(description: "detection started")
+        let cancelled = expectation(description: "detection cancelled")
+        started.assertForOverFulfill = false
+        cancelled.assertForOverFulfill = false
+        let editor = makeEditor(SlowSkySource(started: started, cancelled: cancelled))
+        defer { editor.close() }
+        openSkyPhoto(editor)
+        await fulfillment(of: [started], timeout: 5)
+        editor.releaseSkyModelForMemoryPressure()
+        await fulfillment(of: [cancelled], timeout: 5)
+        editor.updateAdjustments { $0.exposure = 1 }
+        try await waitForSettled(editor)
+        XCTAssertEqual(editor.skyMaskAvailability, .sourceUnavailable)
+        XCTAssertNil(editor.skyMaskTask)
+    }
+
+    func testSwitchingCameraProfileAndDecoderLensRecapturesSkyInput() async throws {
+        let source = TrackingSkySource()
+        let editor = makeEditor(source)
+        defer { editor.close() }
+        openSkyPhoto(editor)
+        try await waitForSky(editor, .detected)
+        editor.updateAdjustments { $0.rawCameraProfile = .init(requestedName: "Synthetic Camera Profile") }
+        try await waitForSky(editor, .detected)
+        editor.updateAdjustments { $0.lensCorrection.mode = .automatic }
+        try await waitForSky(editor, .detected)
+        let versions = await source.versions
+        XCTAssertEqual(versions.count, 3)
+        XCTAssertEqual(Set(versions).count, 3)
+    }
+
+    func testPreviewWithoutSkyDoesNotRequestDetectorInput() async throws {
+        let editor = makeEditor(TrackingSkySource())
+        defer { editor.close() }
+        openSkyPhoto(editor, adjustments: .neutral)
+        try await waitForSettled(editor)
+        XCTAssertEqual(editor.displayedFrameContext?.request.capturesSkyMaskInput, false)
+        XCTAssertNil(editor.skyMaskTask)
+    }
+
+    private func makeEditor(_ source: any SkyMaskSource) -> EditorSession {
+        let renderer = CoreImagePreviewRenderer(
+            decoder: SkyPreviewDecoder(), skyMaskStore: SkyMaskStore(cacheDirectory: nil, sources: [source])
+        )
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer), previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral }, saveAdjustments: { _, _ in }
+        ))
+        return editor
+    }
+
+    @discardableResult
+    private func openSkyPhoto(
+        _ editor: EditorSession, photo: PhotoAsset? = nil,
+        adjustments: PhotoAdjustments = PhotoAdjustments(localAdjustments: [LocalAdjustment(kind: .sky)])
+    ) -> PhotoAsset {
+        let opened = photo ?? PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "synthetic.ARW",
+            fingerprint: FileFingerprint(fileSize: 0, edgeDigest: "synthetic"), status: .ready)
+        editor.open(photo: opened, sourceURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                    adjustments: adjustments, isReadOnly: false)
+        return opened
+    }
+
+    private func waitForSky(_ editor: EditorSession, _ availability: SkyMaskAvailability) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while editor.skyMaskAvailability != availability {
+            guard ContinuousClock.now < deadline else { throw PreviewTimedOut() }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     private func waitForSettled(_ editor: EditorSession) async throws {
@@ -211,4 +307,22 @@ private struct SkyPreviewDecoder: RawDecoding {
             baselineTemperature: 5_500, baselineTint: 0, metadata: RawMetadata()
         )
     }
+}
+
+private actor TrackingSkySource: SkyMaskSource {
+    nonisolated let identifier = "tracking-sky-test"
+    private(set) var versions: [String] = []
+    var failFirst = false
+
+    init(failFirst: Bool = false) {
+        self.failFirst = failFirst
+    }
+
+    func coarseSkyMask(for request: SkyMaskSourceRequest) throws -> SkyCoarseMask? {
+        versions.append(request.decodeVersion)
+        if failFirst && versions.count == 1 { throw SourceError.unavailable }
+        return SkyCoarseMask(width: 1, height: 1, pixels: [255])
+    }
+
+    private enum SourceError: Error { case unavailable }
 }

@@ -312,13 +312,15 @@ public actor PhotoExporter {
         temporaryURL: URL
     ) async throws -> ResolvedRawRenderRecipe {
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
+        let cameraProfileRequest = request.cameraProfileRequest
+            ?? request.adjustments.rawCameraProfile.requestedName.map { RawCameraProfileRequest(sourceName: $0) }
         var recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(
                 policy: request.adjustments.rawRenderingCompatibility,
                 quality: .full,
                 whiteBalance: parameters.whiteBalance,
                 lensCorrection: request.adjustments.lensCorrection,
-                cameraProfileRequest: request.cameraProfileRequest
+                cameraProfileRequest: cameraProfileRequest
             ),
             capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
         )
@@ -333,7 +335,7 @@ public actor PhotoExporter {
             whiteBalance: parameters.whiteBalance,
             lensCorrection: request.adjustments.lensCorrection,
             rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
-            cameraProfileRequest: request.cameraProfileRequest,
+            cameraProfileRequest: cameraProfileRequest,
             rawRenderRecipe: recipe
         )
         let decoder = self.decoder

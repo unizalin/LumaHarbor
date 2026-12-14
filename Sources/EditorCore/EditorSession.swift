@@ -371,7 +371,9 @@ public final class EditorSession: ObservableObject {
     internal var saveOperationGeneration: UInt64 = 0
     @Published public internal(set) var isPreparingSkyModel = false
     @Published public internal(set) var skyMaskAvailability: SkyMaskAvailability?
-    internal var skyMaskInput: SkyMaskSourceRequest?
+    internal var skyMaskDecodeOptions: SkyMaskDecodeOptions?
+    internal var skyMaskDecodeVersion: String?
+    internal var skyMaskRetryBlocked = false
     internal var skyMaskResolution: SkyMaskResolution?
     internal var skyMaskStrength: Double = 0
     internal var skyMaskFadeTask: Task<Void, Never>?
