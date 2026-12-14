@@ -147,7 +147,7 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
     private struct WorkState {
         var warming = false
         var warmed = false
-        var waitingJobs = 0
+        var detectionJobs = 0
     }
 
     private var prewarmVersion: String {
@@ -179,7 +179,7 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
     func prewarm(progress: @Sendable (Bool) async -> Void) async {
         guard !Task.isCancelled else { return }
         let shouldWarm = state.withLock { state in
-            guard !state.warmed, !state.warming, state.waitingJobs == 0 else { return false }
+            guard !state.warmed, !state.warming, state.detectionJobs == 0 else { return false }
             state.warming = true
             return true
         }
@@ -187,12 +187,12 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         await progress(true)
         _ = try? await onModelQueue { cancellation in
             try Self.checkCancellation(cancellation)
-            guard self.state.withLock({ !$0.warmed && $0.waitingJobs == 0 }) else { return }
+            guard self.state.withLock({ !$0.warmed && $0.detectionJobs == 0 }) else { return }
             let model = try self.loadModel()
             self.markWarmed()
             // A real request can arrive while Core ML is loading. Transfer
             // that load to the request and let its image be the first prediction.
-            if self.state.withLock({ $0.waitingJobs > 0 }) { self.preloadedModel = model }
+            if self.state.withLock({ $0.detectionJobs > 0 }) { self.preloadedModel = model }
         }
         state.withLock { $0.warming = false }
         await progress(false)
@@ -202,11 +202,11 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         _ operation: @escaping @Sendable ((SkyModelInput) throws -> SkyModelScores) throws -> T
     ) async throws -> T {
         try Task.checkCancellation()
-        state.withLock { $0.waitingJobs += 1 }
+        state.withLock { $0.detectionJobs += 1 }
         // Queue bookkeeping also runs for cancelled requests so a model
         // handed over from prewarm is always consumed and released.
         return try await onModelQueue { cancellation in
-            self.state.withLock { $0.waitingJobs -= 1 }
+            defer { self.state.withLock { $0.detectionJobs -= 1 } }
             let preloaded = self.preloadedModel
             self.preloadedModel = nil
             try Self.checkCancellation(cancellation)

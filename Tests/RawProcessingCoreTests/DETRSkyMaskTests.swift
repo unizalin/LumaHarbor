@@ -41,17 +41,22 @@ final class DETRSkyMaskTests: XCTestCase {
     }
 
     func testPreprocessingKeepsSolidImageOpaqueAtResampledEdges() throws {
-        let image = CIImage(color: .white).cropped(to: CGRect(x: 3, y: 5, width: 173, height: 107))
-        let input = try XCTUnwrap(ModelSkyMaskSource.modelInput(from: image, size: 32))
-        let pixels = input.pixels
-        CVPixelBufferLockBaseAddress(pixels, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-        let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
-        let stride = CVPixelBufferGetBytesPerRow(pixels)
-        for y in [0, 31] {
-            for x in [0, 31] {
-                XCTAssertEqual(base[y * stride + x * 4], 255)
-                XCTAssertEqual(base[y * stride + x * 4 + 3], 255)
+        for bounds in [
+            CGRect(x: 3, y: 5, width: 173, height: 107),
+            CGRect(x: 3, y: 5, width: 17, height: 11)
+        ] {
+            let image = CIImage(color: .white).cropped(to: bounds)
+            let input = try XCTUnwrap(ModelSkyMaskSource.modelInput(from: image, size: 32))
+            let pixels = input.pixels
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            let base = try XCTUnwrap(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+            let stride = CVPixelBufferGetBytesPerRow(pixels)
+            for y in [0, 31] {
+                for x in [0, 31] {
+                    XCTAssertEqual(base[y * stride + x * 4], 255)
+                    XCTAssertEqual(base[y * stride + x * 4 + 3], 255)
+                }
             }
         }
     }

@@ -451,6 +451,20 @@ final class SkyMaskSourceTests: XCTestCase {
         XCTAssertEqual(source.calls, 4, "unavailable sources remain eligible for retry")
     }
 
+    func testDigestMemoEvictsOnlyTheLeastRecentlyUsedFile() async throws {
+        let photos = try (0...64).map { try touch("photo-\($0).dng") }
+        let reads = OSAllocatedUnfairLock(initialState: [String]())
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [], memoryByteBudget: 0, observeDigestRead: { url in
+            reads.withLock { $0.append(url.lastPathComponent) }
+        })
+        for photo in photos.prefix(64) { _ = try await store.resolve(.init(url: photo)) }
+        _ = try await store.resolve(.init(url: photos[0]))
+        _ = try await store.resolve(.init(url: photos[64]))
+        _ = try await store.resolve(.init(url: photos[0]))
+        _ = try await store.resolve(.init(url: photos[1]))
+        XCTAssertEqual(reads.withLock { $0 }, photos.map(\.lastPathComponent) + [photos[1].lastPathComponent])
+    }
+
     func testChangedFileOrNewSourceRevisionMissesTheCache() throws {
         let photo = try touch("photo.dng")
         let cacheDirectory = directory.appendingPathComponent("cache")
@@ -551,7 +565,10 @@ final class SkyMaskSourceTests: XCTestCase {
         let photo = try touch("photo.dng")
         let mask = SkyCoarseMask(width: 1, height: 1, pixels: [255])
         let source = FakeSkySource(masks: [photo.lastPathComponent: mask], delay: 0.1)
-        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 0)
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let store = SkyMaskStore(cacheDirectory: nil, sources: [source], memoryByteBudget: 0, observeDigestRead: { _ in
+            reads.withLock { $0 += 1 }
+        })
         let results = try await withThrowingTaskGroup(of: SkyCoarseMask?.self) { group in
             for _ in 0..<8 {
                 group.addTask { try await store.resolve(.init(url: photo)).mask }
@@ -563,6 +580,7 @@ final class SkyMaskSourceTests: XCTestCase {
 
         XCTAssertEqual(source.calls, 1)
         XCTAssertEqual(results, Array(repeating: mask, count: 8))
+        XCTAssertEqual(reads.withLock { $0 }, 1)
     }
 
     func testNilSourceResultDoesNotReplaceMaskCachedDuringComputation() async throws {
@@ -716,13 +734,17 @@ final class FakeSkySource: SkyMaskSource, @unchecked Sendable {
     let identifier: String
     private let masks: [String: SkyCoarseMask]
     private let delay: TimeInterval
+    private let requiresPreview: Bool
     private let lock = NSLock()
     private var callCount = 0
 
-    init(identifier: String = "fake-v1", masks: [String: SkyCoarseMask], delay: TimeInterval = 0) {
+    init(
+        identifier: String = "fake-v1", masks: [String: SkyCoarseMask], delay: TimeInterval = 0, requiresPreview: Bool = false
+    ) {
         self.identifier = identifier
         self.masks = masks
         self.delay = delay
+        self.requiresPreview = requiresPreview
     }
 
     var calls: Int { lock.withLock { callCount } }
@@ -730,6 +752,7 @@ final class FakeSkySource: SkyMaskSource, @unchecked Sendable {
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
         lock.withLock { callCount += 1 }
         if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+        if requiresPreview, request.preview == nil { return nil }
         return masks[request.url.lastPathComponent]
     }
 }

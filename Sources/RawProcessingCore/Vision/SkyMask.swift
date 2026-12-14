@@ -5,6 +5,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
+import os
 
 /// A coarse 8-bit sky mask: 0 is not sky, 255 is sky.
 ///
@@ -106,7 +107,12 @@ public struct SkyMaskSourceRequest: @unchecked Sendable {
         // The recipe appends the requested pixel size and quality. The
         // coarse mask is normalized to the photo, so ignore that suffix.
         let vector = recipe.decoderOptionVectorID.split(separator: "/", omittingEmptySubsequences: false)
-        let options = vector.count >= 3 ? vector.dropLast().joined(separator: "/") : recipe.decoderOptionVectorID
+        let lastOption = vector.last ?? ""
+        let hasQualitySuffix = lastOption == "full" || ["interactive-", "high-", "thumbnail-"].contains { prefix in
+            lastOption.hasPrefix(prefix) && Int(lastOption.dropFirst(prefix.count)) != nil
+        }
+        let options = vector.count >= 3 && hasQualitySuffix
+            ? vector.dropLast().joined(separator: "/") : recipe.decoderOptionVectorID
         let profile = recipe.cameraProfile
         let profileVersion = profile.fallbackVersion.map(String.init) ?? ""
         return [
@@ -290,6 +296,9 @@ public final class SkyMaskStore: @unchecked Sendable {
     }
 
     private var inFlight: [PendingKey: PendingEntry] = [:]
+    private let digestQueue = DispatchQueue(label: "LumaHarbor.SkyMaskStore.digest", qos: .utility)
+    private let observeDigestRead: @Sendable (URL) -> Void
+    // The digest queue owns the memo and serializes cold reads.
     private var contentDigests: [FileStamp: SHA256.Digest] = [:]
     private var digestOrder: [FileStamp] = []
     private var didTrimDisk = false // Access under diskLock.
@@ -316,8 +325,10 @@ public final class SkyMaskStore: @unchecked Sendable {
         cacheDirectory: URL?,
         sources: [any SkyMaskSource],
         memoryByteBudget: Int,
-        diskByteBudget: Int = 256 * 1_048_576
+        diskByteBudget: Int = 256 * 1_048_576,
+        observeDigestRead: @escaping @Sendable (URL) -> Void = { _ in }
     ) {
+        self.observeDigestRead = observeDigestRead
         self.cacheDirectory = cacheDirectory
         self.sources = sources
         self.memoryByteBudget = max(0, memoryByteBudget)
@@ -334,17 +345,17 @@ public final class SkyMaskStore: @unchecked Sendable {
     public func resolve(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
         let result: SkyMaskResolution = try await runOffActor(priority: .utility) {
             try Task.checkCancellation()
-            guard let key = self.cacheKey(for: request.url, decodeVersion: request.decodeVersion) else {
-                try Task.checkCancellation()
-                return try await self.compute(request)
-            }
-            return try await self.join(request, key: key)
+            let identity = await self.cacheIdentity(for: request)
+            try Task.checkCancellation()
+            guard let identity else { return try await self.compute(request) }
+            return try await self.join(request, identity: identity)
         }
         try Task.checkCancellation()
         return result
     }
 
-    private func join(_ request: SkyMaskSourceRequest, key: String) async throws -> SkyMaskResolution {
+    private func join(_ request: SkyMaskSourceRequest, identity: CacheIdentity) async throws -> SkyMaskResolution {
+        let key = identity.key
         let id = UUID()
         let pendingKey = PendingKey(cacheKey: key, hasPreview: request.preview != nil)
         return try await withTaskCancellationHandler {
@@ -368,7 +379,7 @@ public final class SkyMaskStore: @unchecked Sendable {
                                 } else {
                                     let computed = try await self.compute(request)
                                     try Task.checkCancellation()
-                                    if self.cacheKey(for: request.url, decodeVersion: request.decodeVersion) == key {
+                                    if FileStamp(request.url.resolvingSymlinksInPath().standardizedFileURL) == identity.stamp {
                                         self.writeDisk(computed, key: key)
                                         result = .success(computed)
                                     } else {
@@ -407,13 +418,13 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     /// The cache file that holds the mask for `url`, whether or not it exists.
     func cacheFileURL(for url: URL, decodeVersion: String = "oriented-preview-v1") -> URL? {
-        guard let cacheDirectory, let key = cacheKey(for: url, decodeVersion: decodeVersion) else { return nil }
+        guard let cacheDirectory, let key = synchronousCacheKey(for: url, decodeVersion: decodeVersion) else { return nil }
         return cacheDirectory.appendingPathComponent(key).appendingPathExtension("skymask")
     }
 
     /// Inserts a mask while a source request is still in flight.
     func seedMemoryForTesting(_ mask: SkyCoarseMask, for url: URL) {
-        guard let key = cacheKey(for: url, decodeVersion: "oriented-preview-v1") else { return }
+        guard let key = synchronousCacheKey(for: url, decodeVersion: "oriented-preview-v1") else { return }
         memoryLock.withLock {
             _ = remember(SkyMaskResolution(mask), for: key)
         }
@@ -435,7 +446,7 @@ public final class SkyMaskStore: @unchecked Sendable {
 
     /// Metadata only memoizes the content digest. Copies of identical bytes
     /// share the disk key, and replacement files cannot inherit a path key.
-    private struct FileStamp: Hashable {
+    private struct FileStamp: Hashable, Sendable {
         let device: Int32
         let inode: UInt64
         let size: Int64
@@ -460,43 +471,68 @@ public final class SkyMaskStore: @unchecked Sendable {
         }
     }
 
-    private func cacheKey(for url: URL, decodeVersion: String) -> String? {
+    private struct CacheIdentity: Sendable {
+        let key: String
+        let stamp: FileStamp
+    }
+
+    private func cacheIdentity(for request: SkyMaskSourceRequest) async -> CacheIdentity? {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                digestQueue.async {
+                    continuation.resume(returning: self.makeCacheIdentity(
+                        for: request.url, decodeVersion: request.decodeVersion,
+                        isCancelled: { cancelled.withLock { $0 } }
+                    ))
+                }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
+    }
+
+    private func synchronousCacheKey(for url: URL, decodeVersion: String) -> String? {
+        digestQueue.sync { makeCacheIdentity(for: url, decodeVersion: decodeVersion, isCancelled: { false })?.key }
+    }
+
+    private func makeCacheIdentity(
+        for url: URL, decodeVersion: String, isCancelled: () -> Bool
+    ) -> CacheIdentity? {
+        guard !isCancelled() else { return nil }
         let resolved = url.resolvingSymlinksInPath().standardizedFileURL
         guard let stamp = FileStamp(resolved) else { return nil }
         let digest: SHA256.Digest
-        if let cached = memoryLock.withLock({ () -> SHA256.Digest? in
-            guard let digest = contentDigests[stamp] else { return nil }
-            digestOrder.removeAll { $0 == stamp }
-            digestOrder.append(stamp)
-            return digest
-        }) {
+        if let cached = contentDigests[stamp] {
             digest = cached
         } else {
-            guard let computed = try? Self.hashContents(resolved), FileStamp(resolved) == stamp else { return nil }
-            memoryLock.withLock {
-                digestOrder.removeAll { $0 == stamp }
-                if digestOrder.count >= 64 {
-                    contentDigests.removeValue(forKey: digestOrder.removeFirst())
-                }
-                digestOrder.append(stamp)
-                contentDigests[stamp] = computed
-            }
+            observeDigestRead(resolved)
+            guard let computed = try? Self.hashContents(resolved, isCancelled: isCancelled),
+                  FileStamp(resolved) == stamp else { return nil }
             digest = computed
         }
+        contentDigests[stamp] = digest
+        digestOrder.removeAll { $0 == stamp }
+        digestOrder.append(stamp)
+        if digestOrder.count > 64 {
+            contentDigests.removeValue(forKey: digestOrder.removeFirst())
+        }
+
         var key = SHA256()
         key.update(data: Data(digest))
         key.update(data: Data("v5|\(sourceIdentifier)|\(decodeVersion)".utf8))
-        return key.finalize().map { String(format: "%02x", $0) }.joined()
+        let keyString = key.finalize().map { String(format: "%02x", $0) }.joined()
+        return CacheIdentity(key: keyString, stamp: stamp)
     }
 
-    private static func hashContents(_ url: URL) throws -> SHA256.Digest {
+    private static func hashContents(_ url: URL, isCancelled: () -> Bool) throws -> SHA256.Digest {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256()
-        while let bytes = try handle.read(upToCount: 1_048_576), !bytes.isEmpty {
-            try Task.checkCancellation()
+        while !isCancelled(), let bytes = try handle.read(upToCount: 1_048_576), !bytes.isEmpty {
             hash.update(data: bytes)
         }
+        guard !isCancelled() else { throw CancellationError() }
         return hash.finalize()
     }
 
