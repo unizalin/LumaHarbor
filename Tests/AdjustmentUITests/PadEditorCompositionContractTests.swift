@@ -87,6 +87,19 @@ final class PadEditorCompositionContractTests: XCTestCase {
         }
     }
 
+    // UIKit touch routing and the iPad host are outside the macOS test target.
+    func testComparisonUsesAnActiveCanvasAndDisablesInteractiveDismissal() throws {
+        let comparison = try source("Sources/AdjustmentUI/PhotoComparisonView.swift")
+        XCTAssertTrue(comparison.contains("anchor?.activeTouches.isDisjoint(with: touches)"))
+        XCTAssertTrue(comparison.contains("touch.view as? PhotoComparisonTouchSurface.Canvas"))
+
+        let grid = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
+        let cover = try XCTUnwrap(grid.range(of: ".fullScreenCover(item: $comparisonSelection)"))
+        let presentation = grid[cover.lowerBound...].prefix(while: { $0 != "}" })
+        XCTAssertTrue(presentation.contains("PhotoComparisonView("))
+        XCTAssertTrue(presentation.contains(".interactiveDismissDisabled()"))
+    }
+
     // The iPad toolbar isn't part of the host SwiftPM test target.
     func testDocumentColorLabelReadFinishesLoadingEvenWhenXMPIsUnavailable() throws {
         let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")

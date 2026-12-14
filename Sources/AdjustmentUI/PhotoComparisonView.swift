@@ -336,6 +336,7 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> Canvas {
         let view = Canvas()
         view.isMultipleTouchEnabled = true
+        view.surface = self
         return view
     }
 
@@ -343,6 +344,7 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
 
     static func dismantleUIView(_ view: Canvas, coordinator: ()) {
         view.removeTouches(view.activeTouches)
+        view.surface = nil
     }
 
     final class Canvas: UIView {
@@ -369,7 +371,7 @@ private struct PhotoComparisonTouchSurface: UIViewRepresentable {
     }
 }
 
-/// Both canvases feed one contact set. The first canvas supplies the pan geometry.
+/// Both canvases feed one contact set. A canvas with active touches supplies the pan geometry.
 @MainActor
 private final class PhotoComparisonTouchInput {
     private var touches: Set<UITouch> = []
@@ -392,6 +394,13 @@ private final class PhotoComparisonTouchInput {
     }
 
     func update() {
+        if anchor?.activeTouches.isDisjoint(with: touches) != false || anchor?.surface == nil {
+            anchor = touches.lazy.compactMap { touch -> PhotoComparisonTouchSurface.Canvas? in
+                guard let canvas = touch.view as? PhotoComparisonTouchSurface.Canvas,
+                      canvas.surface != nil, canvas.activeTouches.contains(touch) else { return nil }
+                return canvas
+            }.first
+        }
         guard let surface = anchor?.surface else { return }
         let contacts: [ObjectIdentifier: CGPoint] = Dictionary(uniqueKeysWithValues: touches.compactMap { touch in
             switch touch.phase {

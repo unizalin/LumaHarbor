@@ -120,6 +120,7 @@ struct PadLibraryGrid: View {
                     setRating: batchCoordinator.ratePhoto(_:for:),
                     setLabel: saveColorLabel(_:for:)
                 )
+                .interactiveDismissDisabled()
             }
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
