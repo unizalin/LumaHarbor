@@ -41,8 +41,11 @@ extension EditorSession {
         skyModelPrewarmTask?.cancel()
         skyModelPrewarmTask = nil
         isPreparingSkyModel = false
-        skyMaskRetryBlocked = true
-        if skyMaskResolution == nil, LocalAdjustmentRenderer.usesSkyMask(displayedAdjustments.localAdjustments) {
+        // Block retries only for a detection that this warning interrupted.
+        // A photo without a running detection keeps its cached or embedded
+        // mask path, and adding a sky mask later still resolves normally.
+        if skyMaskTask != nil, skyMaskResolution == nil {
+            skyMaskRetryBlocked = true
             markSkyMaskUnavailable()
         }
         let store = skyMaskStore
@@ -51,13 +54,22 @@ extension EditorSession {
 
     internal func configureSkyMask(for request: inout PreviewRequest) {
         guard LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) else {
+            // A Before/After snapshot without a sky mask must not discard the
+            // detected mask of the current edit.
+            if comparisonSnapshot != nil { return }
             if skyMaskDecodeOptions != nil { clearSkyMaskResult() }
             skyMaskDecodeOptions = nil
+            // Removing the sky mask is an explicit user action; adding it
+            // again may retry detection.
+            skyMaskRetryBlocked = false
             return
         }
         let options = SkyMaskDecodeOptions(request.adjustments)
         if skyMaskDecodeOptions != options {
             clearSkyMaskResult()
+            // A changed decode is a new detection input, not a retry of the
+            // blocked one.
+            if skyMaskDecodeOptions != nil { skyMaskRetryBlocked = false }
             skyMaskDecodeOptions = options
         }
         if skyMaskRetryBlocked, skyMaskResolution == nil {

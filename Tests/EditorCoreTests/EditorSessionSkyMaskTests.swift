@@ -156,6 +156,55 @@ final class EditorSessionSkyMaskTests: XCTestCase {
         XCTAssertNil(editor.skyMaskTask)
     }
 
+    func testMemoryPressureWithoutRunningDetectionDoesNotBlockLaterSky() async throws {
+        let editor = makeEditor(TrackingSkySource())
+        defer { editor.close() }
+        openSkyPhoto(editor, adjustments: .neutral)
+        try await waitForSettled(editor)
+        editor.releaseSkyModelForMemoryPressure()
+        editor.updateAdjustments { $0.localAdjustments = [LocalAdjustment(kind: .sky)] }
+        try await waitForSky(editor, .detected)
+    }
+
+    func testRemovingAndReaddingSkyRetriesAfterMemoryPressure() async throws {
+        let started = expectation(description: "detection started")
+        let cancelled = expectation(description: "detection cancelled")
+        started.assertForOverFulfill = false
+        cancelled.assertForOverFulfill = false
+        let source = SlowSkySource(started: started, cancelled: cancelled)
+        let editor = makeEditor(source)
+        defer { editor.close() }
+        openSkyPhoto(editor)
+        await fulfillment(of: [started], timeout: 5)
+        editor.releaseSkyModelForMemoryPressure()
+        await fulfillment(of: [cancelled], timeout: 5)
+        try await waitForSky(editor, .sourceUnavailable)
+        editor.updateAdjustments { $0.localAdjustments = [] }
+        try await waitForSettled(editor)
+        editor.updateAdjustments { $0.localAdjustments = [LocalAdjustment(kind: .sky)] }
+        try await waitForSettled(editor)
+        XCTAssertNotEqual(editor.skyMaskAvailability, .sourceUnavailable)
+        XCTAssertNotNil(editor.skyMaskTask)
+    }
+
+    func testComparisonSnapshotWithoutSkyKeepsDetectedMask() async throws {
+        let source = TrackingSkySource()
+        let editor = makeEditor(source)
+        defer { editor.close() }
+        openSkyPhoto(editor)
+        try await waitForSky(editor, .detected)
+        while editor.skyMaskStrength < 1 { try await Task.sleep(for: .milliseconds(5)) }
+        editor.setComparisonSnapshot(EditSnapshot(name: "Before", adjustments: .neutral))
+        try await waitForSettled(editor)
+        XCTAssertEqual(editor.skyMaskAvailability, .detected)
+        editor.setComparisonSnapshot(nil)
+        XCTAssertEqual(editor.skyMaskAvailability, .detected)
+        XCTAssertEqual(editor.skyMaskStrength, 1)
+        try await waitForSettled(editor)
+        let attempts = await source.versions.count
+        XCTAssertEqual(attempts, 1)
+    }
+
     func testSwitchingCameraProfileAndDecoderLensRecapturesSkyInput() async throws {
         let source = TrackingSkySource()
         let editor = makeEditor(source)
