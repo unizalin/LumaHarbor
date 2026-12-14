@@ -22,6 +22,7 @@ struct PadEditorToolbar: ToolbarContent {
     let onPresentInspector: () -> Void
     let onSaveToPhotos: (URL) -> Void
     let onBatchMessage: (String) -> Void
+    let onColorLabelNotice: (String?) -> Void
     let onZoomToFocusPoint: () -> Void
 
     @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
@@ -81,7 +82,13 @@ struct PadEditorToolbar: ToolbarContent {
 
             if let document = model.document {
                 PadDocumentColorLabelAction(
-                    document: document, coordinator: batchCoordinator, onFailure: onBatchMessage
+                    document: document, coordinator: batchCoordinator,
+                    onFailure: { message in
+                        if model.document?.id == document.id { onBatchMessage(message) }
+                    },
+                    onNotice: { message in
+                        if model.document?.id == document.id { onColorLabelNotice(message) }
+                    }
                 )
                 .id(document.id)
             }
@@ -234,43 +241,35 @@ private struct PadDocumentColorLabelAction: View {
     let document: PhotoDocument
     let coordinator: PadBatchAdjustmentCoordinator
     let onFailure: (String) -> Void
+    let onNotice: (String?) -> Void
 
     @State private var label: PhotoColorLabel?
-    @State private var ready = false
+    @State private var isLoading = true
     @State private var isSaving = false
 
     var body: some View {
-        PhotoColorLabelMenu(selection: ready ? .uniform(label) : .unavailable) { value in
-            guard !isSaving else { return }
+        PhotoColorLabelMenu(current: label) { value in
+            guard !isLoading, !isSaving else { return }
             isSaving = true
             Task {
                 defer { isSaving = false }
                 do {
-                    try await coordinator.setColorLabel(value, for: document)
+                    let destination = try await coordinator.setColorLabel(value, for: document)
                     label = value
+                    onNotice(destination == .libraryIndex
+                        ? L10n.t("Color label saved in LumaHarbor. The XMP file couldn't be written.")
+                        : nil)
                 } catch {
-                    if document.storageMode == .inPlace, document.indexedPhotoID == nil,
-                       let writeError = error as? AtomicWriteError,
-                       case .destinationNotWritable = writeError {
-                        onFailure(L10n.t("Can't write an XMP file next to this photo. Open it as an App Copy to save its color label."))
-                    } else if document.storageMode == .inPlace, document.indexedPhotoID == nil {
-                        onFailure(L10n.t("Couldn't save the color label to the XMP file next to this photo."))
-                    } else {
-                        onFailure(L10n.t("Couldn't save color label"))
-                    }
+                    onFailure(L10n.t("Couldn't save color label"))
                 }
             }
         }
-        .disabled(!ready || isSaving)
+        .disabled(isLoading || isSaving)
         .task(id: document.id) {
-            do {
-                let loaded = try await coordinator.colorLabel(for: document)
-                guard !Task.isCancelled else { return }
-                label = loaded
-                ready = true
-            } catch {
-                if !Task.isCancelled { onFailure(L10n.t("Couldn't read the color label from the XMP file.")) }
-            }
+            let loaded = try? await coordinator.colorLabel(for: document)
+            guard !Task.isCancelled else { return }
+            label = loaded
+            isLoading = false
         }
     }
 }

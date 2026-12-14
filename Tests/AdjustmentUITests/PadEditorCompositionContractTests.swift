@@ -86,4 +86,17 @@ final class PadEditorCompositionContractTests: XCTestCase {
             XCTAssertTrue(project.contains("\(fileName) in Sources"), "missing PBXSourcesBuildPhase entry for \(fileName)")
         }
     }
+
+    // The iPad toolbar isn't part of the host SwiftPM test target.
+    func testDocumentColorLabelReadFinishesLoadingEvenWhenXMPIsUnavailable() throws {
+        let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
+        let action = try XCTUnwrap(toolbar.range(of: "private struct PadDocumentColorLabelAction"))
+        let labelControl = toolbar[action.lowerBound...]
+        let load = try XCTUnwrap(labelControl.range(of: ".task(id: document.id)"))
+        let readPath = labelControl[load.lowerBound...]
+        XCTAssertTrue(labelControl.contains(".disabled(isLoading || isSaving)"))
+        XCTAssertTrue(readPath.contains("let loaded = try? await coordinator.colorLabel(for: document)"))
+        XCTAssertTrue(readPath.contains("isLoading = false"))
+        XCTAssertFalse(readPath.contains("onFailure("))
+    }
 }

@@ -983,3 +983,4 @@
 "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label.";
 "Couldn't save the color label to the XMP file next to this photo." = "Couldn't save the color label to the XMP file next to this photo.";
 "Couldn't read the color label from the XMP file." = "Couldn't read the color label from the XMP file.";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "Color label saved in LumaHarbor. The XMP file couldn't be written.";

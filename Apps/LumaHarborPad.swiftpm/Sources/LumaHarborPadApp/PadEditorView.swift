@@ -82,6 +82,7 @@ struct PadEditorView: View {
     @State private var isSavingToPhotos = false
     @State private var adjustmentAction: AdjustmentTransferAction?
     @State private var batchMessage: String?
+    @State private var colorLabelNotice: String?
     @State private var focusZoomTrigger = 0
     /// Drives the explicit "Save to Files" `fileExporter` flow (spec
     /// §5.5.1), alongside the existing ShareLink/Photos destinations --
@@ -134,6 +135,19 @@ struct PadEditorView: View {
                 }
         }
         .prewarmSkyMask(for: editor)
+        .overlay(alignment: .top) {
+            if let colorLabelNotice {
+                HStack {
+                    Text(colorLabelNotice)
+                        .font(.callout)
+                    Button(L10n.t("OK")) { self.colorLabelNotice = nil }
+                        .frame(minHeight: 44)
+                }
+                .padding(.horizontal, 12)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .padding(8)
+            }
+        }
         .toolbar {
             PadEditorToolbar(
                 model: model,
@@ -151,6 +165,7 @@ struct PadEditorView: View {
                 onPresentInspector: presentInspectorFromToolbar,
                 onSaveToPhotos: saveToPhotos,
                 onBatchMessage: { batchMessage = $0 },
+                onColorLabelNotice: { colorLabelNotice = $0 },
                 onZoomToFocusPoint: { focusZoomTrigger &+= 1 }
             )
         }
@@ -209,6 +224,7 @@ struct PadEditorView: View {
         // The open document's identity, not this view's own lifetime, is
         // what scopes `workspaceState` — see the type's documentation.
         .onChange(of: model.document?.id) { oldValue, newValue in
+            colorLabelNotice = nil
             workspaceState = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(
                 workspaceState, previousDocumentID: oldValue, currentDocumentID: newValue
             )

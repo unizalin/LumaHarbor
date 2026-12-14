@@ -194,7 +194,7 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
 
     func testUnindexedInPlaceEditorWritesBesideItsWorkingRAW() async throws {
         let (store, _) = makeStore()
-        let source = try makeSourceFile(named: "in-place-label.ARW")
+        let source = try makeSourceFile(named: "in-place-label.DNG")
         let creation = try await store.openInPlace(source, bookmarkData: nil)
         await store.finalizeCreation(creation)
         let service = try PhotoLibraryService(
@@ -202,11 +202,78 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
             indexedEditStore: store
         )
 
-        try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        let initial = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertNil(initial)
+        let destination = try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        XCTAssertEqual(destination, .sidecar)
         let color = try await service.colorLabel(forDocumentID: creation.document.id)
         XCTAssertEqual(color, .green)
         let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let packet = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertTrue(packet.contains("xmp:Label"))
+        XCTAssertTrue(packet.contains("Green"))
+    }
+
+    func testUnreadableInPlaceLabelRemainsEditableWithoutOverwritingXMP() async throws {
+        let (store, _) = makeStore()
+        let source = try makeSourceFile(named: "unreadable.DNG")
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let unreadablePacket = Data("<incomplete-xmp".utf8)
+        try unreadablePacket.write(to: sidecar)
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let locations = ApplicationSupportLocations(baseURL: try makeSubdirectory("UnavailableXMPIndex"))
+        let service = try PhotoLibraryService(locations: locations, indexedEditStore: store)
+
+        let initial = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertNil(initial)
+        let destination = try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        XCTAssertEqual(destination, .libraryIndex)
+        XCTAssertEqual(try Data(contentsOf: sidecar), unreadablePacket)
+
+        // Opening through Files again creates a fresh document record.
+        let reopened = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(reopened)
+        let restarted = try PhotoLibraryService(locations: locations, indexedEditStore: store)
+        let retained = try await restarted.colorLabel(forDocumentID: reopened.document.id)
+        XCTAssertEqual(retained, .green)
+        try await restarted.setColorLabel(nil, forDocumentID: reopened.document.id)
+        let cleared = try await restarted.colorLabel(forDocumentID: reopened.document.id)
+        XCTAssertNil(cleared)
+        XCTAssertEqual(try Data(contentsOf: sidecar), unreadablePacket)
+    }
+
+    func testInPlaceLabelFallsBackWhenTheSourceDirectoryDeniesCreation() async throws {
+        let root = try makeSubdirectory("ReadOnlySource")
+        let source = root.appendingPathComponent("restricted.DNG")
+        try Data(repeating: 0x5A, count: 4_096).write(to: source)
+        let original = try Data(contentsOf: source)
+        let (store, _) = makeStore()
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("ReadOnlyIndex")),
+            indexedEditStore: store
+        )
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) }
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let local = try await service.setColorLabel(.red, forDocumentID: creation.document.id)
+        XCTAssertEqual(local, .libraryIndex)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecar.path))
+        let red = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertEqual(red, .red)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        let written = try await service.setColorLabel(.blue, forDocumentID: creation.document.id)
+        XCTAssertEqual(written, .sidecar)
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecar.path))
+        let index = await service.indexStore
+        if case .some = try index.inPlaceColorLabel(for: creation.document) {
+            XCTFail("A successful sidecar write must retire the local override")
+        }
+        XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
     /// Only `.appCopy` documents are projected into the `.appStorage`

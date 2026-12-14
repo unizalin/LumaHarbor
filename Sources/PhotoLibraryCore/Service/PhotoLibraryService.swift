@@ -2474,7 +2474,7 @@ public actor PhotoLibraryService {
             guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
                 throw SidecarError.sourceMismatch
             }
-            try saveColorLabel(label, for: document)
+            _ = try saveColorLabel(label, for: document)
         } else {
             try recoverPendingRegistryTransaction()
             try saveColorLabel(label, for: photo)
@@ -2484,14 +2484,24 @@ public actor PhotoLibraryService {
     public func colorLabel(forDocumentID id: UUID) async throws -> PhotoColorLabel? {
         let document = try await labelDocument(id: id)
         if let photo = try boundLabelPhoto(for: document) {
-            return try validatedLabelSidecar(for: photo).read()
+            do { return try validatedLabelSidecar(for: photo).read() }
+            catch { return photo.colorLabel }
         }
-        return try PhotoLabelSidecar(rawURL: document.workingURL).read()
+        if document.storageMode == .inPlace,
+           let localLabel = try index.inPlaceColorLabel(for: document) {
+            return localLabel
+        }
+        let sidecar = PhotoLabelSidecar(rawURL: document.workingURL,
+                                       coordinatesAccess: document.storageMode == .inPlace)
+        return try? sidecar.read()
     }
 
-    public func setColorLabel(_ label: PhotoColorLabel?, forDocumentID id: UUID) async throws {
+    @discardableResult
+    public func setColorLabel(
+        _ label: PhotoColorLabel?, forDocumentID id: UUID
+    ) async throws -> PhotoDocumentColorLabelDestination {
         let document = try await labelDocument(id: id)
-        try saveColorLabel(label, for: document)
+        return try saveColorLabel(label, for: document)
     }
 
     private func labelDocument(id: UUID) async throws -> PhotoDocument {
@@ -2509,18 +2519,32 @@ public actor PhotoLibraryService {
         return asset
     }
 
-    private func saveColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) throws {
+    private func saveColorLabel(
+        _ label: PhotoColorLabel?, for document: PhotoDocument
+    ) throws -> PhotoDocumentColorLabelDestination {
         if let photo = try boundLabelPhoto(for: document) {
             try saveColorLabel(label, for: photo)
-            return
+            return .sidecar
         }
         guard try FingerprintCalculator.fingerprint(forFileAt: document.workingURL) == document.workingFingerprint else {
             throw SidecarError.sourceMismatch
         }
-        try PhotoLabelSidecar(rawURL: document.workingURL).write(label)
-        if document.storageMode == .appCopy {
+        switch document.storageMode {
+        case .appCopy:
+            try PhotoLabelSidecar(rawURL: document.workingURL).write(label)
             try index.setColorLabel(label, for: PhotoID(document.id))
+        case .inPlace:
+            do {
+                try PhotoLabelSidecar(rawURL: document.workingURL, coordinatesAccess: true).write(label)
+            } catch {
+                // A picked RAW may allow opening the photo but deny access to
+                // its sibling. Keep the user's label without replacing unreadable XMP.
+                try index.setInPlaceColorLabel(label, for: document)
+                return .libraryIndex
+            }
+            try index.removeInPlaceColorLabel(for: document)
         }
+        return .sidecar
     }
 
     private func saveColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) throws {

@@ -7,6 +7,11 @@ public enum PhotoColorLabel: String, CaseIterable, Codable, Sendable {
     case purple = "Purple"
 }
 
+public enum PhotoDocumentColorLabelDestination: Equatable, Sendable {
+    case sidecar
+    case libraryIndex
+}
+
 /// A nil filter matches all labels. Unrecognized XMP text projects as unlabeled.
 public enum PhotoColorLabelFilter: Hashable, Sendable {
     case unlabeled

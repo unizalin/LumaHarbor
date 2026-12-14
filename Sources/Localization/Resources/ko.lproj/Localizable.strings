@@ -983,3 +983,4 @@
 "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "사진과 같은 폴더에 XMP 파일을 쓸 수 없습니다. 색상 레이블을 저장하려면 앱 복사본으로 여세요.";
 "Couldn't save the color label to the XMP file next to this photo." = "사진과 같은 폴더의 XMP 파일에 색상 레이블을 저장할 수 없습니다.";
 "Couldn't read the color label from the XMP file." = "XMP 파일에서 색상 레이블을 읽을 수 없습니다.";
+"Color label saved in LumaHarbor. The XMP file couldn't be written." = "색상 레이블을 LumaHarbor에 저장했습니다. XMP 파일에 쓸 수 없었습니다.";
