@@ -112,14 +112,27 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
             "Red", "Yellow", "Green", "Blue", "Purple",
             "Compare Photos", "Couldn't load comparison photo", "Reset Zoom", "Photo preview unavailable",
             "Mixed Color Labels", "Color Label Unavailable", "Couldn't load selected photos",
+            "Photo rating and flag", "Color Label: %@",
+            "Color label saved in LumaHarbor. The XMP file couldn't be written."
+        ]
+        for language in Self.requiredLanguageCodes {
+            let strings = try Self.stringsDictionary(for: language)
+            for key in keys {
+                XCTAssertFalse(strings[key]?.isEmpty ?? true, "\(language) is missing \(key)")
+            }
+        }
+    }
+
+    func testRetiredCullingStringsAreAbsentFromAllEightLanguages() throws {
+        let retiredKeys = [
             "Can't write an XMP file next to this photo. Open it as an App Copy to save its color label.",
             "Couldn't save the color label to the XMP file next to this photo.",
             "Couldn't read the color label from the XMP file.", "Photo rating, flag, and color label"
         ]
         for language in Self.requiredLanguageCodes {
             let strings = try Self.stringsDictionary(for: language)
-            for key in keys {
-                XCTAssertFalse(strings[key]?.isEmpty ?? true, "\(language) is missing \(key)")
+            for key in retiredKeys {
+                XCTAssertNil(strings[key], "\(language) still contains \(key)")
             }
         }
     }

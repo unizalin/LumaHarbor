@@ -140,8 +140,13 @@ struct PadEditorView: View {
                 HStack {
                     Text(colorLabelNotice)
                         .font(.callout)
-                    Button(L10n.t("OK")) { self.colorLabelNotice = nil }
-                        .frame(minHeight: 44)
+                    Button {
+                        self.colorLabelNotice = nil
+                    } label: {
+                        Text(L10n.t("OK"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
                 }
                 .padding(.horizontal, 12)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))

@@ -88,6 +88,7 @@ struct PhotoGridCell: View {
     }
 
     var body: some View {
+        let fileHelp = photo.statusMessage ?? photo.relativePath
         VStack(alignment: .leading, spacing: 4) {
             ThumbnailView(
                 photo: photo,
@@ -96,7 +97,7 @@ struct PhotoGridCell: View {
                 provider: provider
             )
             .frame(height: 150)
-            .help(photo.statusMessage ?? photo.relativePath)
+            .help(fileHelp)
             .overlay(alignment: .topTrailing) {
                 if photo.hasEdits {
                     Image(systemName: "slider.horizontal.3")
@@ -174,11 +175,13 @@ struct PhotoGridCell: View {
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(fileHelp)
 
             Text(subtitle)
                 .font(.caption2)
                 .foregroundStyle(statusColor)
                 .lineLimit(1)
+                .help(fileHelp)
         }
     }
 

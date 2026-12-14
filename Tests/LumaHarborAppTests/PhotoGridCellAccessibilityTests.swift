@@ -6,6 +6,20 @@ import XCTest
 
 @MainActor
 final class PhotoGridCellAccessibilityTests: XCTestCase {
+    func testTruncatedFilenameAndStatusHaveTheirOwnHelpModifiers() async throws {
+        // Off-screen SwiftUI hosting does not expose the tooltip nodes.
+        let thumbnailURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/LumaHarborApp/Views/ThumbnailView.swift")
+        let source = try String(contentsOf: thumbnailURL, encoding: .utf8)
+        XCTAssertTrue(source.contains("let fileHelp = photo.statusMessage ?? photo.relativePath"))
+        let filename = try XCTUnwrap(source.range(of: "Text(photo.variantName ?? photo.filename)"))
+        let subtitle = try XCTUnwrap(source.range(of: "Text(subtitle)", range: filename.upperBound..<source.endIndex))
+        let statusColor = try XCTUnwrap(source.range(of: "private var subtitle", range: subtitle.upperBound..<source.endIndex))
+        XCTAssertTrue(source[filename.upperBound..<subtitle.lowerBound].contains(".help(fileHelp)"))
+        XCTAssertTrue(source[subtitle.upperBound..<statusColor.lowerBound].contains(".help(fileHelp)"))
+    }
+
     func testLabelOnlyThumbnailUsesLocalizedColorLabelHelp() async throws {
         let photo = PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "fixture.DNG",
                                fingerprint: .init(fileSize: 1, edgeDigest: "fixture"), colorLabel: .green)

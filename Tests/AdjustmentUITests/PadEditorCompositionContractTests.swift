@@ -100,6 +100,15 @@ final class PadEditorCompositionContractTests: XCTestCase {
         XCTAssertTrue(presentation.contains(".interactiveDismissDisabled()"))
     }
 
+    func testColorLabelNoticeSizesTheButtonLabelForTouch() throws {
+        let editor = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+        let notice = try XCTUnwrap(editor.range(of: "if let colorLabelNotice"))
+        let noticeContent = editor[notice.lowerBound...].components(separatedBy: ".padding(.horizontal, 12)")[0]
+        XCTAssertTrue(noticeContent.contains(#"Text(L10n.t("OK"))"#))
+        XCTAssertTrue(noticeContent.contains(".frame(minWidth: 44, minHeight: 44)"))
+        XCTAssertTrue(noticeContent.contains(".contentShape(Rectangle())"))
+    }
+
     // The iPad toolbar isn't part of the host SwiftPM test target.
     func testDocumentColorLabelReadFinishesLoadingEvenWhenXMPIsUnavailable() throws {
         let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
