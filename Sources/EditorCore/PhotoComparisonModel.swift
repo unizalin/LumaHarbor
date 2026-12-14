@@ -38,25 +38,30 @@ public struct PhotoComparisonViewport: Equatable, Sendable {
     }
 
     fileprivate func applying(
-        scale: CGFloat, translation: CGSize, fittedImage: CGSize, pane: CGSize
+        scale: CGFloat, translation: CGSize, fittedImage: CGSize, pane: CGSize,
+        keepPanInPoints: Bool
     ) -> Self {
         let resized = Self(scale: scale, normalizedOffset: normalizedOffset)
-        let start = resized.offset(fittedImage: fittedImage, pane: pane)
+        let start = (keepPanInPoints ? self : resized).offset(fittedImage: fittedImage, pane: pane)
         let width = fittedImage.width * scale
         let height = fittedImage.height * scale
         return Self(
             scale: scale,
             normalizedOffset: CGSize(
-                width: Self.panned(start.width, by: translation.width, image: width, pane: pane.width)
-                    ?? normalizedOffset.width,
-                height: Self.panned(start.height, by: translation.height, image: height, pane: pane.height)
-                    ?? normalizedOffset.height
+                width: Self.panned(start.width, by: translation.width, image: width, pane: pane.width,
+                                   keepPanInPoints: keepPanInPoints)
+                    ?? (keepPanInPoints ? 0 : normalizedOffset.width),
+                height: Self.panned(start.height, by: translation.height, image: height, pane: pane.height,
+                                    keepPanInPoints: keepPanInPoints)
+                    ?? (keepPanInPoints ? 0 : normalizedOffset.height)
             )
         )
     }
 
-    private static func panned(_ offset: CGFloat, by delta: CGFloat, image: CGFloat, pane: CGFloat) -> CGFloat? {
-        guard delta.isFinite, delta != 0, image > pane, image > 0 else { return nil }
+    private static func panned(
+        _ offset: CGFloat, by delta: CGFloat, image: CGFloat, pane: CGFloat, keepPanInPoints: Bool
+    ) -> CGFloat? {
+        guard delta.isFinite, keepPanInPoints || delta != 0, image > pane, image > 0 else { return nil }
         return clamp(offset + delta, limit: (image - pane) / 2) / image
     }
 
@@ -85,13 +90,15 @@ public final class PhotoComparisonModel: ObservableObject {
         magnification: CGFloat,
         translation: CGSize,
         fittedImage: CGSize,
-        pane: CGSize
+        pane: CGSize,
+        keepPanInPoints: Bool = false
     ) {
         guard magnification.isFinite, magnification > 0 else { return }
         let scale = min(max(baseline.scale * magnification, 1), Self.maximumScale)
         viewport = scale == 1
             ? .fit
-            : baseline.applying(scale: scale, translation: translation, fittedImage: fittedImage, pane: pane)
+            : baseline.applying(scale: scale, translation: translation, fittedImage: fittedImage, pane: pane,
+                                keepPanInPoints: keepPanInPoints)
     }
 }
 
@@ -130,25 +137,56 @@ public struct PhotoComparisonGesture {
     }
 }
 
-/// Converts samples from a touch recognizer that reports cumulative scale.
-public struct PhotoComparisonPinch {
-    private var scaleAnchor: CGFloat = 1
-    private var needsScaleAnchor = false
+/// Rebases zoom and pan whenever the actual set of contacts changes.
+public struct PhotoComparisonTouchGesture<TouchID: Hashable> {
+    private var previous: [TouchID: CGPoint] = [:]
+    private var pinchBaseline: (distance: CGFloat, scale: CGFloat)?
 
     public init() {}
 
-    public mutating func magnification(scale: CGFloat, touchCount: Int) -> CGFloat? {
-        guard touchCount == 2, scale.isFinite, scale > 0 else {
-            needsScaleAnchor = true
-            return nil
+    @MainActor
+    public mutating func update(
+        contacts: [TouchID: CGPoint], model: PhotoComparisonModel, fittedImage: CGSize, pane: CGSize
+    ) {
+        defer { previous = contacts }
+        let distance = Self.pinchDistance(contacts)
+        // Adding, lifting or replacing a touch changes the centroid and may
+        // change the measured span without any drag or pinch movement.
+        guard !contacts.isEmpty, contacts.keys == previous.keys else {
+            pinchBaseline = distance.map { ($0, model.viewport.scale) }
+            return
         }
-        if needsScaleAnchor {
-            // UIKit can change the cumulative scale as the touches change.
-            // The first sample from the restored pair starts at the current zoom.
-            scaleAnchor = scale
-            needsScaleAnchor = false
+
+        var factor: CGFloat = 1
+        if let distance {
+            let baseline = pinchBaseline ?? (distance, model.viewport.scale)
+            pinchBaseline = baseline
+            factor = baseline.scale * (distance / baseline.distance) / model.viewport.scale
         }
-        return scale / scaleAnchor
+        let before = Self.center(previous)
+        let after = Self.center(contacts)
+        let delta = CGSize(width: after.x - before.x, height: after.y - before.y)
+        guard factor != 1 || delta != .zero else { return }
+        model.applyGesture(from: model.viewport, magnification: factor, translation: delta,
+                           fittedImage: fittedImage, pane: pane, keepPanInPoints: true)
+    }
+
+    private static func pinchDistance(_ contacts: [TouchID: CGPoint]) -> CGFloat? {
+        guard contacts.count == 2 else { return nil }
+        var points = contacts.values.makeIterator()
+        guard let first = points.next(), let second = points.next() else { return nil }
+        let distance = hypot(first.x - second.x, first.y - second.y)
+        return distance > 0 ? distance : nil
+    }
+
+    private static func center(_ contacts: [TouchID: CGPoint]) -> CGPoint {
+        var center = CGPoint.zero
+        for point in contacts.values {
+            center.x += point.x
+            center.y += point.y
+        }
+        let count = CGFloat(contacts.count)
+        return CGPoint(x: center.x / count, y: center.y / count)
     }
 }
 

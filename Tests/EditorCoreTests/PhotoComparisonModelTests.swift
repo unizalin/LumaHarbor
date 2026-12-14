@@ -127,47 +127,72 @@ final class PhotoComparisonModelTests: XCTestCase {
         XCTAssertEqual(model.viewport.scale, 3.12, accuracy: 0.001)
     }
 
-    func testPinchResumingAfterTouchCountChangesKeepsTheLastZoom() async {
-        for interruptedTouchCount in [1, 3] {
-            assertPinchZoom([
-                (2, 1, 1), (2, 2.5, 2.5), (interruptedTouchCount, 2.4, 2.5),
-                (2, 2.0, 2.5), (2, 2.4, 3.0)
-            ])
-        }
+    func testLiftingOneTouchKeepsZoomAcrossPinchEndAndPanRestart() async {
+        assertTouchSequence([
+            ([0: 150, 1: 250], 1, 0),
+            ([0: 77.5, 1: 322.5], 2.45, 0),
+            // Pinch ends. The remaining touch starts its pan at its live position.
+            ([0: 77.5], 2.45, 0),
+            ([0: 77.5], 2.45, 0),
+            ([0: 89.5], 2.45, 12),
+            ([:], 2.45, 12)
+        ])
     }
 
-    func testPinchStartingWithThreeTouchesWaitsForTwoTouchMovement() async {
-        assertPinchZoom([(3, 1.2, 1), (3, 1.6, 1), (2, 2.0, 1), (2, 2.5, 1.25)])
+    func testThirdTouchAndPinchRestartKeepTheLastTwoTouchZoom() async {
+        let resumedDistance = 245 * (2.86 / 2.45)
+        assertTouchSequence([
+            ([0: 150, 1: 250], 1, 0),
+            ([0: 77.5, 1: 322.5], 2.45, 0),
+            // End the first pinch and keep the three-finger phase at current zoom.
+            ([0: 77.5, 1: 322.5, 2: 350], 2.45, 0),
+            ([0: 87.5, 1: 332.5, 2: 360], 2.45, 10),
+            // Restart with the original pair. Its centroid shift is not a drag.
+            ([0: 87.5, 1: 332.5], 2.45, 10),
+            ([0: 210 - resumedDistance / 2, 1: 210 + resumedDistance / 2], 2.86, 10),
+            ([:], 2.86, 10)
+        ])
     }
 
-    func testUIKitPinchHandlerReadsScaleOnlyForLiveSamples() async throws {
-        let sourceURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/AdjustmentUI/PhotoComparisonView.swift")
-        let source = try String(contentsOf: sourceURL, encoding: .utf8)
-        let start = try XCTUnwrap(source.range(of: "func pinch(_ pinch: UIPinchGestureRecognizer)"))
-        let end = try XCTUnwrap(source.range(of: "func pan(", range: start.upperBound..<source.endIndex))
-        let handler = source[start.upperBound..<end.lowerBound]
-        let terminal = try XCTUnwrap(handler.range(of: ".ended, .cancelled, .failed:"))
-
-        XCTAssertTrue(handler[..<terminal.lowerBound].contains("pinch.scale"))
-        XCTAssertFalse(handler[terminal.upperBound...].contains("pinch.scale"),
-                       "The terminal branch must discard its scale sample")
+    func testStartingWithThreeTouchesRebasesTheNewPairAtCurrentZoom() async {
+        let movedDistance = 100 * (3.1 / 2.86)
+        assertTouchSequence([
+            ([0: 50, 1: 150, 2: 250], 2.86, 0),
+            ([0: 50, 1: 150, 2: 250], 2.86, 0),
+            // Pan rebases and the new pinch starts at the displayed scale.
+            ([1: 150, 2: 250], 2.86, 0),
+            ([1: 200 - movedDistance / 2, 2: 200 + movedDistance / 2], 3.1, 0),
+            ([:], 3.1, 0)
+        ], startingZoom: 2.86)
     }
 
-    private func assertPinchZoom(
-        _ samples: [(touchCount: Int, scale: CGFloat, zoom: CGFloat)], line: UInt = #line
+    func testPairReplacementAndCompleteRestartDoNotReuseTouchBaselines() async {
+        assertTouchSequence([
+            ([0: 100, 1: 300], 2, 0),
+            ([0: 100, 2: 250], 2, 0),
+            ([0: 75, 2: 275], 8.0 / 3, 0),
+            ([2: 275], 8.0 / 3, 0),
+            ([:], 8.0 / 3, 0),
+            ([3: 190, 4: 210], 8.0 / 3, 0),
+            ([3: 185, 4: 215], 4, 0),
+            ([:], 4, 0)
+        ], startingZoom: 2)
+    }
+
+    private func assertTouchSequence(
+        _ samples: [(contacts: [Int: CGFloat], zoom: CGFloat, offsetX: CGFloat)],
+        startingZoom: CGFloat = 1, line: UInt = #line
     ) {
         let model = PhotoComparisonModel()
+        model.zoom(by: startingZoom)
         let size = CGSize(width: 400, height: 300)
-        var gesture = PhotoComparisonGesture()
-        var pinch = PhotoComparisonPinch()
-        for sample in samples {
-            gesture.update(model: model,
-                           magnification: pinch.magnification(scale: sample.scale, touchCount: sample.touchCount),
-                           translation: nil, fittedImage: size, pane: size)
-            XCTAssertEqual(model.viewport.scale, sample.zoom, accuracy: 0.001,
-                           "Touches: \(sample.touchCount), cumulative scale: \(sample.scale)", line: line)
+        var gesture = PhotoComparisonTouchGesture<Int>()
+        for (index, sample) in samples.enumerated() {
+            gesture.update(contacts: sample.contacts.mapValues { CGPoint(x: $0, y: 100) },
+                           model: model, fittedImage: size, pane: size)
+            XCTAssertEqual(model.viewport.scale, sample.zoom, accuracy: 0.001, "Event \(index)", line: line)
+            XCTAssertEqual(model.viewport.offset(fittedImage: size, pane: size).width, sample.offsetX,
+                           accuracy: 0.001, "Event \(index)", line: line)
         }
     }
 
