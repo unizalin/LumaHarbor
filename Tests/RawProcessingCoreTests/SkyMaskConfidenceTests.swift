@@ -4,6 +4,18 @@ import XCTest
 @testable import RawProcessingCore
 
 final class SkyMaskConfidenceTests: XCTestCase {
+    func testModelVersionChangesTheDiskCacheKey() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1, 2, 3]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        func cacheFile(version: String) throws -> URL {
+            let source = ModelSkyMaskSource(model: ConfidenceTestModel(outputs: [], version: version))
+            let store = SkyMaskStore(cacheDirectory: url.deletingLastPathComponent(), sources: [source])
+            return try XCTUnwrap(store.cacheFileURL(for: url))
+        }
+        XCTAssertNotEqual(try cacheFile(version: "fake-v1"), try cacheFile(version: "fake-v2"))
+    }
+
     func testOpenSkyAndEmptyImagesNeverRunLetterbox() async throws {
         let open = grid { _, y in y < 12 }
         let empty = grid { _, _ in false }
@@ -59,12 +71,13 @@ final class SkyMaskConfidenceTests: XCTestCase {
 
 private actor ConfidenceTestModel: SkySegmentationModel {
     nonisolated let inputSize = 32
-    nonisolated let version = "confidence-fake-v1"
+    nonisolated let version: String
     private let outputs: [SkyCoarseMask]
     private(set) var predictions = 0
 
-    init(outputs: [SkyCoarseMask]) {
+    init(outputs: [SkyCoarseMask], version: String = "confidence-fake-v1") {
         self.outputs = outputs
+        self.version = version
     }
 
     func predict(_ input: SkyModelInput) throws -> SkyModelScores {

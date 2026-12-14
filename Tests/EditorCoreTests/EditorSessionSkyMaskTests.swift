@@ -90,6 +90,32 @@ final class EditorSessionSkyMaskTests: XCTestCase {
         }
     }
 
+    func testLibraryComparisonAppliesSkyFromItsDecodedPreview() async throws {
+        let source = SolidSkySource()
+        let renderer = CoreImagePreviewRenderer(
+            decoder: SkyPreviewDecoder(), skyMaskStore: SkyMaskStore(cacheDirectory: nil, sources: [source])
+        )
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let photo = PhotoAsset(id: PhotoID(), libraryID: LibraryID(), relativePath: "synthetic.ARW",
+            fingerprint: FileFingerprint(fileSize: 1, edgeDigest: "synthetic"), status: .ready)
+
+        let before = try await PhotoComparisonPreview.load(
+            photo: photo, url: file, adjustments: .neutral, targetPixelDimension: 192, renderer: renderer
+        )
+        let after = try await PhotoComparisonPreview.load(
+            photo: photo, url: file,
+            adjustments: PhotoAdjustments(localAdjustments: [
+                LocalAdjustment(kind: .sky, adjustments: .init(exposure: 1))
+            ]),
+            targetPixelDimension: 192, renderer: renderer
+        )
+        let baseline = try XCTUnwrap(before.image.cgImage.dataProvider?.data) as Data
+        let adjusted = try XCTUnwrap(after.image.cgImage.dataProvider?.data) as Data
+        XCTAssertNotEqual(baseline, adjusted)
+    }
+
     private func waitForSettled(_ editor: EditorSession) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while editor.previewImage == nil || editor.previewQuality != .high || editor.renderState.isRendering {
@@ -139,6 +165,15 @@ final class EditorSessionSkyMaskTests: XCTestCase {
         open("second.ARW", adjustments: .neutral)
         await fulfillment(of: [sourceCancelled], timeout: 5)
         XCTAssertNil(editor.skyMaskAvailability)
+    }
+}
+
+private struct SolidSkySource: SkyMaskSource {
+    let identifier = "solid-sky-test"
+
+    func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
+        guard request.preview != nil else { return nil }
+        return SkyCoarseMask(width: 1, height: 1, pixels: [255])
     }
 }
 
