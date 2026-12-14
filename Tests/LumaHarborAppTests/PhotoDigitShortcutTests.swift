@@ -1,10 +1,85 @@
 import AppKit
 import Carbon.HIToolbox
 @testable import LumaHarborApp
+@testable import PhotoLibraryCore
 import XCTest
 
 @MainActor
-final class PhotoDigitShortcutTests: XCTestCase {
+final class PhotoDigitShortcutTests: AppViewModelTestCase {
+    func testEditorDigitShortcutsWriteAllThreeSelectedPhotosOncePerPress() async throws {
+        try await assertEditorDigitWrites(selectionCount: 3)
+    }
+
+    func testEditorDigitShortcutsWriteOnlyTheSingleOpenedPhoto() async throws {
+        try await assertEditorDigitWrites(selectionCount: 1)
+    }
+
+    private func assertEditorDigitWrites(selectionCount: Int) async throws {
+        try seedPhotos(["A.ARW", "B.ARW", "C.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let index = await services.libraryService.indexStore
+        for photo in try index.photos(inLibrary: library.id) {
+            try await services.libraryService.setRating(5, for: photo)
+        }
+        let model = await makeModel(services: services, libraryID: library.id)
+        let photos = model.photos
+        XCTAssertEqual(photos.count, 3)
+
+        let selectedIDs = Set(photos.prefix(selectionCount).map(\.id))
+        if selectionCount > 1 {
+            for id in selectedIDs { model.toggleMultiSelect(id) }
+            model.editSelectedPhotos()
+        } else {
+            model.requestSelectPhoto(try XCTUnwrap(selectedIDs.first))
+        }
+        await waitUntilAppCondition("editor to open") {
+            await MainActor.run { model.editor.photo != nil }
+        }
+        let openedID = try XCTUnwrap(model.selectedPhotoID)
+        XCTAssertEqual(model.selectedPhotoIDs, selectedIDs)
+
+        let database = try SQLiteDatabase(url: index.databaseURL)
+        try database.execute("""
+            CREATE TABLE digit_writes (photo_id TEXT);
+            CREATE TRIGGER digit_rating_write AFTER UPDATE OF rating ON photo BEGIN
+                INSERT INTO digit_writes VALUES (NEW.photo_id);
+            END;
+            CREATE TRIGGER digit_label_write AFTER UPDATE OF color_label ON photo BEGIN
+                INSERT INTO digit_writes VALUES (NEW.photo_id);
+            END;
+            """)
+        let keys = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+                    kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        let labels: [PhotoColorLabel] = [.red, .yellow, .green, .blue]
+        let route: (NSEvent) -> NSEvent? = { event in
+            PhotoDigitShortcut.route(event, firstResponder: nil, isEnabled: {
+                model.canApplyPhotoDigitShortcut
+            }, handle: model.applyPhotoDigitShortcut)
+        }
+        for (digit, key) in keys.enumerated() {
+            try database.execute("DELETE FROM digit_writes")
+            XCTAssertNil(route(try keyEvent(key)))
+            for _ in 0..<14 { XCTAssertNil(route(try keyEvent(key, isARepeat: true))) }
+            let rating = min(digit, 5)
+            let label: PhotoColorLabel? = digit >= 6 ? labels[digit - 6] : nil
+            await waitUntilAppCondition("digit \(digit) to update the open photo") {
+                await MainActor.run {
+                    let photo = model.photos.first { $0.id == openedID }
+                    return photo?.rating == rating && photo?.colorLabel == label
+                }
+            }
+            let writtenIDs = try database.query("SELECT photo_id FROM digit_writes") { $0.string(0) }
+            XCTAssertEqual(writtenIDs.sorted(), selectedIDs.map(\.description).sorted(), "Digit \(digit)")
+            for photo in photos {
+                let saved = try XCTUnwrap(index.photo(id: photo.id))
+                XCTAssertEqual(saved.rating, selectedIDs.contains(photo.id) ? rating : 5)
+                XCTAssertEqual(saved.colorLabel, selectedIDs.contains(photo.id) ? label : nil)
+            }
+        }
+    }
+
     func testRoutesNumberRowAndKeypadDigitsToCuration() async throws {
         let numberRow = [kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
                          kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]

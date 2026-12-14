@@ -466,8 +466,8 @@ public final class LibraryViewModel: ObservableObject {
 
     // MARK: - Curation metadata
 
-    func setRatingForSelectedPhoto(_ rating: Int) {
-        let targets = curationTargets
+    func setRatingForSelectedPhoto(_ rating: Int, targets: [PhotoAsset]? = nil) {
+        let targets = targets ?? curationTargets
         guard let services, !targets.isEmpty else { return }
         Task { [weak self] in
             var firstError: Error?
@@ -488,6 +488,26 @@ public final class LibraryViewModel: ObservableObject {
     var curationTargets: [PhotoAsset] {
         if let selectedPhoto { return [selectedPhoto] }
         return photos.filter { selectedPhotoIDs.contains($0.id) }
+    }
+
+    private var digitShortcutTargets: [PhotoAsset] {
+        // Opening via Edit Selected retains the grid selection in the query.
+        if selectedPhotoIDs.count > 1 {
+            return photos.filter { selectedPhotoIDs.contains($0.id) }
+        }
+        return curationTargets
+    }
+
+    var canApplyPhotoDigitShortcut: Bool {
+        comparisonSelection == nil && !digitShortcutTargets.isEmpty
+    }
+
+    func applyPhotoDigitShortcut(_ action: PhotoDigitShortcut) {
+        let targets = digitShortcutTargets
+        switch action {
+        case .rating(let rating): setRatingForSelectedPhoto(rating, targets: targets)
+        case .colorLabel(let label): setColorLabel(label, for: targets)
+        }
     }
 
     func setColorLabel(_ label: PhotoColorLabel?, for photos: [PhotoAsset]) {
