@@ -281,6 +281,39 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(try readSchemaVersion(at: url), 8)
     }
 
+    func testInPlaceLabelUsesOneRowForSymlinkedAndCanonicalPaths() throws {
+        let databaseURL = temporaryDirectory.appendingPathComponent("labels.sqlite")
+        let store = try PhotoIndexStore(databaseURL: databaseURL)
+        defer { store.close() }
+        let root = try makeSubdirectory("RAWs")
+        let alias = temporaryDirectory.appendingPathComponent("Alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+        let source = root.appendingPathComponent("fixture.DNG")
+        let alternate = alias.appendingPathComponent(source.lastPathComponent)
+        try Data([1, 2, 3, 4]).write(to: source)
+        let fingerprint = FileFingerprint(fileSize: 4, edgeDigest: "fixture")
+        func document(at url: URL) -> PhotoDocument {
+            PhotoDocument(storageMode: .inPlace, workingURL: url, sourceURL: url,
+                          sourceBookmarkData: nil, sourceFingerprint: fingerprint, workingFingerprint: fingerprint)
+        }
+        let canonicalDocument = document(at: source)
+        let symlinkedDocument = document(at: alternate)
+
+        try store.setInPlaceColorLabel(.purple, for: symlinkedDocument)
+        let saved = try store.inPlaceColorLabel(for: canonicalDocument)
+        XCTAssertEqual(saved, .some(.purple))
+        try store.setInPlaceColorLabel(nil, for: canonicalDocument)
+        let cleared = try store.inPlaceColorLabel(for: symlinkedDocument)
+        XCTAssertEqual(cleared, .some(nil))
+
+        let database = try SQLiteDatabase(url: databaseURL)
+        defer { database.close() }
+        XCTAssertEqual(try database.query("SELECT working_path FROM in_place_color_label") { $0.string(0) },
+                       [source.resolvingSymlinksInPath().standardizedFileURL.path])
+        try store.removeInPlaceColorLabel(for: symlinkedDocument)
+        XCTAssertNil(try store.inPlaceColorLabel(for: canonicalDocument) as Any?)
+    }
+
     // MARK: - Fixture helpers
 
     /// Builds a database matching the pre-Task-1 schema exactly, bypassing

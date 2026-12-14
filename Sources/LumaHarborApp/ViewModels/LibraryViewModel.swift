@@ -491,11 +491,18 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private var digitShortcutTargets: [PhotoAsset] {
-        // Opening via Edit Selected retains the grid selection in the query.
-        if selectedPhotoIDs.count > 1 {
-            return photos.filter { selectedPhotoIDs.contains($0.id) }
+        let current = selectedPhoto ?? (editor.photo?.id == selectedPhotoID ? editor.photo : nil)
+        if let current, selectedPhotoIDs.count <= 1 || !selectedPhotoIDs.contains(current.id) {
+            return [current]
         }
-        return curationTargets
+
+        // Resolve the retained selection against the editor's unfiltered
+        // source list, since the shortcut can remove rows from the grid.
+        var targets = photos.filter { selectedPhotoIDs.contains($0.id) }
+        if let current, !targets.contains(where: { $0.id == current.id }) {
+            targets.append(current)
+        }
+        return targets
     }
 
     var canApplyPhotoDigitShortcut: Bool {

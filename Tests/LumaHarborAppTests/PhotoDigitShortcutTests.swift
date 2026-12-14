@@ -14,6 +14,76 @@ final class PhotoDigitShortcutTests: AppViewModelTestCase {
         try await assertEditorDigitWrites(selectionCount: 1)
     }
 
+    func testEditorDigitsStillReachSelectedPhotosThatFallOutOfTheRatingFilter() async throws {
+        try seedPhotos(["A.ARW", "B.ARW", "C.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let index = await services.libraryService.indexStore
+        for photo in try index.photos(inLibrary: library.id) {
+            try await services.libraryService.setRating(5, for: photo)
+        }
+        let model = await makeModel(services: services, libraryID: library.id)
+        model.ratingFilter = .exact(5)
+        await waitUntilAppCondition("all three photos to match the rating filter") {
+            await MainActor.run { model.visiblePhotos.count == 3 && model.libraryQuery.parameters.rating == .exact(5) }
+        }
+        let selectedIDs = Set(model.visiblePhotos.map(\.id))
+        for id in selectedIDs { model.toggleMultiSelect(id) }
+        model.editSelectedPhotos()
+        await waitUntilAppCondition("the editor to open") {
+            await MainActor.run { model.editor.photo != nil }
+        }
+
+        XCTAssertTrue(model.canApplyPhotoDigitShortcut)
+        model.applyPhotoDigitShortcut(.rating(0))
+        await waitUntilAppCondition("all three photos to leave the grid") {
+            await MainActor.run { model.visiblePhotos.isEmpty && model.photos.allSatisfy { $0.rating == 0 } }
+        }
+        XCTAssertEqual(model.selectedPhotoIDs, selectedIDs)
+        XCTAssertEqual(Set(model.photos.map(\.id)), selectedIDs)
+        XCTAssertTrue(model.canApplyPhotoDigitShortcut)
+        model.applyPhotoDigitShortcut(.rating(5))
+        await waitUntilAppCondition("all three photos to return to the grid") {
+            await MainActor.run { Set(model.visiblePhotos.map(\.id)) == selectedIDs }
+        }
+        XCTAssertTrue(try index.photos(inLibrary: library.id).allSatisfy { $0.rating == 5 })
+    }
+
+    func testEditorDigitsApplyOnlyToCurrentPhotoOutsideThePreviousSelection() async throws {
+        try seedPhotos(["A.ARW", "B.ARW", "C.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let index = await services.libraryService.indexStore
+        let model = await makeModel(services: services, libraryID: library.id)
+        let outside = try XCTUnwrap(model.photos.last)
+        let selectedIDs = Set(model.photos.dropLast().map(\.id))
+        for id in selectedIDs { model.toggleMultiSelect(id) }
+        model.editSelectedPhotos()
+        await waitUntilAppCondition("the editor to open a selected photo") {
+            await MainActor.run { model.editor.photo.map { selectedIDs.contains($0.id) } == true }
+        }
+
+        model.requestSelectPhoto(outside.id)
+        await waitUntilAppCondition("the editor to open the photo outside the selection") {
+            await MainActor.run { model.editor.photo?.id == outside.id }
+        }
+        XCTAssertEqual(model.selectedPhotoIDs, [outside.id])
+        // A selection change while the editor stays open can leave the current
+        // photo outside the selected set. The visible photo must still win.
+        model.toggleMultiSelect(outside.id)
+        for id in selectedIDs { model.toggleMultiSelect(id) }
+        XCTAssertEqual(model.selectedPhotoIDs, selectedIDs)
+        XCTAssertTrue(model.canApplyPhotoDigitShortcut)
+        model.applyPhotoDigitShortcut(.rating(4))
+        await waitUntilAppCondition("the digit shortcut to update the photo list") {
+            await MainActor.run { model.photos.contains { $0.rating == 4 } }
+        }
+        let ratedIDs = try index.photos(inLibrary: library.id).filter { $0.rating == 4 }.map(\.id)
+        XCTAssertEqual(ratedIDs, [outside.id])
+    }
+
     private func assertEditorDigitWrites(selectionCount: Int) async throws {
         try seedPhotos(["A.ARW", "B.ARW", "C.ARW"])
         let services = try makeServices()
@@ -37,7 +107,6 @@ final class PhotoDigitShortcutTests: AppViewModelTestCase {
         await waitUntilAppCondition("editor to open") {
             await MainActor.run { model.editor.photo != nil }
         }
-        let openedID = try XCTUnwrap(model.selectedPhotoID)
         XCTAssertEqual(model.selectedPhotoIDs, selectedIDs)
 
         let database = try SQLiteDatabase(url: index.databaseURL)
@@ -64,10 +133,10 @@ final class PhotoDigitShortcutTests: AppViewModelTestCase {
             for _ in 0..<14 { XCTAssertNil(route(try keyEvent(key, isARepeat: true))) }
             let rating = min(digit, 5)
             let label: PhotoColorLabel? = digit >= 6 ? labels[digit - 6] : nil
-            await waitUntilAppCondition("digit \(digit) to update the open photo") {
+            await waitUntilAppCondition("digit \(digit) to update every target") {
                 await MainActor.run {
-                    let photo = model.photos.first { $0.id == openedID }
-                    return photo?.rating == rating && photo?.colorLabel == label
+                    let matchingIDs = Set(model.photos.filter { $0.rating == rating && $0.colorLabel == label }.map(\.id))
+                    return selectedIDs.isSubset(of: matchingIDs)
                 }
             }
             let writtenIDs = try database.query("SELECT photo_id FROM digit_writes") { $0.string(0) }

@@ -694,38 +694,41 @@ public final class PhotoIndexStore: @unchecked Sendable {
 
     /// Outer nil means no local override. Inner nil is a deliberate clear.
     func inPlaceColorLabel(for document: PhotoDocument) throws -> PhotoColorLabel?? {
-        try withLock {
+        let key = inPlaceColorLabelKey(document)
+        return try withLock {
             try database.query("""
                 SELECT label FROM in_place_color_label
                 WHERE working_path = ? AND file_size = ? AND edge_digest = ?;
-                """, inPlaceColorLabelKey(document)) { row in
+                """, key) { row in
                     row.optionalString(0).flatMap(PhotoColorLabel.init(rawValue:))
                 }.first
         }
     }
 
     func setInPlaceColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) throws {
+        let key = inPlaceColorLabelKey(document)
         try withLock {
             try database.run("""
                 INSERT INTO in_place_color_label (working_path, file_size, edge_digest, label)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(working_path, file_size, edge_digest) DO UPDATE SET label = excluded.label;
-                """, inPlaceColorLabelKey(document) + [label.map { .text($0.rawValue) } ?? .null])
+                """, key + [label.map { .text($0.rawValue) } ?? .null])
         }
     }
 
     func removeInPlaceColorLabel(for document: PhotoDocument) throws {
+        let key = inPlaceColorLabelKey(document)
         try withLock {
             try database.run("""
                 DELETE FROM in_place_color_label
                 WHERE working_path = ? AND file_size = ? AND edge_digest = ?;
-                """, inPlaceColorLabelKey(document))
+                """, key)
         }
     }
 
     private func inPlaceColorLabelKey(_ document: PhotoDocument) -> [SQLiteValue] {
         // Picking the same RAW from Files again creates a new document UUID.
-        [.text(document.workingURL.standardizedFileURL.path),
+        [.text(document.workingURL.resolvingSymlinksInPath().standardizedFileURL.path),
          .integer(document.workingFingerprint.fileSize), .text(document.workingFingerprint.edgeDigest)]
     }
 
