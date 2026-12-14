@@ -3,6 +3,7 @@ import CoreImage
 @preconcurrency import CoreML
 import CoreVideo
 import Foundation
+import os
 
 /// Gamma-encoded sRGB, 8 bits per channel (0...255 represents 0...1).
 /// Rows follow the orientation of the prepared preview.
@@ -44,7 +45,9 @@ struct SkyModelScores: Sendable {
 protocol SkySegmentationModel: Sendable {
     var version: String { get }
     var inputSize: Int { get }
-    func predict(_ input: SkyModelInput) async throws -> SkyModelScores
+    func withPredictionSession<T: Sendable>(
+        _ operation: @escaping @Sendable ((SkyModelInput) throws -> SkyModelScores) throws -> T
+    ) async throws -> T
 }
 
 struct ModelSkyMaskSource: SkyMaskSource {
@@ -55,23 +58,29 @@ struct ModelSkyMaskSource: SkyMaskSource {
     var identifier: String { "\(model.version)/srgb8-stretch-consistency-v2/\(model.inputSize)" }
 
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
-        guard let preview = request.preview,
-              let input = Self.modelInput(from: preview, size: model.inputSize) else { return nil }
-        do {
-            let scores = try await model.predict(input)
-            try Task.checkCancellation()
-            guard let primary = scores.coarseMask else { return nil }
-            guard SkyMaskConfidence.isSuspicious(primary) else { return primary }
+        try await coarseSkyMask(for: request, needsLetterbox: { SkyMaskConfidence.isSuspicious($0) })
+    }
 
-            let empty = SkyCoarseMask(
-                width: primary.width, height: primary.height, pixels: Array(repeating: 0, count: primary.pixels.count)
-            )
-            try Task.checkCancellation()
-            guard let letterbox = Self.modelInput(from: preview, size: model.inputSize, letterbox: true),
-                  let second = try await model.predict(letterbox).coarseMask else { return nil }
-            try Task.checkCancellation()
-            let aligned = letterbox.removingPadding(from: second, matching: primary)
-            return SkyMaskConfidence.agrees(primary, with: aligned) ? primary : empty
+    func coarseSkyMask(
+        for request: SkyMaskSourceRequest, needsLetterbox: @escaping @Sendable (SkyCoarseMask) -> Bool
+    ) async throws -> SkyCoarseMask? {
+        guard let preview = request.preview else { return nil }
+        let size = model.inputSize
+        do {
+            return try await model.withPredictionSession { predict in
+                guard let input = Self.modelInput(from: preview, size: size),
+                      let primary = try predict(input).coarseMask else { return nil }
+                guard needsLetterbox(primary) else { return primary }
+                guard let letterbox = Self.modelInput(from: preview, size: size, letterbox: true),
+                      let second = try predict(letterbox).coarseMask else { return nil }
+
+                let aligned = letterbox.removingPadding(from: second, matching: primary)
+                guard !SkyMaskConfidence.agrees(primary, with: aligned) else { return primary }
+                return SkyCoarseMask(
+                    width: primary.width, height: primary.height,
+                    pixels: Array(repeating: 0, count: primary.pixels.count)
+                )
+            }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -103,10 +112,11 @@ struct ModelSkyMaskSource: SkyMaskSource {
             // of the hard-sample gate, independent of the coordinate mapping.
             content = bounds
         }
-        var image = preview
+        var image = preview.clampedToExtent()
             .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
             .transformed(by: CGAffineTransform(scaleX: content.width / extent.width, y: content.height / extent.height))
             .transformed(by: CGAffineTransform(translationX: content.minX, y: content.minY))
+            .cropped(to: content)
         if letterbox { image = image.composited(over: CIImage(color: .black).cropped(to: bounds)) }
         var buffer: CVPixelBuffer?
         guard CVPixelBufferCreate(
@@ -118,84 +128,166 @@ struct ModelSkyMaskSource: SkyMaskSource {
     }
 }
 
-/// One Core ML invocation at a time, with no resident model between jobs.
-/// The first load/dummy prediction lets Core ML populate its device cache.
-actor DETRSkyModel: SkySegmentationModel {
+/// One Core ML job at a time. The serial queue owns each loaded model for
+/// both passes and can hand a concurrent prewarm load to a waiting job.
+final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
     static let assetName = "DETRResnet50SemanticSegmentationF16P8"
-    nonisolated let version = "apple-detr-f16p8-7c771f8867a479d1441ac5fb0a8de31feea76bb6"
-    nonisolated let inputSize = 448
+    let version = "apple-detr-f16p8-7c771f8867a479d1441ac5fb0a8de31feea76bb6"
+    let inputSize = 448
     private static let skyClass: Int32 = 187
 
+    private static let prewarmDefaultsKey = "skyModelPrewarmVersion"
     private let url: URL
-    private var warming = false
-    private var warmed = false
+    private let preferences: UserDefaults?
+    private let queue = DispatchQueue(label: "LumaHarbor.DETRSkyModel", qos: .userInitiated)
+    private let state = OSAllocatedUnfairLock(initialState: WorkState())
+    // Accessed only on queue. Set only when a detection is already waiting.
+    private var preloadedModel: MLModel?
 
-    init(url: URL) {
-        self.url = url
+    private struct WorkState {
+        var warming = false
+        var warmed = false
+        var waitingJobs = 0
     }
 
-    nonisolated static func modelURL(in directory: URL) -> URL {
+    private var prewarmVersion: String {
+        "\(version)|\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
+
+    init(url: URL, preferences: UserDefaults? = nil) {
+        self.url = url
+        self.preferences = preferences
+        let warmed = preferences?.string(forKey: Self.prewarmDefaultsKey) == prewarmVersion
+        state.withLock { $0.warmed = warmed }
+    }
+
+    static func modelURL(in directory: URL) -> URL {
         directory.pathExtension == "mlmodelc"
             ? directory
             : directory.appendingPathComponent(assetName).appendingPathExtension("mlmodelc")
     }
 
-    nonisolated static func installed() -> DETRSkyModel? {
+    static func installed() -> DETRSkyModel? {
         let override = ProcessInfo.processInfo.environment["LUMAHARBOR_SKY_MODEL_DIR"].flatMap { path in
             path.isEmpty ? nil : modelURL(in: URL(fileURLWithPath: path))
         }
         let bundled = Bundle.main.url(forResource: assetName, withExtension: "mlmodelc")
         guard let url = override ?? bundled, FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return DETRSkyModel(url: url)
+        return DETRSkyModel(url: url, preferences: override == nil ? .standard : nil)
     }
 
     func prewarm(progress: @Sendable (Bool) async -> Void) async {
-        guard !warmed, !warming, !Task.isCancelled else { return }
-        warming = true
-        await progress(true)
-        do {
-            let dummy = CIImage(color: .gray).cropped(to: CGRect(x: 0, y: 0, width: inputSize, height: inputSize))
-            if !warmed, !Task.isCancelled,
-               let input = ModelSkyMaskSource.modelInput(from: dummy, size: inputSize) {
-                _ = try predict(input)
-            }
-        } catch {
-            // Discovery remains available for a later retry.
+        guard !Task.isCancelled else { return }
+        let shouldWarm = state.withLock { state in
+            guard !state.warmed, !state.warming, state.waitingJobs == 0 else { return false }
+            state.warming = true
+            return true
         }
-        warming = false
+        guard shouldWarm else { return }
+        await progress(true)
+        _ = try? await onModelQueue { cancellation in
+            try Self.checkCancellation(cancellation)
+            guard self.state.withLock({ !$0.warmed && $0.waitingJobs == 0 }) else { return }
+            let model = try self.loadModel()
+            self.markWarmed()
+            // A real request can arrive while Core ML is loading. Transfer
+            // that load to the request and let its image be the first prediction.
+            if self.state.withLock({ $0.waitingJobs > 0 }) { self.preloadedModel = model }
+        }
+        state.withLock { $0.warming = false }
         await progress(false)
     }
 
-    func predict(_ input: SkyModelInput) throws -> SkyModelScores {
+    func withPredictionSession<T: Sendable>(
+        _ operation: @escaping @Sendable ((SkyModelInput) throws -> SkyModelScores) throws -> T
+    ) async throws -> T {
         try Task.checkCancellation()
-        return try autoreleasepool {
-            let configuration = MLModelConfiguration()
-            configuration.computeUnits = .cpuAndNeuralEngine
-            let model = try MLModel(contentsOf: url, configuration: configuration)
-            try Task.checkCancellation()
-            let features = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input.pixels)])
-            let prediction = try model.prediction(from: features)
-            try Task.checkCancellation()
-            guard let array = prediction.featureValue(for: "semanticPredictions")?.multiArrayValue,
-                  array.dataType == .int32, array.shape.map(\.intValue) == [inputSize, inputSize]
-            else { throw ModelError.invalidOutput }
-
-            let size = inputSize
-            let scores: [Float] = array.withUnsafeBufferPointer(ofType: Int32.self) { labels in
-                let rowStride = array.strides[0].intValue
-                let columnStride = array.strides[1].intValue
-                var scores = [Float]()
-                scores.reserveCapacity(size * size)
-                for y in 0..<size {
-                    for x in 0..<size {
-                        scores.append(labels[y * rowStride + x * columnStride] == Self.skyClass ? 1 : 0)
-                    }
-                }
+        state.withLock { $0.waitingJobs += 1 }
+        // Queue bookkeeping also runs for cancelled requests so a model
+        // handed over from prewarm is always consumed and released.
+        return try await onModelQueue { cancellation in
+            self.state.withLock { $0.waitingJobs -= 1 }
+            let preloaded = self.preloadedModel
+            self.preloadedModel = nil
+            try Self.checkCancellation(cancellation)
+            let model = try preloaded ?? self.loadModel()
+            self.markWarmed()
+            return try operation { input in
+                try Self.checkCancellation(cancellation)
+                let scores = try self.predict(input, using: model)
+                try Self.checkCancellation(cancellation)
                 return scores
             }
-            warmed = true
-            return SkyModelScores(width: size, height: size, scores: scores, encoding: .classIDs)
         }
+    }
+
+    private func onModelQueue<T: Sendable>(
+        _ operation: @escaping @Sendable (OSAllocatedUnfairLock<Bool>) throws -> T
+    ) async throws -> T {
+        let cancellation = OSAllocatedUnfairLock(initialState: false)
+        let result = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async {
+                    let result = autoreleasepool { Result { try operation(cancellation) } }
+                    continuation.resume(with: result)
+                }
+            }
+        } onCancel: {
+            cancellation.withLock { $0 = true }
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private static func checkCancellation(_ flag: OSAllocatedUnfairLock<Bool>) throws {
+        if flag.withLock({ $0 }) { throw CancellationError() }
+    }
+
+    private func markWarmed() {
+        let firstLoad = state.withLock { state in
+            guard !state.warmed else { return false }
+            state.warmed = true
+            return true
+        }
+        if firstLoad { preferences?.set(prewarmVersion, forKey: Self.prewarmDefaultsKey) }
+    }
+
+    private func loadModel() throws -> MLModel {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuAndNeuralEngine
+        return try MLModel(contentsOf: url, configuration: configuration)
+    }
+
+    private func predict(_ input: SkyModelInput, using model: MLModel) throws -> SkyModelScores {
+        let features = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input.pixels)])
+        let prediction = try model.prediction(from: features)
+        guard let array = prediction.featureValue(for: "semanticPredictions")?.multiArrayValue,
+              array.dataType == .int32, array.shape.map(\.intValue) == [inputSize, inputSize]
+        else { throw ModelError.invalidOutput }
+
+        let size = inputSize
+        let scores = try array.withUnsafeBufferPointer(ofType: Int32.self) { labels in
+            let strides = array.strides.map(\.intValue)
+            guard strides.count == 2,
+                  Self.labelStridesFit(size: size, row: strides[0], column: strides[1], count: labels.count)
+            else { throw ModelError.invalidOutput }
+            var scores = [Float]()
+            scores.reserveCapacity(size * size)
+            for y in 0..<size {
+                for x in 0..<size {
+                    scores.append(labels[y * strides[0] + x * strides[1]] == Self.skyClass ? 1 : 0)
+                }
+            }
+            return scores
+        }
+        return SkyModelScores(width: size, height: size, scores: scores, encoding: .classIDs)
+    }
+
+    static func labelStridesFit(size: Int, row: Int, column: Int, count: Int) -> Bool {
+        guard size > 0, row > 0, column > 0 else { return false }
+        let (strideSum, strideOverflow) = row.addingReportingOverflow(column)
+        let (lastIndex, indexOverflow) = (size - 1).multipliedReportingOverflow(by: strideSum)
+        return !strideOverflow && !indexOverflow && lastIndex < count
     }
 
     private enum ModelError: Error { case invalidOutput }

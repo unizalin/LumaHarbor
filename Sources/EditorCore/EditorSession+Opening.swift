@@ -65,7 +65,9 @@ extension EditorSession {
         self.focusLocation = nil
 
         requestInteractivePreview()
-        startSkyModelPrewarm()
+        if !LocalAdjustmentRenderer.usesSkyMask(adjustments.localAdjustments) {
+            startSkyModelPrewarm()
+        }
         loadFocusLocation(photoID: photo.id, url: sourceURL)
     }
 

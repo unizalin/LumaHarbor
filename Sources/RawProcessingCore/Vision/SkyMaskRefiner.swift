@@ -36,7 +36,8 @@ enum SkyMaskRefiner {
         let toSource = toSmall.inverted()
         let lowMask = coarse.transformed(by: toSmall).cropped(to: smallBounds)
 
-        let cleanGuide = box(guide.cropped(to: extent), radius: Float(longEdge * guideDenoiseLongEdgeFraction))
+        let guideRadius = Float(max(1, longEdge * guideDenoiseLongEdgeFraction))
+        let cleanGuide = box(guide.cropped(to: extent), radius: guideRadius)
         let reduceGuide = CIFilter.lanczosScaleTransform()
         reduceGuide.inputImage = cleanGuide.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
         reduceGuide.scale = Float(toSmall.d)

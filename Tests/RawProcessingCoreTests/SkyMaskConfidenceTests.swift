@@ -1,6 +1,7 @@
 import CoreImage
 import CoreVideo
 import XCTest
+import os
 @testable import RawProcessingCore
 
 final class SkyMaskConfidenceTests: XCTestCase {
@@ -23,7 +24,7 @@ final class SkyMaskConfidenceTests: XCTestCase {
             let model = ConfidenceTestModel(outputs: [expected])
             let source = ModelSkyMaskSource(model: model)
             let actual = try await source.coarseSkyMask(for: request)
-            let predictions = await model.predictions
+            let predictions = model.predictions
             XCTAssertEqual(actual, expected)
             XCTAssertEqual(predictions, 1)
         }
@@ -40,9 +41,10 @@ final class SkyMaskConfidenceTests: XCTestCase {
         let empty = grid { _, _ in false }
         let model = ConfidenceTestModel(outputs: [primary, empty])
         let output = try await ModelSkyMaskSource(model: model).coarseSkyMask(for: request)
-        let predictions = await model.predictions
+        let predictions = model.predictions
         XCTAssertEqual(output, empty)
         XCTAssertEqual(predictions, 2)
+        XCTAssertEqual(model.jobs, 1)
     }
 
     func testAgreementPreservesFragmentedSkyAfterRemovingLetterboxPadding() async throws {
@@ -51,9 +53,10 @@ final class SkyMaskConfidenceTests: XCTestCase {
         let padded = grid { x, y in (x < 6 || x > 24) && (8..<16).contains(y) }
         let model = ConfidenceTestModel(outputs: [primary, padded])
         let output = try await ModelSkyMaskSource(model: model).coarseSkyMask(for: request)
-        let predictions = await model.predictions
+        let predictions = model.predictions
         XCTAssertEqual(output, primary)
         XCTAssertEqual(predictions, 2)
+        XCTAssertEqual(model.jobs, 1)
     }
 
     func testTransientErrorsOnEitherPassLeaveExportAndDiskCacheRetryable() async throws {
@@ -95,23 +98,35 @@ final class SkyMaskConfidenceTests: XCTestCase {
     }
 }
 
-private actor ConfidenceTestModel: SkySegmentationModel {
-    nonisolated let inputSize = 32
-    nonisolated let version: String
+private final class ConfidenceTestModel: SkySegmentationModel {
+    let inputSize = 32
+    let version: String
     private let outputs: [SkyCoarseMask?]
-    private(set) var predictions = 0
+    private let counts = OSAllocatedUnfairLock(initialState: (jobs: 0, predictions: 0))
+    var predictions: Int { counts.withLock { $0.predictions } }
+    var jobs: Int { counts.withLock { $0.jobs } }
 
     init(outputs: [SkyCoarseMask?], version: String = "confidence-fake-v1") {
         self.outputs = outputs
         self.version = version
     }
 
-    func predict(_ input: SkyModelInput) throws -> SkyModelScores {
+    func withPredictionSession<T: Sendable>(
+        _ operation: @escaping @Sendable ((SkyModelInput) throws -> SkyModelScores) throws -> T
+    ) async throws -> T {
+        counts.withLock { $0.jobs += 1 }
+        return try operation(predict)
+    }
+
+    private func predict(_ input: SkyModelInput) throws -> SkyModelScores {
         XCTAssertEqual(CVPixelBufferGetWidth(input.pixels), inputSize)
         XCTAssertEqual(CVPixelBufferGetHeight(input.pixels), inputSize)
-        guard predictions < outputs.count else { throw UnexpectedInference() }
-        let output = outputs[predictions]
-        predictions += 1
+        let index = counts.withLock { counts in
+            defer { counts.predictions += 1 }
+            return counts.predictions
+        }
+        guard index < outputs.count else { throw UnexpectedInference() }
+        let output = outputs[index]
         guard let mask = output else { throw UnexpectedInference() }
         return SkyModelScores(
             width: mask.width, height: mask.height, scores: mask.pixels.map { Float($0) / 255 }, encoding: .classIDs
