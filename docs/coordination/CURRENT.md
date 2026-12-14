@@ -2,7 +2,12 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-14，已驗證的產品基準為 `a54299b`（[PR #96](https://github.com/unizalin/LumaHarbor/pull/96)）。Mac 與實體 iPad 均安裝 `a54299b` 建置的 0.3.0（build 6）。iPad 描述檔 2026-12-18 到期。
+截至 2026-12-15，已驗證的產品基準為 `df9800b`（[PR #101](https://github.com/unizalin/LumaHarbor/pull/101)）。Mac 與實體 iPad 均安裝 `df9800b` 建置的 0.3.0（build 6），兩端都內含 DETR 天空模型。 iPad 描述檔 2026-12-18 到期。
+
+- 2026-12-15 從 `df9800b` 建置並安裝 Mac 與實體 iPad 0.3.0（6），建置時以 `LUMAHARBOR_SKY_MODEL_DIR` 帶入已驗證的 DETR 模型。建置、簽章、隱私掃描、模型與來源逐檔比對一致、安裝、版本讀回與啟動均 `PASS`。
+- 2026-12-15 以 merge commit 合併 [PR #101](https://github.com/unizalin/LumaHarbor/pull/101)（W3-2 AI 天空 B，`df9800b`，[報告](../testing/reports/2026-12-14-w3-2-ai-sky-b.md)）。撰寫者 Codex，Claude 完成第二輪驗證與第三輪修正。非同步天空遮罩來源、DETR 模型來源（不進 Git，建置時以 `LUMAHARBOR_SKY_MODEL_DIR` 或 `Vendor/Models/` 帶入）、粗遮罩快取、低信心第二次推論、導向濾波邊緣細化，預覽與匯出一致。agy 三輪審查，最後一輪無 blocker。完整 `swift test` 出碼 0，3,319 項，30 跳過、0 失敗；真模型合約測試 `PASS`。Mac M4 粗遮罩冷啟 p95 單次 217 ms、兩次推論 274 ms，皆低於 D-021 的 0.5 s；偵測中拖曳幀間隔 p95 23.8 ms（閒置 22.6 ms）。延後 2 項 should-fix：解碼中收到記憶體警告後仍會啟動偵測；與解碼選項不同的有遮罩快照比較時會重新偵測。`NOT RUN`：iPad 速度與記憶體、M1 Mac、實拍邊緣品質與難例集、ProRAW 自動鏡頭校正對齊、VoiceOver、模型網路下載。
+- 2026-12-14 以 merge commit 合併 [PR #100](https://github.com/unizalin/LumaHarbor/pull/100)（W3 第 4 輪實機修正，`95169fb`，[報告](../testing/reports/2026-12-14-w3-device-fixes-2.md)），並從 `95169fb` 建置安裝 Mac 與實體 iPad 0.3.0（6），各步驟 `PASS`。Mac 從多張選取進入編輯器時數字鍵恢復套用整個選取範圍；iPad 比較改用原始觸點追蹤，手指數改變時重設基準不跳倍率；iPad 原地編輯在 XMP 無法讀寫時改存資料庫（SQLite v8 `in_place_color_label`）；Mac 色點 `AXHelp` 改為「色標：…」。完整 `swift test` 出碼 0，3,287 項，25 跳過、0 失敗；agy 第二輪無 blocker。延後 1 項 should-fix：原地色標 I/O 佇列為全域且不可取消。
+- 2026-12-14 [PR #98](https://github.com/unizalin/LumaHarbor/pull/98)、[PR #99](https://github.com/unizalin/LumaHarbor/pull/99) 更新本頁並新增 [D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源)，記錄使用者接受 DETR 訓練資料權利。
 
 - 2026-12-13 [PR #96](https://github.com/unizalin/LumaHarbor/pull/96) 複驗（[PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，[報告](https://github.com/unizalin/LumaHarbor/blob/codex/w3-device-recheck/docs/testing/reports/2026-12-13-w3-device-recheck.md)），執行者 Codex App。`PASS`：兩端 RAW 冷開首幀前 1 次解碼、完整開圖 2 次，冷開 p95 Mac 334 ms、iPad 454 ms；Mac 原圖像素一致；Mac 注音格線數字鍵、欄位數字輸入與注音組字、按住數字鍵只寫一次；無障礙色標名稱。`FAIL`：Mac 從多張選取進入編輯器時數字鍵只改目前照片（相對第一輪驗收為回歸）；iPad 雙照比較在手指數改變時倍率跳動（抬一指 245%→242%、2→3→2 指、三指開始後抬一指）；Mac 純色標縮圖色點 `AXHelp` 讀到檔名。`BLOCKED`：iPad 原地編輯顯示「無法從 XMP 檔案讀取色標。」並停用色標控制。iPad 快速切換的跨組間隔超過 1 秒，Claude 判定為測試工具捲動造成的量測限制，不改產品程式。第 4 輪修正已派給 Codex（`codex/w3-device-fixes-2`）。
 - 2026-12-13 從 `a54299b` 建置並安裝 Mac 與實體 iPad 0.3.0（6）。建置、簽章、隱私掃描、安裝與啟動均 `PASS`。
@@ -68,9 +73,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。等第 4 輪修正合併後一併處理 |
-| `codex/w3-device-fixes-2` | 進行中（基準 `a54299b`） | Codex（`codex exec`），Claude 審查 | 修 PR #97 的 Mac 編輯器選取範圍、iPad 比較觸點變化、iPad 原地編輯 XMP、色點 `AXHelp`。完成後 Claude 審查、跑完整 `swift test` 並開 PR，再安排實機複驗 |
-| `codex/w3-2-ai-sky-b` | 進行中（基準 `1610d69`） | Codex（`codex exec`），Claude 審查，agy 與 Muse 獨立審查 | W3-2 AI 天空 B：非同步來源、DETR 模型來源、粗遮罩快取與座標映射、低信心規則、邊緣細化、預覽與匯出一致。與第 4 輪修正並行，合併時由 Claude 處理衝突 |
+| `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
@@ -169,7 +172,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 第 2 波（已核准）：全部完成並安裝（W2-1 PR #85、W2-2 PR #90 與 #91、W2-3 PR #86、W2-4 PR #87）。
 
-第 3 波：W3-1 挑片流程（PR #92、#96）已安裝，實機複驗剩 PR #97 的失敗項，第 4 輪修正進行中。W3-3 `EditorSession` 拆檔第一步已合併（PR #95）。W3-2 AI 天空 B 依 [D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源) 於 2026-12-14 開工（使用者已接受 DETR 訓練資料權利），由 Codex 在 `codex/w3-2-ai-sky-b` 撰寫。W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
+第 3 波：W3-1 挑片流程（PR #92、#96、#100）已安裝，第 4 輪修正（PR #100）待實機複驗。W3-3 `EditorSession` 拆檔第一步已合併（PR #95）。W3-2 AI 天空 B 依 [D-021](DECISIONS.md#d-021--w3-2-ai-天空-b背景偵測速度上限與模型來源) 已合併（PR #101）並安裝，待實機驗收。W3-4 大型圖庫記憶體（W1-6 建議排入）待核准。
 
 待使用者決定：
 
@@ -180,7 +183,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 待使用者操作或硬體：
 
 - 目視（W1-6 後剩餘）：W2-1 天空遮罩（真實 ProRAW）、W1-3 舊編輯照片外觀前後對照、T4b 調整面板前後對照、T4a 局部分離色調與雙色漸層、G1 透視後手繪、W2-3 iPad 裁切與 T1／T3 拖動手感。W1-6 已 `PASS`：向量示波器、對焦點橫直拍與 ILCE-6400、拉直後筆刷、iPad 鎖定比例裁切行為、無天空提示。
-- W3 第 4 輪修正合併後實機複驗：Mac 從多張選取進入編輯器的數字鍵、iPad 比較三種觸點變化、iPad 原地編輯色標與 XMP 寫入、Mac 色點提示，以及不捲動的 iPad 快速切換。VoiceOver 實際語音 `NOT RUN`。
+- W3 第 4 輪修正（PR #100）實機複驗：Mac 從多張選取進入編輯器的數字鍵、iPad 比較三種觸點變化、iPad 原地編輯色標與 XMP 寫入、Mac 色點提示，以及不捲動的 iPad 快速切換。VoiceOver 實際語音 `NOT RUN`。
+- W3-2 AI 天空 B 實機驗收：iPad 偵測速度（D-021 上限 1 s）與記憶體、M1 Mac 速度、實拍照片邊緣品質與難例集、ProRAW 自動鏡頭校正後的遮罩對齊、VoiceOver。
 - iPad 描述檔 2026-12-18 到期前重新簽章安裝。
 - 是否讓 App 支援開啟 HEIC（W2-1 只能以合成 HEIC 驗證內嵌天空遮罩）。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
