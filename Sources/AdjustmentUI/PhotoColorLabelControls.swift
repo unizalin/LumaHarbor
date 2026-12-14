@@ -23,6 +23,8 @@ public struct PhotoColorLabelMark: View {
         self.color = color
     }
 
+    var helpText: String { String(format: L10n.t("Color Label: %@"), color.localizedName) }
+
     public var body: some View {
         Circle()
             .fill(color.swatch)
@@ -30,7 +32,7 @@ public struct PhotoColorLabelMark: View {
             .frame(width: 10, height: 10)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(color.localizedName))
-            .help(color.localizedName)
+            .help(helpText)
     }
 }
 

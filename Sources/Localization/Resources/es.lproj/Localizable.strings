@@ -984,3 +984,4 @@
 "Couldn't save the color label to the XMP file next to this photo." = "No se pudo guardar la etiqueta de color en el archivo XMP junto a esta foto.";
 "Couldn't read the color label from the XMP file." = "No se pudo leer la etiqueta de color del archivo XMP.";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "La etiqueta de color se guardó en LumaHarbor. No se pudo escribir el archivo XMP.";
+"Color Label: %@" = "Etiqueta de color: %@";

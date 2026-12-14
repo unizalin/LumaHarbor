@@ -984,3 +984,4 @@
 "Couldn't save the color label to the XMP file next to this photo." = "无法将色标保存到这张照片旁的 XMP 文件。";
 "Couldn't read the color label from the XMP file." = "无法从 XMP 文件读取色标。";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "色标已保存在 LumaHarbor。无法写入 XMP 文件。";
+"Color Label: %@" = "色标：%@";
