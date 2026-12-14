@@ -979,9 +979,6 @@
 "Mixed Color Labels" = "混合色標";
 "Color Label Unavailable" = "色標無法取得";
 "Couldn't load selected photos" = "無法載入所選照片";
-"Can't write an XMP file next to this photo. Open it as an App Copy to save its color label." = "無法在這張照片旁寫入 XMP 檔案。請以 App 複本開啟照片，以儲存色標。";
-"Couldn't save the color label to the XMP file next to this photo." = "無法將色標儲存到這張照片旁的 XMP 檔案。";
-"Couldn't read the color label from the XMP file." = "無法從 XMP 檔案讀取色標。";
 
 "Preparing the sky model…" = "正在準備天空辨識模型…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "色標已儲存在 LumaHarbor。無法寫入 XMP 檔案。";
