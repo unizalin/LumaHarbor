@@ -1,3 +1,4 @@
+import Combine
 import CoreGraphics
 import EditorCore
 import Foundation
@@ -177,6 +178,52 @@ final class PhotoComparisonModelTests: XCTestCase {
             ([3: 185, 4: 215], 4, 0),
             ([:], 4, 0)
         ], startingZoom: 2)
+    }
+
+    func testLandscapeDragKeepsVerticalPanInPortraitPane() async {
+        let model = PhotoComparisonModel()
+        let pane = CGSize(width: 580, height: 700)
+        let landscape = CGSize(width: 580, height: 387)
+        let portrait = CGSize(width: 467, height: 700)
+        model.zoom(by: 1.5)
+        model.applyGesture(from: model.viewport, magnification: 1, translation: CGSize(width: 0, height: 120),
+                           fittedImage: portrait, pane: pane, keepPanInPoints: true)
+        model.applyGesture(from: model.viewport, magnification: 1, translation: CGSize(width: 30, height: 0),
+                           fittedImage: landscape, pane: pane, keepPanInPoints: true)
+
+        XCTAssertEqual(model.viewport.offset(fittedImage: landscape, pane: pane), CGSize(width: 30, height: 0))
+        XCTAssertEqual(model.viewport.offset(fittedImage: portrait, pane: pane).height, 120, accuracy: 0.001)
+    }
+
+    func testPinchReversesImmediatelyAfterClampingToFit() async {
+        assertTouchSequence([
+            ([0: 50, 1: 350], 1, 0),
+            ([0: 125, 1: 275], 1, 0),
+            ([0: 90, 1: 310], 220.0 / 150, 0)
+        ])
+    }
+
+    func testPinchReversesImmediatelyAfterClampingToMaximum() async {
+        assertTouchSequence([
+            ([0: 150, 1: 250], 4, 0),
+            ([0: 100, 1: 300], 5, 0),
+            ([0: 110, 1: 290], 4.5, 0)
+        ], startingZoom: 4)
+    }
+
+    func testAnUnchangedViewportDoesNotPublish() async {
+        let model = PhotoComparisonModel()
+        let size = CGSize(width: 400, height: 300)
+        var updates: [PhotoComparisonViewport] = []
+        let subscription = model.$viewport.dropFirst().sink { updates.append($0) }
+        defer { subscription.cancel() }
+
+        model.applyGesture(from: model.viewport, magnification: 1, translation: CGSize(width: 20, height: 0),
+                           fittedImage: size, pane: size, keepPanInPoints: true)
+        model.resetZoom()
+        XCTAssertTrue(updates.isEmpty)
+        model.zoom(by: 2)
+        XCTAssertEqual(updates.map(\.scale), [2])
     }
 
     private func assertTouchSequence(

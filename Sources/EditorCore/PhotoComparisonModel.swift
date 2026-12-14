@@ -50,10 +50,10 @@ public struct PhotoComparisonViewport: Equatable, Sendable {
             normalizedOffset: CGSize(
                 width: Self.panned(start.width, by: translation.width, image: width, pane: pane.width,
                                    keepPanInPoints: keepPanInPoints)
-                    ?? (keepPanInPoints ? 0 : normalizedOffset.width),
+                    ?? normalizedOffset.width,
                 height: Self.panned(start.height, by: translation.height, image: height, pane: pane.height,
                                     keepPanInPoints: keepPanInPoints)
-                    ?? (keepPanInPoints ? 0 : normalizedOffset.height)
+                    ?? normalizedOffset.height
             )
         )
     }
@@ -82,7 +82,7 @@ public final class PhotoComparisonModel: ObservableObject {
     }
 
     public func resetZoom() {
-        viewport = .fit
+        if viewport != .fit { viewport = .fit }
     }
 
     public func applyGesture(
@@ -95,10 +95,11 @@ public final class PhotoComparisonModel: ObservableObject {
     ) {
         guard magnification.isFinite, magnification > 0 else { return }
         let scale = min(max(baseline.scale * magnification, 1), Self.maximumScale)
-        viewport = scale == 1
+        let next: PhotoComparisonViewport = scale == 1
             ? .fit
             : baseline.applying(scale: scale, translation: translation, fittedImage: fittedImage, pane: pane,
                                 keepPanInPoints: keepPanInPoints)
+        if viewport != next { viewport = next }
     }
 }
 
@@ -157,18 +158,22 @@ public struct PhotoComparisonTouchGesture<TouchID: Hashable> {
             return
         }
 
-        var factor: CGFloat = 1
+        let current = model.viewport
+        var requestedScale = current.scale
         if let distance {
-            let baseline = pinchBaseline ?? (distance, model.viewport.scale)
+            let baseline = pinchBaseline ?? (distance, current.scale)
             pinchBaseline = baseline
-            factor = baseline.scale * (distance / baseline.distance) / model.viewport.scale
+            requestedScale = baseline.scale * (distance / baseline.distance)
         }
         let before = Self.center(previous)
         let after = Self.center(contacts)
         let delta = CGSize(width: after.x - before.x, height: after.y - before.y)
-        guard factor != 1 || delta != .zero else { return }
-        model.applyGesture(from: model.viewport, magnification: factor, translation: delta,
+        guard requestedScale != current.scale || delta != .zero else { return }
+        model.applyGesture(from: current, magnification: requestedScale / current.scale, translation: delta,
                            fittedImage: fittedImage, pane: pane, keepPanInPoints: true)
+        if let distance, requestedScale < 1 || requestedScale > PhotoComparisonModel.maximumScale {
+            pinchBaseline = (distance, model.viewport.scale)
+        }
     }
 
     private static func pinchDistance(_ contacts: [TouchID: CGPoint]) -> CGFloat? {
