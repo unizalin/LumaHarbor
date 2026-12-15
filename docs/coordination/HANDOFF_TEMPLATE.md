@@ -6,6 +6,22 @@ Copy the headings below into a handoff report and replace every instruction sent
 
 State exactly one of: `DONE`, `DONE_WITH_CONCERNS`, `BLOCKED`, or `IN_PROGRESS`.
 
+## 接續紀錄
+
+使用[中斷接續流程](RESUME.md)保存以下欄位。保留歷次紀錄，最新一筆置頂。表內的任務狀態與上方的交付狀態分開。沒有指派時明記原因。
+
+| 欄位 | 要保存的內容 |
+| --- | --- |
+| 任務 | 日期、計畫與任務 ID、原任務 ID、dev-flow ID、版本或分支識別 |
+| 授權 | 已核准的目標、寫入範圍、禁止操作、是否允許移交及整合 |
+| 責任 | 寫入者、交叉審查者、必要加審、Claude 驗收狀態。改派前確認原作者已停手 |
+| 中斷 | 任務狀態、原階段、原因、最後確認完成的動作、仍在進行或結果不明的命令 |
+| 現場 | 下方 Git state、Changes、Dirty files 的核對日期、revision 或指紋、是否僅原工作樹可恢復 |
+| 證據 | 受驗版本、檢查與審查結果、尚缺的素材或裝置、過期需重做的項目 |
+| 接續 | 指向下方唯一 Next action，註明允許操作、必要前提與停止條件 |
+
+實際核對後才恢復原授權範圍。不得透過交接文件傳送登入資料、原始聊天、內部狀態或私人絕對路徑。
+
 ## Git state
 
 - Record the writing agent and worktree owner.

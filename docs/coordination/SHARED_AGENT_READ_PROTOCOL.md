@@ -59,6 +59,8 @@ git log --oneline -8
 
 ### 3.3 規格、計畫與證據
 
+每次啟動、壓縮上下文或中斷後接續，先讀 [LH-OPT-B 主計畫](../superpowers/plans/MASTER-PLAN.md)、[任務表與接續點](OPTIMIZATION-STATUS.md)及該表連結的交接紀錄。依[中斷復原流程](RESUME.md)核對現場，派工前讀[派工規則](OPTIMIZATION-DISPATCH.md)。待確認時只回報目前任務、權限、差異、阻礙和一個下一步。舊計畫的核准只適用於當時範圍。
+
 - 先讀 `AGENTS.md` 的 Canonical project artifacts 索引。
 - 依 `CURRENT.md` 的 `Next action` 只讀取目前工作的 spec、plan、handoff 與 report。
 - 若需要確認完整規格家族，再列出 `docs/superpowers/specs` 與 `docs/testing`；不可只挑檔名含某個代理名稱的文件。

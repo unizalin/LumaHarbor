@@ -1,5 +1,7 @@
 # LumaHarbor 目前協作狀態
 
+> **LH-OPT-B 接續點**　2026-12-15，Phase 0A 文件待使用者確認。先讀[主計畫](../superpowers/plans/MASTER-PLAN.md)、[任務表](OPTIMIZATION-STATUS.md)和[本次交接](2026-12-15-lh-opt-b-0a-handoff.md)。只核對文件，不啟動下一輪。下列產品基準、實機缺口和歷史驗收保持原狀。
+
 ## 已驗證的產品基準
 
 截至 2026-12-15，已驗證的產品基準為 `df9800b`（[PR #101](https://github.com/unizalin/LumaHarbor/pull/101)）。Mac 與實體 iPad 均安裝 `df9800b` 建置的 0.3.0（build 6），兩端都內含 DETR 天空模型。 iPad 描述檔 2026-12-18 到期。
@@ -70,6 +72,8 @@
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。[歷史原文](archive/CURRENT-history-2026-12-03.md)
 
 ## 進行中的分支
+
+`codex/lh-opt-b-0a` 由 Codex 單獨撰寫文件，起點為 `origin/main` 的 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f`。此基準與已驗證產品只差本頁。初始工作樹乾淨，[交接紀錄](2026-12-15-lh-opt-b-0a-handoff.md)列出待審檔案、驗證與限制。尚未移交寫入權。
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
@@ -162,6 +166,8 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 2026-12-07。iPad JPEG 在 `44ba843` 重跑 `PASS`，10／10 成功，系統終止 0 次，有效 n=10，physical footprint 區間峰值最高 670.42 MiB。Mac TIFF、Mac JPEG、iPad TIFF 依使用者決定沿用既有結果。前次 iPad JPEG 組的 `FAIL` 保留。[C1 實機報告](../testing/reports/2026-12-05-0.2.0-c1-fixes.md)
 
 ## 下一步
+
+**方案 B 的唯一下一步**為使用者審閱 Phase 0A。下列各波是保留的產品進度與待辦，後續派工須核對[任務表](OPTIMIZATION-STATUS.md)和實際授權。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 

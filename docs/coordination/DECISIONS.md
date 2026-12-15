@@ -161,3 +161,10 @@ This file is append-only. When a decision is replaced, retain the original entry
   - W3-2 在 W3-3（`EditorSession` 拆檔）合併後開工，因為兩者都改 `EditorSession`。
 - Reason: 使用者優先要求編輯手感不受偵測影響。速度上限採用 W1-1 spike 的建議值。W1-1 也建議先轉出既有 DETR 版本，不自行訓練。
 - Impact: W3-3 已由 [PR #95](https://github.com/unizalin/LumaHarbor/pull/95) 合併，W3-2 可以開工。2026-12-14 使用者確認 DETR 訓練資料權利可以接受，DETR 可進入發行版，並核准 W3-2 開工。模型（Apple `apple/coreml-detr-semantic-segmentation` `F16P8`，Apache-2.0）不提交進 Git，以固定 commit 與 SHA-256 取得。
+
+## D-022 — 方案 B 的計畫管理與中斷交接
+
+- 日期為 2026-12-15。使用者選定方案 B，授權 Codex 先將 Phase 0A 的計畫、派工與接續方式寫進專案，完成後送使用者確認。
+- 依 D-001、D-003 與 D-008，保留 Git 文件和共同入口。[主計畫](../superpowers/plans/MASTER-PLAN.md)延續 D-017 至 D-021 的產品方向。[任務表](OPTIMIZATION-STATUS.md)追蹤工作，[CURRENT.md](CURRENT.md)記錄正式產品狀態。
+- Claude Code 主持跨代理派工與最終驗收。額度用盡、換帳號或換會話時，先按[接續流程](RESUME.md)核對原任務與權限。不得自動轉移寫入權。
+- 此決策只確認 Phase 0A 的建置範圍。第一輪派工、新效能目標、資料遷移、模型變更和 Git 整合仍待核准。
