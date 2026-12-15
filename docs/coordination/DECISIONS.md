@@ -168,3 +168,9 @@ This file is append-only. When a decision is replaced, retain the original entry
 - 依 D-001、D-003 與 D-008，保留 Git 文件和共同入口。[主計畫](../superpowers/plans/MASTER-PLAN.md)延續 D-017 至 D-021 的產品方向。[任務表](OPTIMIZATION-STATUS.md)追蹤工作，[CURRENT.md](CURRENT.md)記錄正式產品狀態。
 - Claude Code 主持跨代理派工與最終驗收。額度用盡、換帳號或換會話時，先按[接續流程](RESUME.md)核對原任務與權限。不得自動轉移寫入權。
 - 此決策只確認 Phase 0A 的建置範圍。第一輪派工、新效能目標、資料遷移、模型變更和 Git 整合仍待核准。
+
+## D-023 — 確認 Phase 0A，整合後只執行 Phase 0
+
+- 2026-12-15 使用者確認 Phase 0A 文件。先由 Claude Code 審查，處理意見並驗收通過才可將這批文件整合至 `origin/main`。保留 D-022 與原送審快照。
+- 核實遠端收錄後，由 Claude Code 主持[六項工作](OPTIMIZATION-STATUS.md) B0-01 至 B0-06，指派執行與獨立審查，彙整證據後交使用者確認。只核對既有版本、隔離測試、盤點與留證。無法驗證的步驟逐項保留，禁止用自動化替代實機通過。
+- 未授權 Phase 1 以後、產品修改、重新簽章、安裝、部署、下載模型、清理工作樹或操作正式圖庫。Phase 0 的交付另候確認，不隨 Phase 0A 授權整合。

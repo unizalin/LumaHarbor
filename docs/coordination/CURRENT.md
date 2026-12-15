@@ -1,6 +1,6 @@
 # LumaHarbor 目前協作狀態
 
-> **LH-OPT-B 接續點**　2026-12-15，Phase 0A 文件待使用者確認。先讀[主計畫](../superpowers/plans/MASTER-PLAN.md)、[任務表](OPTIMIZATION-STATUS.md)和[本次交接](2026-12-15-lh-opt-b-0a-handoff.md)。只核對文件，不啟動下一輪。下列產品基準、實機缺口和歷史驗收保持原狀。
+> **LH-OPT-B 接續點**　2026-12-15，使用者已確認 Phase 0A。依 [D-023](DECISIONS.md) 和[核准交接](2026-12-15-lh-opt-b-0a-approval.md)核對審查與主線。整合後由 Claude Code 主持[任務表](OPTIMIZATION-STATUS.md)的 B0-01 至 B0-06，完成後交使用者確認。[主計畫](../superpowers/plans/MASTER-PLAN.md)中的後續階段仍待核准。
 
 ## 已驗證的產品基準
 
@@ -73,7 +73,7 @@
 
 ## 進行中的分支
 
-`codex/lh-opt-b-0a` 由 Codex 單獨撰寫文件，起點為 `origin/main` 的 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f`。此基準與已驗證產品只差本頁。初始工作樹乾淨，[交接紀錄](2026-12-15-lh-opt-b-0a-handoff.md)列出待審檔案、驗證與限制。尚未移交寫入權。
+`codex/lh-opt-b-0a` 由 Codex 單獨撰寫文件，起點為 `origin/main` 的 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f`。此基準與已驗證產品只差本頁。[原始送審紀錄](2026-12-15-lh-opt-b-0a-handoff.md)僅適用於 `fab861e`。本次確認與初審修訂見[核准交接](2026-12-15-lh-opt-b-0a-approval.md)。沒有產品寫入或裝置更新授權。
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
@@ -167,7 +167,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-**方案 B 的唯一下一步**為使用者審閱 Phase 0A。下列各波是保留的產品進度與待辦，後續派工須核對[任務表](OPTIMIZATION-STATUS.md)和實際授權。
+**方案 B 的唯一下一步**為 Claude Code 核對 Phase 0A 已驗收且收錄在遠端主線後，先派 B0-01 核定基準。下列各波是保留的產品進度與待辦，後續派工須核對[任務表](OPTIMIZATION-STATUS.md)和實際授權。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 

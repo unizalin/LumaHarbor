@@ -6,24 +6,24 @@
 
 | 項目 | 目前紀錄 |
 | --- | --- |
-| 日期與任務 | 2026-12-15 · `LH-OPT-B-0A` · `REVIEW` · 等待使用者確認文件 |
-| 已授權 | [D-022](DECISIONS.md) 的單人文件建置。Codex 撰寫，Claude Code 後續主持。無產品開發、外部派工或整合授權 |
-| 工作現場 | `codex/lh-opt-b-0a` · 基準 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f` · [最近交接及檔案清單](2026-12-15-lh-opt-b-0a-handoff.md) |
-| 本機派工 | 編製時 `dev-flow list` 為 `[]`。文件工作未建立跨代理任務。無接手寫入者 |
-| 唯一下一步 | 使用者審閱 Phase 0A。Claude 或 Codex 可唯讀核對本次文件。沒有新授權就停在此處 |
+| 日期與任務 | 2026-12-15 · `LH-OPT-B-0A-REVIEW` · 使用者已確認 0A，核對[核准交接](2026-12-15-lh-opt-b-0a-approval.md)及遠端收錄狀態 |
+| 已授權 | [D-023](DECISIONS.md)。Claude Code 驗收通過後才整合 0A。主線收錄後只執行 B0-01 至 B0-06，交使用者確認 |
+| 工作現場 | `codex/lh-opt-b-0a` · 基準 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f` · [原送審快照](2026-12-15-lh-opt-b-0a-handoff.md)對應 `fab861e` |
+| 本機派工 | Codex 單人維護協調文件，Gemini 唯讀交叉審查，Claude Code 最終驗收。唯讀調查不建立寫入任務 |
+| 唯一下一步 | Claude Code 核對最新主線確實收錄驗收版本後，派 B0-01 核實基準。若尚未收錄，先完成 0A 審查與整合 |
 
-**確認文件與核准產品開發分開記錄。** 下表列的是提案，負責欄不構成指派。表中的 B1 編號屬於 LH-OPT-B，和 0.2.0 的 B1 筆刷驗收分開追蹤。
+**B0 六項已核准。** `READY` 表示可由 Claude 在主線收錄後派工，仍須核對前置條件。B0-02 至 B0-04 先等 B0-01。核准未授予產品寫入權。B1 及以後均為提案，與 0.2.0 的 B1 筆刷驗收分開追蹤。
 
-## 首輪提案
+## Phase 0 與後續提案
 
 | ID | 工作和交付 | 建議執行／交叉審查 | 前置或限制 | 狀態 |
 | --- | --- | --- | --- | --- |
-| B0-01 | 比對 Git、安裝、開發分支與阻礙 | Claude 主持／Codex 核對 | 唯讀重查最新遠端 | PENDING_APPROVAL |
-| B0-02 | 校對原計畫與實際結果，確認首輪任務單 | Claude 主持／Codex 核對 | B0-01，沿用本表 | PENDING_APPROVAL |
-| B0-03 | PR #100 多選數字鍵、色點、iPad 比較與 XMP 複驗 | Codex／Gemini | B0-01，裝置可用 | PENDING_APPROVAL |
-| B0-04 | PR #101 分平台天空速度、記憶體與品質報告 | Codex／Gemini | B0-01，與 B0-03 分時 | PENDING_APPROVAL |
-| B0-05 | 查 iPad 描述檔效期與簽章需求 | Claude 安排／Codex 核對 | 首次紀錄到期日 2026-12-18，先核實。安裝另授權 | PENDING_APPROVAL |
-| B0-06 | 工作樹歸屬、未提交與獨有差異清冊 | Gemini／Codex | 僅盤點 | PENDING_APPROVAL |
+| B0-01 | 比對 Git、安裝、開發分支與阻礙 | Codex／Gemini | 唯讀重查最新遠端 | READY |
+| B0-02 | 校對原計畫與實際結果，確認首輪任務單 | Codex／Gemini | B0-01，沿用本表 | BLOCKED |
+| B0-03 | PR #100 多選數字鍵、色點、iPad 比較與 XMP 複驗 | Codex／Gemini | B0-01，裝置可用 | BLOCKED |
+| B0-04 | PR #101 分平台天空速度、記憶體與品質報告 | Codex／Gemini | B0-01，與 B0-03 分時 | BLOCKED |
+| B0-05 | 查 iPad 描述檔效期與簽章需求 | Codex／Gemini | 首次紀錄到期日 2026-12-18，先核實。安裝另授權 | READY |
+| B0-06 | 工作樹歸屬、未提交與獨有差異清冊 | Gemini／Codex | 僅盤點 | READY |
 | B1-01 | 原地色標隔離重現、保存與復原設計、核准後修正 | Codex／Gemini＋Muse | B0-02，遷移另審 | PENDING_APPROVAL |
 | B1-02 | D-021 與 DETR 輸出及實拍品質差異報告 | Gemini／Codex | B0-02，沿用 B0-04，無模型變更 | PENDING_APPROVAL |
 | B1-03 | 記憶體警告與快照重複偵測的回歸測試、修正 | Codex／Gemini＋Muse | B0-02，先留原版證據 | PENDING_APPROVAL |

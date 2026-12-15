@@ -12,7 +12,7 @@
 
 ## 1. 找到正確現場
 
-從專案根目錄查 `git worktree list --porcelain`，用交接記載的完整分支比對 `branch refs/heads/…`。進入對應工作樹，請勿在別人的目錄切換分支。若從歷史入口開始，依 `PROJECT-ENTRY.md` 找主專案。
+從專案根目錄查 `git worktree list --porcelain`，用交接記載的完整分支比對 `branch refs/heads/…`。進入對應工作樹，請勿在別人的目錄切換分支。若從舊工作目錄進入，`PROJECT-ENTRY.md` 只存在於儲存庫外的歷史入口。已在主專案內可直接使用 Git 查詢。
 
 尚未整合時，新文件可能只在該工作樹。只開啟舊的 `main`、只讀 `git show HEAD:…` 或重新 clone 可能看不到未提交檔。原工作樹找不到時先找最近已提交的交接，再查有無未交付差異。不得推定工作已清空。
 
