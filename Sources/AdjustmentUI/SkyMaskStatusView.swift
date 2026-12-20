@@ -7,12 +7,14 @@ public enum SkyMaskStatusPresentation {
     case checking
     case detected
     case empty(reason: String)
+    case failed
     case invertedWholePhoto
 
     public init(_ availability: SkyMaskAvailability?, isInverted: Bool = false) {
         switch availability {
         case nil: self = .checking
         case .detected: self = .detected
+        case .detectionFailed: self = .failed
         case _ where isInverted: self = .invertedWholePhoto
         case .noSkyDetected: self = .empty(reason: L10n.t("No sky was detected in this photo. The sky mask is empty."))
         case .sourceUnavailable: self = .empty(reason: L10n.t("This photo has no sky information. The sky mask is empty."))
@@ -29,6 +31,7 @@ public enum SkyMaskStatusPresentation {
         case .checking: return L10n.t("Looking for sky…")
         case .detected: return L10n.t("Sky detected.")
         case .empty(let reason): return reason
+        case .failed: return L10n.t("Sky detection failed. Try again.")
         case .invertedWholePhoto: return L10n.t("No sky was found, so the inverted sky mask covers the whole photo.")
         }
     }
@@ -49,6 +52,8 @@ struct SkyMaskStatusView: View {
     let url: URL?
     let isInverted: Bool
     var availability: SkyMaskAvailability? = nil
+    var onRetry: (() -> Void)?
+    var retryEnabled = true
 
     var body: some View {
         if url != nil {
@@ -59,11 +64,16 @@ struct SkyMaskStatusView: View {
                 if presentation.isEmptyMask {
                     Text(SkyMaskStatusPresentation.brushHint)
                 }
+                if case .failed = presentation, let onRetry {
+                    Button(L10n.t("Try again"), action: onRetry)
+                        .disabled(!retryEnabled)
+                        .frame(minHeight: 44)
+                }
             }
             .font(.caption)
             .foregroundStyle(presentation.isEmptyMask ? .primary : .secondary)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(Text(presentation.accessibilityText))
         } else {
             EmptyView()
@@ -74,7 +84,7 @@ struct SkyMaskStatusView: View {
         switch presentation {
         case .checking: return "hourglass"
         case .detected: return "cloud.sun"
-        case .empty, .invertedWholePhoto: return "exclamationmark.triangle"
+        case .empty, .failed, .invertedWholePhoto: return "exclamationmark.triangle"
         }
     }
 

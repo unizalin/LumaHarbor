@@ -85,7 +85,10 @@ struct ModelSkyMaskSource: SkyMaskSource {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            return nil
+            // Keep a real detector failure distinct from a valid all-zero
+            // prediction. SkyMaskStore turns this into `.detectionFailed`,
+            // which the editor exposes as an explicit retry affordance.
+            throw error
         }
     }
 
@@ -137,28 +140,61 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
     private static let skyClass: Int32 = 187
 
     private static let prewarmDefaultsKey = "skyModelPrewarmVersion"
+    private static let maximumModelRetryCount = 1
+    private static let logger = Logger(subsystem: "LumaHarbor", category: "DETRSkyModel")
     private let url: URL
     private let preferences: UserDefaults?
+    // A short delay keeps fast loads from flashing the HUD. A slow load still
+    // reports progress, even when a prior process recorded this model version.
+    private let prewarmProgressDelayNanoseconds: UInt64
     private let queue = DispatchQueue(label: "LumaHarbor.DETRSkyModel", qos: .userInitiated)
     private let state = OSAllocatedUnfairLock(initialState: WorkState())
+    // These hooks stay nil in production. Tests use them to inject one
+    // transient Core ML failure without replacing the real model.
+    private let testLoadFailure: (@Sendable () -> Bool)?
+    private let testPredictionFailure: (@Sendable () -> Bool)?
     // Accessed only on queue. Set only when a detection is already waiting.
     private var preloadedModel: MLModel?
+#if os(macOS)
+    // Accessed only on queue. A model is retained after a successful prewarm
+    // or prediction until memory pressure releases it.
+    private var retainedModel: MLModel?
+#endif
+    private let observeModelLoad: @Sendable () -> Void
 
     private struct WorkState {
         var warming = false
+        var warmingID: UInt64 = 0
         var warmed = false
         var detectionJobs = 0
     }
 
-    private var prewarmVersion: String {
-        "\(version)|\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    var isWarmed: Bool {
+        state.withLock { $0.warmed }
     }
 
-    init(url: URL, preferences: UserDefaults? = nil) {
+    private var prewarmVersion: String {
+        Self.prewarmVersion(for: version)
+    }
+
+    private static func prewarmVersion(for modelVersion: String) -> String {
+        "\(modelVersion)|\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
+
+    init(
+        url: URL,
+        preferences: UserDefaults? = nil,
+        observeModelLoad: @escaping @Sendable () -> Void = {},
+        testLoadFailure: (@Sendable () -> Bool)? = nil,
+        testPredictionFailure: (@Sendable () -> Bool)? = nil,
+        testPrewarmProgressDelayNanoseconds: UInt64 = 350_000_000
+    ) {
         self.url = url
         self.preferences = preferences
-        let warmed = preferences?.string(forKey: Self.prewarmDefaultsKey) == prewarmVersion
-        state.withLock { $0.warmed = warmed }
+        self.observeModelLoad = observeModelLoad
+        self.testLoadFailure = testLoadFailure
+        self.testPredictionFailure = testPredictionFailure
+        self.prewarmProgressDelayNanoseconds = testPrewarmProgressDelayNanoseconds
     }
 
     static func modelURL(in directory: URL) -> URL {
@@ -176,26 +212,88 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         return DETRSkyModel(url: url, preferences: override == nil ? .standard : nil)
     }
 
-    func prewarm(progress: @Sendable (Bool) async -> Void) async {
+    func prewarm(progress: @escaping @Sendable (Bool) async -> Void) async {
         guard !Task.isCancelled else { return }
-        let shouldWarm = state.withLock { state in
-            guard !state.warmed, !state.warming, state.detectionJobs == 0 else { return false }
+        let warmID: UInt64? = state.withLock { state in
+            guard !state.warmed, !state.warming else { return nil }
             state.warming = true
-            return true
+            state.warmingID &+= 1
+            return state.warmingID
         }
-        guard shouldWarm else { return }
-        await progress(true)
-        _ = try? await onModelQueue { cancellation in
-            try Self.checkCancellation(cancellation)
-            guard self.state.withLock({ !$0.warmed && $0.detectionJobs == 0 }) else { return }
-            let model = try self.loadModel()
-            self.markWarmed()
-            // A real request can arrive while Core ML is loading. Transfer
-            // that load to the request and let its image be the first prediction.
-            if self.state.withLock({ $0.detectionJobs > 0 }) { self.preloadedModel = model }
+        guard let warmID else { return }
+        let didShowProgress = OSAllocatedUnfairLock(initialState: false)
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let progressTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: self.prewarmProgressDelayNanoseconds)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, !cancelled.withLock({ $0 }) else { return }
+            didShowProgress.withLock { $0 = true }
+            await progress(true)
         }
-        state.withLock { $0.warming = false }
-        await progress(false)
+        do {
+            try await withTaskCancellationHandler {
+                try await onModelQueue { cancellation in
+                    defer {
+                        self.state.withLock { state in
+                            if state.warmingID == warmID { state.warming = false }
+                        }
+                    }
+                    try Self.checkCancellation(cancellation)
+                    guard self.state.withLock({ !$0.warmed }) else { return }
+                    var retriesRemaining = Self.maximumModelRetryCount
+                    let model = try Self.retryingModelOperation(retriesRemaining: &retriesRemaining) {
+                        try Self.checkCancellation(cancellation)
+                        return try self.loadModel()
+                    } onRetry: { error in
+                        try Self.checkCancellation(cancellation)
+                        Self.recordModelFailure(error, phase: .loadRetry)
+                    }
+                    try Self.checkCancellation(cancellation)
+                    var committed = false
+                    defer {
+                        if !committed {
+                            self.preloadedModel = nil
+#if os(macOS)
+                            self.retainedModel = nil
+#endif
+                            self.markUnwarmed()
+                        }
+                    }
+                    // A real request can arrive while Core ML is loading. Transfer
+                    // that load to the request and let its image be the first prediction.
+                    if self.state.withLock({ $0.detectionJobs > 0 }) {
+                        self.preloadedModel = model
+                    } else {
+#if os(macOS)
+                        // macOS has enough resident memory for the common editor
+                        // path. Keep the compiled model warm until pressure asks us
+                        // to release it.
+                        self.retainedModel = model
+#endif
+                    }
+                    try Self.checkCancellation(cancellation)
+                    self.markWarmed()
+                    committed = true
+                }
+            } onCancel: {
+                cancelled.withLock { $0 = true }
+                progressTask.cancel()
+            }
+        } catch {
+            Self.recordModelFailure(error, phase: .prewarm)
+        }
+        progressTask.cancel()
+        await progressTask.value
+        if didShowProgress.withLock({ $0 }) {
+            if cancelled.withLock({ $0 }) {
+                await Task.detached { await progress(false) }.value
+            } else {
+                await progress(false)
+            }
+        }
     }
 
     func withPredictionSession<T: Sendable>(
@@ -207,18 +305,91 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         // handed over from prewarm is always consumed and released.
         return try await onModelQueue { cancellation in
             defer { self.state.withLock { $0.detectionJobs -= 1 } }
-            let preloaded = self.preloadedModel
+            var activeModel = self.preloadedModel
             self.preloadedModel = nil
-            try Self.checkCancellation(cancellation)
-            let model = try preloaded ?? self.loadModel()
-            self.markWarmed()
-            return try operation { input in
+            #if os(macOS)
+            if activeModel == nil {
+                activeModel = self.retainedModel
+            }
+            #endif
+            do {
                 try Self.checkCancellation(cancellation)
-                let scores = try self.predict(input, using: model)
-                try Self.checkCancellation(cancellation)
-                return scores
+            } catch {
+                self.markUnwarmedIfNoRetainedModel()
+                throw error
+            }
+            var retriesRemaining = Self.maximumModelRetryCount
+            if activeModel == nil {
+                do {
+                    activeModel = try Self.retryingModelOperation(
+                        retriesRemaining: &retriesRemaining
+                    ) {
+                        try Self.checkCancellation(cancellation)
+                        return try self.loadModel()
+                    } onRetry: { error in
+                        try Self.checkCancellation(cancellation)
+                        Self.recordModelFailure(error, phase: .loadRetry)
+                    }
+                } catch {
+                    self.markUnwarmedIfNoRetainedModel()
+                    throw error
+                }
+            }
+            let didPredict = OSAllocatedUnfairLock(initialState: false)
+            do {
+                let result = try operation { input in
+                    try Self.checkCancellation(cancellation)
+                    let scores = try Self.retryingModelOperation(retriesRemaining: &retriesRemaining) {
+                        try Self.checkCancellation(cancellation)
+                        guard let activeModel else { throw ModelError.noModel }
+                        return try self.predict(input, using: activeModel)
+                    } onRetry: { error in
+                        try Self.checkCancellation(cancellation)
+                        Self.recordModelFailure(error, phase: .predictionRetry)
+                        // A failed instance must be released before reloading.
+#if os(macOS)
+                        self.retainedModel = nil
+#endif
+                        self.markUnwarmed()
+                        activeModel = nil
+                        try Self.checkCancellation(cancellation)
+                        activeModel = try self.loadModel()
+                    }
+                    try Self.checkCancellation(cancellation)
+                    didPredict.withLock { $0 = true }
+                    return scores
+                }
+                #if os(macOS)
+                if didPredict.withLock({ $0 }), let activeModel {
+                    self.retainedModel = activeModel
+                }
+                #endif
+                if didPredict.withLock({ $0 }) { self.markWarmed() }
+                return result
+            } catch is CancellationError {
+                self.markUnwarmedIfNoRetainedModel()
+                throw CancellationError()
+            } catch {
+                #if os(macOS)
+                self.retainedModel = nil
+                #endif
+                self.markUnwarmed()
+                Self.recordModelFailure(error, phase: .prediction)
+                throw error
             }
         }
+    }
+
+    func releaseRetainedModel() async {
+#if os(macOS)
+        _ = try? await onModelQueue { _ in
+            self.retainedModel = nil
+            self.preloadedModel = nil
+            self.state.withLock { state in
+                state.warmed = false
+            }
+        }
+#endif
     }
 
     private func onModelQueue<T: Sendable>(
@@ -243,6 +414,61 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         if flag.withLock({ $0 }) { throw CancellationError() }
     }
 
+    /// Retries only the Core ML operation that failed. The caller owns the
+    /// single retry budget for the complete model session.
+    static func retryingModelOperation<T>(
+        retriesRemaining: inout Int,
+        operation: () throws -> T,
+        onRetry: (Error) throws -> Void = { _ in }
+    ) throws -> T {
+        do {
+            return try operation()
+        } catch {
+            guard retriesRemaining > 0, isRetryableModelFailure(error) else { throw error }
+            retriesRemaining -= 1
+            try onRetry(error)
+            return try operation()
+        }
+    }
+
+    static func isRetryableModelFailure(_ error: Error) -> Bool {
+        guard !(error is CancellationError), !(error is ModelError) else { return false }
+        let nsError = error as NSError
+        if nsError.domain == MLModelErrorDomain {
+            return nsError.code == MLModelError.generic.rawValue
+        }
+        switch nsError.domain {
+        case "com.apple.ane", "com.apple.CoreML.ANE", "com.apple.MILCompiler":
+            return nsError.code == 0
+        default:
+            return false
+        }
+    }
+
+    private enum FailurePhase: String {
+        case loadRetry = "load-retry"
+        case predictionRetry = "prediction-retry"
+        case prediction = "prediction"
+        case prewarm = "prewarm"
+    }
+
+    private static func recordModelFailure(_ error: Error, phase: FailurePhase) {
+        let kind: String
+        if error is CancellationError || ((error as NSError).domain == MLModelErrorDomain &&
+            (error as NSError).code == MLModelError.predictionCancelled.rawValue) {
+            kind = "cancelled"
+        } else if error is ModelError {
+            kind = "invalid-output"
+        } else if isRetryableModelFailure(error) {
+            kind = "transient-runtime"
+        } else if (error as NSError).domain == MLModelErrorDomain {
+            kind = "coreml-nonretryable"
+        } else {
+            kind = "other"
+        }
+        logger.error("DETR sky model phase=\(phase.rawValue, privacy: .public) kind=\(kind, privacy: .public)")
+    }
+
     private func markWarmed() {
         let firstLoad = state.withLock { state in
             guard !state.warmed else { return false }
@@ -252,13 +478,29 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         if firstLoad { preferences?.set(prewarmVersion, forKey: Self.prewarmDefaultsKey) }
     }
 
+    private func markUnwarmed() {
+        state.withLock { $0.warmed = false }
+        preferences?.removeObject(forKey: Self.prewarmDefaultsKey)
+    }
+
+    private func markUnwarmedIfNoRetainedModel() {
+#if os(macOS)
+        guard retainedModel == nil else { return }
+#endif
+        markUnwarmed()
+    }
+
     private func loadModel() throws -> MLModel {
+        if testLoadFailure?() == true { throw Self.transientRuntimeError }
         let configuration = MLModelConfiguration()
         configuration.computeUnits = .cpuAndNeuralEngine
-        return try MLModel(contentsOf: url, configuration: configuration)
+        let model = try MLModel(contentsOf: url, configuration: configuration)
+        observeModelLoad()
+        return model
     }
 
     private func predict(_ input: SkyModelInput, using model: MLModel) throws -> SkyModelScores {
+        if testPredictionFailure?() == true { throw Self.transientRuntimeError }
         let features = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input.pixels)])
         let prediction = try model.prediction(from: features)
         guard let array = prediction.featureValue(for: "semanticPredictions")?.multiArrayValue,
@@ -290,7 +532,9 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         return !strideOverflow && !indexOverflow && lastIndex < count
     }
 
-    private enum ModelError: Error { case invalidOutput }
+    enum ModelError: Error { case invalidOutput, noModel }
+
+    private static let transientRuntimeError = NSError(domain: MLModelErrorDomain, code: MLModelError.generic.rawValue)
 }
 
 extension ModelSkyMaskSource {

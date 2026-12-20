@@ -964,6 +964,9 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "Um den Himmel von Hand auszuwählen, wähle „Hinzufügen“ und dann „Pinsel“ und male den Himmel.";
 "Looking for sky…" = "Himmel wird gesucht…";
 "Sky detected." = "Himmel erkannt.";
+"Sky detection failed. Try again." = "Himmelserkennung fehlgeschlagen. Versuchen Sie es erneut.";
+"Try again" = "Erneut versuchen";
+"The first sky selection may take about 6 seconds." = "Die erste Himmelsauswahl kann etwa 6 Sekunden dauern.";
 "No sky was found, so the inverted sky mask covers the whole photo." = "Es wurde kein Himmel erkannt. Die umgekehrte Himmelsmaske deckt das ganze Foto ab.";
 "Focus point is outside the current crop" = "Der Fokuspunkt liegt außerhalb des aktuellen Zuschnitts";
 

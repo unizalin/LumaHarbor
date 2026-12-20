@@ -198,6 +198,10 @@ public actor PhotoLibraryService {
     private let indexedEditStore: PhotoDocumentStore?
     private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
     private var pendingInPlaceLabelOperation: Task<Void, Never>?
+    /// Counts both the current in-place label I/O and tasks queued behind it.
+    /// The count is actor-isolated so reset's synchronous preflight observes
+    /// every operation before it can close the index.
+    private var pendingInPlaceLabelOperationCount = 0
 
     /// Held for the app's lifetime: dropping a `FolderAccessHandle` releases
     /// the security scope, so these must outlive every read of the folder.
@@ -1345,6 +1349,21 @@ public actor PhotoLibraryService {
         try recoverPendingRegistryTransaction()
         guard activeScanCount == 0 else {
             throw LibraryError.resetRefusedWhileScanning
+        }
+
+        guard pendingInPlaceLabelOperationCount == 0 else {
+            throw LibraryError.resetFailed("An in-place color-label operation is still pending.")
+        }
+        do {
+            guard try !index.hasInPlaceColorLabelOverrides() else {
+                throw LibraryError.resetFailed("An in-place color-label override is still present.")
+            }
+        } catch let error as LibraryError {
+            throw error
+        } catch {
+            // The preflight must fail closed. Keep the original connection and
+            // all rebuildable data intact when the protection query fails.
+            throw LibraryError.resetFailed("The in-place color-label state could not be checked safely.")
         }
 
         index.close()
@@ -2576,12 +2595,26 @@ public actor PhotoLibraryService {
         _ operation: @escaping @Sendable (isolated PhotoLibraryService) async throws -> T
     ) async throws -> T {
         let previous = pendingInPlaceLabelOperation
+        pendingInPlaceLabelOperationCount += 1
         return try await withCheckedThrowingContinuation { continuation in
             pendingInPlaceLabelOperation = Task {
                 await previous?.value
-                do { continuation.resume(returning: try await operation(self)) }
-                catch { continuation.resume(throwing: error) }
+                do {
+                    let result = try await operation(self)
+                    self.finishInPlaceLabelOperation()
+                    continuation.resume(returning: result)
+                } catch {
+                    self.finishInPlaceLabelOperation()
+                    continuation.resume(throwing: error)
+                }
             }
+        }
+    }
+
+    private func finishInPlaceLabelOperation() {
+        pendingInPlaceLabelOperationCount -= 1
+        if pendingInPlaceLabelOperationCount == 0 {
+            pendingInPlaceLabelOperation = nil
         }
     }
 

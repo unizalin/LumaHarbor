@@ -77,6 +77,8 @@ struct PadEditorView: View {
     )
     @State private var exportedURL: URL?
     @State private var isExporting = false
+    @State private var exportTask: Task<Void, Never>?
+    @State private var exportGeneration = UUID()
     @State private var isPresentingExportOptions = false
     @State private var exportOptions = PadExportOptions()
     @State private var isSavingToPhotos = false
@@ -125,6 +127,7 @@ struct PadEditorView: View {
             // callbacks, but it can lag one render behind during rotation or
             // Split View changes and must not decide whether the dock fits.
             workspaceContent(for: proxy.size)
+                .accessibilityHidden(isExportStatusPresented)
                 .onAppear {
                     availableSize = proxy.size
                     reclampFloatingPanelOffset(for: proxy.size)
@@ -133,6 +136,26 @@ struct PadEditorView: View {
                     availableSize = newSize
                     reclampFloatingPanelOffset(for: newSize)
                 }
+        }
+        .overlay {
+            if isExportStatusPresented {
+                ZStack {
+                    Color.black.opacity(0.38)
+                        .contentShape(Rectangle())
+                        .onTapGesture { }
+                        .accessibilityHidden(true)
+
+                    PadSingleExportStatusCard(
+                        isExporting: isExporting,
+                        exportedURL: exportedURL,
+                        isSavingToPhotos: isSavingToPhotos,
+                        onSaveToFiles: { isPresentingFileExporter = true },
+                        onSaveToPhotos: { if let exportedURL { saveToPhotos(exportedURL) } },
+                        onDone: clearExportResult
+                    )
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .prewarmSkyMask(for: editor)
         .overlay(alignment: .top) {
@@ -166,7 +189,7 @@ struct PadEditorView: View {
                 isSavingToPhotos: $isSavingToPhotos,
                 hasAdjustmentsClipboard: adjustmentClipboard != nil,
                 onAdjustmentAction: { adjustmentAction = $0 },
-                onClose: { Task { await model.closeCurrentDocument() } },
+                onClose: closeEditor,
                 onPresentInspector: presentInspectorFromToolbar,
                 onSaveToPhotos: saveToPhotos,
                 onBatchMessage: { batchMessage = $0 },
@@ -189,7 +212,7 @@ struct PadEditorView: View {
         .fileExporter(
             isPresented: $isPresentingFileExporter,
             document: exportedURL.map { ExportedPhotoFileDocument(fileURL: $0) },
-            contentType: UTType(exportOptions.format.utTypeIdentifier) ?? .data,
+            contentType: exportedURL.flatMap { UTType(filenameExtension: $0.pathExtension) } ?? .data,
             defaultFilename: exportedURL?.deletingPathExtension().lastPathComponent
         ) { result in
             switch result {
@@ -229,6 +252,7 @@ struct PadEditorView: View {
         // The open document's identity, not this view's own lifetime, is
         // what scopes `workspaceState` — see the type's documentation.
         .onChange(of: model.document?.id) { oldValue, newValue in
+            clearExportResult()
             colorLabelNotice = nil
             workspaceState = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(
                 workspaceState, previousDocumentID: oldValue, currentDocumentID: newValue
@@ -487,11 +511,18 @@ struct PadEditorView: View {
     // MARK: - Full-resolution export
 
     private func exportFullResolution() {
-        guard let document = model.document else { return }
+        guard let document = model.document, !isExporting else { return }
         let adjustments = editor.adjustments
+        let chosenOptions = exportOptions
+        let documentID = document.id
+        let generation = UUID()
+        exportGeneration = generation
+        exportTask?.cancel()
+        exportedURL = nil
+        isSavingToPhotos = false
         isExporting = true
 
-        Task {
+        exportTask = Task { [exporter, services] in
             do {
                 if document.indexedPhotoID != nil {
                     _ = try await services.documentStore.loadEditState(documentID: document.id)
@@ -502,25 +533,59 @@ struct PadEditorView: View {
                     at: directory,
                     withIntermediateDirectories: true
                 )
-                let request = exportOptions.request(
+                let request = chosenOptions.request(
                     sourceURL: document.workingURL,
                     adjustments: adjustments,
                     destinationDirectory: directory,
                     baseFilename: document.workingURL.deletingPathExtension().lastPathComponent
                 )
                 let outcome = try await exporter.export(request)
+                guard generation == exportGeneration,
+                      model.document?.id == documentID else { return }
                 exportedURL = outcome.url
             } catch {
+                guard generation == exportGeneration,
+                      model.document?.id == documentID else { return }
+                exportedURL = nil
                 model.alert = SafeErrorPresentation.alert(title: L10n.t("Export failed"), for: error)
             }
+            guard generation == exportGeneration else { return }
             isExporting = false
+            exportTask = nil
         }
     }
 
+    private var isExportStatusPresented: Bool {
+        isExporting || exportedURL != nil
+    }
+
+    private func clearExportResult() {
+        exportGeneration = UUID()
+        exportTask?.cancel()
+        exportTask = nil
+        isExporting = false
+        exportedURL = nil
+        isSavingToPhotos = false
+        isPresentingFileExporter = false
+    }
+
+    private func closeEditor() {
+        clearExportResult()
+        Task { await model.closeCurrentDocument() }
+    }
+
     private func saveToPhotos(_ url: URL) {
+        guard !isSavingToPhotos,
+              let documentID = model.document?.id,
+              exportedURL == url else { return }
+        let generation = exportGeneration
         isSavingToPhotos = true
         Task {
             let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard generation == exportGeneration,
+                  model.document?.id == documentID,
+                  exportedURL == url,
+                  isSavingToPhotos else { return }
             guard authorization == .authorized || authorization == .limited else {
                 model.alert = EditorAlert(
                     title: L10n.t("Photos access is needed"),
@@ -531,17 +596,33 @@ struct PadEditorView: View {
                 return
             }
 
+            guard generation == exportGeneration,
+                  model.document?.id == documentID,
+                  exportedURL == url,
+                  isSavingToPhotos else { return }
             do {
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: url)
                 }
+                guard generation == exportGeneration,
+                      model.document?.id == documentID,
+                      exportedURL == url,
+                      isSavingToPhotos else { return }
             } catch {
+                guard generation == exportGeneration,
+                      model.document?.id == documentID,
+                      exportedURL == url,
+                      isSavingToPhotos else { return }
                 model.alert = EditorAlert(
                     title: L10n.t("Couldn't save to Photos"),
                     message: error.localizedDescription,
                     nextStep: L10n.t("Try again.")
                 )
             }
+            guard generation == exportGeneration,
+                  model.document?.id == documentID,
+                  exportedURL == url,
+                  isSavingToPhotos else { return }
             isSavingToPhotos = false
         }
     }

@@ -13,32 +13,29 @@ private struct SkyMaskPrewarm: ViewModifier {
             .overlay(alignment: .topTrailing) {
                 if editor.isPreparingSkyModel {
                     ProgressView {
-                        Text(L10n.t("Preparing the sky model…"))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L10n.t("Preparing the sky model…"))
+                            if editor.isFirstSkyModelPreparation {
+                                Text(L10n.t("The first sky selection may take about 6 seconds."))
+                                    .font(.caption2)
+                            }
+                        }
                     }
                     .padding(8)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .padding()
                     .allowsHitTesting(false)
-                    .accessibilityLabel(Text(L10n.t("Preparing the sky model…")))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text(
+                        editor.isFirstSkyModelPreparation
+                            ? "\(L10n.t("Preparing the sky model…")) \(L10n.t("The first sky selection may take about 6 seconds."))"
+                            : L10n.t("Preparing the sky model…")
+                    ))
                 }
             }
         #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                 editor.releaseSkyModelForMemoryPressure()
-            }
-        #elseif os(macOS)
-            .task {
-                let warnings = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-                let pressure = DispatchSource.makeMemoryPressureSource(
-                    eventMask: [.warning, .critical], queue: .global(qos: .utility)
-                )
-                pressure.setEventHandler { warnings.continuation.yield(()) }
-                warnings.continuation.onTermination = { _ in pressure.cancel() }
-                pressure.resume()
-                defer { pressure.cancel() }
-                for await _ in warnings.stream {
-                    editor.releaseSkyModelForMemoryPressure()
-                }
             }
         #endif
     }

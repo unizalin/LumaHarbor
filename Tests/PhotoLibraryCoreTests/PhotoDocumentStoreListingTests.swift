@@ -340,6 +340,18 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         }
     }
 
+    private final class LockedCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+
+        func next() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            value += 1
+            return value
+        }
+    }
+
     func testUnreadableInPlaceLabelRemainsEditableWithoutOverwritingXMP() async throws {
         let (store, _) = makeStore()
         let source = try makeSourceFile(named: "unreadable.DNG")
@@ -367,6 +379,258 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         let cleared = try await restarted.colorLabel(forDocumentID: reopened.document.id)
         XCTAssertNil(cleared)
         XCTAssertEqual(try Data(contentsOf: sidecar), unreadablePacket)
+    }
+
+    /// A local in-place override is user data, including an explicit clear.
+    /// Rebuilding must refuse before closing the original index, and a fresh
+    /// document ID for the same RAW must still resolve the retained value.
+    func testResetRefusesAnyInPlaceOverrideIncludingAnExplicitClear() async throws {
+        let labels: [PhotoColorLabel?] = [.green, nil]
+
+        for (offset, label) in labels.enumerated() {
+            let (store, _) = makeStore(subdirectory: "ResetOverrideStore-\(offset)")
+            let source = try makeSourceFile(named: "reset-override-\(offset).DNG", pattern: UInt8(0x40 + offset))
+            let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+            let originalPacket = labelPacket(rating: 4, keyword: "keep", exposure: "+1.25")
+            try originalPacket.write(to: sidecar)
+            let creation = try await store.openInPlace(source, bookmarkData: nil)
+            await store.finalizeCreation(creation)
+            let unavailable = source.deletingLastPathComponent().appendingPathComponent("unavailable.xmp")
+            let service = try PhotoLibraryService(
+                locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("ResetOverrideIndex-\(offset)")),
+                registryTransactionStore: nil,
+                indexedEditStore: store,
+                makeLabelFileCoordinator: {
+                    LabelFileCoordinator(writeURL: { _, _ in unavailable })
+                }
+            )
+
+            let destination = try await service.setColorLabel(label, forDocumentID: creation.document.id)
+            XCTAssertEqual(destination, .libraryIndex)
+            XCTAssertEqual(try Data(contentsOf: sidecar), originalPacket, "the failed write must preserve the Red XMP bytes")
+            let index = await service.indexStore
+            let localOverride: PhotoColorLabel?? = try index.inPlaceColorLabel(for: creation.document)
+            let presentOverride = try XCTUnwrap(localOverride, "a NULL clear must remain a present local override")
+            XCTAssertEqual(presentOverride, label)
+
+            var resetRefused = false
+            do {
+                try await service.resetRebuildableLocalData()
+                XCTFail("reset must refuse while an in-place override exists")
+            } catch let error as LibraryError {
+                guard case .resetFailed = error else {
+                    XCTFail("expected a safe resetFailed refusal, got \(error)")
+                    continue
+                }
+                resetRefused = true
+            }
+
+            guard resetRefused else { continue }
+
+            // The failed reset must leave the live connection usable.
+            let retainedOverride: PhotoColorLabel?? = try index.inPlaceColorLabel(for: creation.document)
+            XCTAssertEqual(retainedOverride, .some(label))
+
+            // Files can mint a new document UUID for the same RAW. The
+            // path/fingerprint keyed override must survive that identity change.
+            let reopened = try await store.openInPlace(source, bookmarkData: nil)
+            await store.finalizeCreation(reopened)
+            let retainedLabel = try await service.colorLabel(forDocumentID: reopened.document.id)
+            XCTAssertEqual(retainedLabel, label)
+        }
+    }
+
+    /// An in-flight XMP write occupies the ordered operation chain. Reset must
+    /// observe that work during actor reentrancy and leave the original index
+    /// intact until the write completes.
+    func testResetRefusesWhileInPlaceLabelIOIsInFlight() async throws {
+        let (store, _) = makeStore(subdirectory: "ResetInFlightStore")
+        let source = try makeSourceFile(named: "reset-in-flight.DNG")
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let originalPacket = labelPacket(rating: 4, keyword: "keep", exposure: "+1.25")
+        try originalPacket.write(to: sidecar)
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let writeStarted = expectation(description: "in-place label write started")
+        let releaseWrite = DispatchSemaphore(value: 0)
+        let unavailable = source.deletingLastPathComponent().appendingPathComponent("unavailable.xmp")
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("ResetInFlightIndex")),
+            registryTransactionStore: nil,
+            indexedEditStore: store,
+            makeLabelFileCoordinator: {
+                LabelFileCoordinator(writeURL: { _, _ in
+                    writeStarted.fulfill()
+                    XCTAssertEqual(releaseWrite.wait(timeout: .now() + 3), .success)
+                    return unavailable
+                })
+            }
+        )
+
+        let writeTask = Task {
+            try await service.setColorLabel(.blue, forDocumentID: creation.document.id)
+        }
+        await fulfillment(of: [writeStarted], timeout: 3)
+
+        do {
+            try await service.resetRebuildableLocalData()
+            XCTFail("reset must refuse while in-place label I/O is in flight")
+        } catch let error as LibraryError {
+            guard case .resetFailed = error else {
+                XCTFail("expected a safe resetFailed refusal, got \(error)")
+                releaseWrite.signal()
+                _ = try? await writeTask.value
+                return
+            }
+        }
+
+        releaseWrite.signal()
+        let destination = try await writeTask.value
+        XCTAssertEqual(destination, .libraryIndex)
+        XCTAssertEqual(try Data(contentsOf: sidecar), originalPacket, "the failed write must preserve the Red XMP bytes")
+        let index = await service.indexStore
+        XCTAssertEqual(try index.inPlaceColorLabel(for: creation.document), .some(.some(.blue)))
+    }
+
+    /// Completing a successful sidecar write must release reset protection;
+    /// the completed task must not leave a permanent in-flight marker behind.
+    func testCompletedInPlaceLabelWriteAllowsCleanReset() async throws {
+        let (store, _) = makeStore(subdirectory: "ResetCompletedStore")
+        let source = try makeSourceFile(named: "reset-completed.DNG")
+        let sidecar = source.deletingPathExtension().appendingPathExtension("xmp")
+        let originalPacket = labelPacket(rating: 4, keyword: "keep", exposure: "+1.25")
+        try originalPacket.write(to: sidecar)
+        let creation = try await store.openInPlace(source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let firstStarted = expectation(description: "first queued label write started")
+        let secondStarted = expectation(description: "second queued label write started")
+        let releaseFirst = DispatchSemaphore(value: 0)
+        let releaseSecond = DispatchSemaphore(value: 0)
+        let writeCounter = LockedCounter()
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("ResetCompletedIndex")),
+            registryTransactionStore: nil,
+            indexedEditStore: store,
+            makeLabelFileCoordinator: {
+                LabelFileCoordinator(writeURL: { url, _ in
+                    switch writeCounter.next() {
+                    case 1:
+                        firstStarted.fulfill()
+                        XCTAssertEqual(releaseFirst.wait(timeout: .now() + 3), .success)
+                        return url
+                    default:
+                        secondStarted.fulfill()
+                        XCTAssertEqual(releaseSecond.wait(timeout: .now() + 3), .success)
+                        return url
+                    }
+                })
+            }
+        )
+
+        let firstTask = Task {
+            try await service.setColorLabel(.green, forDocumentID: creation.document.id)
+        }
+        await fulfillment(of: [firstStarted], timeout: 3)
+
+        // Queue the second operation while the first is still in its XMP gate.
+        let secondTask = Task {
+            try await service.setColorLabel(.blue, forDocumentID: creation.document.id)
+        }
+        releaseFirst.signal()
+        let firstDestination = try await firstTask.value
+        XCTAssertEqual(firstDestination, .sidecar)
+        await fulfillment(of: [secondStarted], timeout: 3)
+        let indexAfterFirst = await service.indexStore
+        let overrideAfterFirst: PhotoColorLabel?? = try indexAfterFirst.inPlaceColorLabel(for: creation.document)
+        XCTAssertNil(overrideAfterFirst, "the first successful sidecar write must leave no local override")
+
+        do {
+            try await service.resetRebuildableLocalData()
+            XCTFail("reset must still refuse while the second queued write is protected")
+        } catch let error as LibraryError {
+            guard case .resetFailed = error else {
+                XCTFail("expected a safe resetFailed refusal, got \(error)")
+                releaseSecond.signal()
+                _ = try? await secondTask.value
+                return
+            }
+        }
+
+        releaseSecond.signal()
+        let secondDestination = try await secondTask.value
+        XCTAssertEqual(secondDestination, .sidecar)
+        try await service.resetRebuildableLocalData()
+
+        let retainedLabel = try await service.colorLabel(forDocumentID: creation.document.id)
+        XCTAssertEqual(retainedLabel, .blue)
+    }
+
+    /// A failure while checking the override table must fail closed. Recreate
+    /// the table afterward to prove the old connection was never closed and a
+    /// subsequent clean reset remains valid.
+    func testResetRefusesWhenInPlaceOverrideTableQueryFails() async throws {
+        let locations = ApplicationSupportLocations(baseURL: try makeSubdirectory("ResetQueryFailureIndex"))
+        let service = try PhotoLibraryService(locations: locations)
+
+        let damagedDatabase = try SQLiteDatabase(url: locations.databaseURL)
+        try damagedDatabase.execute("DROP TABLE in_place_color_label;")
+        damagedDatabase.close()
+
+        do {
+            try await service.resetRebuildableLocalData()
+            XCTFail("reset must refuse when its override-table query fails")
+            return
+        } catch let error as LibraryError {
+            guard case .resetFailed = error else {
+                XCTFail("expected a safe resetFailed refusal, got \(error)")
+                return
+            }
+        }
+
+        // A query on an unrelated table proves reset did not close the live
+        // index connection on the failed preflight.
+        let index = await service.indexStore
+        XCTAssertNoThrow(try index.libraries())
+
+        let repairedDatabase = try SQLiteDatabase(url: locations.databaseURL)
+        try repairedDatabase.execute("""
+            CREATE TABLE in_place_color_label (
+                working_path TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                edge_digest TEXT NOT NULL,
+                label TEXT,
+                PRIMARY KEY (working_path, file_size, edge_digest)
+            );
+            """)
+        repairedDatabase.close()
+
+        // No override remains, so the normal clean reset is still allowed.
+        try await service.resetRebuildableLocalData()
+        let repairedIndex = await service.indexStore
+        XCTAssertNoThrow(try repairedIndex.libraries())
+    }
+
+    /// With no local override and no in-flight work, reset still replaces the
+    /// index and returns a usable fresh connection.
+    func testCleanResetSucceedsWithNoInPlaceOverrides() async throws {
+        let (store, _) = makeStore(subdirectory: "CleanResetStore")
+        let source = try makeSourceFile(named: "clean-reset.ARW")
+        let creation = try await store.importCopy(of: source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("CleanResetIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [creation.document])
+        let before = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(before.map(\.id), [PhotoID(creation.document.id)])
+
+        try await service.resetRebuildableLocalData()
+
+        let after = try await service.photos(inLibrary: .appStorage)
+        XCTAssertTrue(after.isEmpty, "a clean reset must return an empty, usable fresh index")
+        let freshIndex = await service.indexStore
+        XCTAssertNoThrow(try freshIndex.libraries())
     }
 
     func testInPlaceLabelFallsBackWhenTheSourceDirectoryDeniesCreation() async throws {

@@ -123,6 +123,169 @@ struct PadExportOptionsSheet: View {
     }
 }
 
+struct PadSingleExportStatusCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let isExporting: Bool
+    let exportedURL: URL?
+    let isSavingToPhotos: Bool
+    let onSaveToFiles: () -> Void
+    let onSaveToPhotos: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let cardWidth = min(max(proxy.size.width - 24, 1), isExporting ? 300 : 520)
+            let contentWidth = max(cardWidth - 36, 1)
+
+            ZStack {
+                ViewThatFits(in: .vertical) {
+                    cardContent(width: contentWidth)
+                    ScrollView(.vertical) {
+                        cardContent(width: contentWidth)
+                    }
+                    .scrollIndicators(.visible)
+                    .frame(maxHeight: max(proxy.size.height - 24, 1))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .frame(width: cardWidth)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .stroke(Color(.separator), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                .padding(.vertical, 12)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func cardContent(width: CGFloat) -> some View {
+        content
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if isExporting {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text(L10n.t("Exporting"))
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Text(L10n.t("Exporting")))
+        } else if let exportedURL {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text(L10n.t("Exported"))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityElement(children: .combine)
+                Text(exportedURL.lastPathComponent)
+                    .font(.callout.monospaced())
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(Text(exportedURL.lastPathComponent))
+
+                ViewThatFits(in: .horizontal) {
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        actionButtons(for: exportedURL)
+                        actionButtonsInRows(for: exportedURL)
+                    }
+                    actionButtonsInColumn(for: exportedURL)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionButtons(for url: URL) -> some View {
+        HStack(spacing: 8) {
+            saveToFilesButton
+            shareButton(for: url)
+            saveToPhotosButton
+            doneButton
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func actionButtonsInRows(for url: URL) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                saveToFilesButton
+                shareButton(for: url)
+            }
+            HStack(spacing: 8) {
+                saveToPhotosButton
+                doneButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionButtonsInColumn(for url: URL) -> some View {
+        VStack(spacing: 8) {
+            saveToFilesButton
+            shareButton(for: url)
+            saveToPhotosButton
+            doneButton
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var saveToFilesButton: some View {
+        Button(action: onSaveToFiles) {
+            Label(L10n.t("Save to Files"), systemImage: "folder")
+                .frame(minWidth: 44, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func shareButton(for url: URL) -> some View {
+        ShareLink(item: url) {
+            Label(L10n.t("Share"), systemImage: "square.and.arrow.up")
+                .frame(minWidth: 44, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private var saveToPhotosButton: some View {
+        Button(action: onSaveToPhotos) {
+            if isSavingToPhotos {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(minWidth: 44, minHeight: 44)
+            } else {
+                Label(L10n.t("Save to Photos"), systemImage: "photo.badge.plus")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .disabled(isSavingToPhotos)
+        .buttonStyle(.bordered)
+    }
+
+    private var doneButton: some View {
+        Button(action: onDone) {
+            Text(L10n.t("Done"))
+                .frame(minWidth: 44, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.borderedProminent)
+    }
+}
+
 @MainActor
 struct PadBatchExportSheet: View {
     private enum Phase {

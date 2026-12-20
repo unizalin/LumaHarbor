@@ -1,6 +1,9 @@
 import Localization
 import PhotoLibraryCore
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public extension PhotoColorLabel {
     var localizedName: String { L10n.t(rawValue) }
@@ -41,7 +44,23 @@ public struct PhotoColorLabelMenu: View {
         case uniform(PhotoColorLabel?)
         case mixed
         case unavailable
+
+        func symbol(for color: PhotoColorLabel?) -> String {
+            if self == .uniform(color) {
+                return color == nil ? "checkmark" : "checkmark.circle.fill"
+            }
+            return color == nil ? "circle" : "circle.fill"
+        }
     }
+
+    #if os(iOS)
+    // A native menu can discard SwiftUI foreground styles. Supply an
+    // original-color image so the menu does not apply its template tint.
+    static func swatchImage(for color: PhotoColorLabel, selection: Selection) -> UIImage? {
+        UIImage(systemName: selection.symbol(for: color))?
+            .withTintColor(UIColor(color.swatch), renderingMode: .alwaysOriginal)
+    }
+    #endif
 
     private let selection: Selection
     private let minimumTargetSize: CGFloat?
@@ -64,11 +83,23 @@ public struct PhotoColorLabelMenu: View {
     public var body: some View {
         Menu {
             Button { onSelect(nil) } label: {
-                Label(L10n.t("No Color Label"), systemImage: selection == .uniform(nil) ? "checkmark" : "circle")
+                Label(L10n.t("No Color Label"), systemImage: selection.symbol(for: nil))
             }
             ForEach(PhotoColorLabel.allCases, id: \.self) { color in
                 Button { onSelect(color) } label: {
+                    #if os(iOS)
+                    Label {
+                        Text(color.localizedName)
+                    } icon: {
+                        if let icon = Self.swatchImage(for: color, selection: selection) {
+                            Image(uiImage: icon).renderingMode(.original)
+                        } else {
+                            Image(systemName: selection.symbol(for: color))
+                        }
+                    }
+                    #else
                     Label(color.localizedName, systemImage: selection == .uniform(color) ? "checkmark" : "circle.fill")
+                    #endif
                 }
             }
         } label: {

@@ -206,16 +206,20 @@ public struct LocalAdjustmentsPanel: View {
     }
 
     private func addMask(kind: LocalAdjustmentKind) {
+        if kind == .sky {
+            editor.addSkyMaskIfNeeded()
+            return
+        }
         let defaultPatch: LocalAdjustmentPatch
         switch kind {
         case .linearGradient, .radialGradient, .brush:
             defaultPatch = LocalAdjustmentPatch(exposure: 0.5)
         case .luminanceRange, .colorRange, .subject, .background:
             defaultPatch = LocalAdjustmentPatch(exposure: 0.3, contrast: 5)
-        case .sky:
-            defaultPatch = LocalAdjustmentPatch(exposure: -0.3)
         case .spotHeal:
             defaultPatch = LocalAdjustmentPatch()
+        case .sky:
+            defaultPatch = LocalAdjustmentPatch(exposure: -0.3)
         }
 
         let newMask = LocalAdjustment(
@@ -930,9 +934,13 @@ public struct LocalAdjustmentsPanel: View {
                 .foregroundStyle(.secondary)
 
         case .sky:
-            if LocalAdjustmentRenderer.usesSkyMask(editor.displayedAdjustments.localAdjustments) {
+            if LocalAdjustmentRenderer.usesSkyMask(editor.adjustments.localAdjustments) {
                 SkyMaskStatusView(
-                    url: editor.sourceURL, isInverted: mask.isInverted, availability: editor.skyMaskAvailability
+                    url: editor.sourceURL,
+                    isInverted: mask.isInverted,
+                    availability: editor.skyMaskAvailability,
+                    onRetry: editor.retrySkyMaskDetection,
+                    retryEnabled: editor.canRetrySkyMaskDetection
                 )
             }
 

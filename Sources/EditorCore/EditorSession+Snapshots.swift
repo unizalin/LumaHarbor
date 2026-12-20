@@ -52,8 +52,7 @@ extension EditorSession {
         activeBrushMaskGesture = nil
         snapshots.remove(at: index)
         if comparisonSnapshot?.id == id {
-            comparisonSnapshot = nil
-            requestInteractivePreview()
+            setComparisonSnapshot(nil)
         }
         persistSnapshots(for: photo)
     }
@@ -79,7 +78,12 @@ extension EditorSession {
     /// Purely session state; never mutates adjustments or saves to sidecar.
     public func setComparisonSnapshot(_ snapshot: EditSnapshot?) {
         activeBrushMaskGesture = nil
+        skyMaskCaptureInFlight = false
+        skyMaskCaptureID = nil
+        skyMaskInputPending = false
+        queueSkyMaskIdentityValidation(for: snapshot?.adjustments ?? history.current)
         comparisonSnapshot = snapshot
+        previewIntentVersion &+= 1
         invalidateEyedropperInteraction()
         requestInteractivePreview()
         scheduleSettledPreview()
@@ -87,14 +91,7 @@ extension EditorSession {
 
     /// Toggles A/B compare against the first snapshot or clears comparison.
     public func toggleABCompare() {
-        activeBrushMaskGesture = nil
-        if comparisonSnapshot != nil {
-            comparisonSnapshot = nil
-        } else if let first = snapshots.first {
-            comparisonSnapshot = first
-        }
-        requestInteractivePreview()
-        scheduleSettledPreview()
+        setComparisonSnapshot(comparisonSnapshot == nil ? snapshots.first : nil)
     }
 
     private func persistSnapshots(for photo: PhotoAsset) {

@@ -964,6 +964,9 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "空を手動で選択するには、「追加」から「ブラシ」を選び、空を塗ってください。";
 "Looking for sky…" = "空を検出中…";
 "Sky detected." = "空を検出しました。";
+"Sky detection failed. Try again." = "空の検出に失敗しました。もう一度お試しください。";
+"Try again" = "もう一度試す";
+"The first sky selection may take about 6 seconds." = "初回の空の選択には約6秒かかる場合があります。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "空が検出されなかったため、反転した空マスクは写真全体を覆います。";
 "Focus point is outside the current crop" = "フォーカスポイントが現在の切り抜き範囲外にあります";
 

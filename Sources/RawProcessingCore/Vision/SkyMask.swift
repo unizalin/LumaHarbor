@@ -203,6 +203,9 @@ public enum SkyMaskAvailability: Equatable, Sendable {
     case noSkyDetected
     /// No source could build a mask for this file. The mask is empty.
     case sourceUnavailable
+    /// A source was available but its detector failed. The editor may retry
+    /// this layer explicitly; this state is never retried by a render edit.
+    case detectionFailed
 }
 
 /// A prepared result. The render path only maps this immutable mask, without
@@ -211,17 +214,28 @@ public struct SkyMaskResolution: @unchecked Sendable {
     public let mask: SkyCoarseMask?
     private let image: CIImage?
     let refinesEdges: Bool
+    private let failed: Bool
 
-    fileprivate init(_ mask: SkyCoarseMask?, refinesEdges: Bool = false) {
+    fileprivate init(_ mask: SkyCoarseMask?, refinesEdges: Bool = false, failed: Bool = false) {
         self.mask = mask
         self.refinesEdges = refinesEdges
+        self.failed = failed
         self.image = mask.flatMap { $0.hasSky ? $0.makeImage() : nil }
+    }
+
+    fileprivate static var detectionFailed: SkyMaskResolution {
+        SkyMaskResolution(nil, failed: true)
     }
 
     public var availability: SkyMaskAvailability {
         guard mask != nil else { return .sourceUnavailable }
         return image == nil ? .noSkyDetected : .detected
     }
+
+    /// True when a source threw while building this empty result. Keep the
+    /// historical `.sourceUnavailable` availability for export callers while
+    /// allowing the editor UI to distinguish a real failure from no sky data.
+    public var detectorFailed: Bool { failed }
 
     fileprivate var byteCost: Int { mask.map { $0.pixels.count * (image == nil ? 1 : 2) } ?? 256 }
 
@@ -251,6 +265,12 @@ public struct SkyMaskResolution: @unchecked Sendable {
 /// cache file is rebuilt from the sources. Results are also kept in a small
 /// memory cache, because every preview render with a sky mask asks for one.
 public final class SkyMaskStore: @unchecked Sendable {
+    package var isModelWarmed: Bool {
+        sources.compactMap { $0 as? ModelSkyMaskSource }
+            .compactMap { $0.model as? DETRSkyModel }
+            .first?.isWarmed == true
+    }
+
     public static let shared: SkyMaskStore = {
         var sources: [any SkyMaskSource] = [EmbeddedSkyMatteSource()]
         if let model = DETRSkyModel.installed() {
@@ -260,15 +280,13 @@ public final class SkyMaskStore: @unchecked Sendable {
     }()
 
     package func releaseModelCaches() async {
+#if os(macOS)
+        if let model = sources.compactMap({ $0 as? ModelSkyMaskSource }).first?.model as? DETRSkyModel {
+            await model.releaseRetainedModel()
+        }
+#endif
         _ = try? await runOffActor(priority: .utility) { ModelSkyMaskSource.clearPreprocessingCaches() }
     }
-
-    package func prewarmModel(progress: @Sendable (Bool) async -> Void) async {
-        guard let source = sources.compactMap({ $0 as? ModelSkyMaskSource }).first,
-              let model = source.model as? DETRSkyModel else { return }
-        await model.prewarm(progress: progress)
-    }
-
 
     /// `<user caches>/LumaHarbor/SkyMasks`. The system may purge it; masks
     /// are then rebuilt on the next use.
@@ -435,13 +453,24 @@ public final class SkyMaskStore: @unchecked Sendable {
     private var sourceIdentifier: String { sources.map(\.identifier).joined(separator: "+") }
 
     private func compute(_ request: SkyMaskSourceRequest) async throws -> SkyMaskResolution {
+        var sourceFailed = false
         for source in sources {
             try Task.checkCancellation()
-            let mask = try await source.coarseSkyMask(for: request)
+            let mask: SkyCoarseMask?
+            do {
+                mask = try await source.coarseSkyMask(for: request)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                sourceFailed = true
+                continue
+            }
             try Task.checkCancellation()
             if let mask { return SkyMaskResolution(mask, refinesEdges: source.refinesEdges) }
         }
-        return SkyMaskResolution(nil)
+        // A missing model/source is also retryable, but keep the public
+        // availability as `.sourceUnavailable` for export compatibility.
+        return sourceFailed ? .detectionFailed : SkyMaskResolution(nil, failed: true)
     }
 
     /// Metadata only memoizes the content digest. Copies of identical bytes

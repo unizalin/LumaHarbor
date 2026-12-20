@@ -705,6 +705,17 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    /// Returns whether the local override table contains any record. A row
+    /// whose label is NULL is still an intentional clear and must count.
+    func hasInPlaceColorLabelOverrides() throws -> Bool {
+        try withLock {
+            try database.query("""
+                SELECT 1 FROM in_place_color_label
+                LIMIT 1;
+                """) { _ in true }.first != nil
+        }
+    }
+
     func setInPlaceColorLabel(_ label: PhotoColorLabel?, for document: PhotoDocument) throws {
         let key = inPlaceColorLabelKey(document)
         try withLock {

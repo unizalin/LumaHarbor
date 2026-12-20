@@ -35,9 +35,9 @@ final class PadEditorExportContractTests: XCTestCase {
     func testPadEditorOffersFullResolutionExportPhotosAndShareActions() throws {
         let source = try Self.loadSource("PadEditorView.swift")
 
-        XCTAssertTrue(source.contains("exportOptions.request("))
+        XCTAssertTrue(source.contains("let chosenOptions = exportOptions"))
+        XCTAssertTrue(source.contains("chosenOptions.request("))
         XCTAssertTrue(source.contains("exporter.export(request)"))
-        XCTAssertTrue(source.contains("ShareLink"))
         XCTAssertTrue(source.contains("PHPhotoLibrary"))
         XCTAssertTrue(source.contains("creationRequestForAssetFromImage"))
     }
@@ -116,6 +116,63 @@ final class PadEditorExportContractTests: XCTestCase {
             source.contains("document: exportedURL.map"),
             "Save to Files must reuse exportFullResolution()'s own exportedURL, not run a second export"
         )
+        XCTAssertTrue(source.contains("UTType(filenameExtension: $0.pathExtension)"))
+    }
+
+    func testSingleExportPresentsProgressAndAllExplicitDestinationsInAResultCard() throws {
+        let view = try Self.loadSource("PadEditorView.swift")
+        let exportViews = try Self.loadSource("PadEditorExportViews.swift")
+        let toolbar = try Self.loadSource("PadEditorToolbar.swift")
+        let cardStart = try XCTUnwrap(exportViews.range(of: "struct PadSingleExportStatusCard"))
+        let batchStart = try XCTUnwrap(exportViews.range(of: "struct PadBatchExportSheet"))
+        let card = String(exportViews[cardStart.lowerBound..<batchStart.lowerBound])
+
+        XCTAssertTrue(view.contains("PadSingleExportStatusCard"))
+        XCTAssertTrue(view.contains(".overlay {"))
+        XCTAssertTrue(view.contains("ZStack {\n                    Color.black.opacity(0.38)"))
+        XCTAssertTrue(view.contains("Color.black.opacity(0.38)"))
+        XCTAssertTrue(view.contains(".contentShape(Rectangle())"))
+        XCTAssertTrue(view.contains(".accessibilityHidden(isExportStatusPresented)"))
+        XCTAssertFalse(view.contains(".safeAreaInset(edge: .bottom"))
+        XCTAssertTrue(card.contains("Text(L10n.t(\"Exporting\"))"))
+        XCTAssertTrue(card.contains("Text(exportedURL.lastPathComponent)"))
+        XCTAssertTrue(card.contains("ShareLink(item: url)"))
+        XCTAssertTrue(card.contains("Label(L10n.t(\"Save to Files\")"))
+        XCTAssertTrue(card.contains("Label(L10n.t(\"Save to Photos\")"))
+        XCTAssertTrue(card.contains("Button(action: onDone)"))
+        XCTAssertTrue(card.contains("ViewThatFits(in: .vertical)"))
+        XCTAssertTrue(card.contains("ScrollView(.vertical)"))
+        XCTAssertTrue(card.contains("actionButtonsInColumn"))
+        XCTAssertTrue(card.contains(".frame(maxWidth: .infinity, maxHeight: .infinity)"))
+        XCTAssertTrue(toolbar.contains("ShareLink(item: exportedURL)"))
+    }
+
+    func testSingleExportClearsStaleResultsAndRejectsReentryAndLateResults() throws {
+        let source = try Self.loadSource("PadEditorView.swift")
+
+        XCTAssertTrue(source.contains("exportedURL = nil"))
+        XCTAssertTrue(source.contains("!isExporting"))
+        XCTAssertTrue(source.contains("exportGeneration = UUID()"))
+        XCTAssertTrue(source.contains("generation == exportGeneration"))
+        XCTAssertTrue(source.contains("clearExportResult()"))
+    }
+
+    func testSaveToPhotosRejectsStaleAuthorizationAndWriteTasks() throws {
+        let source = try Self.loadSource("PadEditorView.swift")
+
+        XCTAssertTrue(source.contains("guard !isSavingToPhotos,"))
+        XCTAssertTrue(source.contains("let documentID = model.document?.id"))
+        XCTAssertTrue(source.contains("let generation = exportGeneration"))
+        XCTAssertTrue(source.contains("exportedURL == url"))
+        XCTAssertTrue(source.contains("model.document?.id == documentID"))
+        XCTAssertTrue(source.contains("isSavingToPhotos = false"))
+
+        let authorizationGuard = "let authorization = await PHPhotoLibrary.requestAuthorization(for: .addOnly)\n            guard generation == exportGeneration"
+        let writeGuard = "guard generation == exportGeneration,\n                  model.document?.id == documentID,\n                  exportedURL == url,\n                  isSavingToPhotos else { return }\n            do {"
+        let completionGuard = "} catch {\n                guard generation == exportGeneration,"
+        XCTAssertTrue(source.contains(authorizationGuard))
+        XCTAssertTrue(source.contains(writeGuard))
+        XCTAssertTrue(source.contains(completionGuard))
     }
 
     func testFileExporterCancellationIsNeverShownAsAFailureAlert() throws {

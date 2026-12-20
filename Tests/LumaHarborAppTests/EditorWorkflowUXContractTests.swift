@@ -1,7 +1,11 @@
+import AppKit
 import EditorCore
 import Foundation
+import PresetCore
+import RawProcessingCore
 import XCTest
 @testable import LumaHarborApp
+@testable import PhotoLibraryCore
 
 final class EditorWorkflowUXContractTests: XCTestCase {
     private static let repositoryRootURL: URL = {
@@ -84,6 +88,222 @@ final class EditorWorkflowUXContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("model.selectAllVisible()"))
         XCTAssertTrue(source.contains("keyboardShortcut(\"a\", modifiers: .command)"))
+        XCTAssertFalse(
+            source.contains(".disabled(model.visiblePhotos.isEmpty)"),
+            "Select All must stay enabled so SwiftUI never caches a stale disabled state across focus changes or empty search results"
+        )
+    }
+
+    @MainActor
+    func testSelectAllWithFocusedSearchFieldEditorSelectsTextNotPhotos() async throws {
+        let (model, _, cleanup) = try await makeSelectAllFixture(photoCount: 3)
+        defer { cleanup() }
+
+        let window = makeFieldWindow()
+        defer { window.close() }
+        let searchField = NSSearchField()
+        window.contentView = searchField
+        XCTAssertTrue(window.makeFirstResponder(searchField))
+        searchField.selectText(nil)
+        let editor = try XCTUnwrap(searchField.currentEditor() as? NSTextView)
+        XCTAssertTrue(window.firstResponder === editor)
+
+        // Empty search field with focus must not select all photos.
+        XCTAssertEqual(editor.string, "")
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: window.firstResponder,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 0))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+        XCTAssertFalse(model.isSelecting)
+
+        // Search field with text selects the field text natively and leaves photos untouched.
+        editor.string = "IMG_"
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: window.firstResponder,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 4))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+        XCTAssertFalse(model.isSelecting)
+    }
+
+    @MainActor
+    func testSelectAllStillSelectsSearchTextWhenSearchResultsAreEmpty() async throws {
+        let (model, _, cleanup) = try await makeSelectAllFixture(photoCount: 3)
+        defer { cleanup() }
+
+        model.searchText = "no-match-term"
+        await waitForSelectAllCondition("empty search results to publish") {
+            await MainActor.run { model.visiblePhotos.isEmpty }
+        }
+
+        let window = makeFieldWindow()
+        defer { window.close() }
+        let searchField = NSSearchField()
+        window.contentView = searchField
+        XCTAssertTrue(window.makeFirstResponder(searchField))
+        searchField.selectText(nil)
+        let editor = try XCTUnwrap(searchField.currentEditor() as? NSTextView)
+        editor.string = "no-match-term"
+        editor.setSelectedRange(NSRange(location: 13, length: 0))
+
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: window.firstResponder,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 13))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+        XCTAssertFalse(model.isSelecting)
+
+        // Without text focus, Select All on empty results stays a no-op.
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: window.firstResponder,
+                hasActiveMarkedText: false
+            ),
+            .ignored
+        )
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+        XCTAssertFalse(model.isSelecting)
+    }
+
+    @MainActor
+    func testSelectAllRoutesOtherAppKitTextRespondersWithoutRecursion() async throws {
+        let (model, _, cleanup) = try await makeSelectAllFixture(photoCount: 3)
+        defer { cleanup() }
+
+        let textView = RecordingSelectAllTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+        textView.string = "notes"
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: textView,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        XCTAssertEqual(textView.selectAllCallCount, 1)
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 5))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+
+        // A child responder inside a text view routes directly to that text view once.
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        let childView = NSView(frame: .zero)
+        childView.nextResponder = textView
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: childView,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        XCTAssertEqual(textView.selectAllCallCount, 2)
+        XCTAssertEqual(textView.selectedRange(), NSRange(location: 0, length: 5))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+
+        // A direct NSTextField without an active field editor selects its text natively.
+        let window = makeFieldWindow()
+        defer { window.close() }
+        let field = NSTextField(string: "1.25")
+        field.isEditable = true
+        field.isSelectable = true
+        window.contentView = field
+        XCTAssertNil(field.currentEditor())
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: field,
+                hasActiveMarkedText: false
+            ),
+            .textResponder
+        )
+        let fieldEditor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertEqual(fieldEditor.selectedRange(), NSRange(location: 0, length: 4))
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+
+        // Active IME composition on a non-text responder blocks photo selection.
+        let composing = SelectAllCompositionResponder()
+        composing.setMarkedText(
+            "ㄓ",
+            selectedRange: NSRange(location: 0, length: 1),
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
+        XCTAssertFalse(LumaHarborCommands.isPhotoShortcutAllowed(for: composing, hasActiveMarkedText: false))
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: composing,
+                hasActiveMarkedText: false
+            ),
+            .ignored
+        )
+        XCTAssertTrue(model.selectedPhotoIDs.isEmpty)
+        XCTAssertFalse(model.isSelecting)
+        composing.unmarkText()
+        XCTAssertTrue(LumaHarborCommands.isPhotoShortcutAllowed(for: composing, hasActiveMarkedText: false))
+    }
+
+    @MainActor
+    func testSelectAllWithoutTextFocusSelectsPhotosAcrossPages() async throws {
+        let gate = AsyncGate()
+        defer { Task { await gate.open() } }
+        let (model, expectedIDs, cleanup) = try await makeSelectAllFixture(
+            photoCount: 401,
+            expectedInitialVisibleCount: 200
+        ) { index, query, cursor, limit in
+            if cursor != nil { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { cleanup() }
+
+        await waitForSelectAllCondition("the second page to be held") {
+            await gate.enteredCount == 1
+        }
+        XCTAssertEqual(model.visiblePhotos.count, 200)
+
+        let window = makeFieldWindow()
+        defer { window.close() }
+        let nonTextView = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        window.contentView = nonTextView
+        XCTAssertTrue(LumaHarborCommands.isPhotoShortcutAllowed(for: nonTextView, hasActiveMarkedText: false))
+        XCTAssertTrue(LumaHarborCommands.isPhotoShortcutAllowed(for: nil, hasActiveMarkedText: false))
+
+        XCTAssertEqual(
+            LumaHarborCommands.performSelectAll(
+                for: model,
+                firstResponder: nonTextView,
+                hasActiveMarkedText: false
+            ),
+            .photos
+        )
+
+        await gate.open()
+        await waitForSelectAllCondition("all paged photos to load") {
+            await MainActor.run { model.visiblePhotos.count == expectedIDs.count }
+        }
+        XCTAssertEqual(model.selectedPhotoIDs.count, expectedIDs.count)
+        XCTAssertEqual(model.selectedPhotoIDs, Set(expectedIDs))
+        XCTAssertEqual(model.selectionAnchor, expectedIDs.first)
+        XCTAssertTrue(model.isSelecting)
     }
 
     func testMacLibraryOffersCurationShortcutsWithoutTakingOverTextInput() throws {
@@ -560,4 +780,130 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         }
         throw XCTSkip("unbalanced braces while extracting function \(name)")
     }
+
+    @MainActor
+    private func makeFieldWindow() -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    @MainActor
+    private func makeSelectAllFixture(
+        photoCount: Int = 3,
+        expectedInitialVisibleCount: Int? = nil,
+        fetchVisiblePage: (@Sendable (PhotoIndexStore, LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage)? = nil
+    ) async throws -> (model: LibraryViewModel, expectedIDs: [PhotoID], cleanup: () -> Void) {
+        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("LumaHarborSelectAllTests-\(UUID().uuidString)", isDirectory: true)
+        let supportDir = tempDir.appendingPathComponent("ApplicationSupport", isDirectory: true)
+        try FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
+        let cleanup: () -> Void = { try? FileManager.default.removeItem(at: tempDir) }
+
+        do {
+            let locations = ApplicationSupportLocations(baseURL: supportDir)
+            try locations.createDirectories()
+            let decoder = StubRawDecoder()
+            let renderService = ImageRenderService()
+            let libraryService = try PhotoLibraryService(
+                locations: locations,
+                decoder: decoder,
+                scanner: FolderScanner(batchSize: 1)
+            )
+            let cache = try DiskCache(directoryURL: locations.thumbnailCacheURL, byteBudget: 1_000_000)
+            let renderer = IdlePreviewRenderer()
+            let services = AppServices(
+                locations: locations,
+                libraryService: libraryService,
+                myPresetsRepository: FilePresetRepository(scope: .myPresets(rootURL: locations.presetsDirectoryURL)),
+                thumbnailProvider: ThumbnailProvider(cache: cache, decoder: decoder, renderService: renderService),
+                previewScheduler: PreviewScheduler(renderer: renderer),
+                exporter: PhotoExporter(decoder: decoder, renderService: renderService),
+                decoder: decoder,
+                renderService: renderService,
+                previewRenderer: renderer,
+                loadAdjustments: { photo in try await libraryService.adjustments(for: photo) },
+                saveAdjustments: { adjustments, photo in try await libraryService.saveAdjustments(adjustments, for: photo) },
+                loadSnapshots: { photo in try await libraryService.snapshots(for: photo) },
+                saveSnapshots: { snapshots, photo in try await libraryService.saveSnapshots(snapshots, for: photo) }
+            )
+
+            let libraryID = LibraryID()
+            let photos = (0..<photoCount).map { row in
+                PhotoAsset(
+                    id: PhotoID(),
+                    libraryID: libraryID,
+                    relativePath: "IMG_\(row).ARW",
+                    fingerprint: FileFingerprint(fileSize: 256, edgeDigest: "fixture-\(row)"),
+                    metadata: RawMetadata(captureDate: Date(timeIntervalSince1970: Double(row))),
+                    status: .ready
+                )
+            }
+            let index = await services.libraryService.indexStore
+            try index.upsert(photos: photos)
+
+            let model = fetchVisiblePage.map(LibraryViewModel.init(fetchVisiblePage:)) ?? LibraryViewModel()
+            await model.attachForTesting(services: services)
+            await model.selectForTesting(libraryID: libraryID)
+
+            let targetCount = expectedInitialVisibleCount ?? photoCount
+            await waitForSelectAllCondition("visible photos to reach \(targetCount)") {
+                await MainActor.run { model.visiblePhotos.count == targetCount }
+            }
+            return (model, photos.reversed().map(\.id), cleanup)
+        } catch {
+            cleanup()
+            throw error
+        }
+    }
+
+    @MainActor
+    private func waitForSelectAllCondition(
+        _ description: String,
+        timeout: TimeInterval = 5,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: @Sendable () async -> Bool
+    ) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("Timed out waiting for \(description)", file: file, line: line)
+    }
+}
+
+@MainActor
+private final class RecordingSelectAllTextView: NSTextView {
+    private(set) var selectAllCallCount = 0
+
+    override func selectAll(_ sender: Any?) {
+        selectAllCallCount += 1
+        super.selectAll(sender)
+    }
+}
+
+private final class SelectAllCompositionResponder: NSResponder, NSTextInputClient {
+    private var marked = NSRange(location: NSNotFound, length: 0)
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        marked = selectedRange
+    }
+
+    func unmarkText() { marked = NSRange(location: NSNotFound, length: 0) }
+    func hasMarkedText() -> Bool { marked.location != NSNotFound }
+    func markedRange() -> NSRange { marked }
+    func selectedRange() -> NSRange { marked }
+    func insertText(_ string: Any, replacementRange: NSRange) {}
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect { .zero }
+    func characterIndex(for point: NSPoint) -> Int { 0 }
 }

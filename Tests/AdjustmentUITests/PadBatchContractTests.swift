@@ -1,5 +1,9 @@
 import Foundation
+import AdjustmentUI
+import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
+@testable import RawProcessingCore
 
 /// Source contract for the first touch-first batch action. The actual
 /// transaction is owned by PhotoLibraryCore; this test guards that the iPad
@@ -42,8 +46,123 @@ final class PadBatchContractTests: XCTestCase {
 
     func testEditorFileExporterUsesSelectedExportFormat() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
-        XCTAssertTrue(source.contains("UTType(exportOptions.format.utTypeIdentifier)"))
-        XCTAssertFalse(source.contains("contentType: .jpeg"))
+        let optionsSheet = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorExportViews.swift")
+        let exporterStart = try XCTUnwrap(source.range(of: ".fileExporter("))
+        let exporterEnd = try XCTUnwrap(
+            source.range(
+                of: "\n        ) {",
+                range: exporterStart.upperBound..<source.endIndex
+            )
+        )
+        let exporterParameters = String(source[exporterStart.lowerBound..<exporterEnd.lowerBound])
+
+        XCTAssertTrue(
+            exporterParameters.contains("document: exportedURL.map { ExportedPhotoFileDocument(fileURL: $0) }"),
+            "Save to Files must wrap the already-produced exportedURL"
+        )
+        XCTAssertTrue(
+            exporterParameters.contains(
+                "contentType: exportedURL.flatMap { UTType(filenameExtension: $0.pathExtension) } ?? .data"
+            ),
+            "the file exporter content type must follow the produced file's extension"
+        )
+        XCTAssertFalse(exporterParameters.contains("exportOptions"))
+        XCTAssertFalse(exporterParameters.contains(".jpeg"))
+
+        XCTAssertTrue(source.contains("let chosenOptions = exportOptions"))
+        XCTAssertTrue(source.contains("let request = chosenOptions.request("))
+        XCTAssertTrue(source.contains("exporter.export(request)"))
+
+        let exportSheet = try XCTUnwrap(source.range(of: ".sheet(isPresented: $isPresentingExportOptions)"))
+        let exportSheetEnd = try XCTUnwrap(
+            source.range(of: "\n        .alert(", range: exportSheet.upperBound..<source.endIndex)
+        )
+        let exportSheetSource = String(source[exportSheet.lowerBound..<exportSheetEnd.lowerBound])
+        XCTAssertTrue(exportSheetSource.contains("PadExportOptionsSheet(options: $exportOptions)"))
+        XCTAssertTrue(exportSheetSource.contains("isPresentingExportOptions = false"))
+        XCTAssertTrue(exportSheetSource.contains("exportFullResolution()"))
+        XCTAssertFalse(exportSheetSource.contains("exportedURL = nil"))
+
+        XCTAssertTrue(optionsSheet.contains("@Binding var options: PadExportOptions"))
+        XCTAssertTrue(optionsSheet.contains("Button(L10n.t(\"Cancel\")) { dismiss() }"))
+        XCTAssertTrue(optionsSheet.contains("commitOptionalFields()\n                        onExport()"))
+
+        try Self.assertSingleExportOptionsLifecycle()
+
+        let expectedTypesByExtension: [String: UTType] = [
+            "jpg": .jpeg,
+            "png": .png,
+            "heic": .heic,
+            "tiff": .tiff
+        ]
+        XCTAssertEqual(ExportFormat.allCases.count, expectedTypesByExtension.count)
+
+        for format in ExportFormat.allCases {
+            let expectedType = try XCTUnwrap(expectedTypesByExtension[format.fileExtension])
+            let derivedType = try XCTUnwrap(UTType(filenameExtension: format.fileExtension))
+            XCTAssertEqual(derivedType.identifier, expectedType.identifier, "Unexpected UTType for \(format)")
+            XCTAssertEqual(format.utTypeIdentifier, expectedType.identifier, "Unexpected ExportFormat mapping for \(format)")
+        }
+    }
+
+    private static func assertSingleExportOptionsLifecycle() throws {
+        let syntheticDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Synthetic", isDirectory: true)
+        let sourceURL = syntheticDirectory.appendingPathComponent("source.ARW")
+        let destinationDirectory = syntheticDirectory
+        let baseFilename = "source"
+        var options = PadExportOptions()
+
+        let optionsBinding = Binding<PadExportOptions>(
+            get: { options },
+            set: { options = $0 }
+        )
+
+        for first in ExportFormat.allCases {
+            for other in ExportFormat.allCases where first != other {
+                options = PadExportOptions()
+                options.format = first
+
+                let savedRequest = options.request(
+                    sourceURL: sourceURL,
+                    adjustments: .neutral,
+                    destinationDirectory: destinationDirectory,
+                    baseFilename: baseFilename
+                )
+                let savedURL = try XCTUnwrap(UniqueFilenameResolver.resolve(
+                    baseName: savedRequest.baseFilename,
+                    fileExtension: savedRequest.format.fileExtension,
+                    in: savedRequest.destinationDirectory,
+                    exists: { _ in false }
+                ))
+                let savedUTType = try XCTUnwrap(UTType(filenameExtension: savedURL.pathExtension))
+
+                optionsBinding.wrappedValue.format = other
+                let reopenedOptions = optionsBinding.wrappedValue
+                XCTAssertEqual(reopenedOptions.format, other)
+                XCTAssertEqual(savedRequest.format, first)
+                XCTAssertEqual(savedUTType.identifier, first.utTypeIdentifier)
+                XCTAssertNotEqual(savedUTType.identifier, reopenedOptions.format.utTypeIdentifier)
+
+                let exportRequest = reopenedOptions.request(
+                    sourceURL: sourceURL,
+                    adjustments: .neutral,
+                    destinationDirectory: destinationDirectory,
+                    baseFilename: baseFilename
+                )
+                let exportedURL = try XCTUnwrap(UniqueFilenameResolver.resolve(
+                    baseName: exportRequest.baseFilename,
+                    fileExtension: exportRequest.format.fileExtension,
+                    in: exportRequest.destinationDirectory,
+                    exists: { _ in false }
+                ))
+                let exportedUTType = try XCTUnwrap(UTType(filenameExtension: exportedURL.pathExtension))
+                XCTAssertEqual(exportRequest.format, other)
+                XCTAssertEqual(exportedURL.pathExtension, other.fileExtension)
+                XCTAssertEqual(exportedUTType.identifier, other.utTypeIdentifier)
+                XCTAssertNotEqual(exportedURL, savedURL)
+            }
+        }
     }
 
     func testBatchCoordinatorForwardsOptedInSpatialGroupsForExplicitSync() throws {
