@@ -17,6 +17,7 @@ private struct EditorHistoryControls: View {
                 Label(L10n.t("Undo"), systemImage: "arrow.uturn.backward")
             }
             .disabled(!historyState.canUndo)
+            .accessibilityLabel(Text(L10n.t("Undo")))
 
             Button {
                 editor.redo()
@@ -24,6 +25,7 @@ private struct EditorHistoryControls: View {
                 Label(L10n.t("Redo"), systemImage: "arrow.uturn.forward")
             }
             .disabled(!historyState.canRedo)
+            .accessibilityLabel(Text(L10n.t("Redo")))
         }
     }
 }
@@ -502,65 +504,78 @@ struct EditorView: View {
             .help(L10n.t("Back to the library grid"))
         }
 
-        ToolbarItemGroup(placement: .principal) {
-            CompareButton()
+        ToolbarItem(placement: .principal) {
+            HStack(spacing: 8) {
+                CompareButton()
 
-            Picker(L10n.t("Compare Mode"), selection: Binding(
-                get: { model.editor.compareMode },
-                set: { model.editor.setCompareMode($0) }
-            )) {
-                Text(L10n.t("Single View")).tag(EditorSession.CompareMode.single)
-                Text(L10n.t("Side by Side")).tag(EditorSession.CompareMode.sideBySide)
-                Text(L10n.t("Wipe")).tag(EditorSession.CompareMode.verticalWipe)
+                Picker(L10n.t("Compare Mode"), selection: Binding(
+                    get: { model.editor.compareMode },
+                    set: { model.editor.setCompareMode($0) }
+                )) {
+                    Text(L10n.t("Single View")).tag(EditorSession.CompareMode.single)
+                    Text(L10n.t("Side by Side")).tag(EditorSession.CompareMode.sideBySide)
+                    Text(L10n.t("Wipe")).tag(EditorSession.CompareMode.verticalWipe)
+                }
+                .pickerStyle(.menu)
+                .disabled(!model.editor.canCompareWithOriginal)
+                .accessibilityLabel(Text(L10n.t("Compare Mode")))
+                .help(L10n.t("Compare Mode"))
+
+                EditorHistoryControls(
+                    historyState: model.editor.historyState,
+                    editor: model.editor
+                )
             }
-            .pickerStyle(.menu)
-            .disabled(!model.editor.canCompareWithOriginal)
-            .help(L10n.t("Compare Mode"))
-
-            EditorHistoryControls(
-                historyState: model.editor.historyState,
-                editor: model.editor
-            )
+            .accessibilityElement(children: .contain)
         }
 
-        ToolbarItemGroup(placement: .automatic) {
-            Button {
-                resetViewportToFit()
-            } label: {
-                Label(L10n.t("Fit"), systemImage: "arrow.up.left.and.arrow.down.right")
-            }
-            .keyboardShortcut("0", modifiers: .command)
-            .help(L10n.t("Fit the photo to the canvas"))
+        ToolbarItem(placement: .automatic) {
+            HStack(spacing: 6) {
+                Button {
+                    resetViewportToFit()
+                } label: {
+                    Label(L10n.t("Fit"), systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .accessibilityLabel(Text(L10n.t("Fit")))
+                .help(L10n.t("Fit the photo to the canvas"))
 
-            Button {
-                setViewportScale(1)
-            } label: {
-                Text("100%")
+                Button {
+                    setViewportScale(1)
+                } label: {
+                    Text("100%")
+                        .monospacedDigit()
+                }
+                .keyboardShortcut("1", modifiers: .command)
+                .accessibilityLabel(Text("100%"))
+                .help(L10n.t("View at 100 percent"))
+
+                Button {
+                    zoomViewportStepped(direction: -1)
+                } label: {
+                    Label(L10n.t("Zoom out"), systemImage: "minus.magnifyingglass")
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .accessibilityLabel(Text(L10n.t("Zoom out")))
+                .help(L10n.t("Zoom out"))
+
+                Text("\(Int((viewport.scale * 100).rounded()))%")
                     .monospacedDigit()
+                    .frame(minWidth: 44)
+
+                Button {
+                    zoomViewportStepped(direction: 1)
+                } label: {
+                    Label(L10n.t("Zoom in"), systemImage: "plus.magnifyingglass")
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .accessibilityLabel(Text(L10n.t("Zoom in")))
+                .help(L10n.t("Zoom in"))
             }
-            .keyboardShortcut("1", modifiers: .command)
-            .help(L10n.t("View at 100 percent"))
+            .accessibilityElement(children: .contain)
+        }
 
-            Button {
-                zoomViewportStepped(direction: -1)
-            } label: {
-                Label(L10n.t("Zoom out"), systemImage: "minus.magnifyingglass")
-            }
-            .keyboardShortcut("-", modifiers: .command)
-            .help(L10n.t("Zoom out"))
-
-            Text("\(Int((viewport.scale * 100).rounded()))%")
-                .monospacedDigit()
-                .frame(minWidth: 44)
-
-            Button {
-                zoomViewportStepped(direction: 1)
-            } label: {
-                Label(L10n.t("Zoom in"), systemImage: "plus.magnifyingglass")
-            }
-            .keyboardShortcut("+", modifiers: .command)
-            .help(L10n.t("Zoom in"))
-
+        ToolbarItem(placement: .automatic) {
             Button {
                 showFocusPoint.toggle()
             } label: {
@@ -573,7 +588,9 @@ struct EditorView: View {
             }
             .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation))
             .help(FocusPointOverlayPolicy.toggleHelp(focusLocation: model.editor.focusLocation))
+        }
 
+        ToolbarItem(placement: .automatic) {
             Button {
                 zoomToFocusPoint()
             } label: {
@@ -723,6 +740,7 @@ private struct CompareButton: View {
             Label(L10n.t("Original"), systemImage: "rectangle.righthalf.inset.filled.arrow.right")
         }
         .disabled(!model.editor.canCompareWithOriginal || model.editor.compareMode != .single)
+        .accessibilityLabel(Text(L10n.t("Original")))
         .help(L10n.t("Hold to compare with the original, or click to pin it"))
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
@@ -749,23 +767,71 @@ private struct CompareButton: View {
 private struct SaveStateLabel: View {
     let state: SaveState
 
-    var body: some View {
+    private var isUnchanged: Bool {
+        if case .unchanged = state { return true }
+        return false
+    }
+
+    private var title: String {
         switch state {
-        case .unchanged:
-            EmptyView()
+        case .unchanged, .saved:
+            return L10n.t("Saved")
         case .pending:
-            Label(L10n.t("Unsaved"), systemImage: "circle.dotted")
-                .foregroundStyle(.secondary)
+            return L10n.t("Unsaved")
         case .saving:
-            Label(L10n.t("Saving…"), systemImage: "arrow.triangle.2.circlepath")
-                .foregroundStyle(.secondary)
-        case .saved:
-            Label(L10n.t("Saved"), systemImage: "checkmark.circle")
-                .foregroundStyle(.secondary)
-        case .failed(let message):
-            Label(L10n.t("Not saved"), systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .help(message)
+            return L10n.t("Saving…")
+        case .failed:
+            return L10n.t("Not saved")
+        }
+    }
+
+    private var systemImage: String {
+        switch state {
+        case .unchanged, .saved:
+            return "checkmark.circle"
+        case .pending:
+            return "circle.dotted"
+        case .saving:
+            return "arrow.triangle.2.circlepath"
+        case .failed:
+            return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private var failureMessage: String? {
+        if case .failed(let message) = state { return message }
+        return nil
+    }
+
+    private var helpMessage: String? {
+        if case .failed = state { return failureMessage ?? title }
+        return nil
+    }
+
+    private var foregroundColor: Color {
+        if isUnchanged { return .clear }
+        return failureMessage == nil ? .secondary : .orange
+    }
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .foregroundStyle(foregroundColor)
+            .opacity(isUnchanged ? 0 : 1)
+            .allowsHitTesting(!isUnchanged)
+            .accessibilityHidden(isUnchanged)
+            .modifier(SaveStateHelpModifier(message: helpMessage))
+    }
+}
+
+private struct SaveStateHelpModifier: ViewModifier {
+    let message: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let message {
+            content.help(message)
+        } else {
+            content
         }
     }
 }

@@ -88,7 +88,7 @@ struct RootView: View {
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                workspaceMenu
+                WorkspaceMenu()
             }
         }
         .preferredColorScheme(theme.colorScheme)
@@ -157,40 +157,6 @@ struct RootView: View {
         }
     }
 
-    /// Icon + localized label (spec §6.3: "不能使用三個外觀相同的圓角文字按鈕代替" for the
-    /// inspector tabs applies just as much here -- one clearly labelled
-    /// entry point, not several look-alike buttons).
-    private var workspaceMenu: some View {
-        Menu {
-            Toggle(L10n.t("Show Sidebar"), isOn: $showSidebar)
-            Toggle(L10n.t("Show Inspector"), isOn: $showInspector)
-            Toggle(L10n.t("Show Filmstrip"), isOn: $showFilmstrip)
-            Divider()
-            Toggle(L10n.t("Distraction-Free Mode"), isOn: $focusMode)
-            Divider()
-            Slider(
-                value: inspectorWidthBinding,
-                in: WorkspaceLayoutState.minimumInspectorWidth...WorkspaceLayoutState.maximumInspectorWidth
-            ) {
-                Text(L10n.t("Inspector Width"))
-            }
-            .disabled(!showInspector)
-        } label: {
-            Label(L10n.t("Workspace"), systemImage: "sidebar.squares.left")
-        }
-        .help(L10n.t("Show, hide, or resize workspace panels"))
-    }
-
-    /// Reads/writes the same clamped value the drag handle below applies,
-    /// so a value restored from an older or corrupted `@AppStorage` entry
-    /// can never put the slider outside its own declared range.
-    private var inspectorWidthBinding: Binding<Double> {
-        Binding(
-            get: { WorkspaceLayoutState.clampedInspectorWidth(inspectorWidth) },
-            set: { inspectorWidth = WorkspaceLayoutState.clampedInspectorWidth($0) }
-        )
-    }
-
     /// A wide, invisible hit area centred on the visible `Divider()`, so the
     /// inspector is comfortably resizable without needing pixel-perfect
     /// aim on a 1pt line (spec §6.3: inspector width adjustable, clamped to
@@ -255,6 +221,40 @@ struct RootView: View {
                 .allowsHitTesting(false)
             }
         }
+    }
+}
+
+private struct WorkspaceMenu: View {
+    @AppStorage(WorkspaceLayoutState.StorageKey.showSidebar) private var showSidebar = true
+    @AppStorage(WorkspaceLayoutState.StorageKey.showInspector) private var showInspector = true
+    @AppStorage(WorkspaceLayoutState.StorageKey.showFilmstrip) private var showFilmstrip = true
+    @AppStorage(WorkspaceLayoutState.StorageKey.focusMode) private var focusMode = false
+    @AppStorage(WorkspaceLayoutState.StorageKey.inspectorWidth) private var inspectorWidth = WorkspaceLayoutState.defaultInspectorWidth
+
+    private var inspectorWidthBinding: Binding<Double> {
+        Binding(
+            get: { WorkspaceLayoutState.clampedInspectorWidth(inspectorWidth) },
+            set: { inspectorWidth = WorkspaceLayoutState.clampedInspectorWidth($0) }
+        )
+    }
+
+    var body: some View {
+        Menu {
+            Toggle(L10n.t("Show Sidebar"), isOn: $showSidebar)
+            Toggle(L10n.t("Show Inspector"), isOn: $showInspector)
+            Toggle(L10n.t("Show Filmstrip"), isOn: $showFilmstrip)
+            Divider()
+            Toggle(L10n.t("Distraction-Free Mode"), isOn: $focusMode)
+            Divider()
+            Slider(
+                value: inspectorWidthBinding,
+                in: WorkspaceLayoutState.minimumInspectorWidth...WorkspaceLayoutState.maximumInspectorWidth
+            ) { Text(L10n.t("Inspector Width")) }
+            .disabled(!showInspector)
+        } label: {
+            Label(L10n.t("Workspace"), systemImage: "sidebar.squares.left")
+        }
+        .help(L10n.t("Show, hide, or resize workspace panels"))
     }
 }
 

@@ -6,11 +6,20 @@ import SwiftUI
 ///
 /// Named `LumaHarborMainApp` rather than `LumaHarborApp` because the module is
 /// already called `LumaHarborApp`; a type of the same name would shadow it.
+@MainActor
+private final class LibraryModelHolder: ObservableObject {
+    let model = LibraryViewModel()
+}
+
 public struct LumaHarborMainApp: App {
-    @StateObject private var libraryModel = LibraryViewModel()
+    @StateObject private var libraryHolder = LibraryModelHolder()
     @NSApplicationDelegateAdaptor(LumaHarborAppDelegate.self) private var appDelegate
 
     public init() {}
+
+    private var libraryModel: LibraryViewModel {
+        libraryHolder.model
+    }
 
     public var body: some Scene {
         WindowGroup {

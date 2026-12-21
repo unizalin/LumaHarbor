@@ -55,7 +55,9 @@ struct ModelSkyMaskSource: SkyMaskSource {
 
     let refinesEdges = true
 
-    var identifier: String { "\(model.version)/srgb8-stretch-consistency-v2/\(model.inputSize)" }
+    var identifier: String {
+        "\(model.version)/srgb8-stretch-consistency-v2/\(model.inputSize)/\(SkyForegroundGuard.revision)"
+    }
 
     func coarseSkyMask(for request: SkyMaskSourceRequest) async throws -> SkyCoarseMask? {
         try await coarseSkyMask(for: request, needsLetterbox: { SkyMaskConfidence.isSuspicious($0) })
@@ -68,14 +70,17 @@ struct ModelSkyMaskSource: SkyMaskSource {
         let size = model.inputSize
         do {
             return try await model.withPredictionSession { predict in
-                guard let input = Self.modelInput(from: preview, size: size),
-                      let primary = try predict(input).coarseMask else { return nil }
-                guard needsLetterbox(primary) else { return primary }
+                guard let input = Self.modelInput(from: preview, size: size) else { return nil }
+                let primaryScores = try predict(input)
+                guard let primary = primaryScores.coarseMask else { return nil }
+                guard needsLetterbox(primary) else { return Self.acceptedMask(primaryScores, input: input) }
                 guard let letterbox = Self.modelInput(from: preview, size: size, letterbox: true),
                       let second = try predict(letterbox).coarseMask else { return nil }
 
                 let aligned = letterbox.removingPadding(from: second, matching: primary)
-                guard !SkyMaskConfidence.agrees(primary, with: aligned) else { return primary }
+                guard !SkyMaskConfidence.agrees(primary, with: aligned) else {
+                    return Self.acceptedMask(primaryScores, input: input)
+                }
                 return SkyCoarseMask(
                     width: primary.width, height: primary.height,
                     pixels: Array(repeating: 0, count: primary.pixels.count)
@@ -90,6 +95,12 @@ struct ModelSkyMaskSource: SkyMaskSource {
             // which the editor exposes as an explicit retry affordance.
             throw error
         }
+    }
+
+    private static func acceptedMask(_ scores: SkyModelScores, input: SkyModelInput) -> SkyCoarseMask? {
+        guard let mask = scores.coarseMask else { return nil }
+        guard case .classIDs = scores.encoding else { return mask }
+        return SkyForegroundGuard.suppressForeground(in: input.pixels, mask: mask)
     }
 
     private static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!

@@ -25,6 +25,9 @@ public struct LocalAdjustmentsPanel: View {
     @AccessibilityFocusState(for: .voiceOver) private var focusedBrushID: UUID?
     @State private var pendingBrushModeFocus: BrushMaskStrokeMode?
     @AccessibilityFocusState(for: .voiceOver) private var focusedBrushMode: BrushMaskStrokeMode?
+    #if os(macOS)
+    @State private var pendingSkyControlsID: UUID?
+    #endif
     private let showsBrushMaskPreview: Bool
 
     public init(editor: EditorSession, showsBrushMaskPreview: Bool = false) {
@@ -102,6 +105,14 @@ public struct LocalAdjustmentsPanel: View {
                 editor.setToolMode(mode ?? .adjust)
             }
         }
+        #if os(macOS)
+        .onChange(of: editor.isResolvingSkyMask) { _, isResolving in
+            if isResolving { pendingSkyControlsID = nil }
+        }
+        .onChange(of: editor.isPreparingSkyModel) { _, isPreparing in
+            if !isPreparing { pendingSkyControlsID = nil }
+        }
+        #endif
         .sheet(item: $brushMaskRename, onDismiss: restoreBrushMaskFocus) { request in
             BrushMaskRenameSheet(request: request)
         }
@@ -207,7 +218,18 @@ public struct LocalAdjustmentsPanel: View {
 
     private func addMask(kind: LocalAdjustmentKind) {
         if kind == .sky {
+            #if os(macOS)
+            let existingSkyIDs = Set(editor.adjustments.localAdjustments.filter { $0.kind == .sky }.map(\.id))
+            #endif
             editor.addSkyMaskIfNeeded()
+            #if os(macOS)
+            if editor.isPreparingSkyModel,
+               let newSkyID = editor.adjustments.localAdjustments.last(where: {
+                   $0.kind == .sky && !existingSkyIDs.contains($0.id)
+               })?.id {
+                pendingSkyControlsID = newSkyID
+            }
+            #endif
             return
         }
         let defaultPatch: LocalAdjustmentPatch
@@ -238,6 +260,14 @@ public struct LocalAdjustmentsPanel: View {
     private func maskRow(for mask: LocalAdjustment) -> some View {
         let isSelected = editor.selectedLocalAdjustmentID == mask.id
         let title = mask.name.isEmpty ? maskKindTitle(mask.kind) : mask.name
+        #if os(macOS)
+        let isPendingSkyControls = mask.kind == .sky
+            && pendingSkyControlsID == mask.id
+            && editor.isPreparingSkyModel
+            && !editor.isResolvingSkyMask
+        #else
+        let isPendingSkyControls = false
+        #endif
 
         let symbol: String = {
             switch mask.kind {
@@ -272,7 +302,8 @@ public struct LocalAdjustmentsPanel: View {
             }
 
             if isSelected {
-                VStack(spacing: 8) {
+                SkyMaskControlsGate(isPending: isPendingSkyControls) {
+                    VStack(spacing: 8) {
                     maskComponents(for: mask)
                     localPresetMenu(for: mask.id)
 
@@ -369,6 +400,7 @@ public struct LocalAdjustmentsPanel: View {
                     )
 
                     localEffectControls(for: mask)
+                    }
                 }
             }
         }
@@ -1565,6 +1597,31 @@ public struct LocalAdjustmentsPanel: View {
             onCommitPreview: { },
             expandsSliderAtAccessibilitySize: true
         )
+    }
+}
+
+private struct SkyMaskControlsGate<Content: View>: View {
+    let isPending: Bool
+    private let content: () -> Content
+
+    init(isPending: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.isPending = isPending
+        self.content = content
+    }
+
+    var body: some View {
+        #if os(macOS)
+        if isPending {
+            Text(L10n.t("Preparing the sky model…"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
     }
 }
 
