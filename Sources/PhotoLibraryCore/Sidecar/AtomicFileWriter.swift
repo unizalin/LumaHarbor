@@ -67,7 +67,7 @@ public enum AtomicFileWriter {
         }
 
         let temporaryURL = directory.appendingPathComponent(
-            ".\(url.lastPathComponent).\(UUID().uuidString).tmp"
+            temporaryName(for: url.lastPathComponent)
         )
 
         // Preserve errno so a full or disconnected drive cannot be
@@ -99,6 +99,50 @@ public enum AtomicFileWriter {
         } catch {
             try? fileManager.removeItem(at: temporaryURL)
             throw mapError(error, path: url.path)
+        }
+    }
+
+    private static func temporaryName(for destinationName: String) -> String {
+        ".\(destinationName).\(UUID().uuidString).tmp"
+    }
+
+    /// The destination name inside a name that `write` gave a temporary file,
+    /// or `nil` for any other file.
+    private static func destinationName(ofTemporaryName name: String) -> String? {
+        guard name.hasPrefix("."), name.hasSuffix(".tmp") else { return nil }
+        let parts = name.dropFirst().dropLast(4)
+        guard let dot = parts.lastIndex(of: "."),
+              UUID(uuidString: String(parts[parts.index(after: dot)...])) != nil else { return nil }
+        return String(parts[..<dot])
+    }
+
+    /// Removes temporary files that a killed process left behind. Best effort:
+    /// a file that can't be read or removed stays for the next attempt.
+    ///
+    /// The age limit protects a write in progress in another process. A
+    /// directory that is a symbolic link is skipped, because its files belong
+    /// to another place.
+    static func removeAbandonedTemporaryFiles(
+        in directory: URL,
+        olderThan age: TimeInterval = 24 * 60 * 60,
+        fileManager: FileManager = .default,
+        where isOwnDestination: (String) -> Bool
+    ) {
+        guard let type = try? fileManager.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType,
+              type == .typeDirectory,
+              let names = try? fileManager.contentsOfDirectory(atPath: directory.path) else { return }
+        let cutoff = Date().addingTimeInterval(-age)
+        for name in names {
+            guard !Task.isCancelled else { return }
+            guard let destination = destinationName(ofTemporaryName: name),
+                  isOwnDestination(destination) else { continue }
+            let path = directory.appendingPathComponent(name).path
+            // `attributesOfItem` does not follow symbolic links, and `unlink`
+            // never removes a directory.
+            guard let attributes = try? fileManager.attributesOfItem(atPath: path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let modified = attributes[.modificationDate] as? Date, modified < cutoff else { continue }
+            _ = Darwin.unlink(path)
         }
     }
 

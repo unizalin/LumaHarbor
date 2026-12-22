@@ -109,6 +109,9 @@ struct PresetBrowserView: View {
     /// photo.
     @State private var editingItem: PresetListItem?
     @State private var exportError: UserAlert?
+    /// The error on screen. It stays until the user dismisses it, so an error
+    /// that arrives in the meantime waits instead of replacing it.
+    @State private var presentedAlert: UserAlert?
     /// Round 3: which of hover or keyboard focus currently owns the transient
     /// preview -- see `PresetPreviewOwner`.
     @State private var previewOwner: PresetPreviewOwner = .none
@@ -150,10 +153,14 @@ struct PresetBrowserView: View {
         }
         // One alert for every preset error: of two stacked `.alert(item:)`
         // modifiers, only the outer one appears.
-        .alert(item: Binding(
-            get: { visibleAlert },
-            set: { _ in dismissVisibleAlert() }
-        )) { alert in
+        .onChange(of: visibleAlert, initial: true) { presentNextAlert() }
+        .onChange(of: presentedAlert) { dismissed, current in
+            guard let dismissed, current == nil else { return }
+            if exportError == dismissed { exportError = nil }
+            if presetLibrary.alert == dismissed { presetLibrary.alert = nil }
+            presentNextAlert()
+        }
+        .alert(item: $presentedAlert) { alert in
             Alert(
                 title: Text(alert.title),
                 message: Text([alert.message, alert.nextStep].compactMap { $0 }.joined(separator: "\n\n")),
@@ -179,9 +186,9 @@ struct PresetBrowserView: View {
         return exportError ?? libraryAlert
     }
 
-    private func dismissVisibleAlert() {
-        guard let shown = visibleAlert else { return }
-        if exportError?.id == shown.id { exportError = nil } else { presetLibrary.alert = nil }
+    private func presentNextAlert() {
+        guard presentedAlert == nil else { return }
+        presentedAlert = visibleAlert
     }
 
     private var controls: some View {

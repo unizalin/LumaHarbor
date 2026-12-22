@@ -1533,6 +1533,11 @@ public actor PhotoLibraryService {
         // nothing to gain from reading the manifest or starting the walk.
         guard await emit(.started(libraryID)) else { return }
         let scanStartedAt = Date()
+        // The library may have been removed, or this scan replaced, while the
+        // event was being delivered.
+        if isCurrentScan(libraryID: libraryID, generation: generation) {
+            try? await runOffActor(priority: .utility) { repository.removeAbandonedTemporaryFiles() }
+        }
 
         let localIdentity = localIdentityRepository(for: libraryID)
         let localManifest = localIdentity.flatMap { repository in

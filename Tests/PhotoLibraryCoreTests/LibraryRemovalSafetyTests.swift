@@ -211,6 +211,34 @@ final class LibraryRemovalSafetyTests: TemporaryDirectoryTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: repository.containerURL.path))
     }
 
+    func testRemoveLibraryPreventsAnInFlightScanFromCleaningTheFolder() async throws {
+        let service = try makeService()
+        let library = try await addLibrary(service, at: libraryRoot)
+        let abandoned = repository.editsDirectoryURL
+            .appendingPathComponent(".\(UUID().uuidString).json.\(UUID().uuidString).tmp")
+        try writeFile(Data("{".utf8), at: abandoned)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-48 * 60 * 60)], ofItemAtPath: abandoned.path
+        )
+        let events = AcknowledgedAsyncChannel<LibraryScanEvent>()
+        let scan = Task {
+            await service.performScan(libraryID: library.id, emitter: events)
+            await events.finish()
+        }
+        defer { scan.cancel() }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await !events.hasSuspendedSender, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard await events.hasSuspendedSender else { return XCTFail("Scan did not start") }
+
+        try await service.removeLibrary(id: library.id)
+        while try await events.next() != nil {}
+        await scan.value
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: abandoned.path))
+    }
+
     func testRemoveLibraryDoesNotFollowSidecarDirectorySymlink() async throws {
         let service = try makeService()
         let library = try await addLibrary(service, at: libraryRoot)
