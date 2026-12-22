@@ -1,5 +1,7 @@
 # LH-AI-2P B01 合成預覽報告
 
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `codex/lh-ai-2p` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](../../coordination/OPTIMIZATION-STATUS.md)。文中的 `Tools/OneTapPrototype/` 只在原工作樹，沒有併入主線。
+
 ## 範圍與基線
 
 - 版本：AI-2P v1.5 首批（隔離原型）

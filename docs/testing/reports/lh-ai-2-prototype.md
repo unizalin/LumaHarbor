@@ -1,5 +1,7 @@
 # LH-AI-2 本機隔離初修原型報告
 
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `codex/lh-ai-2-prototype` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](../../coordination/OPTIMIZATION-STATUS.md)。文中的 `Tools/OneTapPrototype/` 只在原工作樹，沒有併入主線。
+
 ## 狀態
 
 原型已建立，尚未接入產品、正式圖庫或任何持久化流程。本報告不宣稱產品通過，也不宣稱畫質或 iPad 實機驗收通過。

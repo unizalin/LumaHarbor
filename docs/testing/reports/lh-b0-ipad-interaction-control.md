@@ -1,5 +1,7 @@
 # B0 iPad 互動控制 QA v2
 
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `codex/lh-b0-diag-02` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](../../coordination/OPTIMIZATION-STATUS.md)。文中的 `Tools/PadInteractionQA/` 只在原工作樹，沒有併入主線。
+
 日期：2026-12-18
 
 本文件只描述隔離 QA harness。它不修改正式產品、正式圖庫、模型、畫質、曝光、推論或權限，也不宣稱已完成實機量測。

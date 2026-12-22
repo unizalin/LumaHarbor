@@ -1,5 +1,7 @@
 # LumaHarbor AI 一鍵初修
 
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `gemini/lh-ai-0-spec` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](../../coordination/OPTIMIZATION-STATUS.md)。
+
 | 欄位 | 內容 |
 |---|---|
 | 規格識別 | `LH-AI-0-SPEC` |

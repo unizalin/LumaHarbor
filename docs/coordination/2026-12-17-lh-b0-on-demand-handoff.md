@@ -1,6 +1,8 @@
 # Phase 0｜按需載入交接
 
-[任務表](OPTIMIZATION-STATUS.md) · [報告](../testing/reports/2026-12-17-lh-b0-on-demand.md) · [上一輪](2026-12-16-lh-b0-sky-handoff.md)
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `codex/lh-opt-b-0` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](OPTIMIZATION-STATUS.md)。
+
+[任務表](OPTIMIZATION-STATUS.md) · [報告](../testing/reports/2026-12-17-lh-b0-on-demand.md) · 上一輪 `2026-12-16-lh-b0-sky-handoff.md`（只在本機分支 `codex/lh-opt-b-0`）
 
 ## Status
 
@@ -13,7 +15,7 @@ BLOCKED
 ## Git state
 
 - 本輪核對遠端、主線與新產品樹 `codex/lh-b0-sky-on-demand` 的基準均為 `c8caa3d56e473494c67c27fac07c4c66a565eb97`。協調樹 `codex/lh-opt-b-0` 修改文件前為 `778f4436282c53bf2a6ac3e325d05a02270509ec`。工作樹須分開核對。
-- `LH-B0-04-MAC-READY` 原作者停手後由 Claude 核對並解除派工，未發布。R8 原八檔保留。歷史 FIRST、SKY、RECOVERY、SHORTCUT 仍循[前輪交接](2026-12-16-lh-b0-sky-handoff.md)，禁止另套一次。僅因磁碟空間不足，使用者明確同意移除舊樹 `.build/out`、`.build/ipadunsigned` 兩個可重建目錄。自動核准審查拒絕直接永久刪除，代理僅移至垃圾桶。移至垃圾桶的操作已完成，禁止重做。此授權不延伸至其他項目。原始碼與 QA 證據未變，重編時需重新建立建置產物。
+- `LH-B0-04-MAC-READY` 原作者停手後由 Claude 核對並解除派工，未發布。R8 原八檔保留。歷史 FIRST、SKY、RECOVERY、SHORTCUT 仍循前輪交接 `2026-12-16-lh-b0-sky-handoff.md`，禁止另套一次。僅因磁碟空間不足，使用者明確同意移除舊樹 `.build/out`、`.build/ipadunsigned` 兩個可重建目錄。自動核准審查拒絕直接永久刪除，代理僅移至垃圾桶。移至垃圾桶的操作已完成，禁止重做。此授權不延伸至其他項目。原始碼與 QA 證據未變，重編時需重新建立建置產物。
 
 ## Changes
 

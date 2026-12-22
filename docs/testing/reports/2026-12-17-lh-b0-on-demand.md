@@ -1,5 +1,7 @@
 # Phase 0｜按需載入與隔離驗收
 
+> **歷史紀錄**　2026-12-22 由 Claude 從本機分支 `codex/lh-opt-b-0` 的工作樹收錄，原判定未改。文中的狀態、授權與下一步只適用於當時，現況見[任務表](../../coordination/OPTIMIZATION-STATUS.md)。
+
 2026-12-17 · [D-028](../../coordination/DECISIONS.md) · [新規格](../../superpowers/specs/2026-12-15-core-architecture-optimization.md) · [交接](../../coordination/2026-12-17-lh-b0-on-demand-handoff.md)
 
 ## 2026-12-18｜驗收後的範圍調整
@@ -20,7 +22,7 @@
 
 ## 判定範圍
 
-Mac、iPad 與測試工具分列。先前使用程式啟動預熱的[歷史結果](2026-12-16-lh-b0-sky-recovery.md)保留原判定。新方案將首次準備和就緒後偵測分開量測，不再執行首次設定預編譯。正式圖庫、實拍、主線、發布均未動。
+Mac、iPad 與測試工具分列。先前使用程式啟動預熱的歷史結果 `docs/testing/reports/2026-12-16-lh-b0-sky-recovery.md`（只在本機分支 `codex/lh-opt-b-0`）保留原判定。新方案將首次準備和就緒後偵測分開量測，不再執行首次設定預編譯。正式圖庫、實拍、主線、發布均未動。
 
 ## 候選版
 
@@ -41,7 +43,7 @@ dev-flow run LH-B0-04-ON-DEMAND unit -- swift test --disable-index-store -Xswift
 
 - 同一基準的 Mac Release 測試副本，執行檔 SHA-256 前綴 `f0750975664f`。第一次用相同 DNG 建庫只索引一張，退出 23。換三張不同合成 DNG 的本機複本，建庫退出 0。額外加掛程序限制使書籤建立失敗，獨立探針重現 NSCocoaErrorDomain 256。該副本退出 0。沿用隔離 HOME 與 CFFIXED_USER_HOME 後使用者重新連線成功。開檔核對只有 QA 庫，資料來源在線且可寫。每 220 ms 只讀取三張測試圖的狀態，沒有錄製鍵盤輸入。
 - 使用者回報實體按 4 顯示四星。測試庫的 QA3 出現四星、歸零、挑選及拒絕。使用者在同一測試庫另按 U 後確認縮圖綠旗消失。14:38:01 取樣顯示 QA1 從 pick 轉成 none，保留綠色標與 0 星，QA3 為 reject。依實體鍵操作回報及測試庫狀態，P／X／U 與 4／0 功能有操作證據，其中 4、U 有逐鍵確認，P／X／0 依整組按鍵回報與狀態變化核對。取樣只記錄結果，不推定每次按鍵的時間。使用者沒有看到色點提示。已有測試只驗證說明文字，實際停留提示未通過。
-- 使用者確認 iPad「檔案」Write 只有三份，沒有 01-New.xmp。Mac 唯讀核對六個原始測試檔的指紋，與[前次記錄](../../coordination/2026-12-15-lh-b0-device.md)相同，02-Existing.xmp 仍是原版。兩端均未看到預期新檔。建立與修改未通過，不能據此推定同步延遲或索引回退。沒有需覆蓋還原的檔案。拒寫、損壞檔清除後重開仍待驗。
+- 使用者確認 iPad「檔案」Write 只有三份，沒有 01-New.xmp。Mac 唯讀核對六個原始測試檔的指紋，與前次記錄 `docs/coordination/2026-12-15-lh-b0-device.md`（只在本機分支 `codex/lh-opt-b-0`）相同，02-Existing.xmp 仍是原版。兩端均未看到預期新檔。建立與修改未通過，不能據此推定同步延遲或索引回退。沒有需覆蓋還原的檔案。拒寫、損壞檔清除後重開仍待驗。
 - 本機隔離目錄新增兩個合成 DNG 測試副本，只補測試中繼資料。以原 SonyFocusLocationCache 與 CoreImageRawDecoder 核對兩張 1024 × 768、座標 (280,240) 與 (730,490)、框 62 × 52，退出 0。未同步到 iCloud。手勢沿用前次使用者驗證，對焦框同步仍需 iPad 實測。
 - `883fb73cfeaf` 的共用回歸測試退出 0。113 項通過、0 跳過。明確排除私人素材，沒有執行該素材測試。
 
