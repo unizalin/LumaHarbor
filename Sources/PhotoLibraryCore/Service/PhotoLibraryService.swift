@@ -1590,8 +1590,12 @@ public actor PhotoLibraryService {
         // instead of treating unknown data as empty and risking a neutral
         // projection over the last known state.
         let curationSnapshot: [PhotoID: PhotoCuration]
+        let recovered: [PhotoRecord]
         do {
             curationSnapshot = try index.curationSnapshot(inLibrary: libraryID)
+            recovered = Self.recordsMissing(
+                from: manifest, in: try index.originalIdentities(inLibrary: libraryID), repository: repository
+            )
         } catch {
             await emit(.failed(.indexUnavailable((error as NSError).localizedDescription)))
             // The scan sequence contract exposes an explicit terminal result
@@ -1610,7 +1614,7 @@ public actor PhotoLibraryService {
             return
         }
         let decoderDescriptor = DecoderDescriptor(decoder.identifier)
-        let scanManifest = ScanManifest(manifest)
+        let scanManifest = ScanManifest(manifest, recovered: recovered)
 
         var indexed = 0
         var failed = 0
@@ -1844,7 +1848,8 @@ public actor PhotoLibraryService {
 
         var manifestFailure: String?
         var manifestFailureRecoverySuggestion: String?
-        manifest = scanManifest.manifest
+        // A cancelled scan did not check every path, and its index rows stay.
+        manifest = cancelled ? scanManifest.manifest : scanManifest.manifestAfterCompleteScan
         manifest.lastSuccessfulScanAt = cancelled ? manifest.lastSuccessfulScanAt : Date()
         do {
             try repository.write(manifest: manifest)
@@ -1914,6 +1919,44 @@ public actor PhotoLibraryService {
             throw SidecarError.libraryUnavailable(path: repository.libraryRootURL.path)
         }
         return (nil, nil)
+    }
+
+    /// Photos that an earlier scan put in the index, where the user may have
+    /// edited them, but that never reached the manifest because the scan was
+    /// interrupted. Without them the next scan gives the files new IDs.
+    static func recordsMissing(
+        from manifest: LibraryManifest,
+        in rows: [PhotoIndexStore.OriginalIdentity],
+        repository: FileSidecarRepository
+    ) -> [PhotoRecord] {
+        let ids = Set(manifest.photos.map(\.photoID))
+        let paths = Set(manifest.photos.filter { $0.variantOf == nil }.map(\.relativePath))
+        let missing = rows.filter { !ids.contains($0.photoID) && !paths.contains($0.relativePath) }
+
+        // Several interrupted scans can have left one file with several IDs.
+        // Keep the one that has the user's work, otherwise the latest.
+        struct File: Hashable {
+            var path: String
+            var fingerprint: FileFingerprint
+        }
+        let candidates = Dictionary(grouping: missing) { File(path: $0.relativePath, fingerprint: $0.fingerprint) }
+        let withSidecar = candidates.count == missing.count
+            ? [] : Set((try? repository.storedSidecarIDs()) ?? [])
+        return candidates.values.compactMap { rows in
+            rows.max {
+                let left = $0.hasEdits || withSidecar.contains($0.photoID)
+                let right = $1.hasEdits || withSidecar.contains($1.photoID)
+                return left == right ? $0.lastSeenAt < $1.lastSeenAt : right
+            }
+        }.map {
+            PhotoRecord(
+                photoID: $0.photoID, relativePath: $0.relativePath, fingerprint: $0.fingerprint,
+                lastSeenAt: $0.lastSeenAt,
+                rawRenderingCompatibility: defaultRawRenderingCompatibility(
+                    for: URL(fileURLWithPath: $0.relativePath)
+                )
+            )
+        }
     }
 
     private enum InspectionOutcome: Sendable {

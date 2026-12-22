@@ -190,7 +190,7 @@ final class ScanManifestGuardTests: TemporaryDirectoryTestCase {
         try await assertNextScanKeepsEverything(fixture)
     }
 
-    func testADamagedManifestIsStillQuarantinedAndRebuilt() async throws {
+    func testADamagedManifestIsQuarantinedAndRebuiltFromTheIndex() async throws {
         let fixture = try await makeFixture()
         let damaged = Data("{ not json".utf8)
         try damaged.write(to: fixture.repository.manifestURL)
@@ -203,9 +203,10 @@ final class ScanManifestGuardTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), damaged)
         XCTAssertEqual(outcome.result?.indexedCount, 2)
         XCTAssertEqual(try fixture.repository.loadManifest()?.photos.count, 2)
+        try await assertIdentityAndEditsSurvive(fixture)
     }
 
-    func testAnAbsentManifestStillStartsEmpty() async throws {
+    func testAnAbsentManifestIsRebuiltFromTheIndex() async throws {
         let fixture = try await makeFixture()
         try FileManager.default.removeItem(at: fixture.repository.manifestURL)
 
@@ -214,6 +215,7 @@ final class ScanManifestGuardTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(outcome.errors, [])
         XCTAssertEqual(outcome.result?.indexedCount, 2)
         XCTAssertEqual(try fixture.repository.loadManifest()?.photos.count, 2)
+        try await assertIdentityAndEditsSurvive(fixture)
     }
 
     // MARK: - The iPad app's local copy
