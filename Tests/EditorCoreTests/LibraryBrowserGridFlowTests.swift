@@ -185,6 +185,62 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         try await waitUntilGridFlow { engine.photos.map(\.id) == [photo.id] }
     }
 
+    func testKeptRunPublishesThenRefreshesOnceWithSelectionAndGridReturn() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let source = LibraryID()
+        let query = LibraryQuery(scope: .source(source), sort: .captureDateDescending)
+        let old = makeGridFlowPhoto(libraryID: source, name: "old.ARW")
+        let new = makeGridFlowPhoto(libraryID: source, name: "new.ARW")
+        await environment.setPages(for: query, pages: [[old]])
+        let gate = GridFlowFakeEnvironment()
+        await gate.setGated(true)
+        let engine = LibraryQueryEngine { query, cursor, limit in
+            // Hold the page after it was read, so it is out of date once released.
+            let page = try await environment.fetchPage(query, cursor, limit)
+            _ = try await gate.fetchPage(query, cursor, limit)
+            return page
+        }
+        var published: [[PhotoID]] = []
+        let observation = engine.$photos.dropFirst().sink { photos in
+            published.append(photos.map(\.id))
+        }
+        defer { observation.cancel() }
+
+        engine.refreshSource(source)
+        try await waitUntilGridFlowAsync { await gate.gatedEntryCount == 1 }
+        engine.selectAllPhotos()
+        engine.returnToGrid(at: new.id)
+        for _ in 0..<3 { engine.refreshSource(source, keepingCurrentRun: true) }
+        await environment.setPages(for: query, pages: [[old, new]])
+        await gate.openGate()
+
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [old.id, new.id] }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(published, [[old.id], [old.id, new.id]])
+        let queries = await environment.fetchCallCount
+        XCTAssertEqual(queries, 2)
+        XCTAssertEqual(engine.selectedPhotoIDs, [old.id])
+        XCTAssertEqual(engine.pendingScrollAnchor, new.id)
+    }
+
+    func testOrdinaryRefreshStillReplacesTheRunningQuery() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let source = LibraryID()
+        let photo = makeGridFlowPhoto(libraryID: source)
+        await environment.setPages(for: LibraryQuery(scope: .source(source), sort: .captureDateDescending), pages: [[photo]])
+        await environment.setGated(true)
+        let engine = LibraryQueryEngine { query, cursor, limit in
+            try await environment.fetchPage(query, cursor, limit)
+        }
+        engine.refreshSource(source)
+        try await waitUntilGridFlowAsync { await environment.fetchCallCount == 1 }
+        engine.refreshSource(source, keepingCurrentRun: true)
+        engine.refreshSource(source)
+        try await waitUntilGridFlowAsync { await environment.fetchCallCount == 2 }
+        await environment.openGate()
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [photo.id] }
+    }
+
     func testRefreshingDifferentSourcePublishesItsFirstPageWhilePaging() async throws {
         let environment = GridFlowFakeEnvironment()
         let source = LibraryID()

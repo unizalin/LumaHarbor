@@ -101,7 +101,7 @@ enum MacGridDensity: String, CaseIterable, Identifiable {
 public final class LibraryViewModel: ObservableObject {
     @Published private(set) var libraries: [LibraryFolder] = []
     @Published private(set) var photos: [PhotoAsset] = [] {
-        didSet { libraryQuery.refreshSource(loadedPhotosLibraryID) }
+        didSet { libraryQuery.refreshSource(loadedPhotosLibraryID, keepingCurrentRun: isMergingScanPhotos) }
     }
 
     /// Selection is read-only from the outside.
@@ -115,6 +115,8 @@ public final class LibraryViewModel: ObservableObject {
         didSet {
             guard selectedLibraryID != oldValue else { return }
             loadedPhotosLibraryID = nil
+            discardPendingScanPhotos()
+            userChangedPhotoIDs.removeAll()
             libraryQuery.resetSource()
         }
     }
@@ -253,6 +255,21 @@ public final class LibraryViewModel: ObservableObject {
 
     private var services: AppServices?
     private var scanTask: Task<Void, Never>?
+
+    /// Scanned photos not yet in `photos`. Each merge rebuilds and sorts the
+    /// whole array on the main thread, so batches are collected between merges.
+    private var pendingScanPhotos: [PhotoID: PhotoAsset] = [:]
+    private var scanMergeTask: Task<Void, Never>?
+    private var nextScanMerge = ContinuousClock.now
+    private var isMergingScanPhotos = false
+    private var reloadsInFlight = 0
+    /// Photos the user changed during a scan. A batch read before the change
+    /// must not put the old values back; the reload after the scan is current.
+    private var userChangedPhotoIDs: Set<PhotoID> = []
+    /// Test seam: the wait between merges otherwise follows from their cost alone,
+    /// so a small library still shows every batch as it arrives.
+    var minimumScanMergeInterval: Duration = .zero
+
     private var exportTask: Task<Void, Never>?
     private var batchExportTask: Task<Void, Never>?
     /// Rebuilt in `install(services:)` against `services.exporter` -- the
@@ -312,7 +329,15 @@ public final class LibraryViewModel: ObservableObject {
     )
 
     private func photo(for id: PhotoID) -> PhotoAsset? {
-        photos.first { $0.id == id }
+        photos.first { $0.id == id } ?? pendingScanPhotos[id]
+    }
+
+    /// The grid reads the index and can show a scanned photo before it is merged.
+    private func sourcePhotos(withIDs ids: Set<PhotoID>) -> [PhotoAsset] {
+        let merged = photos.filter { ids.contains($0.id) }
+        guard merged.count < ids.count, !pendingScanPhotos.isEmpty else { return merged }
+        let missing = ids.subtracting(merged.lazy.map(\.id)).compactMap { pendingScanPhotos[$0] }
+        return missing.isEmpty ? merged : Self.orderedForDisplay(merged + missing)
     }
 
     private func batchSyncTarget(for id: PhotoID) async -> (AppServices, PhotoAsset)? {
@@ -429,7 +454,7 @@ public final class LibraryViewModel: ObservableObject {
         guard selectedPhotoIDs.count == 2 else { return }
         comparisonSelection = PhotoComparisonSelection(
             selectedIDs: selectedPhotoIDs, photos: visiblePhotos
-        ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: photos)
+        ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: sourcePhotos(withIDs: selectedPhotoIDs))
     }
 
     func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
@@ -478,7 +503,7 @@ public final class LibraryViewModel: ObservableObject {
                     if firstError == nil { firstError = error }
                 }
             }
-            await self?.reloadPhotos()
+            await self?.reloadPhotos(afterChanging: targets.map(\.id))
             if let firstError {
                 self?.alert = UserAlert(title: L10n.t("Couldn't save rating"), error: firstError)
             }
@@ -487,7 +512,7 @@ public final class LibraryViewModel: ObservableObject {
 
     var curationTargets: [PhotoAsset] {
         if let selectedPhoto { return [selectedPhoto] }
-        return photos.filter { selectedPhotoIDs.contains($0.id) }
+        return sourcePhotos(withIDs: selectedPhotoIDs)
     }
 
     private var digitShortcutTargets: [PhotoAsset] {
@@ -498,7 +523,7 @@ public final class LibraryViewModel: ObservableObject {
 
         // Resolve the retained selection against the editor's unfiltered
         // source list, since the shortcut can remove rows from the grid.
-        var targets = photos.filter { selectedPhotoIDs.contains($0.id) }
+        var targets = sourcePhotos(withIDs: selectedPhotoIDs)
         if let current, !targets.contains(where: { $0.id == current.id }) {
             targets.append(current)
         }
@@ -528,7 +553,7 @@ public final class LibraryViewModel: ObservableObject {
                     if firstError == nil { firstError = error }
                 }
             }
-            await reloadPhotos()
+            await reloadPhotos(afterChanging: photos.map(\.id))
             if let firstError {
                 alert = UserAlert(title: L10n.t("Couldn't save color label"), error: firstError)
             }
@@ -540,7 +565,7 @@ public final class LibraryViewModel: ObservableObject {
         Task { [weak self] in
             do {
                 try await services.libraryService.setFlag(flag, for: photo)
-                await self?.reloadPhotos()
+                await self?.reloadPhotos(afterChanging: [photoID])
             } catch {
                 self?.alert = UserAlert(title: L10n.t("Couldn't save flag"), error: error)
             }
@@ -552,7 +577,7 @@ public final class LibraryViewModel: ObservableObject {
         Task { [weak self] in
             do {
                 try await services.libraryService.setKeywords(inputs, for: photo)
-                await self?.reloadPhotos()
+                await self?.reloadPhotos(afterChanging: [photoID])
             } catch {
                 self?.alert = UserAlert(title: L10n.t("Couldn't save keywords"), error: error)
             }
@@ -705,7 +730,7 @@ public final class LibraryViewModel: ObservableObject {
 
     var syncSettingsSources: [PhotoAsset] {
         if let source = editor.photo { return [source] }
-        return photos.filter { selectedPhotoIDs.contains($0.id) }
+        return sourcePhotos(withIDs: selectedPhotoIDs)
     }
 
     func copyAdjustments(groups: Set<AdjustmentSyncGroup> = AdjustmentSyncGroup.defaults) {
@@ -834,6 +859,8 @@ public final class LibraryViewModel: ObservableObject {
     /// photo back to neutral clears it again, which is why this takes the flag
     /// rather than only ever setting it.
     private func updateEditBadge(photoID: PhotoID, hasEdits: Bool) {
+        userChangedPhotoIDs.insert(photoID)
+        pendingScanPhotos[photoID]?.hasEdits = hasEdits
         guard let index = photos.firstIndex(where: { $0.id == photoID }),
               photos[index].hasEdits != hasEdits else { return }
         photos[index].hasEdits = hasEdits
@@ -862,7 +889,7 @@ public final class LibraryViewModel: ObservableObject {
 
     var selectedPhoto: PhotoAsset? {
         guard let selectedPhotoID else { return nil }
-        return photos.first { $0.id == selectedPhotoID }
+        return photo(for: selectedPhotoID)
     }
 
     var isExporting: Bool {
@@ -1023,7 +1050,7 @@ public final class LibraryViewModel: ObservableObject {
             editor.close()
             selectedPhotoID = nil
         }
-        await reloadPhotos()
+        await reloadPhotos(afterChanging: [copy.id])
     }
 
     /// Re-checks whether the drive is still mounted. Called on window focus and
@@ -1067,6 +1094,8 @@ public final class LibraryViewModel: ObservableObject {
         guard let target = libraryID ?? selectedLibraryID else { return }
 
         scanTask?.cancel()
+        mergePendingScanPhotos()
+        if pendingScanPhotos.isEmpty { userChangedPhotoIDs.removeAll() }
         scanProgress = ScanProgress(
             libraryID: target, indexedCount: 0, failedCount: 0, isFinished: false
         )
@@ -1083,13 +1112,14 @@ public final class LibraryViewModel: ObservableObject {
                 case .photosIndexed(let batch):
                     // Spec §6.1: grow the grid as results arrive rather than
                     // blocking on the whole folder.
-                    self.mergePhotos(batch)
+                    self.receiveScanBatch(batch)
                     self.scanProgress?.indexedCount += batch.count
 
                 case .photoFailed:
                     self.scanProgress?.failedCount += 1
 
                 case .finished(let result):
+                    self.mergePendingScanPhotos()
                     self.scanProgress?.indexedCount = result.indexedCount
                     self.scanProgress?.failedCount = result.failedCount
                     self.scanProgress?.isFinished = true
@@ -1115,6 +1145,7 @@ public final class LibraryViewModel: ObservableObject {
                     }
 
                 case .failed(let error):
+                    self.mergePendingScanPhotos()
                     self.alert = UserAlert(title: L10n.t("Scan problem"), error: error)
                 }
             }
@@ -1124,18 +1155,59 @@ public final class LibraryViewModel: ObservableObject {
     func cancelScan() {
         scanTask?.cancel()
         scanTask = nil
+        mergePendingScanPhotos()
         scanProgress?.isFinished = true
     }
 
-    private func mergePhotos(_ batch: [PhotoAsset]) {
-        var byID = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0) })
-        for photo in batch {
-            byID[photo.id] = photo
+    func receiveScanBatch(_ batch: [PhotoAsset]) {
+        for photo in batch where photo.libraryID == selectedLibraryID && !userChangedPhotoIDs.contains(photo.id) {
+            pendingScanPhotos[photo.id] = photo
         }
-        photos = Self.orderedForDisplay(Array(byID.values))
+        guard !pendingScanPhotos.isEmpty, scanMergeTask == nil else { return }
+        let nextScanMerge = nextScanMerge
+        guard ContinuousClock.now < nextScanMerge else {
+            mergePendingScanPhotos()
+            return
+        }
+        scanMergeTask = Task { [weak self] in
+            try? await Task.sleep(until: nextScanMerge, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.mergePendingScanPhotos()
+        }
     }
 
-    private func reloadPhotos() async {
+    private func mergePendingScanPhotos() {
+        scanMergeTask?.cancel()
+        scanMergeTask = nil
+        guard !pendingScanPhotos.isEmpty else { return }
+        let start = ContinuousClock.now
+        isMergingScanPhotos = true
+        photos = Self.merging(pendingScanPhotos, into: photos)
+        isMergingScanPhotos = false
+        // Keeps merges near a tenth of the main thread's time at any library size.
+        nextScanMerge = .now + max(minimumScanMergeInterval, start.duration(to: .now) * 10)
+        // A reload that is already reading the index can miss these photos.
+        if reloadsInFlight == 0 { pendingScanPhotos.removeAll() }
+    }
+
+    private func discardPendingScanPhotos() {
+        scanMergeTask?.cancel()
+        scanMergeTask = nil
+        pendingScanPhotos.removeAll()
+    }
+
+    private static func merging(_ scanned: [PhotoID: PhotoAsset], into photos: [PhotoAsset]) -> [PhotoAsset] {
+        guard !scanned.isEmpty else { return orderedForDisplay(photos) }
+        var byID = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0) })
+        byID.merge(scanned) { $1 }
+        return orderedForDisplay(Array(byID.values))
+    }
+
+    private func reloadPhotos(afterChanging changedIDs: [PhotoID] = []) async {
+        userChangedPhotoIDs.formUnion(changedIDs)
+        for id in changedIDs { pendingScanPhotos[id] = nil }
+        reloadsInFlight += 1
+        defer { reloadsInFlight -= 1 }
         guard let services, let selectedLibraryID else {
             photos = []
             return
@@ -1144,7 +1216,8 @@ public final class LibraryViewModel: ObservableObject {
             let loaded = try await services.libraryService.photos(inLibrary: selectedLibraryID)
             guard self.selectedLibraryID == selectedLibraryID else { return }
             loadedPhotosLibraryID = selectedLibraryID
-            photos = Self.orderedForDisplay(loaded)
+            photos = Self.merging(pendingScanPhotos, into: loaded)
+            if reloadsInFlight == 1 { discardPendingScanPhotos() }
         } catch {
             guard self.selectedLibraryID == selectedLibraryID else { return }
             loadedPhotosLibraryID = selectedLibraryID
@@ -1242,7 +1315,7 @@ public final class LibraryViewModel: ObservableObject {
             editor.close()
             return
         }
-        guard let photo = photos.first(where: { $0.id == selectedPhotoID }),
+        guard let photo = photo(for: selectedPhotoID),
               let library = selectedLibrary else { return }
 
         guard library.isOnline else {
@@ -1439,8 +1512,8 @@ public final class LibraryViewModel: ObservableObject {
     ) {
         guard let services, let library = selectedLibrary else { return }
         let includeRejected = includeRejected ?? includeRejectedInBatchExport
-        let targets = photos.filter {
-            selectedPhotoIDs.contains($0.id) && (includeRejected || $0.flag != .reject)
+        let targets = sourcePhotos(withIDs: selectedPhotoIDs).filter {
+            includeRejected || $0.flag != .reject
         }
         guard !targets.isEmpty else { return }
 
