@@ -49,6 +49,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetAdjustment(kind) else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)
@@ -65,6 +66,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetToNeutral() else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)
@@ -79,6 +81,25 @@ extension EditorSession {
     /// transform doesn't actually change anything, and `clamped()` keeps a
     /// caller-supplied out-of-range value from reaching the render pipeline.
     public func updateAdjustments(_ transform: (inout PhotoAdjustments) -> Void) {
+        updateAdjustments(replacingCurrentStep: false, transform)
+    }
+
+    /// One tick of a canvas drag. It edits, previews and saves like
+    /// `updateAdjustments(_:)`, but the ticks of one drag share one undo step.
+    /// Any other edit or an undo in between starts a new step.
+    public func updateCanvasDrag(isFirstTick: Bool, _ transform: (inout PhotoAdjustments) -> Void) {
+        if isFirstTick { canvasDragEditID = nil }
+        let previousID = history.currentEditID
+        let continuesStep = canvasDragEditID == previousID
+        updateAdjustments(replacingCurrentStep: continuesStep, transform)
+        guard history.currentEditID != previousID else { return }
+        // A drag back to its start removes its step; the next tick adds a new one.
+        canvasDragEditID = continuesStep ? nil : history.currentEditID
+    }
+
+    private func updateAdjustments(
+        replacingCurrentStep: Bool, _ transform: (inout PhotoAdjustments) -> Void
+    ) {
         guard photo != nil else { return }
         advanceAdjustmentRevision()
         editRevision &+= 1
@@ -95,7 +116,8 @@ extension EditorSession {
             updated.temperature = resolution?.effectiveStoredOffset ?? history.current.temperature
         }
         if !updated.tint.isFinite { updated.tint = history.current.tint }
-        guard history.record(updated.clamped()) else { return }
+        updated = updated.clamped()
+        guard replacingCurrentStep ? history.replaceCurrent(with: updated) : history.record(updated) else { return }
         didChangeAdjustments()
         if let resolution {
             committedWhiteBalanceDiagnostic = resolution.diagnostic
@@ -164,6 +186,8 @@ extension EditorSession {
     /// batch sync).
     public func beginAdjustmentGesture() {
         guard photo != nil else { return }
+        isAdjustmentGestureOpen = true
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(history.current)
     }
 
@@ -175,6 +199,8 @@ extension EditorSession {
     /// changed (Task 3.3: "only modified field IDs are synchronized").
     public func endAdjustmentGesture() {
         guard photo != nil else { return }
+        isAdjustmentGestureOpen = false
+        timedOutGestureFields = nil
         services?.onEndAdjustmentGesture?(history.current)
     }
 
@@ -203,7 +229,12 @@ extension EditorSession {
         if mode != .brushMask {
             resetBrushMaskPreviewState()
         }
+        let previouslyDisplayed = displayedAdjustments
         toolMode = mode
+        // The crop tool shows the frame without its crop.
+        guard photo != nil, displayedAdjustments != previouslyDisplayed else { return }
+        previewIntentVersion &+= 1
+        refreshPreview(settleImmediately: false)
     }
 
     /// Selects one legacy local adjustment.  The explicit discriminator keeps

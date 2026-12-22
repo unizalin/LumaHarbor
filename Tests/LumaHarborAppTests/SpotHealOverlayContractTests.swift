@@ -44,11 +44,11 @@ final class SpotHealOverlayContractTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(occurrences, 4, "CropOverlayView, EyedropperOverlayView, LinearGradientOverlayView and SpotHealOverlayView must each compute their frame from AspectFitRect")
     }
 
-    func testOverlayRoutesTargetSourceAndSizeDragsThroughEditorSessionUpdateAdjustments() throws {
+    func testOverlayRoutesTargetSourceAndSizeDragsThroughTheSharedCanvasDrag() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/SpotHealOverlayView.swift")
 
-        XCTAssertTrue(source.contains("editor.updateAdjustments"), "spot heal edits must go through the same undo/autosave path every other adjustment uses")
-        XCTAssertTrue(source.contains("DragGesture"))
+        XCTAssertTrue(source.contains("editor.updateCanvasDrag"), "spot heal edits must go through the same undo/autosave path every other adjustment uses")
+        XCTAssertTrue(source.contains("CanvasDrag("))
         XCTAssertTrue(
             source.contains("SpotHealDragMath.updatedTargetPosition(")
                 && source.contains("SpotHealDragMath.updatedSourcePosition(")

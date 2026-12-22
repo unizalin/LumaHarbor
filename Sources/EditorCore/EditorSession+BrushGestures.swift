@@ -268,7 +268,7 @@ extension EditorSession {
         }
         compareMode = mode
         invalidateEyedropperInteraction()
-        requestInteractivePreview()
+        refreshPreview(settleImmediately: false)
     }
 
     internal func invalidateEyedropperInteraction() {

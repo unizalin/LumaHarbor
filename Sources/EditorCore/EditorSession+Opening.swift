@@ -18,6 +18,8 @@ extension EditorSession {
         self.photo = photo
         self.sourceURL = sourceURL
         self.history = EditHistory(initial: adjustments)
+        // Edit IDs start again with each history.
+        canvasDragEditID = nil
         batchUndoActions.removeAll()
         self.lastSavedAdjustments = adjustments
         self.isReadOnlyLibrary = isReadOnly
@@ -51,6 +53,9 @@ extension EditorSession {
         self.previewedPresetAdjustments = nil
         self.previewedEyedropperAdjustments = nil
         self.continuousEdit = nil
+        self.isAdjustmentGestureOpen = false
+        self.timedOutGestureFields = nil
+        self.latestUnorderedSnapshotWrite = nil
         self.presetPreviewDiagnostics = []
         self.previewRenderFailureMessage = nil
         self.previewIntentVersion += 1
@@ -129,6 +134,9 @@ extension EditorSession {
         previewedPresetAdjustments = nil
         previewedEyedropperAdjustments = nil
         continuousEdit = nil
+        isAdjustmentGestureOpen = false
+        timedOutGestureFields = nil
+        latestUnorderedSnapshotWrite = nil
         editRevision &+= 1
         activeEyedropperContext = nil
         requiresFreshEyedropperGesture = true

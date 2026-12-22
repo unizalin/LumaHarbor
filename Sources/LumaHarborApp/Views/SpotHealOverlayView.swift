@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import RawProcessingCore
@@ -20,7 +21,7 @@ import SwiftUI
 /// `LocalAdjustmentRenderer.autoSourcePoint`'s fixed, deterministic offset,
 /// which this overlay deliberately does not expose as something to drag --
 /// dragging it would silently imply clone semantics the user never asked
-/// for. Every edit goes through `EditorSession.updateAdjustments(_:)`, the
+/// for. Every edit goes through `EditorSession.updateCanvasDrag`, the
 /// same undo/autosave path every other adjustment control in this app
 /// already uses (same pattern as `LinearGradientOverlayView`).
 struct SpotHealOverlayView: View {
@@ -28,15 +29,6 @@ struct SpotHealOverlayView: View {
     /// The fitted image rect from `AspectFitRect.fitting(...)` -- the same
     /// rectangle every other overlay draws and hit-tests against.
     let imageFrame: CGRect
-
-    /// The geometry at the moment the current drag began, keyed by which
-    /// `LocalAdjustment.id` is being dragged. A source drag's captured base
-    /// always has a concrete `sourceX`/`sourceY` (resolved via
-    /// `SpotHealDragMath.resolvedSource(for:)` first if the model still has
-    /// `nil`), matching where the handle is actually drawn -- there is no
-    /// such thing as dragging from "nowhere". Same reasoning as
-    /// `LinearGradientOverlayView.dragBaseGeometry`.
-    @State private var dragBaseGeometry: [UUID: LocalAdjustmentGeometry] = [:]
 
     private static let handleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 28
@@ -110,7 +102,7 @@ struct SpotHealOverlayView: View {
         tint: Color,
         filled: Bool,
         accessibilityLabel: String,
-        drag: some Gesture
+        drag: CanvasDrag<LocalAdjustmentGeometry>
     ) -> some View {
         Circle()
             .fill(filled ? tint : Color.white)
@@ -119,7 +111,7 @@ struct SpotHealOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(point)
-            .gesture(drag)
+            .modifier(drag)
             .accessibilityLabel(accessibilityLabel)
     }
 
@@ -154,56 +146,49 @@ struct SpotHealOverlayView: View {
 
     // MARK: - Gestures
 
-    private func targetDragGesture(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? heal.geometry
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-                let updated = SpotHealDragMath.updatedTargetPosition(
-                    base: base,
-                    translation: value.translation,
-                    imageFrameSize: imageFrame.size
-                )
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func targetDragGesture(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { heal.geometry }
+        ) { base, value, isFirstTick in
+            let updated = SpotHealDragMath.updatedTargetPosition(
+                base: base,
+                translation: value.translation,
+                imageFrameSize: imageFrame.size
+            )
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
-    private func sourceDragGesture(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? Self.resolvedSourceBase(heal.geometry)
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-                let updated = SpotHealDragMath.updatedSourcePosition(
-                    base: base,
-                    translation: value.translation,
-                    imageFrameSize: imageFrame.size
-                )
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func sourceDragGesture(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { Self.resolvedSourceBase(heal.geometry) }
+        ) { base, value, isFirstTick in
+            let updated = SpotHealDragMath.updatedSourcePosition(
+                base: base,
+                translation: value.translation,
+                imageFrameSize: imageFrame.size
+            )
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
-    private func sizeDragGesture(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? heal.geometry
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-
-                let target = targetPoint(for: base)
-                let baseHandle = sizeHandlePoint(for: base)
-                let newHandle = CGPoint(x: baseHandle.x + value.translation.width, y: baseHandle.y + value.translation.height)
-                let updated = SpotHealDragMath.updatedRadius(
-                    base: base,
-                    targetToHandleTranslation: CGVector(dx: newHandle.x - target.x, dy: newHandle.y - target.y),
-                    imageFrameSize: imageFrame.size
-                )
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func sizeDragGesture(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { heal.geometry }
+        ) { base, value, isFirstTick in
+            let target = targetPoint(for: base)
+            let baseHandle = sizeHandlePoint(for: base)
+            let newHandle = CGPoint(x: baseHandle.x + value.translation.width, y: baseHandle.y + value.translation.height)
+            let updated = SpotHealDragMath.updatedRadius(
+                base: base,
+                targetToHandleTranslation: CGVector(dx: newHandle.x - target.x, dy: newHandle.y - target.y),
+                imageFrameSize: imageFrame.size
+            )
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
     /// Fills in a concrete `sourceX`/`sourceY` before a source drag's first
@@ -218,8 +203,8 @@ struct SpotHealOverlayView: View {
         return result
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID) {
-        editor.updateAdjustments { adjustments in
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID, isFirstTick: Bool) {
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
             guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
             adjustments.localAdjustments[index].geometry = geometry
         }

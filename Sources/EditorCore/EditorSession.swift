@@ -354,6 +354,8 @@ public final class EditorSession: ObservableObject {
     public var onSaved: ((PhotoID, Bool) -> Void)?
 
     internal var history = EditHistory<PhotoAdjustments>(initial: .neutral)
+    /// The history step of the current canvas drag.
+    internal var canvasDragEditID: UInt64?
     internal var batchUndoActions: [UInt64: (id: UUID, action: () -> Void)] = [:]
     /// What's actually on disk for this photo right now — set on `open()`, kept
     /// in step by a successful `save()`. `didChangeAdjustments()` compares
@@ -406,6 +408,8 @@ public final class EditorSession: ObservableObject {
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
     internal var openingPreviewRequestID: UUID?
+    /// The latest request, when it asked for a settled frame.
+    internal var settledPreviewRequestID: UUID?
     internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
@@ -497,6 +501,13 @@ public final class EditorSession: ObservableObject {
     /// from what was originally curve-only state under the name
     /// `previewedCurveAdjustments`).
     internal var continuousEdit: (id: UUID, adjustments: PhotoAdjustments)?
+    /// The fields changed by the first tick of the latest continuous edit.
+    internal var continuousEditFields: Set<AdjustmentFieldID> = []
+    /// Whether `beginAdjustmentGesture()` still waits for its end.
+    internal var isAdjustmentGestureOpen = false
+    /// Set when the timeout, not the control, ended a gesture. The control may
+    /// still be held, so the next tick on the same fields resumes the gesture.
+    internal var timedOutGestureFields: Set<AdjustmentFieldID>?
 
     /// What `previewPreset(_:mode:)` reported about the *currently previewed*
     /// preset -- e.g. a contextual leaf skipped for lack of a white-balance
@@ -557,10 +568,17 @@ public final class EditorSession: ObservableObject {
     /// this, re-editing an existing crop had no correct frame to reference
     /// at all.
     public var displayedAdjustments: PhotoAdjustments {
+        displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current)
+    }
+
+    /// What the preview shows when no live preview is active.
+    internal var committedDisplayedAdjustments: PhotoAdjustments { displayed(history.current) }
+
+    private func displayed(_ adjustments: PhotoAdjustments) -> PhotoAdjustments {
         if let comparisonSnapshot {
             return comparisonSnapshot.adjustments
         }
-        var adjustments = previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current
+        var adjustments = adjustments
         if toolMode == .crop {
             adjustments.geometry.crop = nil
         }
@@ -590,6 +608,7 @@ public final class EditorSession: ObservableObject {
     internal var snapshotWrites: [PhotoID: SnapshotWrite] = [:]
     /// Snapshot writes still running when `orderedSnapshotWrites` is false.
     internal var unorderedSnapshotWrites: [UUID: Task<Void, Never>] = [:]
+    internal var latestUnorderedSnapshotWrite: UUID?
     /// The flush shared by callers that overlap.
     internal var activeFlushTask: Task<Bool, Never>?
     // The iPad document controller owns this transition. Library editors

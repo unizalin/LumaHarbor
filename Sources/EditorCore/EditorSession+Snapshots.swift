@@ -102,8 +102,16 @@ extension EditorSession {
         } else {
             // Keep the existing library snapshot behavior on Mac.
             let token = UUID()
+            latestUnorderedSnapshotWrite = token
             unorderedSnapshotWrites[token] = Task { [weak self] in
-                try? await save(currentSnapshots, photo)
+                do {
+                    try await save(currentSnapshots, photo)
+                } catch {
+                    // A newer write carries the same snapshots and reports for itself.
+                    if let self, self.photo?.id == photo.id, latestUnorderedSnapshotWrite == token {
+                        alert = saveErrorAlert(for: error)
+                    }
+                }
                 self?.unorderedSnapshotWrites[token] = nil
             }
         }

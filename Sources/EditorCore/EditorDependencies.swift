@@ -30,6 +30,10 @@ public struct EditorDependencies: Sendable {
     /// Fires with `history.current` the instant `EditorSession.endAdjustmentGesture()`
     /// is called -- the counterpart to `onBeginAdjustmentGesture` above.
     public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
+    /// Fires with `history.current` when a drag goes on after a pause long
+    /// enough for the session to have ended its gesture. The receiver decides
+    /// whether the gesture it saw end may still continue.
+    public let onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     public let loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])?
     public let saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)?
 
@@ -46,6 +50,7 @@ public struct EditorDependencies: Sendable {
         },
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil
     ) {
@@ -57,18 +62,20 @@ public struct EditorDependencies: Sendable {
         self.computeVectorscope = computeVectorscope
         self.onBeginAdjustmentGesture = onBeginAdjustmentGesture
         self.onEndAdjustmentGesture = onEndAdjustmentGesture
+        self.onResumeAdjustmentGesture = onResumeAdjustmentGesture
         self.loadSnapshots = loadSnapshots
         self.saveSnapshots = saveSnapshots
     }
 
-    /// A copy with just the two batch-gesture hooks replaced -- the seam a
+    /// A copy with just the batch-gesture hooks replaced -- the seam a
     /// caller that supports thumbnail multi-select (`LibraryViewModel`, in
     /// practice) uses to attach its own batch sync wiring onto services that
     /// were otherwise built without any knowledge of "the library" or
     /// "other selected photos" (`AppServices.editorDependencies`).
     public func addingBatchGestureHooks(
         onBegin: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void,
-        onEnd: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void
+        onEnd: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void,
+        onResume: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void
     ) -> EditorDependencies {
         EditorDependencies(
             previewScheduler: previewScheduler,
@@ -79,6 +86,7 @@ public struct EditorDependencies: Sendable {
             computeVectorscope: computeVectorscope,
             onBeginAdjustmentGesture: onBegin,
             onEndAdjustmentGesture: onEnd,
+            onResumeAdjustmentGesture: onResume,
             loadSnapshots: loadSnapshots,
             saveSnapshots: saveSnapshots
         )
