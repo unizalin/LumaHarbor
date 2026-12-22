@@ -54,6 +54,7 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                 let library = try await addLibrary(services)
                 let index = await services.libraryService.indexStore
                 let monitor = try IndexMonitor(index)
+                defer { monitor.stop() }
 
                 for pass in ["first", "rescan", "rescan1pct"] {
                     if pass == "rescan1pct" { try changePhotoFiles(size, round: round) }
@@ -65,10 +66,10 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     samples.add("\(pass).metadataMS", metadata.ms)
                     samples.add("\(pass).sqliteMS", monitor.totalMS)
                     samples.add("\(pass).commits", Double(monitor.commits))
-                    XCTAssertEqual(try index.photoCount(inLibrary: library.id), size)
                     if round == 0 {
                         report("sqlite.\(pass)", size, monitor.summary)
                     }
+                    XCTAssertEqual(try index.photoCount(inLibrary: library.id), size)
                 }
                 monitor.stop()
                 if round == 0 { try measureScanParts(size, index: index, library: library, into: &samples) }
@@ -157,9 +158,14 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     var sourceRebuilds = 0, sourceRows = 0, gridPublications = 0
                     var lastPublication = ContinuousClock.now
                     var clearedAt: ContinuousClock.Instant?, firstPageMS: Double?, longestFreezeMS = 0.0
+                    // The model reloads once more after it reports the end of a scan.
+                    var rebuildsAtFinish: Int?
                     let start = ContinuousClock.now
                     let observations = [
                         model.$photos.dropFirst().sink { sourceRebuilds += 1; sourceRows += $0.count },
+                        model.$scanProgress.dropFirst().sink {
+                            if $0?.isFinished == true, rebuildsAtFinish == nil { rebuildsAtFinish = sourceRebuilds }
+                        },
                         model.libraryQuery.$photos.dropFirst().sink { photos in
                             let now = ContinuousClock.now
                             gridPublications += 1
@@ -179,14 +185,16 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                             clearedAt = .now
                             model.ratingFilter = nil
                         }
-                        if model.scanProgress?.isFinished == true, model.visiblePhotos.count == size,
+                        if let rebuildsAtFinish, sourceRebuilds > rebuildsAtFinish, model.visiblePhotos.count == size,
                            lastPublication.duration(to: .now) > .milliseconds(300), fetches.isIdle { break }
                         try await Task.sleep(for: .milliseconds(5))
                     }
                     let result = main.stop()
                     observations.forEach { $0.cancel() }
-                    XCTAssertEqual(model.visiblePhotos.count, size)
+                    XCTAssertNotNil(rebuildsAtFinish, "The scan did not finish in time.")
                     XCTAssertEqual(model.photos.count, size)
+                    XCTAssertEqual(model.visiblePhotos.count, size)
+                    XCTAssertEqual(Set(model.visiblePhotos.map(\.id)), Set(model.photos.map(\.id)))
 
                     let log = fetches.snapshot
                     samples.add("\(pass).totalMS", start.duration(to: lastPublication).ms)
@@ -322,15 +330,20 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
             for _ in 0..<rounds {
                 let model = LibraryViewModel()
                 await model.attachForTesting(services: services)
-                var requestedAt = ContinuousClock.now, selectedMS: Double?
+                var requestedAt = ContinuousClock.now, selectedMS: Double?, selectTask: Task<Void, Never>?
+                defer { selectTask?.cancel() }
                 let observation = model.libraryQuery.$selectedPhotoIDs.sink {
                     if $0.count == size { selectedMS = requestedAt.elapsedMS }
                 }
                 // Select all before the result is complete.
                 _ = try await measureLoad(model, count: size) {
                     Task { await model.selectForTesting(libraryID: library.id) }
-                    Task {
-                        while model.visiblePhotos.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+                    selectTask = Task {
+                        while model.visiblePhotos.isEmpty, !Task.isCancelled {
+                            try? await Task.sleep(for: .milliseconds(1))
+                        }
+                        // A small library can be complete already, then this is an ordinary select all.
+                        samples.add("selectAllStartedWhileLoading", model.visiblePhotos.count < size ? 1 : 0)
                         requestedAt = .now
                         model.selectAllVisible()
                     }
