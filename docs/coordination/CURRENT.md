@@ -4,12 +4,19 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-23，已驗證的產品基準為 `c113446`（[PR #134](https://github.com/unizalin/LumaHarbor/pull/134)），版本仍是 0.3.2（build 8）。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。**實體 iPad 還沒有 PR #111**：正式版是 `a28e513` 建置的版本，仍顯示 0.3.1（7），描述檔 2026-12-29 03:19 UTC 到期。
+截至 2026-12-23，已驗證的產品基準為 `3d7839e`（[PR #135](https://github.com/unizalin/LumaHarbor/pull/135)），版本仍是 0.3.2（build 8）。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。**實體 iPad 還沒有 PR #111**：正式版是 `a28e513` 建置的版本，仍顯示 0.3.1（7），描述檔 2026-12-29 03:19 UTC 到期。
 
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-23 夜間執行收尾（[D-051](DECISIONS.md)）。
+- 2026-12-23 06:15 從 `3d7839e` 建置並安裝 Mac 正式版 0.3.2（8），取代 `39179e3` 版。使用者已自行關閉 App 並核准安裝。
+  - 建置、簽章、隱私掃描、模型與檔案清單比對、安裝後逐檔比對、版本讀回與啟動均 `PASS`。執行檔 SHA-256 開頭為 `e1f9eb541efb624e`。
+  - 安裝前已備份 App 內的資料並核對雜湊。更新前後同為 5 個圖庫、154 筆照片，資料庫 `quick_check` 為 `ok`。在線的 1 個圖庫修圖檔雜湊不變，其餘 4 個圖庫離線，未檢查。
+  - `NOT RUN`：新功能在正式 App 的實際操作、iPad 更新。
+- 2026-12-23 使用者核准，以 merge commit 依序合併 [PR #131](https://github.com/unizalin/LumaHarbor/pull/131)（B4-04）、[PR #132](https://github.com/unizalin/LumaHarbor/pull/132)（B3-05 第二部分）與 [PR #135](https://github.com/unizalin/LumaHarbor/pull/135)（B4-05）。
+  - 合併前先在本機組出相同內容並測試：3,597 通過、43 跳過、0 失敗，iPad 模擬器 Debug 建置 `PASS`。合併後的 main 與測過的內容完全相同。
+  - `NOT RUN`：Codex 複查、Muse 審查、外接磁碟於存檔中拔除、實體 iPad、真實 RAW。
+- 2026-12-23 04:39 夜間執行收尾（[D-051](DECISIONS.md)）。以下是當時的狀態，後續合併與安裝見上方兩項。
   - B4-05 虛擬副本已完成，[PR #135](https://github.com/unizalin/LumaHarbor/pull/135) 等使用者決定，不合併。完整測試 3,553 通過、42 跳過、0 失敗。Gemini 第一、二輪 `FAIL`，第三輪 `PASS`。
   - PR #131、#132、#135 合在一起測試：3,597 通過、43 跳過、0 失敗，iPad 模擬器 Debug 建置 `PASS`，沒有衝突。
   - 強制結束測試（5,000 張合成照片，首次掃描中 `kill -9`，再重掃）：main 三輪都遺失 3 張照片的編號、評分與修圖，加上 PR #131 後三輪都完整保留。
@@ -303,11 +310,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-**方案 B 的下一步**：Phase 2 至 4 可自行完成的項目都已合併或寫明保留理由。接下來等使用者處理三件事：
-
-1. 決定是否合併 [PR #131](https://github.com/unizalin/LumaHarbor/pull/131)、[PR #132](https://github.com/unizalin/LumaHarbor/pull/132) 與 [PR #135](https://github.com/unizalin/LumaHarbor/pull/135)，以及是否先送 Muse。三項合在一起測試沒有衝突，也沒有失敗。
-2. 結束正在執行的 LumaHarbor，才能安裝已建好的 `c113446` 正式版。
-3. 回覆[決定清單](../testing/reports/2026-12-23-user-decisions.md)中的七項規則。
+**方案 B 的下一步**：Phase 2 至 4 的 PR 都已合併，Mac 正式版已更新。接下來等使用者回覆[決定清單](../testing/reports/2026-12-23-user-decisions.md)中的七項規則。建議另用外接磁碟與合成照片測一次存檔中拔除。
 
 使用者已決定 iPad 於 2026-12-28 重新簽章，屆時從含 PR #111、#114、#116 與 #118 的 `main` 建置並一併升到 0.3.2（8），裝好後先測來源「重新連接…」。D-051 以外的新開發須使用者核准。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
 
