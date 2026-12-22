@@ -1,11 +1,25 @@
 # LumaHarbor 目前協作狀態
 
-> **LH-OPT-B 接續點**　2026-12-22，Codex 已停止，方案 B 由 Claude Code 接手（[D-048](DECISIONS.md)）。0.3.1（7）已隨 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入 `origin/main`。Phase 0、Phase 1 與首批量測的紀錄已整理進[任務表](OPTIMIZATION-STATUS.md)與[主計畫](../superpowers/plans/MASTER-PLAN.md)。新的開發階段仍待使用者核准。
+> **LH-OPT-B 接續點**　2026-12-22，Codex 已停止，方案 B 由 Claude Code 接手（[D-048](DECISIONS.md)）。0.3.1（7）與 0.3.2（8）已進入 `origin/main`。Phase 0、Phase 1 與首批量測的紀錄已整理進[任務表](OPTIMIZATION-STATUS.md)與[主計畫](../superpowers/plans/MASTER-PLAN.md)。新的開發階段仍待使用者核准。
 
 ## 已驗證的產品基準
 
-截至 2026-12-22，已驗證的產品基準為 `1e11c59`（[PR #103](https://github.com/unizalin/LumaHarbor/pull/103)），版本 0.3.1（build 7）。產品內容與受驗提交 `ea4a0df` 完全相同。Mac 與實體 iPad 正式版均安裝 `ea4a0df` 建置的 0.3.1（7），兩端都內含 DETR 天空模型。iPad 正式版描述檔 2026-12-29 03:19 UTC 到期。
+截至 2026-12-22，已驗證的產品基準為 `f27c16a`（[PR #110](https://github.com/unizalin/LumaHarbor/pull/110)），版本 0.3.2（build 8）。產品內容與受驗提交 `0094c42` 完全相同。Mac 正式版已安裝 `0094c42` 建置的 0.3.2（8）。實體 iPad 正式版安裝的是 `a28e513` 建置的版本，**仍顯示 0.3.1（7）**，但程式內容與 0.3.2 相同，只差版本號。iPad 正式版描述檔 2026-12-29 03:19 UTC 到期。
 
+- 2026-12-22 以 merge commit 合併 [PR #110](https://github.com/unizalin/LumaHarbor/pull/110)（`f27c16a`），升版為 0.3.2（8），只改版本號。撰寫者 Claude，未送獨立審查。
+  - 受驗提交 `0094c42`：完整測試 3,407 項，3,382 通過、25 跳過、0 失敗。跳過為 16 項私人 RAW、3 項私人 XMP、6 項選配效能。iPad 模擬器 Debug 建置 `PASS`。
+  - Mac 正式版打包、簽章、隱私掃描、模型比對、安裝、版本讀回與啟動均 `PASS`。安裝前已備份 App 內的資料，更新前後同為 5 個圖庫、154 筆照片。
+  - `NOT RUN`：0.3.2（8）的實體滑鼠或觸控板拖曳、iPad Release 建置與安裝、公證。
+- 2026-12-22 從 `a28e513` 建置並安裝實體 iPad 簽章 Release（由另一個 Claude 工作階段執行）。安裝、版本讀回與啟動 `PASS`，安裝前後同為 9 個圖庫、323 張照片、3 個色標。實機功能操作 `NOT RUN`。
+- 2026-12-22 以 merge commit 合併 [PR #109](https://github.com/unizalin/LumaHarbor/pull/109)（`a28e513`）：Mac 拖寬右側檢視面板不再當機。原因是把手用自己的座標計算距離，寬度因此來回跳，最後被 AppKit 中止。改用固定的全域座標。撰寫者 Claude，Gemini 審查 `a12263c` 為 `PASS`，之後的 `f910a31` 只改測試，未複審。
+  - 工具送出的拖曳在五個分頁均 `PASS`。使用者另在隔離的 0.3.1（7）測試版拖曳，回報正常，但沒有記錄次數、速度與是否在「幾何調整」分頁。其他視窗大小 `NOT RUN`。
+- 2026-12-22 以 merge commit 合併 [PR #106](https://github.com/unizalin/LumaHarbor/pull/106)（`30510d3`）：結束 Mac App 或離開 iPad App 前，先存好未寫入的調整與快照。原本在 700 ms 自動存檔前離開，會遺失最後一次修改，Mac 0.3.1（7）已重現。
+  - 重疊的存檔要求改為共用一次寫入。Mac 存檔失敗時會先詢問，iPad 不會在進入背景時重試已失敗的存檔。檔案格式與自動存檔時間不變。
+  - 撰寫者 Claude。Gemini 第一輪 `FAIL`（漏掉快照、重疊存檔誤報失敗等），修正並補測試後第二輪 `PASS`，審查範圍為 `7b0436f..f4b8073`。併入 PR #107 後的合併版未再送獨立審查。
+  - 受驗提交 `d42cfd6`：完整測試 3,405 項，3,380 通過、25 跳過、0 失敗。跳過為 16 項私人 RAW、3 項私人 XMP、6 項選配效能。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - iPad 模擬器（iPad Pro 11 吋 M5，iOS 26.5）`PASS`：開啟 RAW 並複製到 iPad、調整曝光後立刻回主畫面仍有存檔。Mac 隔離測試版 `PASS`：建立快照後立刻結束仍有存檔。
+  - `NOT RUN`：實體 iPad、iPad Release 建置、Mac 存檔失敗提醒是否移到最前面、最終版在 Mac 介面操作「調整後立刻結束」（第一版已通過，自動測試涵蓋最終版）、結束時正在進行的批次同步與評分寫入。
+- 2026-12-22 以 merge commit 合併 [PR #107](https://github.com/unizalin/LumaHarbor/pull/107)（`d2c5843`）：iPad「開啟 RAW…」按下沒有反應，原因是同一畫面掛了兩個檔案選擇器。改為共用一個，並補回歸測試。撰寫者 Claude。模擬器上原地編輯、複製、重新連結與加入來源均 `PASS`。實體 iPad 與獨立審查 `NOT RUN`。
 - 2026-12-22 從 `ea4a0df` 建置並安裝 Mac 與實體 iPad 0.3.1（7）。建置、簽章、隱私掃描、模型比對、安裝、版本讀回與啟動均 `PASS`。安裝前已備份兩端 App 內的資料。更新後兩端的圖庫、照片與色標筆數均不變。iPad 另有獨立的 031 QA 測試版，更新為 0.3.1（9），描述檔 2026-12-27 12:58 UTC 到期。
 - 2026-12-22 以 merge commit 合併 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103)（0.3.1（7），`1e11c59`），共三個提交。資料庫格式不變。完整測試 3,392 項，3,367 通過、25 跳過、0 失敗。跳過為 16 項私人 RAW、3 項私人 XMP、6 項選配效能。
   - `afb4f56`：重建索引時保護原地色標、天空遮罩按需準備、比較畫面重用已驗證遮罩、iPad 匯出保留狀態。撰寫者 Codex，Gemini、GPT-6.2 Sol 與 Muse 審查通過，Claude 限定終驗。
@@ -175,7 +189,14 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-**方案 B 的唯一下一步**為使用者在 Mac 與 iPad 正式版試用 0.3.1（7）的由新到舊排序、編輯與重開保存。結果確認後，再由使用者決定下一批開發範圍。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
+**方案 B 的唯一下一步**為使用者試用 Mac 0.3.2（8）與 iPad：由新到舊排序、調整後立刻離開、重開保存、Mac 在「幾何調整」分頁拖寬面板，以及 iPad「開啟 RAW…」。使用者已決定 iPad 於 2026-12-28 重新簽章，屆時一併升到 0.3.2（8）。確認後再由使用者決定下一批開發範圍。新開發須使用者核准。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
+
+已知問題：
+
+- iPad「匯入預設檔」同樣掛了兩個檔案選擇器，可能沒有反應。僅由程式碼判斷，尚未操作確認。
+- Mac 檢視面板的拖曳若被系統取消，下次拖曳可能沿用舊的起始寬度。僅由程式碼判斷，屬原有行為。
+
+Mac 介面測試須使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測試版 `Info.plist` 的 `LSEnvironment` 後重新簽章。只在 `open --env` 指定並不足夠。2026-12-22 系統曾另外啟動一份未隔離的測試版，開啟了正式圖庫索引，3 個圖庫被標為需要重新授權。照片紀錄與書籤未變，仍可存取的圖庫沒有修圖檔寫入。其中仍存在的圖庫在更新到 0.3.2 前已恢復，另外兩個是資料夾已刪除的舊測試圖庫。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 
