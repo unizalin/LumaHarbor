@@ -13,7 +13,7 @@ extension EditorSession {
         snapshots: [EditSnapshot] = []
     ) {
         cancelPendingWork()
-        saveOperationGeneration &+= 1
+        saveSession &+= 1
 
         self.photo = photo
         self.sourceURL = sourceURL
@@ -107,7 +107,7 @@ extension EditorSession {
     /// — this drops `history`, so anything unsaved at this point is gone.
     public func close() {
         cancelPendingWork()
-        saveOperationGeneration &+= 1
+        saveSession &+= 1
         photo = nil
         sourceURL = nil
         focusLocation = nil

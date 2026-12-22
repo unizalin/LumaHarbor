@@ -367,10 +367,11 @@ public final class EditorSession: ObservableObject {
     /// `.pending` unconditionally, there was no way back to a clean state and
     /// therefore no way to navigate away at all (found manually 2026-08-18).
     internal var lastSavedAdjustments: PhotoAdjustments? = .neutral
-    /// Monotonic token for in-flight sidecar writes.  Every edit, photo
-    /// transition, and save submission advances it so an older completion
-    /// cannot claim a newer document is saved.
-    internal var saveOperationGeneration: UInt64 = 0
+    /// Changes when a photo opens or closes, so a write that finishes later
+    /// cannot change the save state of another photo.
+    internal var saveSession: UInt64 = 0
+    /// The adjustment write that is running, if any.
+    internal var adjustmentWrite: (session: UInt64, task: Task<Void, Never>)?
     @Published public internal(set) var isPreparingSkyModel = false
     @Published public internal(set) var isFirstSkyModelPreparation = false
     @Published public internal(set) var skyMaskAvailability: SkyMaskAvailability?

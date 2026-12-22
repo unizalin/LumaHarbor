@@ -333,7 +333,6 @@ extension EditorSession {
     ) {
         continuousEdit = nil
         activeBrushMaskGesture = nil
-        saveOperationGeneration &+= 1
         editRevision &+= 1
         advanceAdjustmentRevision(notifyObservers: notifyAdjustmentObservers)
         previewIntentVersion &+= 1
@@ -356,7 +355,7 @@ extension EditorSession {
         }
         refreshPreview(settleImmediately: settlePreviewImmediately)
 
-        if history.current == lastSavedAdjustments {
+        if history.current == lastSavedAdjustments, !isWritingAdjustments {
             // Undid or reset back to what's already on disk: nothing to write.
             autosaveTask?.cancel()
             autosaveTask = nil

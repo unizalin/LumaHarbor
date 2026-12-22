@@ -358,6 +358,29 @@ private func waitUntil(
     XCTFail("Timed out waiting for condition")
 }
 
+/// Holds the step that follows a sidecar write.
+private actor ProjectionGate {
+    private var isHeld = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func hold() { isHeld = true }
+
+    func enter() async {
+        guard isHeld else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func waitUntilHeld() async {
+        while waiters.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    func release() {
+        isHeld = false
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}
+
 // MARK: - Tests
 
 @MainActor
@@ -555,6 +578,42 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertTrue(saved)
         let stored = try await harness.store.loadAdjustments(documentID: id)
         XCTAssertEqual(stored.exposure, 0.7)
+    }
+
+    /// Same production save path as the iPad app. The projection step runs
+    /// after the file is written, so holding it keeps that save running.
+    func testUndoWhileTheDocumentStoreSavesSurvivesClosing() async throws {
+        let harness = Harness()
+        let base = harness.dependencies
+        let projection = ProjectionGate()
+        let model = PhotoDocumentEditor(dependencies: PhotoDocumentEditorDependencies(
+            store: base.store, decoder: base.decoder,
+            previewScheduler: base.previewScheduler, previewRenderer: base.previewRenderer,
+            makeScope: base.makeScope, resolveScope: base.resolveScope, makeBookmark: base.makeBookmark,
+            projectEditState: { _, _ in await projection.enter() }
+        ))
+        let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+        _ = await model.editor.flushPendingEdits()
+        let original = model.editor.adjustments.exposure
+
+        await projection.hold()
+        model.editor.setAdjustment(.exposure, to: 0.7)
+        let save = Task { await model.editor.save() }
+        await projection.waitUntilHeld()
+        model.editor.undo()
+        let close = Task { await model.closeCurrentDocument() }
+        for _ in 0..<50 { await Task.yield() }
+        await projection.release()
+        await save.value
+        let closed = await close.value
+
+        XCTAssertTrue(closed)
+        let relaunchedStore = PhotoDocumentStore(
+            rootURL: harness.rootURL.appendingPathComponent("Store", isDirectory: true))
+        let stored = try await relaunchedStore.loadAdjustments(documentID: id)
+        XCTAssertEqual(stored.exposure, original)
+        let snapshots = try await relaunchedStore.loadSnapshots(documentID: id)
+        XCTAssertFalse(snapshots.isEmpty)
     }
 
     func testSuspensionWithNoOpenDocumentSucceeds() async {
