@@ -245,6 +245,19 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
         return (model, services, library)
     }
 
+    func testARefusedScanShowsAnAlertAndStopsTheProgress() async throws {
+        let (model, _, library) = try await looseModel()
+        let photos = model.photos
+        let manifestURL = FileSidecarRepository(libraryRootURL: library.rootURL).manifestURL
+        try Data(#"{"schemaVersion": 99}"#.utf8).write(to: manifestURL)
+
+        model.startScan()
+        await waitUntil("the end of the refused scan") { model.scanProgress?.isFinished == true }
+
+        XCTAssertNotNil(model.alert)
+        XCTAssertEqual(model.photos, photos)
+    }
+
     private func scanned(_ name: String, in library: LibraryFolder) -> PhotoAsset {
         PhotoAsset(
             id: PhotoID(), libraryID: library.id, relativePath: name,
