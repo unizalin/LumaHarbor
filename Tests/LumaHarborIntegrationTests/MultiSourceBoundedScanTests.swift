@@ -359,12 +359,29 @@ final class MultiSourceBoundedScanTests: TemporaryDirectoryTestCase {
         // `normalSource` queues first; `selectedSource` arrives afterwards
         // but with priority, and must still be scheduled first once a slot
         // frees.
+        let coordinator = await service.scanCoordinator
         let normalTask = run(normalSource.id, selected: nil)
-        try? await Task.sleep(for: .milliseconds(50))
+        try await waitForQueue([normalSource.id], in: coordinator)
         let selectedTask = run(selectedSource.id, selected: selectedSource.id)
+        try await waitForQueue([normalSource.id, selectedSource.id], in: coordinator)
 
-        gate.release()
-        await waitUntil("both queued sources to have started") { gate.started >= 4 }
+        // Free one slot only. With both free, both sources start at once and
+        // their order says nothing about priority.
+        blockerTaskA.cancel()
+        await waitUntil("one queued source to start") { gate.started >= 3 }
+        let active = await coordinator.activeLibraryIDs
+        XCTAssertEqual(
+            active, [blockerB.id, selectedSource.id],
+            "The selected-priority source must start before the earlier-queued normal source"
+        )
+        let queued = await coordinator.queuedLibraryIDs
+        XCTAssertEqual(queued, [normalSource.id])
+        // The event must be recorded before the next source may start.
+        for _ in 0..<5_000 where await !startOrder.order.contains(selectedSource.id) {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let recorded = await startOrder.order
+        XCTAssertTrue(recorded.contains(selectedSource.id))
         gate.release()
 
         await blockerTaskA.value
@@ -373,12 +390,23 @@ final class MultiSourceBoundedScanTests: TemporaryDirectoryTestCase {
         await selectedTask.value
 
         let order = await startOrder.order
-        let normalIndex = try XCTUnwrap(order.firstIndex(of: normalSource.id))
-        let selectedIndex = try XCTUnwrap(order.firstIndex(of: selectedSource.id))
-        XCTAssertLessThan(
-            selectedIndex, normalIndex,
-            "The selected-priority source must start before the earlier-queued normal source"
+        // A blocker can record late, so only these two are compared.
+        XCTAssertEqual(
+            order.filter { [normalSource.id, selectedSource.id].contains($0) },
+            [selectedSource.id, normalSource.id]
         )
+    }
+
+    private func waitForQueue(
+        _ expected: Set<LibraryID>, in coordinator: MultiSourceScanCoordinator,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline {
+            if await Set(coordinator.queuedLibraryIDs) == expected { return }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        XCTFail("Timed out waiting for the scan queue", file: file, line: line)
     }
 
     /// Codex pre-landing review round 1, finding 2 (P2): the previous
