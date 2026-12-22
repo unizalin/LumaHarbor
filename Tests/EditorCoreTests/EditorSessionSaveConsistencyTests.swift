@@ -19,6 +19,9 @@ private actor FakeDrive {
     private(set) var snapshots: [EditSnapshot] = []
     private(set) var startedExposures: [Double] = []
     private(set) var overlapped = false
+    private(set) var startedSnapshots = 0
+    private var holdsSnapshots = false
+    private var waitingSnapshot: CheckedContinuation<Void, Never>?
     private var running = 0
     private var held: Set<Int>
     private let failing: Set<Int>
@@ -42,7 +45,19 @@ private actor FakeDrive {
         adjustments = value
     }
 
-    func save(_ value: [EditSnapshot]) { snapshots = value }
+    func save(_ value: [EditSnapshot]) async {
+        startedSnapshots += 1
+        if holdsSnapshots { await withCheckedContinuation { waitingSnapshot = $0 } }
+        snapshots = value
+    }
+
+    func holdSnapshots() { holdsSnapshots = true }
+
+    func finishSnapshots() {
+        holdsSnapshots = false
+        waitingSnapshot?.resume()
+        waitingSnapshot = nil
+    }
 
     func finish(_ index: Int) {
         held.remove(index)
@@ -66,8 +81,8 @@ final class EditorSessionSaveConsistencyTests: XCTestCase {
     }
 
     /// Opens the photo with whatever the drive holds, like the app does.
-    private func openEditor(on drive: FakeDrive) async -> EditorSession {
-        let editor = EditorSession()
+    private func openEditor(on drive: FakeDrive, orderedSnapshots: Bool = false) async -> EditorSession {
+        let editor = EditorSession(orderedSnapshotWrites: orderedSnapshots)
         let renderer = SilentPreviewRenderer()
         editor.attach(dependencies: EditorDependencies(
             previewScheduler: PreviewScheduler(renderer: renderer),
@@ -370,5 +385,40 @@ final class EditorSessionSaveConsistencyTests: XCTestCase {
         editor.undo()
         XCTAssertEqual(editor.adjustments.exposure, 0)
         XCTAssertFalse(editor.canUndo)
+    }
+
+    func testAFlushWritesADragThatContinuesDuringTheWrite() async throws {
+        let drive = FakeDrive(.neutral, holding: [0])
+        let editor = await openEditor(on: drive)
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        let flush = Task { await editor.flushPendingEdits() }
+        try await waitForWrites(drive, 1)
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        await drive.finish(0)
+
+        let flushed = await flush.value
+        XCTAssertTrue(flushed)
+        XCTAssertFalse(editor.hasPendingWrites)
+        let reopened = await reopenedExposure(drive)
+        XCTAssertEqual(reopened, 2)
+    }
+
+    /// The iPad saves snapshots after the adjustments.
+    func testAFlushWritesADragThatContinuesDuringTheSnapshotWrite() async throws {
+        let drive = FakeDrive(.neutral)
+        await drive.holdSnapshots()
+        let editor = await openEditor(on: drive, orderedSnapshots: true)
+        editor.createSnapshot(name: "Before")
+        let flush = Task { await editor.flushPendingEdits() }
+        for _ in 0..<3_000 where await drive.startedSnapshots == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(20))
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        await drive.finishSnapshots()
+
+        let flushed = await flush.value
+        XCTAssertTrue(flushed)
+        XCTAssertFalse(editor.hasPendingWrites)
+        let reopened = await reopenedExposure(drive)
+        XCTAssertEqual(reopened, 2)
     }
 }

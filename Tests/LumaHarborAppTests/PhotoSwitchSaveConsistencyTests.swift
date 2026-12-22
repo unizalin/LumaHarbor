@@ -123,7 +123,6 @@ final class PhotoSwitchSaveConsistencyTests: AppViewModelTestCase {
         let replied = expectation(description: "quit reply")
         delegate.replyToTermination = { XCTAssertTrue($0); replied.fulfill() }
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
-        if model.editor.hasPendingWrites == false { replied.fulfill() }
         await gate.open()
         await fulfillment(of: [replied], timeout: 5)
 

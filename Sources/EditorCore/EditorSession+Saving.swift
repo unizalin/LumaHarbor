@@ -142,8 +142,12 @@ extension EditorSession {
             for write in unorderedSnapshotWrites.values { await write.value }
             return await flushPendingAdjustments()
         }
-        guard await flushPendingAdjustments() else { return false }
-        return await flushSnapshotWrites(for: photoID)
+        for _ in 0..<Self.maximumFlushAttempts {
+            guard await flushPendingAdjustments(), await flushSnapshotWrites(for: photoID) else { return false }
+            // The user can keep editing while the snapshots are written.
+            guard photo?.id == photoID, continuousEdit != nil || saveState.isDirty else { return true }
+        }
+        return false
     }
 
     private func flushPendingAdjustments() async -> Bool {
@@ -171,16 +175,12 @@ extension EditorSession {
         for _ in 0..<Self.maximumFlushAttempts {
             guard saveState.isDirty else { return true }
             await save()
-            switch saveState {
-            case .failed:
-                return false
-            case .saved, .unchanged:
-                return true
-            case .pending, .saving:
-                // `save()` only reports success when the snapshot it wrote is
-                // still current; anything else means the edit moved under us.
-                continue
-            }
+            if case .failed = saveState { return false }
+            // A drag can go on during the write. Its value is not part of the
+            // save state until it is committed.
+            commitContinuousEdit()
+            autosaveTask?.cancel()
+            autosaveTask = nil
         }
         return !saveState.isDirty
     }
