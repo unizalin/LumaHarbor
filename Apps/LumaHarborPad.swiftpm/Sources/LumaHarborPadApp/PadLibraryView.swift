@@ -143,6 +143,8 @@ struct PadLibraryView: View {
                 onAddSource: presentAddSourcePicker,
                 showsOperationOverlay: true,
                 performAfterClosing: { action in
+                    // Without a sheet to close, `onDismiss` never fires.
+                    guard isSidebarPresented else { return action() }
                     actionAfterSidebarCloses = action
                     isSidebarPresented = false
                 }

@@ -31,8 +31,8 @@ struct PadLibrarySidebar: View {
     /// and the grid are mounted side by side under `PadLibraryView`'s own
     /// global overlay; it passes `true` for the compact-width `.sheet`
     /// presentation, which sits visually *above* that global overlay and
-    /// would otherwise hide a reconnect/remove already in progress until
-    /// the user dismisses the sheet (spec §5.2/§5.3).
+    /// would otherwise hide a remove in progress, or a reconnect if the user
+    /// reopens the sheet while it runs (spec §5.2/§5.3).
     let showsOperationOverlay: Bool
     /// Runs work whose result may need the root view's alert. A sheet hides
     /// that alert, so the sheet presentation closes itself first.
@@ -106,8 +106,14 @@ struct PadLibrarySidebar: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
+                // Take access before the sheet closes and hold it until the
+                // service has checked the folder and stored its own grant.
+                let scope = ScopedFolderAccess(url: url, startAccessing: true)
                 performAfterClosing {
-                    Task { await library.relinkSource(target.id, to: url) }
+                    Task {
+                        defer { scope.stop() }
+                        await library.relinkSource(target.id, to: url)
+                    }
                 }
             case .failure(let error):
                 let nsError = error as NSError
