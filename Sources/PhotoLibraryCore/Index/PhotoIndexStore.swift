@@ -23,6 +23,9 @@ public final class PhotoIndexStore: @unchecked Sendable {
     /// immediate children, not by however many distinct descendant
     /// directories exist under `parent`.
     private let childDirectoriesRawRowCountHook: ((Int) -> Void)?
+    /// Test seam: receives every row query `page` runs, so a test can ask
+    /// SQLite for its plan instead of relying on wall-clock timing.
+    private let pageQueryHook: ((String, [SQLiteValue]) -> Void)?
     enum LibraryMutation {
         case upsert(LibraryID)
         case remove(LibraryID)
@@ -39,11 +42,13 @@ public final class PhotoIndexStore: @unchecked Sendable {
     init(
         databaseURL: URL,
         migrationHook: @escaping () throws -> Void,
-        childDirectoriesRawRowCountHook: ((Int) -> Void)? = nil
+        childDirectoriesRawRowCountHook: ((Int) -> Void)? = nil,
+        pageQueryHook: ((String, [SQLiteValue]) -> Void)? = nil
     ) throws {
         self.databaseURL = databaseURL
         self.database = try SQLiteDatabase(url: databaseURL)
         self.childDirectoriesRawRowCountHook = childDirectoriesRawRowCountHook
+        self.pageQueryHook = pageQueryHook
         try createBaseSchemaIfNeeded()
         try migrateToLatestSchemaIfNeeded(migrationHook: migrationHook)
     }
@@ -52,6 +57,20 @@ public final class PhotoIndexStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return try body()
+    }
+
+    /// Runs several reads against one WAL snapshot without blocking writers.
+    /// Call with the lock held and outside any other transaction.
+    private func readSnapshot<T>(_ body: () throws -> T) throws -> T {
+        try database.execute("BEGIN DEFERRED TRANSACTION;")
+        do {
+            let result = try body()
+            try database.execute("COMMIT;")
+            return result
+        } catch {
+            try? database.execute("ROLLBACK;")
+            throw error
+        }
     }
 
     /// Creates the pre-v2 (schema v1) shape if it doesn't exist yet. Safe to
@@ -1006,21 +1025,33 @@ public final class PhotoIndexStore: @unchecked Sendable {
 
             let orderClause: String
             switch sortKey {
-            case .captureDate(let descending):
-                orderClause =
-                    "(p.capture_date IS NULL) ASC, p.capture_date \(descending ? "DESC" : "ASC"), p.photo_id ASC"
+            case .captureDate(descending: true):
+                // SQLite already sorts NULL last in a DESC order. Spelling that
+                // out as an extra term would stop the capture-date indexes from
+                // supplying the order and re-sort the whole scope on every page.
+                orderClause = "p.capture_date DESC, p.photo_id ASC"
+            case .captureDate(descending: false):
+                orderClause = "(p.capture_date IS NULL) ASC, p.capture_date ASC, p.photo_id ASC"
             case .filename(let ascending):
                 orderClause = "p.filename_normalized \(ascending ? "ASC" : "DESC"), p.photo_id ASC"
             case .lastEditDate:
                 orderClause = "p.last_edit_at DESC, p.photo_id ASC"
             }
 
+            // The dated cursor for newest-first paging covers dated rows only,
+            // so the undated tail is a second query sharing the same filters.
+            // A capture-date range never matches an undated photo.
+            var undatedTail: (conditions: [String], parameters: [SQLiteValue])?
             if let cursor {
+                if case .captureDate(descending: true) = sortKey, cursor.dateKey != nil,
+                   query.captureDate?.start == nil, query.captureDate?.end == nil {
+                    undatedTail = (conditions + ["p.capture_date IS NULL"], parameters)
+                }
                 let (predicate, cursorParameters) = try Self.keysetPredicate(
                     for: sortKey, cursor: cursor
                 )
-                // The predicate contains a top-level OR (NULL dates always
-                // sort last), so it must be parenthesized before joining
+                // The predicate can contain a top-level OR (a tie-break, or
+                // NULL dates sorting last), so it must be parenthesized before joining
                 // with the scope/search conditions via " AND " — otherwise
                 // AND's tighter precedence would let the OR branch escape
                 // the scope filter entirely.
@@ -1028,19 +1059,40 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 parameters.append(contentsOf: cursorParameters)
             }
 
-            var sql = "SELECT \(Self.qualifiedPhotoColumns), p.filename_normalized FROM photo p"
-            if joinsLibrary {
-                sql += " JOIN library l ON p.library_id = l.id"
+            func fetchRows(
+                where conditions: [String], parameters: [SQLiteValue], orderBy order: String, limit: Int
+            ) throws -> [(asset: PhotoAsset, filenameNormalized: String)] {
+                var sql = "SELECT \(Self.qualifiedPhotoColumns), p.filename_normalized FROM photo p"
+                if joinsLibrary {
+                    sql += " JOIN library l ON p.library_id = l.id"
+                }
+                if !conditions.isEmpty {
+                    sql += " WHERE " + conditions.joined(separator: " AND ")
+                }
+                sql += " ORDER BY \(order) LIMIT ?;"
+                let bound = parameters + [.integer(Int64(limit))]
+                pageQueryHook?(sql, bound)
+                return try database.query(sql, bound) { row in
+                    (Self.photoAsset(from: row), row.string(Int32(Self.photoColumnList.count)))
+                }
             }
-            if !conditions.isEmpty {
-                sql += " WHERE " + conditions.joined(separator: " AND ")
-            }
-            sql += " ORDER BY \(orderClause) LIMIT ?;"
-            parameters.append(.integer(Int64(limit + 1)))
 
-            let rows = try database.query(sql, parameters) { row -> (asset: PhotoAsset, filenameNormalized: String) in
-                (Self.photoAsset(from: row), row.string(Int32(Self.photoColumnList.count)))
+            // One extra row tells whether another page follows.
+            func fetchPageRows() throws -> [(asset: PhotoAsset, filenameNormalized: String)] {
+                var rows = try fetchRows(
+                    where: conditions, parameters: parameters, orderBy: orderClause, limit: limit + 1
+                )
+                if let undatedTail, rows.count <= limit {
+                    rows += try fetchRows(
+                        where: undatedTail.conditions, parameters: undatedTail.parameters,
+                        orderBy: "p.photo_id ASC", limit: limit + 1 - rows.count
+                    )
+                }
+                return rows
             }
+            // Both reads must see one snapshot; otherwise a write from another
+            // connection could repeat or drop a photo within this page.
+            let rows = undatedTail == nil ? try fetchPageRows() : try readSnapshot(fetchPageRows)
 
             let hasMore = rows.count > limit
             let pageRows = Array(rows.prefix(limit))
@@ -1089,12 +1141,19 @@ public final class PhotoIndexStore: @unchecked Sendable {
         switch sortKey {
         case .captureDate(let descending):
             guard cursor.filenameKey == nil else { throw LibraryQueryError.invalidCursor }
-            let comparisonOperator = descending ? "<" : ">"
             if let dateKey = cursor.dateKey {
                 let value = dateKey.timeIntervalSince1970
+                if descending {
+                    // The leading bound lets the index seek straight to the
+                    // cursor; `page` fetches the undated tail separately.
+                    return (
+                        "p.capture_date <= ? AND (p.capture_date < ? OR p.photo_id > ?)",
+                        [.real(value), .real(value), .text(cursor.photoID.description)]
+                    )
+                }
                 let sql = """
                     (p.capture_date IS NOT NULL AND \
-                    (p.capture_date \(comparisonOperator) ? OR (p.capture_date = ? AND p.photo_id > ?))) \
+                    (p.capture_date > ? OR (p.capture_date = ? AND p.photo_id > ?))) \
                     OR p.capture_date IS NULL
                     """
                 return (sql, [.real(value), .real(value), .text(cursor.photoID.description)])
