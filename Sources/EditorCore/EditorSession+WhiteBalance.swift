@@ -213,17 +213,20 @@ extension EditorSession {
     internal func restoreAuthoritativePreview(
         rerenderOnlyDisplayedPreview: Bool = false, settleImmediately: Bool = false
     ) {
-        // An opening or settled request must reach the relevance check if this
-        // restore doesn't submit a replacement. That check can recover the frame.
-        if openingPreviewRequestID == nil, settledPreviewRequestID == nil {
+        // An opening request must reach the relevance check if this restore
+        // doesn't submit a replacement. That check can recover the first frame.
+        if openingPreviewRequestID == nil {
             previewSubmissionTask?.cancel()
             previewSubmissionTask = nil
         }
         guard let frame = displayedFrameContext, frame.recipe == committedDisplayedAdjustments,
+              frame.request.previewOptions == previewOptions,
+              frame.request.targetPixelDimension == previewPixelDimension,
               let image = previewImage else {
-            // A no-op or cancelled hover may follow a failed decode. Only
-            // replace the image if a transient preview actually reached it.
-            guard !rerenderOnlyDisplayedPreview || displayedFrameContext?.isPreview == true else { return }
+            // A no-op or cancelled hover may follow a failed decode, which
+            // leaves no frame: don't retry that. Any other frame is outdated,
+            // and the request that would have replaced it is no longer valid.
+            guard !rerenderOnlyDisplayedPreview || displayedFrameContext != nil else { return }
             refreshPreview(settleImmediately: settleImmediately)
             return
         }

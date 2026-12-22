@@ -177,30 +177,67 @@ final class EditorSessionPreviewSettleTests: XCTestCase {
         try await waitUntil {
             editor.displayedFrameContext?.recipe.exposure == 1 && editor.previewQuality == .high
         }
-        try await assertRequests(renderer, after: before, equal: [.high])
+        try await assertRequests(renderer, after: before, equal: [.interactive, .high])
         XCTAssertFalse(editor.isRendering)
     }
 
     func testUnchangedPresetHoverInTheCropToolStillSettles() async throws {
-        let (editor, _) = try await openSettled(adjustments: Self.cropped)
+        let (editor, renderer) = try await openSettled(adjustments: Self.cropped)
+        await renderer.hold(.high)
         editor.setToolMode(.crop)
         try await waitUntil { editor.previewImage?.width == 4 }
         editor.scheduleSettledPreview(immediately: true)
+        XCTAssertEqual(editor.previewQuality, .interactive)
         editor.previewPreset(Self.unchangedPreset, mode: .merge)
+        await renderer.release()
         try await waitUntil { editor.previewQuality == .high && !editor.isRendering }
         XCTAssertEqual(editor.previewImage?.width, 4)
     }
 
     func testAPresetHoverThatEndsBeforeItsFrameStillSettlesInTheCropTool() async throws {
-        let (editor, _) = try await openSettled(adjustments: Self.cropped)
+        let (editor, renderer) = try await openSettled(adjustments: Self.cropped)
+        await renderer.hold(.high)
         editor.setToolMode(.crop)
         try await waitUntil { editor.previewImage?.width == 4 }
         editor.scheduleSettledPreview(immediately: true)
+        XCTAssertEqual(editor.previewQuality, .interactive)
         editor.previewPreset(Self.exposurePreset, mode: .merge)
         editor.cancelPresetPreview()
+        await renderer.release()
         try await waitUntil { editor.previewQuality == .high && !editor.isRendering }
         XCTAssertEqual(editor.previewImage?.width, 4)
         XCTAssertEqual(editor.displayedFrameContext?.recipe.exposure, 0)
+    }
+
+    func testAPresetHoverThatEndsBeforeItsFrameKeepsAnEditThatIsNotOnScreenYet() async throws {
+        let (editor, renderer) = try await openSettled()
+        await renderer.hold(.high)
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        editor.commitContinuousEdit()
+        try await waitUntil { await renderer.heldCount == 1 }
+        XCTAssertEqual(editor.displayedFrameContext?.recipe.exposure, 0)
+        editor.previewPreset(Self.exposurePreset, mode: .merge)
+        editor.cancelPresetPreview()
+        await renderer.release()
+        try await waitUntil {
+            editor.displayedFrameContext?.recipe.exposure == 1 && editor.previewQuality == .high
+        }
+        XCTAssertFalse(editor.isRendering)
+    }
+
+    func testAPresetHoverKeepsPreviewOptionsThatAreNotOnScreenYet() async throws {
+        let (editor, renderer) = try await openSettled()
+        var options = editor.previewOptions
+        options.showHighlightClipping.toggle()
+        await renderer.hold(.interactive)
+        editor.setPreviewOptions(options)
+        try await waitUntil { await renderer.heldCount == 1 }
+        editor.previewPreset(Self.unchangedPreset, mode: .merge)
+        await renderer.release()
+        try await waitUntil {
+            editor.displayedFrameContext?.request.previewOptions == options && editor.previewQuality == .high
+        }
+        XCTAssertFalse(editor.isRendering)
     }
 
     func testAPresetHoverThatEndsBeforeItsFrameRequestsNothingOnASettledCropFrame() async throws {
