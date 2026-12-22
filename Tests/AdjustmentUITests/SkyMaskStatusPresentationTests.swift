@@ -25,6 +25,13 @@ final class SkyMaskStatusPresentationTests: XCTestCase {
         XCTAssertEqual(SkyMaskStatusPresentation(.detected).accessibilityText, L10n.t("Sky detected."))
     }
 
+    func testDetectionFailureOffersRetryWithoutCallingItNoSky() {
+        let presentation = SkyMaskStatusPresentation(.detectionFailed)
+        XCTAssertFalse(presentation.isEmptyMask)
+        XCTAssertEqual(presentation.title, L10n.t("Sky detection failed. Try again."))
+        XCTAssertFalse(presentation.accessibilityText.contains(SkyMaskStatusPresentation.brushHint))
+    }
+
     func testInvertedMaskWithNoSkyExplainsWholePhotoCoverageWithoutBrushHint() {
         let expected = L10n.t("No sky was found, so the inverted sky mask covers the whole photo.")
         for availability in [SkyMaskAvailability.noSkyDetected, .sourceUnavailable] {

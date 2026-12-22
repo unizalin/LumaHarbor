@@ -38,12 +38,57 @@ extension EditorSession {
         let frame = FrameContext(revision: editRevision, intent: previewIntentVersion,
             request: request, isPreview: isPreviewContext,
             eyedropperGestureID: activeEyedropperContext?.id, isEyedropperPreview: eyedropperPreview,
-            continuousGestureID: eyedropperPreview ? nil : continuousEdit?.id)
+            continuousGestureID: eyedropperPreview ? nil : continuousEdit?.id,
+            skyMaskCaptureID: skyMaskCaptureID,
+            skyMaskValidationIdentity: skyMaskNeedsIdentityValidation ? skyMaskDecodeIdentity : nil)
         // Coalesce calls made in the same main-actor turn. Once submitted,
         // the scheduler owns pacing and can finish the current render.
         previewSubmissionTask?.cancel()
         previewSubmissionTask = Task { [weak self] in
             guard !Task.isCancelled, let self else { return }
+            if self.skyMaskRestoreCandidate != nil {
+                guard self.isRelevant(frame) else {
+                    self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                    return
+                }
+                let candidate = self.skyMaskRestoreCandidate!
+                let expectedRevision = frame.revision
+                let expectedIntent = self.previewIntentVersion
+                let expectedPhotoID = self.photo?.id
+                let expectedURL = self.sourceURL
+                let restored = await self.restoreSkyMaskIfValid(
+                    candidate: candidate, expectedRevision: expectedRevision,
+                    expectedIntent: expectedIntent,
+                    expectedPhotoID: expectedPhotoID, expectedURL: expectedURL
+                )
+                guard !Task.isCancelled,
+                      self.editRevision == expectedRevision,
+                      self.previewIntentVersion == expectedIntent,
+                      self.photo?.id == expectedPhotoID,
+                      self.sourceURL == expectedURL else { return }
+                guard restored else {
+                    self.requestPreview(quality: quality, dragTick: dragTick)
+                    return
+                }
+                var restoredRequest = request
+                self.configureSkyMask(for: &restoredRequest)
+                let restoredFrame = FrameContext(revision: frame.revision,
+                    intent: frame.intent, request: restoredRequest,
+                    isPreview: frame.isPreview, eyedropperGestureID: frame.eyedropperGestureID,
+                    isEyedropperPreview: frame.isEyedropperPreview,
+                    continuousGestureID: frame.continuousGestureID,
+                    skyMaskCaptureID: skyMaskCaptureID,
+                    skyMaskValidationIdentity: skyMaskNeedsIdentityValidation
+                        ? skyMaskDecodeIdentity : nil)
+                guard self.isRelevant(restoredFrame) else {
+                    self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                    return
+                }
+                await services.previewScheduler.submit(
+                    restoredRequest, dragTick: dragTick, context: restoredFrame
+                )
+                return
+            }
             guard self.isRelevant(frame) else {
                 self.recoverRejectedOpeningPreview(requestID: openingRequestID)
                 return
@@ -136,7 +181,7 @@ extension EditorSession {
         eventTask = Task { [weak self] in
             for await event in scheduler.events {
                 guard !Task.isCancelled else { return }
-                self?.handle(event)
+                await self?.handle(event)
             }
         }
     }
@@ -156,7 +201,7 @@ extension EditorSession {
         return frame
     }
 
-    private func handle(_ event: PreviewEvent) {
+    private func handle(_ event: PreviewEvent) async {
         switch event {
         case .produced(let result):
             defer { result.displayInterval?.end("discarded") }
@@ -164,12 +209,27 @@ extension EditorSession {
                 recoverRejectedOpeningPreview(requestID: result.token.contextID)
                 return
             }
+            if let expectedIdentity = frame.skyMaskValidationIdentity {
+                let observedIdentity = await Task.detached { [sourceURL] in
+                    sourceURL.flatMap(SkyMaskFileIdentity.init)
+                }.value
+                guard !Task.isCancelled, relevantFrame(for: result.token) != nil else { return }
+                guard isRelevant(frame), observedIdentity == expectedIdentity else {
+                    invalidateSkyMaskAfterIdentityMismatch()
+                    requestPreview(quality: result.quality)
+                    if result.quality == .interactive { scheduleSettledPreview() }
+                    return
+                }
+                if result.quality == .high { skyMaskNeedsIdentityValidation = false }
+            }
             let isFirstFrame = lastDisplayedGeneration == 0
             openingPreviewRequestID = nil
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
-            acceptSkyMaskInput(from: result.image, for: frame.request)
+            acceptSkyMaskInput(
+                from: result.image, for: frame.request, captureID: frame.skyMaskCaptureID
+            )
             result.displayInterval?.end("displayed")
             renderState.latestRawRenderRecipe = result.image.rawRenderRecipe
             renderState.decodeFailed = false
@@ -201,8 +261,19 @@ extension EditorSession {
                 recoverRejectedOpeningPreview(requestID: token.contextID)
                 return
             }
+            let isCurrentSkyCapture = frame.skyMaskCaptureID != nil
+                && frame.skyMaskCaptureID == skyMaskCaptureID
+            if isCurrentSkyCapture {
+                skyMaskCaptureInFlight = false
+                skyMaskCaptureID = nil
+            }
             renderState.isRendering = false
             renderState.latestRawRenderRecipe = nil
+            if isCurrentSkyCapture, frame.request.capturesSkyMaskInput,
+               skyMaskTask == nil, skyMaskResolution == nil,
+               LocalAdjustmentRenderer.usesSkyMask(frame.request.adjustments.localAdjustments) {
+                markSkyMaskDetectionFailed()
+            }
             if frame.isPreview {
                 previewRenderFailureMessage = Self.previewFailureMessage(for: error)
                 if lastDisplayedGeneration == 0, frame.continuousGestureID == nil,

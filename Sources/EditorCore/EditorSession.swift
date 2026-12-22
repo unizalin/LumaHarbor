@@ -370,15 +370,31 @@ public final class EditorSession: ObservableObject {
     /// cannot claim a newer document is saved.
     internal var saveOperationGeneration: UInt64 = 0
     @Published public internal(set) var isPreparingSkyModel = false
+    @Published public internal(set) var isFirstSkyModelPreparation = false
     @Published public internal(set) var skyMaskAvailability: SkyMaskAvailability?
+    /// True while the selected sky layer is resolving its mask. The local
+    /// adjustment panel uses this to make repeated taps idempotent without
+    /// preventing another independent layer after the first one completes.
+    @Published public internal(set) var isResolvingSkyMask = false
     internal var skyMaskDecodeOptions: SkyMaskDecodeOptions?
     internal var skyMaskDecodeVersion: String?
     internal var skyMaskRetryBlocked = false
     internal var skyMaskResolution: SkyMaskResolution?
+    /// Retains one parsed A result only while a cross-decode comparison is
+    /// active. The transient comparison result never replaces this entry.
+    internal var skyMaskComparisonBackup: SkyMaskComparisonBackup?
+    internal var skyMaskRestoreCandidate: SkyMaskComparisonBackup?
+    internal var skyMaskDecodeIdentity: SkyMaskFileIdentity?
+    /// True while a preview that requested a sky source is still decoding.
+    /// A memory warning during this interval must reject its late frame.
+    internal var skyMaskCaptureInFlight = false
+    internal var skyMaskCaptureID: UUID?
+    internal var skyMaskNeedsIdentityValidation = false
     internal var skyMaskStrength: Double = 0
     internal var skyMaskFadeTask: Task<Void, Never>?
     internal var skyMaskTask: Task<Void, Never>?
-    internal var skyModelPrewarmTask: Task<Void, Never>?
+    internal var skyMaskAddInFlight = false
+    internal var skyMaskInputPending = false
 
     internal var services: EditorDependencies?
     internal var eventTask: Task<Void, Never>?
@@ -434,6 +450,8 @@ public final class EditorSession: ObservableObject {
         let eyedropperGestureID: UUID?
         let isEyedropperPreview: Bool
         let continuousGestureID: UUID?
+        var skyMaskCaptureID: UUID? = nil
+        var skyMaskValidationIdentity: SkyMaskFileIdentity? = nil
 
         var recipe: PhotoAdjustments { request.adjustments }
     }
@@ -594,7 +612,6 @@ public final class EditorSession: ObservableObject {
     deinit {
         skyMaskTask?.cancel()
         skyMaskFadeTask?.cancel()
-        skyModelPrewarmTask?.cancel()
         eventTask?.cancel()
         settleTask?.cancel()
         autosaveTask?.cancel()

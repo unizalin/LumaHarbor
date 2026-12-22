@@ -1,4 +1,5 @@
 import AdjustmentUI
+import AppKit
 import SwiftUI
 import Localization
 import PhotoLibraryCore
@@ -74,9 +75,16 @@ struct LumaHarborCommands: Commands {
             Button(L10n.t("Previous Photo")) { model.selectPreviousPhoto() }
                 .keyboardShortcut("[", modifiers: .command)
 
-            Button(L10n.t("Select All")) { model.selectAllVisible() }
-                .keyboardShortcut("a", modifiers: .command)
-                .disabled(model.visiblePhotos.isEmpty)
+            // Keep enabled so SwiftUI never caches a stale `.disabled` state
+            // across focus changes or empty search results; route active AppKit
+            // text responders directly before falling back to photo selection.
+            Button(L10n.t("Select All")) {
+                Self.performSelectAll(
+                    for: model,
+                    firstResponder: NSApp?.keyWindow?.firstResponder
+                )
+            }
+            .keyboardShortcut("a", modifiers: .command)
 
             Divider()
 
@@ -167,12 +175,106 @@ struct LumaHarborCommands: Commands {
             )
     }
 
-    private static var allowsPhotoShortcut: Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder else { return true }
-        if responder is NSTextField || responder is NSTextView { return false }
-        if let fieldEditor = responder as? NSView, fieldEditor.nextResponder is NSTextView {
-            return false
+    enum SelectAllAction: Equatable {
+        case textResponder
+        case photos
+        case ignored
+    }
+
+    private enum TextSelectAllTarget {
+        case text(NSText)
+        case textField(NSTextField)
+
+        @MainActor
+        func selectAll() {
+            switch self {
+            case .text(let text):
+                text.selectAll(nil)
+            case .textField(let field):
+                if let editor = field.currentEditor() {
+                    editor.selectAll(nil)
+                } else {
+                    field.selectText(nil)
+                }
+            }
         }
+    }
+
+    @discardableResult
+    @MainActor
+    static func performSelectAll(
+        for model: LibraryViewModel,
+        firstResponder: NSResponder?,
+        hasActiveMarkedText: Bool? = nil
+    ) -> SelectAllAction {
+        if let textTarget = textSelectAllTarget(for: firstResponder) {
+            textTarget.selectAll()
+            return .textResponder
+        }
+        guard isPhotoShortcutAllowed(for: firstResponder, hasActiveMarkedText: hasActiveMarkedText) else {
+            return .ignored
+        }
+        guard !model.visiblePhotos.isEmpty else {
+            return .ignored
+        }
+        model.selectAllVisible()
+        return .photos
+    }
+
+    @MainActor
+    static func isPhotoShortcutAllowed(
+        for firstResponder: NSResponder?,
+        hasActiveMarkedText: Bool? = nil
+    ) -> Bool {
+        let isComposingContext = hasActiveMarkedText ?? (NSTextInputContext.current?.client.hasMarkedText() == true)
+        if isComposingContext { return false }
+        if textSelectAllTarget(for: firstResponder) != nil { return false }
+        if isComposingText(firstResponder) { return false }
         return true
+    }
+
+    @MainActor
+    private static var allowsPhotoShortcut: Bool {
+        isPhotoShortcutAllowed(for: NSApp?.keyWindow?.firstResponder)
+    }
+
+    @MainActor
+    private static func textSelectAllTarget(for firstResponder: NSResponder?) -> TextSelectAllTarget? {
+        var current = firstResponder
+        var visited: Set<ObjectIdentifier> = []
+        while let responder = current {
+            if responder is NSWindow || responder is NSWindowController || responder is NSApplication {
+                break
+            }
+            guard visited.insert(ObjectIdentifier(responder)).inserted else { break }
+            if let textView = responder as? NSTextView {
+                return .text(textView)
+            }
+            if let text = responder as? NSText {
+                return .text(text)
+            }
+            if let field = responder as? NSTextField {
+                return .textField(field)
+            }
+            current = responder.nextResponder
+        }
+        return nil
+    }
+
+    @MainActor
+    private static func isComposingText(_ firstResponder: NSResponder?) -> Bool {
+        var current = firstResponder
+        var visited: Set<ObjectIdentifier> = []
+        while let responder = current {
+            if responder is NSWindow || responder is NSWindowController || responder is NSApplication {
+                break
+            }
+            guard visited.insert(ObjectIdentifier(responder)).inserted else { break }
+            if (responder as? NSTextInputClient)?.hasMarkedText() == true {
+                return true
+            }
+            current = responder.nextResponder
+        }
+        return false
     }
 }

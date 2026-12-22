@@ -964,6 +964,9 @@
 "To select the sky by hand, choose Add, then Brush, and paint the sky." = "如需手动选取天空，请选择“添加”再选“画笔”，然后涂抹天空。";
 "Looking for sky…" = "正在查找天空…";
 "Sky detected." = "已检测到天空。";
+"Sky detection failed. Try again." = "天空检测失败，请重试。";
+"Try again" = "重试";
+"The first sky selection may take about 6 seconds." = "第一次选择天空可能需要约 6 秒。";
 "No sky was found, so the inverted sky mask covers the whole photo." = "未检测到天空，反转后的天空蒙版会覆盖整张照片。";
 "Focus point is outside the current crop" = "对焦点位于当前裁切范围外";
 

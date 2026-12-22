@@ -6,11 +6,20 @@ import SwiftUI
 ///
 /// Named `LumaHarborMainApp` rather than `LumaHarborApp` because the module is
 /// already called `LumaHarborApp`; a type of the same name would shadow it.
+@MainActor
+private final class LibraryModelHolder: ObservableObject {
+    let model = LibraryViewModel()
+}
+
 public struct LumaHarborMainApp: App {
-    @StateObject private var libraryModel = LibraryViewModel()
+    @StateObject private var libraryHolder = LibraryModelHolder()
     @NSApplicationDelegateAdaptor(LumaHarborAppDelegate.self) private var appDelegate
 
     public init() {}
+
+    private var libraryModel: LibraryViewModel {
+        libraryHolder.model
+    }
 
     public var body: some Scene {
         WindowGroup {
@@ -33,6 +42,7 @@ public struct LumaHarborMainApp: App {
 /// edits or to the photo history.
 @MainActor
 final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    let skyModelLifecycle = MacSkyModelLifecycle()
     private var modelObservation: AnyCancellable?
     private var historyObservation: AnyCancellable?
     private var menuDelegateProxies: [ObjectIdentifier: UndoRedoMenuDelegateProxy] = [:]
@@ -50,6 +60,10 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
 
     weak var model: LibraryViewModel? {
         didSet {
+            skyModelLifecycle.onPressure = { [weak model] pressure in
+                guard pressure != .normal else { return }
+                model?.editor.cancelSkyModelDetectionForMemoryPressure()
+            }
             modelObservation = model?.objectWillChange.sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
                     self?.installUndoRedoMenuRouting(in: self?.mainMenuProvider())
@@ -65,6 +79,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        skyModelLifecycle.start()
         DispatchQueue.main.async { [weak self] in
             self?.installUndoRedoMenuRouting(in: self?.mainMenuProvider())
         }
@@ -72,6 +87,10 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
 
     func applicationDidBecomeActive(_ notification: Notification) {
         installUndoRedoMenuRouting(in: mainMenuProvider())
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        skyModelLifecycle.stop()
     }
 
     @objc func undo(_ sender: Any?) {
