@@ -35,12 +35,36 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
         }
     }
 
+    /// Holds the document store the first time it looks for one file.
+    private final class HeldFileManager: FileManager, @unchecked Sendable {
+        private let lock = NSLock()
+        private var hold: (path: String, gate: ScanCursorGate)?
+
+        func holdNextLookup(of url: URL) -> ScanCursorGate {
+            let gate = ScanCursorGate()
+            lock.withLock { hold = (url.path, gate) }
+            return gate
+        }
+
+        override func fileExists(atPath path: String) -> Bool {
+            let gate: ScanCursorGate? = lock.withLock {
+                guard let current = hold, current.path == path else { return nil }
+                hold = nil
+                return current.gate
+            }
+            gate?.enterAndWait(timeout: 30)
+            return super.fileExists(atPath: path)
+        }
+    }
+
     private struct Fixture {
         let service: PhotoLibraryService
         let library: LibraryFolder
         let decoder: HeldDecoder
         let repository: FileSidecarRepository
         let local: FileSidecarRepository
+        /// Edits the iPad app kept for itself while the source was read-only.
+        let localEdits: FileSidecarRepository
     }
 
     private struct Copy {
@@ -56,7 +80,8 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
 
     /// Two photos. `withDocumentStore` is how the iPad app is set up.
     private func makeFixture(
-        withDocumentStore: Bool = false, batchSize: Int = 32, scanned: Bool = true
+        withDocumentStore: Bool = false, batchSize: Int = 32, scanned: Bool = true,
+        fileManager: FileManager = .default
     ) async throws -> Fixture {
         let root = try makeSubdirectory("Photos-\(UUID().uuidString)")
         for (index, name) in ["A.ARW", "B.ARW"].enumerated() {
@@ -68,7 +93,7 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
             locations: ApplicationSupportLocations(baseURL: support),
             decoder: decoder, scanner: FolderScanner(batchSize: batchSize),
             indexedEditStore: withDocumentStore
-                ? PhotoDocumentStore(rootURL: support.appendingPathComponent("Store")) : nil
+                ? PhotoDocumentStore(rootURL: support.appendingPathComponent("Store"), fileManager: fileManager) : nil
         )
         let library: LibraryFolder
         do {
@@ -80,7 +105,9 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
             service: service, library: library, decoder: decoder,
             repository: FileSidecarRepository(libraryRootURL: root),
             local: FileSidecarRepository(libraryRootURL: support
-                .appendingPathComponent("IndexedLibraryIdentity/\(library.id.description)", isDirectory: true))
+                .appendingPathComponent("IndexedLibraryIdentity/\(library.id.description)", isDirectory: true)),
+            localEdits: FileSidecarRepository(libraryRootURL: support
+                .appendingPathComponent("Store/IndexedEdits", isDirectory: true))
         )
         if scanned {
             let first = await startScan(fixture).value
@@ -310,6 +337,123 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
                 try await assertCopies([kept], fixture)
             }
         }
+    }
+
+    /// Newer edits in the app's own folder, which a scan moves to the source.
+    private func keepLocalEdits(of copy: Copy, _ fixture: Fixture) throws {
+        var sidecar = try XCTUnwrap(fixture.repository.loadSidecar(for: copy.id))
+        sidecar.modifiedAt = Date().addingTimeInterval(60)
+        try FileManager.default.createDirectory(
+            at: fixture.localEdits.libraryRootURL, withIntermediateDirectories: true
+        )
+        try fixture.localEdits.write(sidecar: sidecar)
+    }
+
+    func testLocalEditsDoNotBringADeletedCopyBack() async throws {
+        let fixture = try await makeFixture(withDocumentStore: true)
+        var copies: [Copy] = []
+        for name in ["A.ARW", "B.ARW"] {
+            let photo = try await original(fixture, name)
+            copies.append(try await makeCopy(of: photo, named: name, exposure: 1, fixture))
+        }
+        for copy in copies { try keepLocalEdits(of: copy, fixture) }
+
+        try await duringScan(fixture, afterReads: 1) {
+            for copy in copies { try await fixture.service.deleteVirtualCopy(copy.photo) }
+        }
+
+        XCTAssertEqual(try fixture.repository.storedSidecarIDs(), [])
+        try await assertCopies([], fixture)
+    }
+
+    /// Here the document store is already working on the copy.
+    func testACopyDeletedWhileItsLocalEditsAreMovedStaysDeleted() async throws {
+        let fileManager = HeldFileManager()
+        let fixture = try await makeFixture(withDocumentStore: true, fileManager: fileManager)
+        let copy = try await makeCopy(of: try await original(fixture), named: "Copy", exposure: 1, fixture)
+        try keepLocalEdits(of: copy, fixture)
+
+        let gate = fileManager.holdNextLookup(of: fixture.localEdits.sidecarURL(for: copy.id))
+        let scan = startScan(fixture)
+        try await waitUntilHeld(gate)
+        try await fixture.service.deleteVirtualCopy(copy.photo)
+        gate.open()
+        _ = await scan.value
+
+        XCTAssertEqual(try fixture.repository.storedSidecarIDs(), [])
+        try await assertCopies([], fixture)
+    }
+
+    // MARK: - Scans that end without writing
+
+    /// Replaces the held scan with one whose consumer has already left.
+    private func replaceWithAScanThatNeverStarts(_ fixture: Fixture) async {
+        let channel = AcknowledgedAsyncChannel<LibraryScanEvent>()
+        await channel.cancel()
+        await fixture.service.performScan(libraryID: fixture.library.id, emitter: channel)
+    }
+
+    func testCopyChangesWaitForAScanThatWritesTheManifest() async throws {
+        let fixture = try await makeFixture(withDocumentStore: true)
+        let a = try await original(fixture)
+        try Data("{ not json".utf8).write(to: fixture.repository.manifestURL)
+
+        var first: PhotoAsset?, later: PhotoAsset?
+        let replaced = try await duringScan(fixture) {
+            first = try await fixture.service.createVirtualCopy(of: a, named: "First")
+            await replaceWithAScanThatNeverStarts(fixture)
+        }
+        XCTAssertEqual(replaced.result?.wasCancelled, true)
+        XCTAssertNil(try fixture.repository.loadManifest(), "Neither scan wrote it")
+
+        // No scan is running now, and there is still no file to record a copy in.
+        later = try await fixture.service.createVirtualCopy(of: a, named: "Later")
+        let brief = try await fixture.service.createVirtualCopy(of: a, named: "Brief")
+        try await fixture.service.deleteVirtualCopy(brief)
+
+        try await rebuildIndex(fixture)
+        var copies: [Copy] = []
+        for photo in [try XCTUnwrap(first), try XCTUnwrap(later)] {
+            try await fixture.service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
+            copies.append(Copy(photo: photo, exposure: 1))
+        }
+        try await assertCopies(copies, fixture)
+    }
+
+    /// The deletion reached the disk, so nothing is left to repeat. A copy the
+    /// user then restores from a backup is not deleted a second time.
+    func testAFinishedDeletionIsNotRepeatedByALaterScan() async throws {
+        let fixture = try await makeFixture()
+        let copy = try await makeCopy(of: try await original(fixture), named: "Copy", exposure: 1, fixture)
+        let manifest = try XCTUnwrap(fixture.repository.loadManifest())
+        let sidecar = try XCTUnwrap(fixture.repository.loadSidecar(for: copy.id))
+        try await duringScan(fixture) {
+            try await fixture.service.deleteVirtualCopy(copy.photo)
+            await replaceWithAScanThatNeverStarts(fixture)
+        }
+
+        try fixture.repository.write(sidecar: sidecar)
+        try fixture.repository.write(manifest: manifest)
+        let outcome = await startScan(fixture).value
+        XCTAssertEqual(outcome.result?.wasCancelled, false)
+        try await assertCopies([copy], fixture)
+    }
+
+    /// The document store can publish a copy without its name.
+    func testANamelessRecordOnDiskDoesNotReplaceTheNameOfANewCopy() async throws {
+        let fixture = try await makeFixture()
+        let a = try await original(fixture)
+        var copies: [Copy] = []
+        try await duringScan(fixture) {
+            let copy = try await makeCopy(of: a, named: "Copy", exposure: 1, fixture)
+            copies = [copy]
+            var manifest = try XCTUnwrap(fixture.repository.loadManifest())
+            manifest.upsert(PhotoRecord(
+                photoID: copy.id, relativePath: a.relativePath, fingerprint: a.fingerprint, variantOf: a.id
+            ))
+            try fixture.repository.write(manifest: manifest)
+        }
+        try await assertCopies(copies, fixture)
     }
 
     // MARK: - The manifest changes in another way during the scan
