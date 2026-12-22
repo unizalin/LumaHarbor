@@ -7,8 +7,9 @@ extension EditorSession {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
-        let openingRequestID: UUID? = lastDisplayedGeneration == 0 ? UUID() : nil
-        openingPreviewRequestID = openingRequestID
+        let requestID = UUID()
+        openingPreviewRequestID = lastDisplayedGeneration == 0 ? requestID : nil
+        settledPreviewRequestID = quality == .high ? requestID : nil
         if !renderState.isRendering { renderState.isRendering = true }
         // Capture the recipe and preview scope before crossing to the scheduler.
         let eyedropperPreview = previewedEyedropperAdjustments != nil
@@ -25,7 +26,7 @@ extension EditorSession {
             cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
                 RawCameraProfileRequest(sourceName: $0)
             },
-            contextID: openingRequestID
+            contextID: requestID
         )
         configureSkyMask(for: &request)
         request.isContinuousGesture = quality == .interactive && !eyedropperPreview && continuousEdit != nil
@@ -48,7 +49,7 @@ extension EditorSession {
             guard !Task.isCancelled, let self else { return }
             if self.skyMaskRestoreCandidate != nil {
                 guard self.isRelevant(frame) else {
-                    self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                    self.recoverRejectedPreview(requestID: requestID)
                     return
                 }
                 let candidate = self.skyMaskRestoreCandidate!
@@ -61,11 +62,14 @@ extension EditorSession {
                     expectedIntent: expectedIntent,
                     expectedPhotoID: expectedPhotoID, expectedURL: expectedURL
                 )
-                guard !Task.isCancelled,
-                      self.editRevision == expectedRevision,
+                guard !Task.isCancelled else { return }
+                guard self.editRevision == expectedRevision,
                       self.previewIntentVersion == expectedIntent,
                       self.photo?.id == expectedPhotoID,
-                      self.sourceURL == expectedURL else { return }
+                      self.sourceURL == expectedURL else {
+                    self.recoverRejectedPreview(requestID: requestID)
+                    return
+                }
                 guard restored else {
                     self.requestPreview(quality: quality, dragTick: dragTick)
                     return
@@ -81,7 +85,7 @@ extension EditorSession {
                     skyMaskValidationIdentity: skyMaskNeedsIdentityValidation
                         ? skyMaskDecodeIdentity : nil)
                 guard self.isRelevant(restoredFrame) else {
-                    self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                    self.recoverRejectedPreview(requestID: requestID)
                     return
                 }
                 await services.previewScheduler.submit(
@@ -90,7 +94,7 @@ extension EditorSession {
                 return
             }
             guard self.isRelevant(frame) else {
-                self.recoverRejectedOpeningPreview(requestID: openingRequestID)
+                self.recoverRejectedPreview(requestID: requestID)
                 return
             }
             await services.previewScheduler.submit(request, dragTick: dragTick, context: frame)
@@ -101,11 +105,18 @@ extension EditorSession {
         requestPreview(quality: .interactive, dragTick: dragTick)
     }
 
-    private func recoverRejectedOpeningPreview(requestID: UUID?) {
-        // The latest request still owns the first frame. If it was rejected
-        // without a replacement, capture the editor's current state and retry.
-        guard let requestID, requestID == openingPreviewRequestID else { return }
-        requestInteractivePreview()
+    private func recoverRejectedPreview(requestID: UUID?) {
+        guard let requestID else { return }
+        if requestID == openingPreviewRequestID {
+            // The latest request still owns the first frame. If it was rejected
+            // without a replacement, capture the editor's current state and retry.
+            requestInteractivePreview()
+        } else if requestID == settledPreviewRequestID {
+            // Nothing newer will replace the draft on screen. The settle delay
+            // limits retries while no-op edits keep arriving.
+            settledPreviewRequestID = nil
+            scheduleSettledPreview()
+        }
     }
 
     internal func refreshPreview(settleImmediately: Bool) {
@@ -206,14 +217,18 @@ extension EditorSession {
         case .produced(let result):
             defer { result.displayInterval?.end("discarded") }
             guard let frame = relevantFrame(for: result.token) else {
-                recoverRejectedOpeningPreview(requestID: result.token.contextID)
+                recoverRejectedPreview(requestID: result.token.contextID)
                 return
             }
             if let expectedIdentity = frame.skyMaskValidationIdentity {
                 let observedIdentity = await Task.detached { [sourceURL] in
                     sourceURL.flatMap(SkyMaskFileIdentity.init)
                 }.value
-                guard !Task.isCancelled, relevantFrame(for: result.token) != nil else { return }
+                guard !Task.isCancelled else { return }
+                guard relevantFrame(for: result.token) != nil else {
+                    recoverRejectedPreview(requestID: result.token.contextID)
+                    return
+                }
                 guard isRelevant(frame), observedIdentity == expectedIdentity else {
                     invalidateSkyMaskAfterIdentityMismatch()
                     requestPreview(quality: result.quality)
@@ -258,7 +273,7 @@ extension EditorSession {
 
         case .failed(let token, let error):
             guard let frame = relevantFrame(for: token) else {
-                recoverRejectedOpeningPreview(requestID: token.contextID)
+                recoverRejectedPreview(requestID: token.contextID)
                 return
             }
             let isCurrentSkyCapture = frame.skyMaskCaptureID != nil

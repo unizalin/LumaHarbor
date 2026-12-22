@@ -408,6 +408,8 @@ public final class EditorSession: ObservableObject {
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
     internal var openingPreviewRequestID: UUID?
+    /// The latest request, when it asked for a settled frame.
+    internal var settledPreviewRequestID: UUID?
     internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
@@ -559,10 +561,17 @@ public final class EditorSession: ObservableObject {
     /// this, re-editing an existing crop had no correct frame to reference
     /// at all.
     public var displayedAdjustments: PhotoAdjustments {
+        displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current)
+    }
+
+    /// What the preview shows when no live preview is active.
+    internal var committedDisplayedAdjustments: PhotoAdjustments { displayed(history.current) }
+
+    private func displayed(_ adjustments: PhotoAdjustments) -> PhotoAdjustments {
         if let comparisonSnapshot {
             return comparisonSnapshot.adjustments
         }
-        var adjustments = previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current
+        var adjustments = adjustments
         if toolMode == .crop {
             adjustments.geometry.crop = nil
         }

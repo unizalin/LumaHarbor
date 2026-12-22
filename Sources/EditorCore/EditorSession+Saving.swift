@@ -166,5 +166,6 @@ extension EditorSession {
         originalRenderTask = nil
         previewSubmissionTask = nil
         openingPreviewRequestID = nil
+        settledPreviewRequestID = nil
     }
 }
