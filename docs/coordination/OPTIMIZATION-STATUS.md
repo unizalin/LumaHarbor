@@ -165,7 +165,7 @@ B2-03 至 B4-05 已依 D-051 核准。每項大型重構和高風險變更另交
 | B2-06 | 全選、跨頁範圍、錨點、底片列及前後張。保留現況：5 萬筆全選 7.8 ms、範圍 8.2 ms、返回 0.3 ms，無瓶頸。依據見 [B2-01](../testing/reports/2026-12-23-b2-01.md) | Codex／Gemini | DONE |
 | B2-07 | 長時間壓測、記憶體回落、十萬筆合成圖庫 | Gemini／Codex | READY |
 | B3-01 | EditorSession 狀態責任與可測試的拆分順序 | Codex／Gemini | READY |
-| B3-02 | 預覽排程、取消、切圖後晚到結果 | Codex／Gemini | READY |
+| B3-02 | 預覽排程、取消、切圖後晚到結果。裁切工具、比較模式與預設滑過後都會回到高畫質畫面 | Codex／Gemini | DONE |
 | B3-03 | AI 與影像資源優先順序，避免拖曳卡頓 | Codex／Gemini | READY |
 | B3-04 | 筆刷、連續手勢及中斷復原。8 種畫布拖曳改為一次一步復原。暫停後續拖的批次同步見 B3-05 | Codex／Gemini | DONE |
 | B3-05 | 儲存、快照、批次復原與重做 | Codex／Gemini | READY |
