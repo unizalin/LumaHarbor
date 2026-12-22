@@ -22,6 +22,7 @@ Confirm the current branch, HEAD, worktree, and dirty files against `CURRENT.md`
 - On startup or resume, including after context compaction or a quota interruption, start read-only. Read the [master plan](docs/superpowers/plans/MASTER-PLAN.md), [task register](docs/coordination/OPTIMIZATION-STATUS.md) and the checkpoint it links to.
 - Follow the [resume procedure](docs/coordination/RESUME.md). Match the task, authorization, writer, branch, base, HEAD, dirty files and evidence revision against Git and the actual assignment.
 - Claude Code coordinates assignments and final acceptance under the [dispatch rules](docs/coordination/OPTIMIZATION-DISPATCH.md). Only the assigned writer may resume approved work. A task row, a request to continue, a quota reset or a change of account grants no additional authority.
+- Check [prior evidence](docs/coordination/OPTIMIZATION-STATUS.md) before requesting manual verification. Record which behavior changed and why automation cannot close the gap. Keep all required reviews and release checks.
 - Preserve prior decisions and unfinished gates. Add new ideas to the backlog. Obtain user approval for changes to goals, order or scope.
 
 ## Codex, Claude, and Gemini collaboration

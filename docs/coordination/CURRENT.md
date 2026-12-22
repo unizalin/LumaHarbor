@@ -1,6 +1,6 @@
 # LumaHarbor 目前協作狀態
 
-> **LH-OPT-B 接續點**　2026-12-22，Codex 已停止，方案 B 由 Claude Code 接手。0.3.1（7）已隨 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入 `origin/main`。Phase 0 及後續量測的最新紀錄在本機分支 `codex/lh-opt-b-15`，尚未推送，另有 12 個未提交檔案，不得覆寫或清理。主線的[任務表](OPTIMIZATION-STATUS.md)與[主計畫](../superpowers/plans/MASTER-PLAN.md)仍是 2026-12-15 版本，不要據此重派 B0-01。新的開發階段仍待使用者核准。
+> **LH-OPT-B 接續點**　2026-12-22，Codex 已停止，方案 B 由 Claude Code 接手（[D-048](DECISIONS.md)）。0.3.1（7）已隨 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入 `origin/main`。Phase 0、Phase 1 與首批量測的紀錄已整理進[任務表](OPTIMIZATION-STATUS.md)與[主計畫](../superpowers/plans/MASTER-PLAN.md)。新的開發階段仍待使用者核准。
 
 ## 已驗證的產品基準
 
@@ -84,7 +84,7 @@
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
-| `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送。方案 B 協調文件與量測證據，另有 12 個未提交檔案。是否併入主線待使用者決定 |
+| `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
@@ -175,7 +175,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-**方案 B 的唯一下一步**為使用者在 Mac 與 iPad 正式版試用 0.3.1（7）的由新到舊排序、編輯與重開保存。結果確認後，再由使用者決定 `codex/lh-opt-b-15` 的文件是否併入主線，以及下一批開發範圍。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
+**方案 B 的唯一下一步**為使用者在 Mac 與 iPad 正式版試用 0.3.1（7）的由新到舊排序、編輯與重開保存。結果確認後，再由使用者決定下一批開發範圍。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 
