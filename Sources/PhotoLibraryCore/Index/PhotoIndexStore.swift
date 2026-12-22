@@ -640,6 +640,33 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    struct OriginalIdentity {
+        var photoID: PhotoID
+        var relativePath: String
+        var fingerprint: FileFingerprint
+        var hasEdits: Bool
+        var lastSeenAt: Date
+    }
+
+    /// Which photo was last seen where, without virtual copies.
+    func originalIdentities(inLibrary libraryID: LibraryID) throws -> [OriginalIdentity] {
+        try withLock {
+            try database.query("""
+                SELECT photo_id, relative_path, file_size, edge_digest, has_edits, last_seen_at
+                FROM photo WHERE library_id = ? AND variant_of IS NULL;
+                """, [.text(libraryID.description)]
+            ) { row in
+                PhotoID(uuidString: row.string(0)).map {
+                    OriginalIdentity(
+                        photoID: $0, relativePath: row.string(1),
+                        fingerprint: FileFingerprint(fileSize: row.int(2), edgeDigest: row.string(3)),
+                        hasEdits: row.bool(4), lastSeenAt: row.date(5) ?? .distantPast
+                    )
+                }
+            }.compactMap { $0 }
+        }
+    }
+
     public func photoCount(inLibrary libraryID: LibraryID) throws -> Int {
         try withLock {
             let rows = try database.query(

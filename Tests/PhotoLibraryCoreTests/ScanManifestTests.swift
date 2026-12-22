@@ -164,4 +164,69 @@ final class ScanManifestTests: XCTestCase {
         XCTAssertEqual(manifest.resolve(relativePath: "a", fingerprint: .stub("a")), .unchanged(records[1].photoID))
         XCTAssertEqual(manifest.manifest.photos, records)
     }
+
+    // MARK: - Photos that only the index knows
+
+    func testRecoveredPhotosAreMatchedByContentAndNeverBeforeTheManifest() {
+        let known = PhotoID(), first = PhotoID(), second = PhotoID(), third = PhotoID()
+        let manifest = ScanManifest(
+            LibraryManifest(photos: [.stub(photoID: known, relativePath: "known", fingerprint: .stub("k"))]),
+            recovered: [
+                .stub(photoID: first, relativePath: "first", fingerprint: .stub("k")),
+                .stub(photoID: second, relativePath: "second", fingerprint: .stub("s")),
+                .stub(photoID: third, relativePath: "third", fingerprint: .stub("s"))
+            ]
+        )
+        for _ in 0..<2 {
+            XCTAssertEqual(manifest.resolve(relativePath: "known", fingerprint: .stub("s")), .contentChanged(known))
+            XCTAssertEqual(manifest.resolve(relativePath: "first", fingerprint: .stub("k")), .unchanged(first))
+            XCTAssertEqual(
+                manifest.resolve(relativePath: "elsewhere", fingerprint: .stub("k")), ambiguous(known, first)
+            )
+            XCTAssertEqual(manifest.resolve(relativePath: "second", fingerprint: .stub("other")), .new)
+            XCTAssertEqual(
+                manifest.resolve(relativePath: "copy", fingerprint: .stub("s")),
+                ambiguous(second, third)
+            )
+            manifest.upsert(.stub(photoID: known, relativePath: "known", fingerprint: .stub("k")))
+        }
+
+        // One of two files with the same content is found. The other one is
+        // still itself at its own path, and nobody's anywhere else.
+        manifest.upsert(.stub(photoID: second, relativePath: "second", fingerprint: .stub("s")))
+        XCTAssertEqual(manifest.resolve(relativePath: "third", fingerprint: .stub("s")), .unchanged(third))
+        XCTAssertEqual(manifest.resolve(relativePath: "renamed", fingerprint: .stub("s")), ambiguous(second, third))
+    }
+
+    private func ambiguous(_ ids: PhotoID...) -> RelinkDecision {
+        .ambiguous(ids.sorted { $0.description < $1.description })
+    }
+
+    func testAnUnclearCopyDoesNotLendItsIDToTheNextOne() {
+        let first = PhotoID(), second = PhotoID(), copy = PhotoID()
+        let records: [PhotoRecord] = [
+            .stub(photoID: first, relativePath: "x", fingerprint: .stub("s")),
+            .stub(photoID: second, relativePath: "y", fingerprint: .stub("s"))
+        ]
+        // The same outcome as when the manifest knows both photos.
+        for manifest in [
+            ScanManifest(LibraryManifest(), recovered: records), ScanManifest(LibraryManifest(photos: records))
+        ] {
+            XCTAssertEqual(manifest.resolve(relativePath: "a", fingerprint: .stub("s")), ambiguous(first, second))
+            manifest.upsert(.stub(photoID: copy, relativePath: "a", fingerprint: .stub("s")))
+            XCTAssertEqual(
+                manifest.resolve(relativePath: "a2", fingerprint: .stub("s")), ambiguous(first, second, copy)
+            )
+        }
+    }
+
+    func testOnlyACompleteScanRecordsRecoveredPhotosItDidNotFind() {
+        let missing = PhotoRecord.stub(relativePath: "a", fingerprint: .stub("a"))
+        let replaced = PhotoRecord.stub(relativePath: "b", fingerprint: .stub("b"))
+        let found = PhotoRecord.stub(relativePath: "b", fingerprint: .stub("new"))
+        let manifest = ScanManifest(LibraryManifest(), recovered: [replaced, missing])
+        manifest.upsert(found)
+        XCTAssertEqual(manifest.manifest.photos, [found])
+        XCTAssertEqual(manifest.manifestAfterCompleteScan.photos, [missing, found])
+    }
 }
