@@ -218,7 +218,7 @@ public actor PhotoLibraryService {
     /// Schedules `scanLibraries`' per-source scans across a fixed two-slot
     /// budget (spec §9). Self-contained and not test-injectable: its own
     /// behavior is covered directly by `MultiSourceScanCoordinatorTests`.
-    private let scanCoordinator = MultiSourceScanCoordinator()
+    let scanCoordinator = MultiSourceScanCoordinator()
 
     /// How long one file's fingerprint+decode inspection may run before it's
     /// treated as an unresponsive provider (an unreachable, cloud-backed
