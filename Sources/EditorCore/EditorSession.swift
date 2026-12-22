@@ -559,10 +559,17 @@ public final class EditorSession: ObservableObject {
     /// this, re-editing an existing crop had no correct frame to reference
     /// at all.
     public var displayedAdjustments: PhotoAdjustments {
+        displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current)
+    }
+
+    /// What the preview shows when no live preview is active.
+    internal var committedDisplayedAdjustments: PhotoAdjustments { displayed(history.current) }
+
+    private func displayed(_ adjustments: PhotoAdjustments) -> PhotoAdjustments {
         if let comparisonSnapshot {
             return comparisonSnapshot.adjustments
         }
-        var adjustments = previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current
+        var adjustments = adjustments
         if toolMode == .crop {
             adjustments.geometry.crop = nil
         }

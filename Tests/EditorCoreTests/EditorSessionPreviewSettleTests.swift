@@ -52,6 +52,9 @@ final class EditorSessionPreviewSettleTests: XCTestCase {
 
     /// Changes nothing on the photos of these tests.
     private static let unchangedPreset = PresetDocument(name: "Unchanged", patch: AdjustmentPatch())
+    private static let exposurePreset = PresetDocument(
+        name: "Exposure", patch: AdjustmentPatch(basic: .init(exposure: 2))
+    )
 
     // MARK: - Crop tool
 
@@ -179,15 +182,37 @@ final class EditorSessionPreviewSettleTests: XCTestCase {
     }
 
     func testUnchangedPresetHoverInTheCropToolStillSettles() async throws {
-        let (editor, renderer) = try await openSettled(adjustments: Self.cropped)
-        let before = await renderer.requests.count
+        let (editor, _) = try await openSettled(adjustments: Self.cropped)
         editor.setToolMode(.crop)
         try await waitUntil { editor.previewImage?.width == 4 }
         editor.scheduleSettledPreview(immediately: true)
         editor.previewPreset(Self.unchangedPreset, mode: .merge)
         try await waitUntil { editor.previewQuality == .high && !editor.isRendering }
         XCTAssertEqual(editor.previewImage?.width, 4)
-        try await assertRequests(renderer, after: before, equal: [.interactive, .high])
+    }
+
+    func testAPresetHoverThatEndsBeforeItsFrameStillSettlesInTheCropTool() async throws {
+        let (editor, _) = try await openSettled(adjustments: Self.cropped)
+        editor.setToolMode(.crop)
+        try await waitUntil { editor.previewImage?.width == 4 }
+        editor.scheduleSettledPreview(immediately: true)
+        editor.previewPreset(Self.exposurePreset, mode: .merge)
+        editor.cancelPresetPreview()
+        try await waitUntil { editor.previewQuality == .high && !editor.isRendering }
+        XCTAssertEqual(editor.previewImage?.width, 4)
+        XCTAssertEqual(editor.displayedFrameContext?.recipe.exposure, 0)
+    }
+
+    func testAPresetHoverThatEndsBeforeItsFrameRequestsNothingOnASettledCropFrame() async throws {
+        let (editor, renderer) = try await openSettled(adjustments: Self.cropped)
+        editor.setToolMode(.crop)
+        try await waitUntil { editor.previewImage?.width == 4 && editor.previewQuality == .high }
+        let before = await renderer.requests.count
+        editor.previewPreset(Self.exposurePreset, mode: .merge)
+        editor.cancelPresetPreview()
+        XCTAssertFalse(editor.isRendering)
+        try await assertRequests(renderer, after: before, equal: [])
+        XCTAssertEqual(editor.previewQuality, .high)
     }
 
     func testNoOpWhileASavedSkyMaskIsCheckedStillSettles() async throws {

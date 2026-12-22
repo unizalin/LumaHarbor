@@ -219,7 +219,7 @@ extension EditorSession {
             previewSubmissionTask?.cancel()
             previewSubmissionTask = nil
         }
-        guard let frame = displayedFrameContext, frame.recipe == history.current,
+        guard let frame = displayedFrameContext, frame.recipe == committedDisplayedAdjustments,
               let image = previewImage else {
             // A no-op or cancelled hover may follow a failed decode. Only
             // replace the image if a transient preview actually reached it.
