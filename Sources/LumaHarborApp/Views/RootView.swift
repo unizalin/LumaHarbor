@@ -72,19 +72,7 @@ struct RootView: View {
                         .frame(width: layout.inspectorWidth)
                 }
             }
-            .alert(item: $model.sourceAddConfirmation) { confirmation in
-                Alert(
-                    title: Text(L10n.t("Add Folder")),
-                    message: Text(confirmation.message),
-                    primaryButton: .default(Text(L10n.t("Add as New Source"))) {
-                        Task {
-                            await model.addLibrary(at: confirmation.url,
-                                                   confirmAmbiguousSource: confirmation.ambiguousLibraryID)
-                        }
-                    },
-                    secondaryButton: .cancel(Text(L10n.t("Cancel")))
-                )
-            }
+            .modifier(SourceAddConfirmationAlert())
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
@@ -258,6 +246,33 @@ private struct WorkspaceMenu: View {
             Label(L10n.t("Workspace"), systemImage: "sidebar.squares.left")
         }
         .help(L10n.t("Show, hide, or resize workspace panels"))
+    }
+}
+
+/// The alert sits on a background view, never on `content` itself: an
+/// `.alert(item:)` around the detail pane keeps the ones inside it from
+/// appearing, such as the editor's save failure and the preset errors.
+struct SourceAddConfirmationAlert: ViewModifier {
+    @EnvironmentObject private var model: LibraryViewModel
+
+    func body(content: Content) -> some View {
+        content.background {
+            Color.clear
+                .alert(item: $model.sourceAddConfirmation) { confirmation in
+                    Alert(
+                        title: Text(L10n.t("Add Folder")),
+                        message: Text(confirmation.message),
+                        primaryButton: .default(Text(L10n.t("Add as New Source"))) {
+                            Task {
+                                await model.addLibrary(at: confirmation.url,
+                                                       confirmAmbiguousSource: confirmation.ambiguousLibraryID)
+                            }
+                        },
+                        secondaryButton: .cancel(Text(L10n.t("Cancel")))
+                    )
+                }
+                .allowsHitTesting(false)
+        }
     }
 }
 
