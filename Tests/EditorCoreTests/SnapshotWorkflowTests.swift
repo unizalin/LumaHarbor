@@ -167,4 +167,74 @@ final class SnapshotWorkflowTests: XCTestCase {
         XCTAssertTrue(editor.previewOptions.showShadowClipping)
         XCTAssertEqual(editor.previewOptions.softProofProfile, .sRGB)
     }
+
+    // MARK: - Failed writes without ordered snapshot saving (Mac)
+
+    private func attachSnapshotStore(_ store: SnapshotStore, to editor: EditorSession) {
+        let renderer = NoPreviewRenderer()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer),
+            previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral },
+            saveAdjustments: { _, _ in },
+            saveSnapshots: { snapshots, _ in try await store.save(snapshots.map(\.name)) }
+        ))
+    }
+
+    func testAFailedSnapshotWriteShowsTheSaveAlertAndALaterWriteRecovers() async {
+        let (editor, _) = makeOpenEditor()
+        let store = SnapshotStore(failing: [["First"]])
+        attachSnapshotStore(store, to: editor)
+
+        editor.createSnapshot(name: "First")
+        let flushed = await editor.flushPendingEdits()
+
+        XCTAssertTrue(flushed, "A failed snapshot must not start blocking a photo switch or quit")
+        XCTAssertFalse(editor.hasPendingWrites)
+        XCTAssertEqual(editor.alert?.title, L10n.t("Couldn't save your edits"))
+        XCTAssertEqual(editor.snapshots.map(\.name), ["First"])
+
+        editor.alert = nil
+        editor.createSnapshot(name: "Second")
+        _ = await editor.flushPendingEdits()
+
+        XCTAssertNil(editor.alert)
+        let saved = await store.saved
+        XCTAssertEqual(saved, [["First", "Second"]])
+    }
+
+    func testAnOlderFailedSnapshotWriteStaysQuietOnceANewerOneIsSaved() async {
+        let (editor, _) = makeOpenEditor()
+        let store = SnapshotStore(failing: [["First"]], waitsForNextWrite: true)
+        attachSnapshotStore(store, to: editor)
+
+        editor.createSnapshot(name: "First")
+        editor.createSnapshot(name: "Second")
+        _ = await editor.flushPendingEdits()
+
+        XCTAssertNil(editor.alert, "The newer write already contains the first snapshot")
+        let saved = await store.saved
+        XCTAssertEqual(saved, [["First", "Second"]])
+    }
+}
+
+private struct NoPreviewRenderer: PreviewRendering {
+    func render(_ request: PreviewRequest) async throws -> PreviewImage { throw CancellationError() }
+}
+
+private actor SnapshotStore {
+    private(set) var saved: [[String]] = []
+    private let failing: [[String]]
+    private let waitsForNextWrite: Bool
+
+    init(failing: [[String]], waitsForNextWrite: Bool = false) {
+        self.failing = failing
+        self.waitsForNextWrite = waitsForNextWrite
+    }
+
+    func save(_ names: [String]) async throws {
+        guard failing.contains(names) else { saved.append(names); return }
+        while waitsForNextWrite, saved.isEmpty { await Task.yield() }
+        throw LibraryError.sidecar(.notWritable(path: "Photos"))
+    }
 }

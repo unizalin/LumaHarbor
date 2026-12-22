@@ -49,6 +49,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetAdjustment(kind) else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)
@@ -65,6 +66,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetToNeutral() else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)
@@ -184,6 +186,8 @@ extension EditorSession {
     /// batch sync).
     public func beginAdjustmentGesture() {
         guard photo != nil else { return }
+        isAdjustmentGestureOpen = true
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(history.current)
     }
 
@@ -195,6 +199,8 @@ extension EditorSession {
     /// changed (Task 3.3: "only modified field IDs are synchronized").
     public func endAdjustmentGesture() {
         guard photo != nil else { return }
+        isAdjustmentGestureOpen = false
+        timedOutGestureFields = nil
         services?.onEndAdjustmentGesture?(history.current)
     }
 
