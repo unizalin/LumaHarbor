@@ -235,6 +235,6 @@ private actor SnapshotStore {
     func save(_ names: [String]) async throws {
         guard failing.contains(names) else { saved.append(names); return }
         while waitsForNextWrite, saved.isEmpty { await Task.yield() }
-        throw LibraryError.sidecar(.notWritable(path: "/Volumes/SSD"))
+        throw LibraryError.sidecar(.notWritable(path: "Photos"))
     }
 }
