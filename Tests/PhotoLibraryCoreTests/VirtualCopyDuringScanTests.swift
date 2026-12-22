@@ -456,6 +456,97 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
         try await assertCopies(copies, fixture)
     }
 
+    /// The first scan is inside the document store while the copy is deleted
+    /// and another scan starts and ends. It must not bring the copy back.
+    func testAReplacedScanDoesNotBringADeletedCopyBack() async throws {
+        for secondScanCompletes in [false, true] {
+            let fileManager = HeldFileManager()
+            let fixture = try await makeFixture(withDocumentStore: true, fileManager: fileManager)
+            let copy = try await makeCopy(of: try await original(fixture), named: "Copy", exposure: 1, fixture)
+            try keepLocalEdits(of: copy, fixture)
+
+            let gate = fileManager.holdNextLookup(of: fixture.localEdits.sidecarURL(for: copy.id))
+            let replaced = startScan(fixture)
+            try await waitUntilHeld(gate)
+            try await fixture.service.deleteVirtualCopy(copy.photo)
+            if secondScanCompletes {
+                // Without photos the second scan does not wait for the store.
+                let root = fixture.repository.libraryRootURL
+                let away = try makeSubdirectory("Away-\(UUID().uuidString)")
+                for name in ["A.ARW", "B.ARW"] {
+                    try FileManager.default.moveItem(
+                        at: root.appendingPathComponent(name), to: away.appendingPathComponent(name)
+                    )
+                }
+                let second = await startScan(fixture).value
+                XCTAssertEqual(second.result?.wasCancelled, false)
+                for name in ["A.ARW", "B.ARW"] {
+                    try FileManager.default.moveItem(
+                        at: away.appendingPathComponent(name), to: root.appendingPathComponent(name)
+                    )
+                }
+            } else {
+                await replaceWithAScanThatNeverStarts(fixture)
+            }
+            gate.open()
+            let old = await replaced.value
+            XCTAssertEqual(old.result?.wasCancelled, true)
+
+            XCTAssertEqual(try fixture.repository.storedSidecarIDs(), [], "completes: \(secondScanCompletes)")
+            XCTAssertEqual(try recordedCopies(fixture.repository), [], "completes: \(secondScanCompletes)")
+            _ = await startScan(fixture).value
+            try await assertCopies([], fixture)
+        }
+    }
+
+    /// One copy waits for a scan. Meanwhile the manifest is there again.
+    func testAWaitingListKeepsNamesAndForgetsFinishedDeletions() async throws {
+        let fixture = try await makeFixture()
+        let a = try await original(fixture)
+        let restored = try await makeCopy(of: a, named: "Restored", exposure: 1, fixture)
+        let sidecar = try XCTUnwrap(fixture.repository.loadSidecar(for: restored.id))
+        let manifest = try XCTUnwrap(fixture.repository.loadManifest())
+        var waiting: Copy?, nameless: Copy?
+        try await duringScan(fixture) {
+            try FileManager.default.removeItem(at: fixture.repository.manifestURL)
+            waiting = try await makeCopy(of: a, named: "Waiting", exposure: 2, fixture)
+            nameless = try await makeCopy(of: a, named: "Named", exposure: 3, fixture)
+            var published = manifest
+            published.upsert(PhotoRecord(
+                photoID: try XCTUnwrap(nameless).id, relativePath: a.relativePath,
+                fingerprint: a.fingerprint, variantOf: a.id
+            ))
+            try fixture.repository.write(manifest: published)
+            await replaceWithAScanThatNeverStarts(fixture)
+        }
+
+        try await fixture.service.deleteVirtualCopy(restored.photo)
+        try fixture.repository.write(sidecar: sidecar)
+        var backup = try XCTUnwrap(fixture.repository.loadManifest())
+        backup.upsert(try XCTUnwrap(manifest.record(for: restored.id)))
+        try fixture.repository.write(manifest: backup)
+
+        _ = await startScan(fixture).value
+        try await assertCopies([restored, try XCTUnwrap(waiting), try XCTUnwrap(nameless)], fixture)
+    }
+
+    /// Editing it again after it was restored from a backup must work.
+    func testTheDocumentStoreOnlyRefusesACopyThatIsStillDeleted() async throws {
+        let fixture = try await makeFixture(withDocumentStore: true)
+        let copy = try await makeCopy(of: try await original(fixture), named: "Copy", exposure: 1, fixture)
+        let sidecar = try XCTUnwrap(fixture.repository.loadSidecar(for: copy.id))
+        try await fixture.service.deleteVirtualCopy(copy.photo)
+        do {
+            try await fixture.service.saveAdjustments(PhotoAdjustments(exposure: 2), for: copy.photo)
+            XCTFail("A late save must not bring the copy back")
+        } catch {}
+        XCTAssertEqual(try fixture.repository.storedSidecarIDs(), [])
+
+        try fixture.repository.write(sidecar: sidecar)
+        try await fixture.service.saveAdjustments(PhotoAdjustments(exposure: 2), for: copy.photo)
+        XCTAssertEqual(try fixture.repository.loadSidecar(for: copy.id)?.adjustments.exposure, 2)
+    }
+
     // MARK: - The manifest changes in another way during the scan
 
     func testANewerOrUnreadableManifestIsNotReplacedAtTheEndOfAScan() async throws {

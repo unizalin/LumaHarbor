@@ -300,8 +300,13 @@ public actor PhotoLibraryService {
 
         /// What `stored` does not show yet, or `nil` when it shows everything.
         func missing(from stored: LibraryManifest) -> CopyChanges? {
-            let ids = Set(stored.photos.map(\.photoID))
-            let rest = CopyChanges(added: added.filter { !ids.contains($0.photoID) }, deleted: deleted.intersection(ids))
+            let rest = CopyChanges(
+                // The document store records a copy without its name.
+                added: added.filter { copy in
+                    stored.record(for: copy.photoID).map { $0.variantName != copy.variantName } ?? true
+                },
+                deleted: deleted.intersection(stored.photos.map(\.photoID))
+            )
             return rest.added.isEmpty && rest.deleted.isEmpty ? nil : rest
         }
     }
@@ -1796,12 +1801,7 @@ public actor PhotoLibraryService {
                         } catch {
                             resolved = .failure(error)
                         }
-                        if wasDeletedDuringScan(asset) {
-                            // The document store may just have moved its own
-                            // edits of this copy back to the source.
-                            try? repository.removeSidecar(for: asset.id)
-                            continue
-                        }
+                        if wasDeletedDuringScan(asset) { continue }
                         guard !Task.isCancelled,
                               isCurrentScan(libraryID: libraryID, generation: generation) else { break }
                         projectionsDuringScan[libraryID]?[asset.id]?.curation = nil
@@ -3073,7 +3073,11 @@ public actor PhotoLibraryService {
         // -- removing it is what makes the deletion real, so it's the one
         // step allowed to throw and leave everything else untouched.
         do {
-            try repository.removeSidecar(for: copy.id)
+            if let indexedEditStore {
+                try indexedEditStore.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
+            } else {
+                try repository.removeSidecar(for: copy.id)
+            }
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
@@ -3089,6 +3093,7 @@ public actor PhotoLibraryService {
             manifest.remove(photoID: copy.id)
             try? repository.write(manifest: manifest)
         }
+        if activeScanCount == 0 { dropStoredCopyChanges(of: copy.libraryID, in: repository) }
 
         try index.removePhotos(ids: [copy.id])
     }
