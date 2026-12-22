@@ -16,7 +16,9 @@ import XCTest
 ///     LUMAHARBOR_IMAGE_BENCHMARK=1            required
 ///     LUMAHARBOR_IMAGE_BENCHMARK_PHOTOS=240
 ///     LUMAHARBOR_IMAGE_BENCHMARK_ROUNDS=5
-///     LUMAHARBOR_IMAGE_BENCHMARK_LIMITS=0,1,2,4,8   caller-side limits, 0 = the product as it is
+///     LUMAHARBOR_IMAGE_BENCHMARK_LIMITS=0,1,2,4,8   renders at once, 0 = no limit
+///     LUMAHARBOR_IMAGE_BENCHMARK_RETAINED=0         thumbnails kept, for the cache test
+///     LUMAHARBOR_IMAGE_BENCHMARK_OWN_CONTEXT=0      1 = second context, for the memory test
 ///     LUMAHARBOR_IMAGE_BENCHMARK_OUTPUT=path        also append every line to a file
 @MainActor
 final class ImageWorkBenchmarkTests: XCTestCase {
@@ -57,12 +59,14 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         // Warm up under the first limit: run one limit per process for a clean memory peak.
         _ = try await loadAll(photos, limit: limits.first ?? 0, service: service)
 
-        var all: [Int: Samples] = [:], scroll: [Int: Samples] = [:]
+        var all: [Int: Samples] = [:], scroll: [Int: Samples] = [:], slow: [Int: Samples] = [:]
         for round in 0..<rounds {
             for limit in rotated(limits, by: round) {
                 try await loadAll(photos, limit: limit, service: service).add(to: &all[limit, default: Samples()])
                 try await scrollThrough(photos, limit: limit, service: service)
                     .add(to: &scroll[limit, default: Samples()])
+                try await scrollThrough(photos, limit: limit, service: service, leavingLate: true)
+                    .add(to: &slow[limit, default: Samples()])
             }
         }
         for limit in limits {
@@ -70,6 +74,9 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         }
         for limit in limits {
             report("thumbnails.scroll", "limit=\(limit) pages=\(photos.count / Self.pageSize)", scroll[limit]?.summary)
+        }
+        for limit in limits {
+            report("thumbnails.scrollLate", "limit=\(limit) pages=\(photos.count / Self.pageSize)", slow[limit]?.summary)
         }
     }
 
@@ -101,15 +108,24 @@ final class ImageWorkBenchmarkTests: XCTestCase {
     }
 
     /// Every page stays on screen for 100 ms, then its cells go away, except
-    /// the last one, where the scroll stops.
-    private func scrollThrough(_ photos: [Photo], limit: Int, service: ImageRenderService) async throws -> Measurements {
+    /// the last one, where the scroll stops. With `leavingLate` they go away one
+    /// page later, as when the grid keeps cells just outside the window.
+    private func scrollThrough(
+        _ photos: [Photo], limit: Int, service: ImageRenderService, leavingLate: Bool = false
+    ) async throws -> Measurements {
         let bench = try ThumbnailBench(cacheURL: newFolder(), service: service, limit: limit)
         let resources = ResourceMonitor()
         let pages = stride(from: 0, to: photos.count - Self.pageSize + 1, by: Self.pageSize).map {
             Array(photos[$0..<($0 + Self.pageSize)])
         }
         var shown = 0
-        var settle = 0.0, firstOfLast = 0.0
+        var settle = 0.0, firstOfLast = 0.0, topRow = 0.0
+        var previous: [Task<Double?, Never>] = []
+        var left: [Task<Double?, Never>] = []
+        func leave(_ cells: [Task<Double?, Never>]) {
+            cells.forEach { $0.cancel() }
+            left += cells
+        }
         for (number, page) in pages.enumerated() {
             let isLast = number == pages.count - 1
             let start = ContinuousClock.now
@@ -121,9 +137,13 @@ final class ImageWorkBenchmarkTests: XCTestCase {
             }
             if !isLast {
                 try await Task.sleep(for: .milliseconds(100))
-                cells.forEach { $0.cancel() }
-                Task { for cell in cells where await cell.value != nil { shown += 1 } }
+                leave(leavingLate ? previous : cells)
+                previous = cells
             } else {
+                if leavingLate {
+                    try await Task.sleep(for: .milliseconds(100))
+                    leave(previous)
+                }
                 var times: [Double] = []
                 for cell in cells {
                     let time = await cell.value
@@ -131,11 +151,15 @@ final class ImageWorkBenchmarkTests: XCTestCase {
                 }
                 settle = times.max() ?? 0
                 firstOfLast = times.min() ?? 0
+                topRow = times.prefix(6).max() ?? 0
             }
         }
         var result = Measurements()
         result["lastPageMS"] = settle
         result["lastPageFirstMS"] = firstOfLast
+        result["lastPageTopRowMS"] = topRow
+        // Every cell must have its answer, and every render its end, before the counters are read.
+        for cell in left where await cell.value != nil { shown += 1 }
         await bench.decoder.work.waitUntilIdle()
         resources.finish(into: &result)
         bench.decoder.work.finish(into: &result)
@@ -148,58 +172,56 @@ final class ImageWorkBenchmarkTests: XCTestCase {
     // MARK: - Caches
 
     /// There is no memory cache of thumbnails, so a hit always reads the disk.
+    /// Heap that an earlier case freed hides later growth, so every process
+    /// measures one case, once: `LUMAHARBOR_IMAGE_BENCHMARK_RETAINED` images
+    /// kept out of 2,000. Compare with 0 kept, which shows the rest of the cost.
     func testCacheHitsAndRetainedThumbnails() async throws {
-        let photos = try makePhotos(Self.pageSize)
-        let service = ImageRenderService()
-        let bench = try ThumbnailBench(cacheURL: newFolder(), service: service, limit: 0)
-        var jpegs: [Data] = []
-        for photo in photos { jpegs.append(try await bench.load(photo)) }
-
-        let count = 2_000
-        let cache = try DiskCache(directoryURL: newFolder(), byteBudget: .max)
-        let provider = ThumbnailProvider(cache: cache)
-        let ids = (0..<count).map { _ in PhotoID() }
+        let retained = Int(Self.environment["LUMAHARBOR_IMAGE_BENCHMARK_RETAINED"] ?? "") ?? 0
+        let provider = ThumbnailProvider(cache: try DiskCache(directoryURL: newFolder(), byteBudget: .max))
+        let ids = (0..<2_000).map { _ in PhotoID() }
+        let folder = newFolder()
+        let cache = try DiskCache(directoryURL: folder, byteBudget: .max)
+        var bytes: [Double] = []
         for (index, id) in ids.enumerated() {
-            try await cache.store(jpegs[index % jpegs.count], for: provider.cacheKey(for: id))
+            let data = try autoreleasepool { try noiseJPEG(seed: index % 24) }
+            bytes.append(Double(data.count) / 1_024)
+            try await cache.store(data, for: provider.cacheKey(for: id))
         }
+        let reader = ThumbnailProvider(cache: try DiskCache(directoryURL: folder, byteBudget: .max))
+        let canvas = try makeCanvas()
+        malloc_zone_pressure_relief(nil, 0)
 
-        var samples = Samples()
-        for round in 0...rounds {
-            for retained in [Self.pageSize * 3, count] {
-                service.clearCaches()
-                let before = ResourceMonitor.footprintMB
-                var images: [NSImage] = []
-                var hits: [Double] = [], draws: [Double] = []
-                for id in ids {
-                    var start = ContinuousClock.now
-                    let hit = await provider.cachedThumbnailData(for: id)
-                    let data = try XCTUnwrap(hit)
-                    hits.append(start.elapsedMS)
-                    start = .now
-                    // Decoding is lazy, so the first draw is what the main thread pays.
-                    try autoreleasepool {
-                        let image = try XCTUnwrap(NSImage(data: data))
-                        try draw(image)
-                        images.append(image)
-                    }
-                    draws.append(start.elapsedMS)
-                    if images.count > retained { images.removeFirst() }
-                }
-                let growth = ResourceMonitor.footprintMB - before
-                images.removeAll()
-                try await Task.sleep(for: .milliseconds(200))
-                guard round > 0 else { continue }
-                let name = "keep\(retained)"
-                samples.add("\(name).hitMedianMS", hits.median)
-                samples.add("\(name).hitMaxMS", hits.max() ?? 0)
-                samples.add("\(name).drawMedianMS", draws.median)
-                samples.add("\(name).drawMaxMS", draws.max() ?? 0)
-                samples.add("\(name).growthMB", growth)
-                samples.add("\(name).afterReleaseMB", ResourceMonitor.footprintMB - before)
+        let before = ResourceMonitor.footprintMB
+        var images: [NSImage] = []
+        var hits: [Double] = [], draws: [Double] = []
+        for id in ids {
+            var start = ContinuousClock.now
+            let hit = await reader.cachedThumbnailData(for: id)
+            let data = try XCTUnwrap(hit)
+            hits.append(start.elapsedMS)
+            start = .now
+            // Decoding is lazy, so the first draw is what the main thread pays.
+            try autoreleasepool {
+                let image = try XCTUnwrap(NSImage(data: data))
+                try draw(image, in: canvas)
+                images.append(image)
             }
+            draws.append(start.elapsedMS)
+            if images.count > retained { images.removeFirst() }
         }
-        let bytes = jpegs.map { Double($0.count) / 1_024 }.median
-        report("cache.hits", "thumbnails=\(count) jpegKB=\(bytes.short)", samples.summary)
+        XCTAssertEqual(images.count, min(retained, ids.count))
+        var samples = Samples()
+        samples.add("beforeMB", before)
+        samples.add("growthMB", ResourceMonitor.footprintMB - before)
+        images.removeAll()
+        malloc_zone_pressure_relief(nil, 0)
+        try await Task.sleep(for: .milliseconds(500))
+        samples.add("afterReleaseMB", ResourceMonitor.footprintMB - before)
+        samples.add("hitMedianMS", hits.median)
+        samples.add("hitMaxMS", hits.max() ?? 0)
+        samples.add("drawMedianMS", draws.median)
+        samples.add("drawMaxMS", draws.max() ?? 0)
+        report("cache.hits", "retained=\(retained) files=\(ids.count) medianKB=\(bytes.median.short)", samples.summary)
     }
 
     /// `DiskCache.store` looks at every entry; this shows what that costs.
@@ -301,7 +323,8 @@ final class ImageWorkBenchmarkTests: XCTestCase {
     /// Slider frames, one photo opening, and the main actor while the
     /// filmstrip or grid keeps asking for new thumbnails.
     func testDraggingWhileThumbnailsLoad() async throws {
-        let photos = try makePhotos(photoCount)
+        // One photo to edit per round, and at least one page of thumbnails.
+        let photos = try makePhotos(max(photoCount, rounds + Self.pageSize))
         let service = ImageRenderService()
         _ = try await loadAll(Array(photos.prefix(Self.pageSize)), limit: 0, service: service)
         // The last two give the thumbnails a Core Image context of their own.
@@ -322,11 +345,74 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         for (condition, values) in zip(conditions, samples) { report("drag", condition.0, values.summary) }
     }
 
+    /// Memory with one Core Image context for everything, or a second one for
+    /// the thumbnails. Run each case in its own process.
+    func testMemoryWithSharedOrOwnContext() async throws {
+        let photos = try makePhotos(max(photoCount, rounds + Self.pageSize))
+        let isOwn = Self.environment["LUMAHARBOR_IMAGE_BENCHMARK_OWN_CONTEXT"] == "1"
+        let service = ImageRenderService()
+        let thumbnailService = isOwn ? ImageRenderService() : service
+        for limit in limits {
+            let resources = ResourceMonitor()
+            var samples = Samples()
+            for photo in photos.prefix(rounds) {
+                try await drag(
+                    photo: photo, others: Array(photos.dropFirst(rounds)), limit: limit,
+                    service: service, thumbnailService: thumbnailService, into: &samples
+                )
+            }
+            _ = try await loadAll(photos, limit: limit, service: thumbnailService)
+            var usage = Measurements()
+            resources.finish(into: &usage)
+            try await Task.sleep(for: .seconds(2))
+            usage["idleMB"] = ResourceMonitor.footprintMB
+            usage.add(to: &samples)
+            report("memory", "limit=\(limit) ownContext=\(isOwn)", samples.summary)
+        }
+    }
+
+    /// The thumbnail context must make the same files as the editor context.
+    func testBothContextsMakeTheSameThumbnailBytes() async throws {
+        let photos = try makePhotos(min(photoCount, 24))
+        let shared = ImageRenderService(), own = ImageRenderService()
+        let renderer = CoreImagePreviewRenderer(renderService: shared)
+        let first = try ThumbnailBench(cacheURL: newFolder(), service: shared, limit: 0)
+        let second = try ThumbnailBench(cacheURL: newFolder(), service: own, limit: 2)
+        for (index, photo) in photos.enumerated() {
+            // Thumbnails are neutral. Edited pixels are compared as well, as a stricter check.
+            let mask = LocalAdjustment(
+                kind: .linearGradient,
+                geometry: LocalAdjustmentGeometry(x: 0.5, y: 0.5, angleDegrees: 30, range: 0.5, feather: 0.5),
+                adjustments: LocalAdjustmentPatch(exposure: 1)
+            )
+            let adjustments = Self.adjustmentSets[index % Self.adjustmentSets.count].1
+            let decoded = try CoreImageRawDecoder().decode(
+                RawDecodeRequest(url: photo.url, quality: .thumbnail(maximumPixelDimension: 512))
+            )
+            let developed = AdjustmentPipeline().apply(adjustments, to: decoded.image, scaleFactor: decoded.scaleFactor)
+            let edited = LocalAdjustmentRenderer.apply([mask], to: developed, scaleFactor: decoded.scaleFactor)
+            XCTAssertEqual(
+                try shared.jpegData(from: edited, quality: 0.8), try own.jpegData(from: edited, quality: 0.8), "edit \(index)"
+            )
+            // Editor work goes on in the shared context at the same time.
+            async let frame = renderer.render(PreviewRequest(
+                subject: PreviewSubject(photo.id.rawValue), url: photo.url,
+                adjustments: Self.adjustmentSets[index % Self.adjustmentSets.count].1,
+                targetPixelDimension: 1_600, quality: .interactive
+            ))
+            async let a = first.load(photo)
+            async let b = second.load(photo)
+            let (dataA, dataB) = try await (a, b)
+            _ = try await frame
+            XCTAssertEqual(dataA, dataB, "photo \(index)")
+        }
+        report("bytes", "photos=\(photos.count)", "compared")
+    }
+
     private func drag(
         photo: Photo, others: [Photo], limit: Int?, service: ImageRenderService,
         thumbnailService: ImageRenderService, into samples: inout Samples
     ) async throws {
-        // The app gives the thumbnails and the editor the same render service.
         let renderer = CoreImagePreviewRenderer(renderService: service)
         var adjustments = Self.adjustmentSets[1].1
         func request(_ quality: PreviewQuality, continuous: Bool) -> PreviewRequest {
@@ -340,6 +426,7 @@ final class ImageWorkBenchmarkTests: XCTestCase {
 
         var bench: ThumbnailBench?
         var cells: [Task<Void, Never>] = []
+        defer { cells.forEach { $0.cancel() } }
         if let limit {
             let started = try ThumbnailBench(cacheURL: newFolder(), service: thumbnailService, limit: limit)
             bench = started
@@ -402,6 +489,8 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         return [
             ("exposure", neutral), ("typical", typical),
             ("typical+NR50", with(50, 50)), ("typical+NR75", with(75, 75)), ("typical+NR100", with(100, 100)),
+            // Different amounts take the renderer's separate luminance and color path.
+            ("typical+NR75/25", with(75, 25)),
             ("heavy+NR75", heavy)
         ]
     }()
@@ -429,13 +518,31 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         }
     }
 
-    private func draw(_ image: NSImage) throws {
-        let context = try XCTUnwrap(CGContext(
-            data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0,
+    private func makeCanvas(width: Int = 400, height: Int = 300) throws -> CGContext {
+        try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
+    }
+
+    private func draw(_ image: NSImage, in context: CGContext) throws {
         let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 400, height: 300))
+    }
+
+    /// A 512 x 341 JPEG of about 90 KB, made without the
+    /// RAW decoder and its memory.
+    private func noiseJPEG(seed: Int) throws -> Data {
+        let canvas = try makeCanvas(width: 512, height: 341)
+        for y in stride(from: 0, to: 341, by: 6) {
+            for x in stride(from: 0, to: 512, by: 6) {
+                let value = CGFloat((x &* 73 ^ y &* 151 ^ (seed + 1) &* 977) % 97) / 97
+                canvas.setFillColor(red: value, green: CGFloat(x) / 512, blue: CGFloat(y) / 341, alpha: 1)
+                canvas.fill(CGRect(x: x, y: y, width: 6, height: 6))
+            }
+        }
+        let image = NSBitmapImageRep(cgImage: try XCTUnwrap(canvas.makeImage()))
+        return try XCTUnwrap(image.representation(using: .jpeg, properties: [.compressionFactor: 0.8]))
     }
 
     private func report(_ name: String, _ conditions: String, _ values: String?) {
@@ -461,60 +568,16 @@ private struct Photo: Sendable {
 private struct ThumbnailBench: Sendable {
     let decoder = CountingDecoder()
     let provider: ThumbnailProvider
-    let gate: Gate?
 
     init(cacheURL: URL, service: ImageRenderService, limit: Int) throws {
         provider = ThumbnailProvider(
-            cache: try DiskCache(directoryURL: cacheURL), decoder: decoder, renderService: service
+            cache: try DiskCache(directoryURL: cacheURL), decoder: decoder, renderService: service,
+            maximumConcurrentRenders: limit > 0 ? limit : .max
         )
-        gate = limit > 0 ? Gate(limit) : nil
     }
 
     func load(_ photo: Photo) async throws -> Data {
-        guard let gate else { return try await provider.thumbnailData(for: photo.id, sourceURL: photo.url) }
-        try await gate.enter()
-        do {
-            let data = try await provider.thumbnailData(for: photo.id, sourceURL: photo.url)
-            await gate.leave()
-            return data
-        } catch {
-            // A cancelled render keeps running, so its place stays taken until it ends.
-            await decoder.work.waitUntilFinished(photo.url)
-            await gate.leave()
-            throw error
-        }
-    }
-}
-
-/// First in, first out; a cancelled waiter gives up its place.
-private actor Gate {
-    private var free: Int
-    private var waiting: [(id: UUID, continuation: CheckedContinuation<Bool, Never>)] = []
-
-    init(_ limit: Int) { free = limit }
-
-    func enter() async throws {
-        try Task.checkCancellation()
-        if free > 0 { free -= 1; return }
-        let id = UUID()
-        let entered = await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if Task.isCancelled { continuation.resume(returning: false) } else { waiting.append((id, continuation)) }
-            }
-        } onCancel: {
-            Task { await self.giveUp(id) }
-        }
-        guard entered else { throw CancellationError() }
-        if Task.isCancelled { leave(); throw CancellationError() }
-    }
-
-    func leave() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().continuation.resume(returning: true) }
-    }
-
-    private func giveUp(_ id: UUID) {
-        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: index).continuation.resume(returning: false)
+        try await provider.thumbnailData(for: photo.id, sourceURL: photo.url)
     }
 }
 
@@ -563,10 +626,6 @@ private struct CountingDecoder: RawDecoding {
             }
         }
 
-        func waitUntilFinished(_ url: URL) async {
-            while lock.withLock({ running.contains(url) }) { try? await Task.sleep(for: .milliseconds(1)) }
-        }
-
         func waitUntilIdle() async {
             while lock.withLock({ !running.isEmpty }) { try? await Task.sleep(for: .milliseconds(2)) }
         }
@@ -598,16 +657,21 @@ private final class ResourceMonitor: @unchecked Sendable {
     private let start = ContinuousClock.now
     private let startMB = ResourceMonitor.footprintMB
     private let startCPU = ResourceMonitor.cpuMS
-    private var peakMB = 0.0
+    private var peakMB = ResourceMonitor.footprintMB
     private var isRunning = true
 
     init() {
-        Thread.detachNewThread { [self] in
-            while lock.withLock({ isRunning }) {
-                let now = Self.footprintMB
-                lock.withLock { peakMB = max(peakMB, now) }
-                usleep(2_000)
-            }
+        // Weak, so that the thread also ends when a test throws before `finish`.
+        Thread.detachNewThread { [weak self] in
+            while self?.sample() == true { usleep(2_000) }
+        }
+    }
+
+    private func sample() -> Bool {
+        let now = Self.footprintMB
+        return lock.withLock {
+            peakMB = max(peakMB, now)
+            return isRunning
         }
     }
 
@@ -648,7 +712,7 @@ private final class Heartbeat {
     init() {
         task = Task { @MainActor [weak self] in
             var last = ContinuousClock.now
-            while !Task.isCancelled {
+            while !Task.isCancelled, self != nil {
                 try? await Task.sleep(for: .milliseconds(5))
                 self?.longest = max(self?.longest ?? 0, last.elapsedMS)
                 last = .now

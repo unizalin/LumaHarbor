@@ -53,6 +53,16 @@ final class SpyRawDecoder: RawDecoding, @unchecked Sendable {
     private var metadataCount = 0
 
     var gate: ThumbnailGate?
+    /// Holds one file only, so a test can end renders one by one.
+    var gates: [String: ThumbnailGate] = [:]
+    private var running = 0
+    private var maximumRunning = 0
+    private var startedFiles: [String] = []
+
+    /// The most decodes that were ever running at the same time.
+    var peakConcurrency: Int { lock.withLock { maximumRunning } }
+    var filesInStartOrder: [String] { lock.withLock { startedFiles } }
+
     var gateIgnoresCancellation = false
     var failure: RawDecodingError?
     var pixelSize = CGSize(width: 32, height: 24)
@@ -82,8 +92,13 @@ final class SpyRawDecoder: RawDecoding, @unchecked Sendable {
     func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
         lock.lock()
         decodeCount += 1
+        running += 1
+        maximumRunning = max(maximumRunning, running)
+        startedFiles.append(request.url.lastPathComponent)
         lock.unlock()
+        defer { lock.withLock { running -= 1 } }
 
+        gates[request.url.lastPathComponent]?.enterAndWait(ignoringCancellation: gateIgnoresCancellation)
         gate?.enterAndWait(ignoringCancellation: gateIgnoresCancellation)
         try Task.checkCancellation()
         if let failure { throw failure }
@@ -413,6 +428,240 @@ final class ThumbnailProviderTests: TemporaryDirectoryTestCase {
         _ = try? await task.value
         let cached = await provider.cachedThumbnailData(for: photoID)
         XCTAssertNil(cached)
+    }
+
+    // MARK: - Render limit
+
+    private func url(_ name: String) -> URL { temporaryDirectory.appendingPathComponent(name) }
+
+    /// Starts requests one after the other, so their order in the queue is known.
+    private func request(
+        _ names: [String], from provider: ThumbnailProvider
+    ) async -> [(id: PhotoID, task: Task<Data, Error>)] {
+        var requests: [(id: PhotoID, task: Task<Data, Error>)] = []
+        for name in names {
+            let id = PhotoID(), source = url(name)
+            let task = Task { try await provider.thumbnailData(for: id, sourceURL: source) }
+            await waitUntilTrue("\(name) to join") { await provider.waiterCount(for: id) == 1 }
+            requests.append((id, task))
+        }
+        return requests
+    }
+
+    private func assertCancelled(_ task: Task<Data, Error>, file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            _ = try await task.value
+            XCTFail("Expected a cancellation", file: file, line: line)
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Got \(error)", file: file, line: line)
+        }
+    }
+
+    func testNoMoreThanTwoRendersRunAtOnceAndTheRestFollowInOrder() async throws {
+        let decoder = SpyRawDecoder()
+        let names = (0..<8).map { "\($0).ARW" }
+        decoder.gates = Dictionary(uniqueKeysWithValues: names.map { ($0, ThumbnailGate()) })
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let requests = await request(names, from: provider)
+
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 6)
+
+        // Every finished render lets exactly the oldest waiting one in.
+        for (index, request) in requests.enumerated() {
+            decoder.gates[names[index]]?.release()
+            let data = try await request.task.value
+            XCTAssertFalse(data.isEmpty)
+            let expected = min(index + 3, names.count)
+            await waitUntilTrue("decode \(expected) to start") { decoder.decodes == expected }
+        }
+        XCTAssertEqual(decoder.peakConcurrency, 2)
+        XCTAssertEqual(Array(decoder.filesInStartOrder.dropFirst(2)), Array(names.dropFirst(2)))
+        let inFlight = await provider.inFlightCount
+        XCTAssertEqual(inFlight, 0)
+    }
+
+    func testACancelledWaitingRequestLeavesTheQueueAtOnceAndNeverDecodes() async throws {
+        let gate = ThumbnailGate()
+        let decoder = SpyRawDecoder()
+        decoder.gate = gate
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let requests = await request(["a", "b", "gone", "next"], from: provider)
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+
+        requests[2].task.cancel()
+        // Both places are still taken, so this only returns when the request doesn't need one.
+        await assertCancelled(requests[2].task)
+        XCTAssertEqual(decoder.decodes, 2)
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 1)
+
+        gate.release()
+        for index in [0, 1, 3] { _ = try await requests[index].task.value }
+        XCTAssertFalse(decoder.filesInStartOrder.contains("gone"))
+        let diagnostics = await provider.diagnostics
+        XCTAssertEqual(diagnostics.decodes, 3)
+    }
+
+    func testRequestsForTheSamePhotoShareOneWaitingRender() async throws {
+        let gate = ThumbnailGate()
+        let decoder = SpyRawDecoder()
+        decoder.gate = gate
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let blockers = await request(["a", "b"], from: provider)
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+
+        let id = photoID, source = url("shared")
+        let waiters = (0..<3).map { _ in Task { try await provider.thumbnailData(for: id, sourceURL: source) } }
+        await waitUntilTrue("three waiters") { await provider.waiterCount(for: id) == 3 }
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 1, "One photo must take one place in the queue")
+
+        // The one that leaves must not have to wait for the render it shared.
+        waiters[0].cancel()
+        await assertCancelled(waiters[0])
+        XCTAssertEqual(decoder.decodes, 2)
+
+        gate.release()
+        let first = try await waiters[1].value, second = try await waiters[2].value
+        XCTAssertEqual(first, second)
+        for blocker in blockers { _ = try await blocker.task.value }
+        XCTAssertEqual(decoder.decodes, 3)
+    }
+
+    func testCacheHitsAndOfflineErrorsDoNotWaitForAPlace() async throws {
+        let gate = ThumbnailGate()
+        let decoder = SpyRawDecoder()
+        decoder.gate = gate
+        let cache = try makeCache()
+        let provider = makeProvider(cache: cache, decoder: decoder)
+        try await cache.store(Data("cached".utf8), for: provider.cacheKey(for: photoID))
+        let blockers = await request(["a", "b", "c"], from: provider)
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+
+        let hit = try await provider.thumbnailData(for: photoID, sourceURL: sourceURL, isOnline: false)
+        XCTAssertEqual(hit, Data("cached".utf8))
+        do {
+            _ = try await provider.thumbnailData(for: PhotoID(), sourceURL: sourceURL, isOnline: false)
+            XCTFail("An uncached offline request should have thrown")
+        } catch {
+            XCTAssertTrue(error is ThumbnailError, "Got \(error)")
+        }
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 1, "The places must still be taken")
+
+        gate.release()
+        for blocker in blockers { _ = try await blocker.task.value }
+    }
+
+    func testAFailedRenderGivesItsPlaceBackAndCanBeRetried() async throws {
+        let decoder = SpyRawDecoder()
+        decoder.failure = .corruptedFile(path: "x")
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let requests = (0..<4).map { index in
+            let id = PhotoID(), source = url("\(index)")
+            return Task { try await provider.thumbnailData(for: id, sourceURL: source) }
+        }
+        await waitUntilTrue("every request to be tried") { decoder.decodes == 4 }
+        // Only does something when a place was lost, so that the test fails instead of hanging.
+        await waitUntilTrue("the errors") { await provider.inFlightCount == 0 }
+        await provider.cancelAll()
+        for request in requests {
+            do {
+                _ = try await request.value
+                XCTFail("A corrupt file should have thrown")
+            } catch {
+                XCTAssertTrue(error is ThumbnailError, "Got \(error)")
+            }
+        }
+        // The places are only free when a retry gets one.
+        guard decoder.decodes == 4 else { return }
+        decoder.failure = nil
+        let data = try await provider.thumbnailData(for: photoID, sourceURL: sourceURL)
+        XCTAssertFalse(data.isEmpty)
+    }
+
+    /// A decode can't be interrupted. Its memory is still in use after the
+    /// cancel, so the next render has to wait for the real end.
+    func testACancelledRenderKeepsItsPlaceUntilItReallyEnds() async throws {
+        let decoder = SpyRawDecoder()
+        decoder.gates = ["a": ThumbnailGate(), "b": ThumbnailGate()]
+        decoder.gateIgnoresCancellation = true
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let requests = await request(["a", "b", "c"], from: provider)
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+
+        requests[0].task.cancel()
+        await assertCancelled(requests[0].task)
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 1)
+        XCTAssertEqual(decoder.decodes, 2)
+
+        decoder.gates["a"]?.release()
+        _ = try await requests[2].task.value
+        XCTAssertEqual(decoder.peakConcurrency, 2)
+        let wasStored = await provider.cachedThumbnailData(for: requests[0].id)
+        XCTAssertNil(wasStored)
+        decoder.gates["b"]?.release()
+        _ = try await requests[1].task.value
+    }
+
+    func testCancelAllAndInvalidateAnswerWaitingRequests() async throws {
+        let gate = ThumbnailGate()
+        let decoder = SpyRawDecoder()
+        decoder.gate = gate
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let requests = await request(["a", "b", "c", "d"], from: provider)
+        await waitUntilTrue("two decodes to start") { decoder.decodes == 2 }
+
+        await provider.invalidate(photoID: requests[2].id)
+        await assertCancelled(requests[2].task)
+        await provider.cancelAll()
+        for index in [0, 1, 3] { await assertCancelled(requests[index].task) }
+        let queued = await provider.queuedCount
+        XCTAssertEqual(queued, 0)
+
+        // The places are free again.
+        gate.release()
+        let data = try await provider.thumbnailData(for: photoID, sourceURL: sourceURL)
+        XCTAssertFalse(data.isEmpty)
+        XCTAssertEqual(decoder.decodes, 3)
+    }
+
+    /// Cancels at every possible moment: nobody may be left waiting, and no
+    /// place may be lost.
+    func testManyRequestsAndCancellationsLeaveAllPlacesFree() async throws {
+        let decoder = SpyRawDecoder()
+        let provider = makeProvider(cache: try makeCache(), decoder: decoder)
+        let ids = (0..<60).map { _ in PhotoID() }, source = sourceURL!
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<300 {
+                group.addTask {
+                    let id = ids[index % ids.count]
+                    let task = Task { try await provider.thumbnailData(for: id, sourceURL: source) }
+                    if index % 3 != 0 {
+                        for _ in 0..<(index % 17) { await Task.yield() }
+                        task.cancel()
+                    }
+                    if index % 50 == 7 { await provider.invalidate(photoID: id) }
+                    _ = try? await task.value
+                }
+            }
+        }
+        let inFlight = await provider.inFlightCount, queued = await provider.queuedCount
+        XCTAssertEqual(inFlight, 0)
+        XCTAssertEqual(queued, 0)
+        XCTAssertLessThanOrEqual(decoder.peakConcurrency, 2)
+
+        let gate = ThumbnailGate(), before = decoder.decodes
+        decoder.gate = gate
+        let requests = await request(["x", "y", "z"], from: provider)
+        await waitUntilTrue("both places to be used") { decoder.decodes >= before + 2 }
+        let waiting = await provider.queuedCount
+        XCTAssertEqual(waiting, 1, "Exactly two places must be free")
+        gate.release()
+        for request in requests { _ = try await request.task.value }
     }
 
     // MARK: - Pinning

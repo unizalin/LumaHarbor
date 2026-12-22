@@ -1,7 +1,33 @@
+import CoreImage
 import XCTest
 @testable import RawProcessingCore
 
 final class ImageRenderServiceColorSpaceTests: XCTestCase {
+    /// Thumbnails have a service of their own. A file must not depend on which
+    /// service made it, nor on what that service rendered before.
+    func testSeparateServicesMakeIdenticalJPEGBytes() throws {
+        let noise = try XCTUnwrap(CIFilter(name: "CIRandomGenerator")?.outputImage)
+            .cropped(to: CGRect(x: 0, y: 0, width: 512, height: 341))
+        var edited = PhotoAdjustments(exposure: 0.4, contrast: 15, highlights: -40, shadows: 30)
+        edited.noiseReduction = NoiseReduction(luminanceAmount: 75, colorAmount: 25)
+        let mask = LocalAdjustment(
+            kind: .linearGradient,
+            geometry: LocalAdjustmentGeometry(x: 0.5, y: 0.5, angleDegrees: 30, range: 0.5, feather: 0.5),
+            adjustments: LocalAdjustmentPatch(exposure: 1)
+        )
+        let developed = AdjustmentPipeline().apply(edited, to: noise, scaleFactor: 0.1)
+        let masked = LocalAdjustmentRenderer.apply([mask], to: developed, scaleFactor: 0.1)
+        let used = ImageRenderService(), fresh = ImageRenderService()
+        var files: Set<Data> = []
+        for image in [noise, developed, masked] {
+            _ = try used.makeCGImage(image)
+            let first = try used.jpegData(from: image, quality: 0.8)
+            XCTAssertEqual(first, try fresh.jpegData(from: image, quality: 0.8))
+            files.insert(first)
+        }
+        XCTAssertEqual(files.count, 3, "The edits must change the pixels, or this compares nothing")
+    }
+
     func testConfiguredReusesServiceForIdenticalRecipeColorSpace() {
         let recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(policy: .native),

@@ -80,7 +80,9 @@ struct AppServices {
             thumbnailProvider: ThumbnailProvider(
                 cache: thumbnailCache,
                 decoder: decoder,
-                renderService: renderService
+                // Its own Core Image context: in a shared one, every editor
+                // frame has to wait behind the thumbnails being rendered.
+                renderService: ImageRenderService()
             ),
             previewScheduler: PreviewScheduler(renderer: previewRenderer),
             exporter: PhotoExporter(
