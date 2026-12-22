@@ -194,6 +194,9 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         } catch let error as SidecarError {
             throw error
         } catch {
+            // A newer manifest can hold values this build cannot decode. It is
+            // foreign data, not damage, so it must stay in place.
+            try refuseNewerManifest(data)
             let quarantined = quarantinesCorruption ? quarantine(manifestURL, label: "library") : nil
             throw SidecarError.corruptManifest(
                 quarantinedAt: quarantined?.path,
@@ -240,6 +243,12 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
 
     public func write(manifest: LibraryManifest) throws {
         try requireWritable()
+        if fileManager.fileExists(atPath: manifestURL.path) {
+            guard let existing = try? Data(contentsOf: manifestURL) else {
+                throw SidecarError.libraryUnavailable(path: libraryRootURL.path)
+            }
+            try refuseNewerManifest(existing)
+        }
         do {
             try AtomicFileWriter.write(
                 SidecarCoding.encode(manifest),
@@ -249,6 +258,15 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         } catch let error as AtomicWriteError {
             throw SidecarError.write(error)
         }
+    }
+
+    private func refuseNewerManifest(_ data: Data) throws {
+        guard let schema = minimalSchemaVersion(in: data),
+              schema.value > LibraryManifest.currentSchemaVersion else { return }
+        throw SidecarError.unsupportedSchemaVersion(
+            found: schema.value,
+            supported: LibraryManifest.currentSchemaVersion
+        )
     }
 
     /// Removes the management directory only when it contains an empty manifest
