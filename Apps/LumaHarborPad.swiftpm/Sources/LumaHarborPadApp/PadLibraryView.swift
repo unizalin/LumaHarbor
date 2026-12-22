@@ -27,6 +27,7 @@ struct PadLibraryView: View {
     /// isn't a workspace preference worth remembering across a route switch.
     @Binding var workspaceState: PadWorkspaceState
     @State private var isSidebarPresented = false
+    @State private var actionAfterSidebarCloses: (@MainActor () -> Void)?
     @State private var isAddingSource = false
     @State private var sourcePicker = FolderPickerHandoff()
 
@@ -89,7 +90,8 @@ struct PadLibraryView: View {
                 PadLibrarySidebar(
                     library: library,
                     onAddSource: presentAddSourcePicker,
-                    showsOperationOverlay: false
+                    showsOperationOverlay: false,
+                    performAfterClosing: { $0() }
                 )
                 .frame(width: sidebarWidth(for: layout.profile))
                 Divider()
@@ -110,7 +112,11 @@ struct PadLibraryView: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
         }
-        .sheet(isPresented: $isSidebarPresented) {
+        .sheet(isPresented: $isSidebarPresented, onDismiss: {
+            let action = actionAfterSidebarCloses
+            actionAfterSidebarCloses = nil
+            action?()
+        }) {
             sidebarSheet
         }
     }
@@ -135,7 +141,11 @@ struct PadLibraryView: View {
             PadLibrarySidebar(
                 library: library,
                 onAddSource: presentAddSourcePicker,
-                showsOperationOverlay: true
+                showsOperationOverlay: true,
+                performAfterClosing: { action in
+                    actionAfterSidebarCloses = action
+                    isSidebarPresented = false
+                }
             )
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

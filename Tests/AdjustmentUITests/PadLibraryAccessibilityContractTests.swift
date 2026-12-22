@@ -239,6 +239,22 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         XCTAssertTrue(source.contains("editor.beginRelinkSelection(url)"))
     }
 
+    /// SwiftUI resets `isPresented` before calling `onCompletion`. Clearing the
+    /// relink target there once made "Reconnect…" silently ignore the folder.
+    func testReconnectKeepsItsTargetUntilTheFolderIsHandled() throws {
+        let source = try Self.loadSource("PadLibrarySidebar.swift")
+
+        XCTAssertTrue(source.contains("isPresented: $isPickingRelinkFolder"))
+        XCTAssertEqual(
+            source.components(separatedBy: "relinkTarget = nil").count - 1, 1,
+            "only the picker's completion may clear the relink target"
+        )
+        // The root alert cannot show while the sidebar sheet covers it.
+        XCTAssertEqual(source.components(separatedBy: "performAfterClosing {").count - 1, 2)
+        let library = try Self.loadSource("PadLibraryView.swift")
+        XCTAssertTrue(library.contains("actionAfterSidebarCloses = action"))
+    }
+
     func testFolderDocumentPickerOpensFoldersWithoutCopying() throws {
         let source = try Self.loadSource("FolderDocumentPicker.swift")
 
@@ -498,7 +514,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
 
         let viewSource = try Self.loadSource("PadLibraryView.swift")
-        guard viewSource.contains(".sheet(isPresented: $isSidebarPresented)"),
+        guard viewSource.contains(".sheet(isPresented: $isSidebarPresented"),
               viewSource.contains("private var sidebarSheet"),
               viewSource.contains("case .persistent:"),
               viewSource.contains("showsOperationOverlay: true"),
