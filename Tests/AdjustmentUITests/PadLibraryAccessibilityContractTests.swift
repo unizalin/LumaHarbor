@@ -223,6 +223,22 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
     }
 
+    /// SwiftUI only honours the last `.fileImporter` attached to one view. A
+    /// separate relink importer once made "Open RAW…" do nothing, so opening
+    /// and relinking must share a single importer.
+    func testOpenRAWAndRelinkShareOneFileImporter() throws {
+        let source = try Self.loadSource("PadRootView.swift")
+
+        XCTAssertEqual(
+            source.components(separatedBy: ".fileImporter(").count - 1, 1,
+            "PadRootView must attach exactly one fileImporter"
+        )
+        XCTAssertTrue(source.contains("presentFilePicker(for: .open)"))
+        XCTAssertTrue(source.contains("presentFilePicker(for: .relink)"))
+        XCTAssertTrue(source.contains("editor.beginSelecting(url)"))
+        XCTAssertTrue(source.contains("editor.beginRelinkSelection(url)"))
+    }
+
     func testFolderDocumentPickerOpensFoldersWithoutCopying() throws {
         let source = try Self.loadSource("FolderDocumentPicker.swift")
 
