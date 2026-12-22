@@ -354,6 +354,8 @@ public final class EditorSession: ObservableObject {
     public var onSaved: ((PhotoID, Bool) -> Void)?
 
     internal var history = EditHistory<PhotoAdjustments>(initial: .neutral)
+    /// The history step of the current canvas drag.
+    internal var canvasDragEditID: UInt64?
     internal var batchUndoActions: [UInt64: (id: UUID, action: () -> Void)] = [:]
     /// What's actually on disk for this photo right now — set on `open()`, kept
     /// in step by a successful `save()`. `didChangeAdjustments()` compares

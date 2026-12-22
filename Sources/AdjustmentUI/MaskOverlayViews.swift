@@ -70,8 +70,6 @@ public struct RadialMaskOverlayView: View {
     @ObservedObject private var editor: EditorSession
     private let imageFrame: CGRect
 
-    @State private var dragBaseGeometry: [UUID: LocalAdjustmentGeometry] = [:]
-
     private static let handleSize: CGFloat = 12
     /// Keep the visible handle compact while matching the iPad touch-target
     /// contract used by crop, linear-gradient, and spot-heal overlays.
@@ -142,7 +140,7 @@ public struct RadialMaskOverlayView: View {
         at point: CGPoint,
         filled: Bool,
         accessibilityLabel: String,
-        drag: some Gesture
+        drag: CanvasDrag<LocalAdjustmentGeometry>
     ) -> some View {
         Circle()
             .fill(filled ? Color.accentColor : Color.white)
@@ -151,7 +149,7 @@ public struct RadialMaskOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(point)
-            .gesture(drag)
+            .modifier(drag)
             .accessibilityLabel(accessibilityLabel)
     }
 
@@ -162,45 +160,43 @@ public struct RadialMaskOverlayView: View {
         )
     }
 
-    private func positionDrag(for mask: LocalMaskEditTarget) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
-                let base = dragBaseGeometry[mask.id] ?? mask.geometry
-                if dragBaseGeometry[mask.id] == nil { dragBaseGeometry[mask.id] = base }
-                setGeometry(
-                    RadialMaskDragMath.updatedPosition(
-                        base: base,
-                        translation: value.translation,
-                        imageFrameSize: imageFrame.size
-                    ),
-                    for: mask
-                )
-            }
-            .onEnded { _ in dragBaseGeometry[mask.id] = nil }
+    private func positionDrag(for mask: LocalMaskEditTarget) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID) },
+            base: { mask.geometry }
+        ) { base, value, isFirstTick in
+            setGeometry(
+                RadialMaskDragMath.updatedPosition(
+                    base: base,
+                    translation: value.translation,
+                    imageFrameSize: imageFrame.size
+                ),
+                for: mask,
+                isFirstTick: isFirstTick
+            )
+        }
     }
 
-    private func radiusDrag(for mask: LocalMaskEditTarget, axis: RadialMaskDragMath.Axis) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
-                let base = dragBaseGeometry[mask.id] ?? mask.geometry
-                if dragBaseGeometry[mask.id] == nil { dragBaseGeometry[mask.id] = base }
-                setGeometry(
-                    RadialMaskDragMath.updatedRadius(
-                        base: base,
-                        translation: value.translation,
-                        axis: axis,
-                        imageFrameSize: imageFrame.size
-                    ),
-                    for: mask
-                )
-            }
-            .onEnded { _ in dragBaseGeometry[mask.id] = nil }
+    private func radiusDrag(for mask: LocalMaskEditTarget, axis: RadialMaskDragMath.Axis) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID) },
+            base: { mask.geometry }
+        ) { base, value, isFirstTick in
+            setGeometry(
+                RadialMaskDragMath.updatedRadius(
+                    base: base,
+                    translation: value.translation,
+                    axis: axis,
+                    imageFrameSize: imageFrame.size
+                ),
+                for: mask,
+                isFirstTick: isFirstTick
+            )
+        }
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget) {
-        editor.updateAdjustments { adjustments in
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget, isFirstTick: Bool) {
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
             target.updateGeometry(in: &adjustments) { $0 = geometry }
         }
     }
@@ -211,8 +207,6 @@ public struct RadialMaskOverlayView: View {
 public struct LegacyBrushMaskOverlayView: View {
     @ObservedObject private var editor: EditorSession
     private let imageFrame: CGRect
-
-    @State private var activeStrokeID: UUID?
 
     public init(editor: EditorSession, imageFrame: CGRect) {
         self.editor = editor
@@ -242,7 +236,7 @@ public struct LegacyBrushMaskOverlayView: View {
                     .contentShape(Rectangle())
                     .frame(width: imageFrame.width, height: imageFrame.height)
                     .position(x: imageFrame.midX, y: imageFrame.midY)
-                    .gesture(paintGesture)
+                    .modifier(paintDrag)
                     .accessibilityLabel(Text(L10n.t("Brush")))
             }
         }
@@ -288,32 +282,32 @@ public struct LegacyBrushMaskOverlayView: View {
         )
     }
 
-    private var paintGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                append(point: BrushMaskDragMath.normalizedPoint(at: value.location, in: imageFrame))
-            }
-            .onEnded { _ in activeStrokeID = nil }
+    /// The base is the ID of the stroke this drag paints.
+    private var paintDrag: CanvasDrag<UUID> {
+        CanvasDrag(startsOnPress: true, base: { UUID() }) { strokeID, value, isFirstTick in
+            append(
+                point: BrushMaskDragMath.normalizedPoint(at: value.location, in: imageFrame),
+                to: strokeID, isFirstTick: isFirstTick
+            )
+        }
     }
 
-    private func append(point: BrushPoint) {
+    private func append(point: BrushPoint, to strokeID: UUID, isFirstTick: Bool) {
         guard let mask = selectedMask else { return }
         editor.selectLocalMask(adjustmentID: mask.adjustmentID, componentID: mask.componentID)
 
-        if let activeStrokeID {
-            editor.updateAdjustments { adjustments in
-                mask.updateGeometry(in: &adjustments) { geometry in
-                    guard let index = geometry.brushStrokes.firstIndex(where: { $0.id == activeStrokeID }) else { return }
-                    if let last = geometry.brushStrokes[index].points.last,
-                       abs(last.x - point.x) + abs(last.y - point.y) < 0.001 { return }
-                    geometry.brushStrokes[index].points.append(point)
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
+            mask.updateGeometry(in: &adjustments) { geometry in
+                if isFirstTick {
+                    geometry.brushStrokes.append(BrushStroke(
+                        id: strokeID, points: [point], radius: mask.geometry.radius, feather: mask.geometry.feather
+                    ))
+                    return
                 }
-            }
-        } else {
-            let stroke = BrushStroke(points: [point], radius: mask.geometry.radius, feather: mask.geometry.feather)
-            activeStrokeID = stroke.id
-            editor.updateAdjustments { adjustments in
-                mask.updateGeometry(in: &adjustments) { $0.brushStrokes.append(stroke) }
+                guard let index = geometry.brushStrokes.firstIndex(where: { $0.id == strokeID }) else { return }
+                if let last = geometry.brushStrokes[index].points.last,
+                   abs(last.x - point.x) + abs(last.y - point.y) < 0.001 { return }
+                geometry.brushStrokes[index].points.append(point)
             }
         }
     }

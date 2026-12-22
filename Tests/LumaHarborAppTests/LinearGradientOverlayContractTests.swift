@@ -41,11 +41,11 @@ final class LinearGradientOverlayContractTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(occurrences, 3, "CropOverlayView, EyedropperOverlayView and LinearGradientOverlayView must each compute their frame from AspectFitRect")
     }
 
-    func testOverlayRoutesPositionAndRangeDragsThroughEditorSessionUpdateAdjustments() throws {
+    func testOverlayRoutesPositionAndRangeDragsThroughTheSharedCanvasDrag() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/LinearGradientOverlayView.swift")
 
-        XCTAssertTrue(source.contains("editor.updateAdjustments"), "gradient edits must go through the same undo/autosave path every other adjustment uses")
-        XCTAssertTrue(source.contains("DragGesture"))
+        XCTAssertTrue(source.contains("editor.updateCanvasDrag"), "gradient edits must go through the same undo/autosave path every other adjustment uses")
+        XCTAssertTrue(source.contains("CanvasDrag("))
         XCTAssertTrue(
             source.contains("LinearGradientDragMath.updatedPosition(") && source.contains("LinearGradientDragMath.updatedDirection("),
             "the drag math itself must be the unit-tested pure functions, not reimplemented inline (matches CropOverlayView's own CropDragMath split)"
