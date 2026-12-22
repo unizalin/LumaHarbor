@@ -68,8 +68,7 @@ struct RootView: View {
 
                 if layout.effectiveShowInspector {
                     inspectorResizeHandle
-                    InspectorView()
-                        .frame(width: layout.inspectorWidth)
+                    InspectorView(width: layout.inspectorWidth)
                 }
             }
             .modifier(SourceAddConfirmationAlert())

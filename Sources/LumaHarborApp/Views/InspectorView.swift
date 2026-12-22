@@ -9,7 +9,8 @@ import SwiftUI
 /// Right pane: the shared five-domain Inspector used by Mac and iPad.
 struct InspectorView: View {
     @EnvironmentObject private var model: LibraryViewModel
-    @State private var selectedTab: InspectorTab = .adjustments
+    private let width: Double
+    @State private var selectedTab: InspectorTab
     /// Inspector hierarchy/typography spec (2026-09-14) §5.1: "On first
     /// presentation, expand only Basic." User-driven expansion of any other
     /// group is preserved for the rest of this view's lifetime (switching
@@ -20,6 +21,11 @@ struct InspectorView: View {
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
+
+    init(width: Double, initialTab: InspectorTab = .adjustments) {
+        self.width = width
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,23 +45,26 @@ struct InspectorView: View {
                     PresetBrowserView()
                 case .geometry:
                     ScrollView {
-                        inspectorGroup(.geometry, title: L10n.t("Geometry")) {
-                            GeometryAdjustmentPanel(editor: model.editor)
-                        }
-                        .padding(12)
+                        GeometryAdjustmentPanel(editor: model.editor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
                     }
                 case .local:
                     ScrollView {
-                        inspectorGroup(.local, title: L10n.t("Local Adjustments")) {
-                            LocalAdjustmentsPanel(editor: model.editor)
-                        }
-                        .padding(12)
+                        LocalAdjustmentsPanel(editor: model.editor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
                     }
                 case .info:
                     infoContent
                 }
             }
         }
+        .environment(\.inspectorContentInset, InspectorHierarchyMetrics.contentInset(
+            paneWidth: width, minimumPaneWidth: WorkspaceLayoutState.minimumInspectorWidth
+        ))
+        .frame(width: width)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor))
         .onChange(of: model.editor.toolMode) { _, newValue in
             navigation.follow(toolMode: newValue)
@@ -64,48 +73,19 @@ struct InspectorView: View {
             selectedTab = macTab(for: newValue)
             expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: newValue))
         }
-        .onChange(of: selectedTab) { _, newValue in
-            // Dedicated pages should open with their page-level content
-            // visible, matching iPad's Geometry/Local hosts. This only
-            // changes presentation state; adjustment values and history stay
-            // untouched.
-            switch newValue {
-            case .geometry:
-                expandedSections.insert(.geometry)
-            case .local:
-                expandedSections.insert(.local)
-            case .adjustments, .presets, .info:
-                break
-            }
-        }
     }
 
-    /// The segmented control is the most compact presentation when the Mac
-    /// Inspector is wide enough. In a narrow split pane it compresses the
-    /// long "Local Adjustments" label into an unreadable sliver, so the
-    /// fallback keeps the same five domains as full-width, scrollable buttons
-    /// with the complete localized label.
+    /// The five domains share the width equally, so every tab stays visible
+    /// and keeps its shape while the pane is resized.
     private var tabBar: some View {
-        ViewThatFits(in: .horizontal) {
-            Picker("", selection: $selectedTab) {
-                ForEach(InspectorTab.allCases) { tab in
-                    Label(tab.title, systemImage: tab.symbol).tag(tab)
-                }
+        HStack(spacing: 2) {
+            ForEach(InspectorTab.allCases) { tab in
+                tabButton(tab)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(InspectorTab.allCases) { tab in
-                        tabButton(tab)
-                    }
-                }
-                .padding(.horizontal, 12)
-            }
-            .scrollIndicators(.hidden)
         }
+        // A tab with a two-line title sets the height of the others too.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
     }
 
@@ -116,12 +96,17 @@ struct InspectorView: View {
             VStack(spacing: 2) {
                 Image(systemName: tab.symbol)
                     .imageScale(.small)
+                    .frame(height: 16)
                 Text(tab.title)
-                    .font(.callout.weight(selectedTab == tab ? .semibold : .regular))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 11, weight: selectedTab == tab ? .semibold : .regular))
+                    // Two lines are for two words. A single long word
+                    // shrinks instead of breaking in the middle.
+                    .lineLimit(tab.title.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.65)
                     .multilineTextAlignment(.center)
             }
-            .frame(minWidth: 112, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
@@ -134,6 +119,7 @@ struct InspectorView: View {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor)
             }
         }
+        .help(tab.title)
         .accessibilityLabel(Text(tab.title))
         .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
@@ -375,12 +361,22 @@ struct InspectorView: View {
     }
 
     private var header: some View {
-        HStack {
+        // The actions menu gives up its title before anything is cut off.
+        ViewThatFits(in: .horizontal) {
+            header(showsActionsTitle: true)
+            header(showsActionsTitle: false)
+        }
+    }
+
+    private func header(showsActionsTitle: Bool) -> some View {
+        HStack(spacing: 6) {
             Text(selectedTab.title)
                 .font(.headline)
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 6)
             pinButton
-            adjustmentActionsMenu
+            adjustmentActionsMenu(showsTitle: showsActionsTitle)
             Button(L10n.t("Reset All")) {
                 model.editor.resetAll()
             }
@@ -397,7 +393,7 @@ struct InspectorView: View {
             .disabled(selectedTab != .adjustments)
     }
 
-    private var adjustmentActionsMenu: some View {
+    private func adjustmentActionsMenu(showsTitle: Bool) -> some View {
         Menu {
             Button(L10n.t("Copy Adjustments")) { model.adjustmentTransferAction = .copy }
                 .disabled(model.editor.photo == nil)
@@ -412,10 +408,18 @@ struct InspectorView: View {
             domainResetButton(.geometry, title: L10n.t("Reset Geometry"))
             domainResetButton(.local, title: L10n.t("Reset Local Adjustments"))
         } label: {
-            Label(L10n.t("Adjustments Actions"), systemImage: "doc.on.doc")
+            if showsTitle {
+                Label(L10n.t("Adjustments Actions"), systemImage: "doc.on.doc")
+            } else {
+                Image(systemName: "doc.on.doc")
+            }
         }
         .controlSize(.small)
-        .disabled(selectedTab != .adjustments)
+        .fixedSize()
+        .help(L10n.t("Adjustments Actions"))
+        .accessibilityLabel(Text(L10n.t("Adjustments Actions")))
+        // Geometry and Local have no group menu of their own to reset them.
+        .disabled(selectedTab == .presets || selectedTab == .info)
     }
 
     /// P2: domain-wide reset (design spec §7.1 "domain reset"), distinct from
@@ -430,7 +434,7 @@ struct InspectorView: View {
     }
 }
 
-private enum InspectorTab: String, CaseIterable, Identifiable {
+enum InspectorTab: String, CaseIterable, Identifiable {
     case adjustments
     case presets
     case geometry

@@ -113,7 +113,8 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         XCTAssertTrue(macSource.contains("SaveStatePanel(state:"))
         XCTAssertTrue(padSource.contains("PadSaveStateBlock(saveState:"))
         XCTAssertTrue(padSource.contains("PadMetadataBlock("))
-        XCTAssertTrue(macSource.contains("Label(tab.title, systemImage: tab.symbol)"))
+        XCTAssertTrue(macSource.contains("Image(systemName: tab.symbol)"))
+        XCTAssertTrue(macSource.contains("Text(tab.title)"))
         XCTAssertTrue(padSource.contains("Image(systemName: item.symbol)"), "iPad tool rail keeps visible icons")
         XCTAssertTrue(padHostSource.contains("Text(L10n.t(item.labelKey))"), "compact entries keep their localized labels")
         XCTAssertTrue(padHostSource.contains(".fixedSize(horizontal: false, vertical: true)"), "compact labels can wrap")
@@ -188,10 +189,10 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
 
         XCTAssertTrue(macSource.contains("private var tabBar: some View"),
                       "Mac tabs need a named adaptive layout surface")
-        XCTAssertTrue(macSource.contains("ScrollView(.horizontal, showsIndicators: false)"),
-                      "Mac narrow Inspector tabs must keep full labels in a horizontal scroller")
-        XCTAssertTrue(macSource.contains(".frame(minWidth: 112, minHeight: 44)"),
-                      "Mac narrow Inspector tabs need stable pointer targets")
+        XCTAssertFalse(macSource.contains("ScrollView(.horizontal"),
+                       "Mac Inspector tabs must all stay visible in a narrow pane")
+        XCTAssertTrue(macSource.contains(".frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)"),
+                      "Mac Inspector tabs share the width and need stable pointer targets")
 
         for source in [padSource, padHostSource] {
             XCTAssertTrue(source.contains("private var catalogToolbar: some View") ||

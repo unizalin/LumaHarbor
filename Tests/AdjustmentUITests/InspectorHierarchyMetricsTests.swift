@@ -1,8 +1,24 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import AdjustmentUI
 
 final class InspectorHierarchyMetricsTests: XCTestCase {
+    func testContentInsetGrowsWithTheMacPaneUpToItsFullValue() {
+        func inset(_ width: CGFloat) -> CGFloat {
+            InspectorHierarchyMetrics.contentInset(paneWidth: width, minimumPaneWidth: 280)
+        }
+        XCTAssertEqual(inset(260), 0)
+        XCTAssertEqual(inset(280), 0)
+        XCTAssertEqual(inset(300), 20)
+        XCTAssertEqual(inset(324), InspectorHierarchyMetrics.level1ContentLeadingInset)
+        XCTAssertEqual(inset(420), InspectorHierarchyMetrics.level1ContentLeadingInset)
+        XCTAssertEqual(
+            EnvironmentValues().inspectorContentInset, InspectorHierarchyMetrics.level1ContentLeadingInset,
+            "iPad never sets the inset, so the default is its layout"
+        )
+    }
+
     func testEveryNestedLevelHasACumulativeLeadingInset() {
         XCTAssertEqual(InspectorHierarchyMetrics.level1Inset, 0)
         XCTAssertGreaterThan(InspectorHierarchyMetrics.level2Inset, InspectorHierarchyMetrics.level1Inset)
