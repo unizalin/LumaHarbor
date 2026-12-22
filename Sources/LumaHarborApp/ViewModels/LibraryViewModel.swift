@@ -116,6 +116,7 @@ public final class LibraryViewModel: ObservableObject {
             guard selectedLibraryID != oldValue else { return }
             loadedPhotosLibraryID = nil
             discardPendingScanPhotos()
+            nextScanMerge = .now
             userChangedPhotoIDs.removeAll()
             libraryQuery.resetSource()
         }
@@ -262,7 +263,7 @@ public final class LibraryViewModel: ObservableObject {
     private var scanMergeTask: Task<Void, Never>?
     private var nextScanMerge = ContinuousClock.now
     private var isMergingScanPhotos = false
-    private var reloadsInFlight = 0
+    private(set) var reloadsInFlight = 0
     /// Photos the user changed during a scan. A batch read before the change
     /// must not put the old values back; the reload after the scan is current.
     private var userChangedPhotoIDs: Set<PhotoID> = []
@@ -471,13 +472,13 @@ public final class LibraryViewModel: ObservableObject {
     func setComparisonRating(_ rating: Int, for photo: PhotoAsset) async throws {
         guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
         try await services.libraryService.setRating(rating, for: photo)
-        await reloadPhotos()
+        await reloadPhotos(afterChanging: [photo.id])
     }
 
     func setComparisonColorLabel(_ label: PhotoColorLabel?, for photo: PhotoAsset) async throws {
         guard let services else { throw LibraryBrowserResolutionError.sourceUnavailable }
         try await services.libraryService.setColorLabel(label, for: photo)
-        await reloadPhotos()
+        await reloadPhotos(afterChanging: [photo.id])
     }
 
     func editSelectedPhotos() {
@@ -1095,6 +1096,7 @@ public final class LibraryViewModel: ObservableObject {
 
         scanTask?.cancel()
         mergePendingScanPhotos()
+        nextScanMerge = .now
         if pendingScanPhotos.isEmpty { userChangedPhotoIDs.removeAll() }
         scanProgress = ScanProgress(
             libraryID: target, indexedCount: 0, failedCount: 0, isFinished: false
@@ -1206,24 +1208,33 @@ public final class LibraryViewModel: ObservableObject {
     private func reloadPhotos(afterChanging changedIDs: [PhotoID] = []) async {
         userChangedPhotoIDs.formUnion(changedIDs)
         for id in changedIDs { pendingScanPhotos[id] = nil }
-        reloadsInFlight += 1
-        defer { reloadsInFlight -= 1 }
         guard let services, let selectedLibraryID else {
             photos = []
             return
         }
+        reloadsInFlight += 1
+        let result: Result<[PhotoAsset], Error>
         do {
-            let loaded = try await services.libraryService.photos(inLibrary: selectedLibraryID)
-            guard self.selectedLibraryID == selectedLibraryID else { return }
+            result = .success(try await services.libraryService.photos(inLibrary: selectedLibraryID))
+        } catch {
+            result = .failure(error)
+        }
+        reloadsInFlight -= 1
+        guard self.selectedLibraryID == selectedLibraryID else {
+            // Photos kept for this reload belong to the source that is open now.
+            if reloadsInFlight == 0 { mergePendingScanPhotos() }
+            return
+        }
+        switch result {
+        case .success(let loaded):
             loadedPhotosLibraryID = selectedLibraryID
             photos = Self.merging(pendingScanPhotos, into: loaded)
-            if reloadsInFlight == 1 { discardPendingScanPhotos() }
-        } catch {
-            guard self.selectedLibraryID == selectedLibraryID else { return }
+        case .failure(let error):
             loadedPhotosLibraryID = selectedLibraryID
             photos = []
             alert = UserAlert(title: L10n.t("Couldn't read the local index"), error: error)
         }
+        if reloadsInFlight == 0 { discardPendingScanPhotos() }
     }
 
     /// Capture time when known, filename otherwise, so a folder of files with no
@@ -1386,6 +1397,8 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func movePhotoSelection(by offset: Int) {
+        // The open photo needs its place in the order before moving from it.
+        if let selectedPhotoID, pendingScanPhotos[selectedPhotoID] != nil { mergePendingScanPhotos() }
         guard !photos.isEmpty else { return }
         guard let current = selectedPhotoID,
               let index = photos.firstIndex(where: { $0.id == current }) else {

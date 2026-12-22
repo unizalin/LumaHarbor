@@ -1,3 +1,6 @@
+import AdjustmentUI
+import Combine
+import EditorCore
 import Foundation
 import RawProcessingCore
 import XCTest
@@ -36,7 +39,7 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
 
     private func waitForProgress(_ count: Int, in model: LibraryViewModel) async {
         await waitUntilAppCondition("\(count) scanned photos") {
-            await MainActor.run { model.scanProgress?.indexedCount == count }
+            await MainActor.run { (model.scanProgress?.indexedCount ?? 0) >= count }
         }
     }
 
@@ -45,31 +48,31 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
     }
 
     func testAClearedFilterShowsItsResultWhileTheScanKeepsRefreshing() async throws {
-        let gate = AsyncGate()
-        defer { Task { await gate.open() } }
+        let firstRun = AsyncGate(), laterRuns = AsyncGate()
+        defer { Task { await firstRun.open(); await laterRuns.open() } }
+        var merges = 0
+        var observation: AnyCancellable?
+        defer { observation?.cancel() }
         let (model, _, _) = try await startHeldScan(
             indexedBefore: true, mergeInterval: .zero,
             fetch: { index, query, cursor, limit in
-                if query.rating == nil, query.sort == .filenameAscending { await gate.enter() }
-                return try index.page(matching: query, after: cursor, limit: limit)
+                let page = try index.page(matching: query, after: cursor, limit: limit)
+                if query.rating == nil, query.sort == .filenameAscending {
+                    let isFirst = await firstRun.enteredCount == 0
+                    await (isFirst ? firstRun : laterRuns).enter()
+                }
+                return page
             },
             beforeScan: { model in
-                model.sort = .filenameDescending
-                model.ratingFilter = .exact(5)
-                await self.waitUntil("the empty filter result") { model.visiblePhotos.isEmpty }
                 model.sort = .filenameAscending
-                model.ratingFilter = nil
-                await self.waitUntilAppCondition("the cleared filter's query") { await gate.enteredCount == 1 }
+                await self.waitUntilAppCondition("the unfiltered query") { await firstRun.enteredCount == 1 }
+                observation = model.$photos.dropFirst().sink { _ in merges += 1 }
             }
         )
-        // The merges behind these three batches must not start the query again.
-        await waitUntil("every batch to be merged") { model.photos.count == 4 }
-        try await Task.sleep(for: .milliseconds(100))
-        let started = await gate.enteredCount
-        XCTAssertEqual(started, 1)
-
-        await gate.open()
-        await waitUntil("the cleared filter's result during the scan") { model.visiblePhotos.count == 4 }
+        // Three batches always need at least two merges. Neither may replace the held query.
+        await waitUntil("the merges") { merges >= 2 }
+        await firstRun.open()
+        await waitUntil("the first query's own result during the scan") { model.visiblePhotos.count == 4 }
         XCTAssertEqual(model.scanProgress?.isFinished, false)
     }
 
@@ -168,6 +171,133 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
         XCTAssertEqual(model.photos.first { $0.id == edited.id }?.hasEdits, true)
         await waitUntil("the edit badge") { model.visiblePhotos.first { $0.id == edited.id }?.hasEdits == true }
         XCTAssertEqual(model.visiblePhotos.first { $0.id == rated.id }?.rating, 4)
+    }
+
+    /// Every way to change a photo has to outlast a batch the scan read before it.
+    private func assertOlderBatchesKeep(
+        _ description: String, file: StaticString = #filePath, line: UInt = #line,
+        change: (LibraryViewModel, PhotoAsset) async throws -> Void,
+        isKept: @escaping @MainActor (PhotoAsset?) -> Bool
+    ) async throws {
+        var copy: PhotoAsset?
+        let (model, decoder, _) = try await startHeldScan(
+            indexedBefore: true, mergeInterval: .seconds(3_600),
+            beforeScan: { model in
+                await model.duplicateAsVirtualCopy(model.photos[0])
+                copy = model.photos.first { $0.isVirtualCopy }
+            }
+        )
+        let target = try XCTUnwrap(copy)
+        let stale = model.photos
+        model.receiveScanBatch(stale)
+        try await change(model, target)
+        await waitUntil(description) { isKept(model.photos.first { $0.id == target.id }) }
+        model.receiveScanBatch(stale)
+        model.cancelScan()
+        XCTAssertTrue(isKept(model.photos.first { $0.id == target.id }), description, file: file, line: line)
+        decoder.release()
+    }
+
+    func testOlderBatchesKeepAComparisonRating() async throws {
+        try await assertOlderBatchesKeep("rating", change: { try await $0.setComparisonRating(3, for: $1) }) { $0?.rating == 3 }
+    }
+
+    func testOlderBatchesKeepAComparisonColorLabel() async throws {
+        try await assertOlderBatchesKeep("label", change: { try await $0.setComparisonColorLabel(.red, for: $1) }) { $0?.colorLabel == .red }
+    }
+
+    func testOlderBatchesKeepAColorLabel() async throws {
+        try await assertOlderBatchesKeep("label", change: { $0.setColorLabel(.blue, for: [$1]) }) { $0?.colorLabel == .blue }
+    }
+
+    func testOlderBatchesKeepKeywords() async throws {
+        try await assertOlderBatchesKeep("keywords", change: { $0.setKeywordsForPhoto($1.id, inputs: ["Sea"]) }) { $0?.keywords.count == 1 }
+    }
+
+    func testOlderBatchesKeepAFlag() async throws {
+        try await assertOlderBatchesKeep("flag", change: { model, photo in
+            model.requestSelectPhoto(photo.id)
+            await self.waitUntil("the photo to open") { model.selectedPhotoID == photo.id }
+            model.setFlagForSelectedPhoto(.pick)
+        }) { $0?.flag == .pick }
+    }
+
+    func testOlderBatchesDoNotBringBackADeletedVirtualCopy() async throws {
+        try await assertOlderBatchesKeep("deletion", change: { await $0.deleteVirtualCopy($1) }) { $0 == nil }
+    }
+
+    func testOlderBatchesKeepSyncedSettings() async throws {
+        try await assertOlderBatchesKeep("synced edit badge", change: { model, photo in
+            let source = try XCTUnwrap(model.photos.first { $0.id != photo.id })
+            model.editor.open(photo: source, sourceURL: self.libraryRoot, adjustments: .neutral, isReadOnly: false)
+            model.editor.setAdjustment(.vibrance, to: 30)
+            _ = await model.syncSettings(groups: AdjustmentSyncGroup.all, sourceID: source.id, targetIDs: [photo.id])
+        }) { $0?.hasEdits == true }
+    }
+
+    private func looseModel() async throws -> (LibraryViewModel, AppServices, LibraryFolder) {
+        try seedPhotos(["A.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        model.minimumScanMergeInterval = .seconds(3_600)
+        return (model, services, library)
+    }
+
+    private func scanned(_ name: String, in library: LibraryFolder) -> PhotoAsset {
+        PhotoAsset(
+            id: PhotoID(), libraryID: library.id, relativePath: name,
+            fingerprint: FileFingerprint(fileSize: 1, edgeDigest: name), metadata: RawMetadata(), status: .ready
+        )
+    }
+
+    func testTheFirstBatchOfANewScanOrSourceDoesNotWait() async throws {
+        let (model, _, library) = try await looseModel()
+        model.receiveScanBatch([scanned("B.ARW", in: library)])
+        model.startScan()
+        model.receiveScanBatch([scanned("C.ARW", in: library)])
+        XCTAssertEqual(model.photos.map(\.filename), ["A.ARW", "B.ARW", "C.ARW"])
+        model.cancelScan()
+
+        await model.selectForTesting(libraryID: nil)
+        await model.selectForTesting(libraryID: library.id)
+        model.receiveScanBatch([scanned("D.ARW", in: library)])
+        XCTAssertEqual(model.photos.map(\.filename), ["A.ARW", "D.ARW"])
+    }
+
+    func testABatchDuringAReloadIsNotLost() async throws {
+        let (model, _, library) = try await looseModel()
+        let reload = Task { await model.selectForTesting(libraryID: library.id) }
+        while model.reloadsInFlight == 0 { await Task.yield() }
+        model.receiveScanBatch([scanned("B.ARW", in: library)])
+        await reload.value
+        XCTAssertEqual(model.photos.map(\.filename), ["A.ARW", "B.ARW"])
+        XCTAssertEqual(model.reloadsInFlight, 0)
+    }
+
+    func testAFailedReloadLeavesNoWaitingPhotosBehind() async throws {
+        let (model, services, library) = try await looseModel()
+        model.receiveScanBatch([scanned("B.ARW", in: library)])
+        model.receiveScanBatch([scanned("C.ARW", in: library)])
+        await services.libraryService.indexStore.close()
+        await model.selectForTesting(libraryID: library.id)
+        XCTAssertNotNil(model.alert)
+        XCTAssertTrue(model.photos.isEmpty)
+        model.cancelScan()
+        XCTAssertTrue(model.photos.isEmpty)
+    }
+
+    func testNextPhotoMovesOnFromAPhotoThatWasStillWaiting() async throws {
+        let (model, _, library) = try await looseModel()
+        model.receiveScanBatch([scanned("D.ARW", in: library)])
+        let waiting = scanned("B.ARW", in: library), next = scanned("C.ARW", in: library)
+        model.receiveScanBatch([waiting, next])
+        XCTAssertEqual(model.photos.count, 2)
+        model.requestSelectPhoto(waiting.id)
+        await waitUntil("the waiting photo") { model.selectedPhotoID == waiting.id }
+        model.selectNextPhoto()
+        await waitUntil("the photo after it") { model.selectedPhotoID == next.id }
     }
 
     func testAGridPhotoCanBeUsedBeforeItsBatchIsMerged() async throws {

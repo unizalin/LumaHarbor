@@ -223,6 +223,27 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         XCTAssertEqual(engine.pendingScrollAnchor, new.id)
     }
 
+    func testQueuedSelectionSurvivesAKeptRunThatFails() async throws {
+        let source = LibraryID()
+        let photo = makeGridFlowPhoto(libraryID: source)
+        let gate = GridFlowFakeEnvironment()
+        await gate.setGated(true)
+        let engine = LibraryQueryEngine { query, cursor, limit in
+            let isFirst = await gate.fetchCallCount == 0
+            _ = try await gate.fetchPage(query, cursor, limit)
+            if isFirst { throw GridFlowFixtureError.unconfigured }
+            return PhotoPage(photos: [photo], nextCursor: nil)
+        }
+        engine.refreshSource(source)
+        try await waitUntilGridFlowAsync { await gate.gatedEntryCount == 1 }
+        engine.selectAllPhotos()
+        engine.refreshSource(source, keepingCurrentRun: true)
+        await gate.openGate()
+
+        try await waitUntilGridFlow { engine.photos.map(\.id) == [photo.id] }
+        XCTAssertEqual(engine.selectedPhotoIDs, [photo.id])
+    }
+
     func testOrdinaryRefreshStillReplacesTheRunningQuery() async throws {
         let environment = GridFlowFakeEnvironment()
         let source = LibraryID()
