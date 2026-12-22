@@ -1964,6 +1964,7 @@ public actor PhotoLibraryService {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<InspectionOutcome, Never>?
         private var inspectTask: Task<Void, Never>?
+        private var timeoutTask: Task<Void, Never>?
         private var isCancelled = false
 
         func start(
@@ -2007,10 +2008,17 @@ public actor PhotoLibraryService {
                 return
             }
 
-            Task { [weak self] in
+            let timer = Task { [weak self] in
                 guard let outcome = await timeout() else { return }
                 self?.resolve(outcome)
             }
+            // The inspection may already have won. Otherwise `resolve` ends
+            // the timer, so that no timer outlives its file.
+            lock.lock()
+            let isResolved = self.continuation == nil
+            if !isResolved { timeoutTask = timer }
+            lock.unlock()
+            if isResolved { timer.cancel() }
         }
 
         func cancel() {
@@ -2026,7 +2034,10 @@ public actor PhotoLibraryService {
             lock.lock()
             let pending = continuation
             continuation = nil
+            let timer = timeoutTask
+            timeoutTask = nil
             lock.unlock()
+            timer?.cancel()
             pending?.resume(returning: value)
         }
     }
