@@ -54,7 +54,9 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
         }
     }
 
-    func testMacDedicatedDomainsKeepTheSameLevel1PageHost() throws {
+    /// 2026-12-22 user decision: the selected tab already names the page, so
+    /// the Mac pages show their sections without a second title or its inset.
+    func testMacDedicatedDomainsShowTheirPanelsWithoutASecondTitle() throws {
         let source = try String(
             contentsOf: Self.repositoryRootURL.appendingPathComponent(
                 "Sources/LumaHarborApp/Views/InspectorView.swift"
@@ -62,22 +64,11 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(
-            source.contains("case .geometry:\n                    ScrollView {\n                        inspectorGroup(.geometry") &&
-                source.contains("case .local:\n                    ScrollView {\n                        inspectorGroup(.local"),
-            "macOS Geometry and Local tabs must use the same Level 1 host as iPad"
-        )
-        XCTAssertTrue(
-            source.contains("GeometryAdjustmentPanel(editor: model.editor)") &&
-                source.contains("LocalAdjustmentsPanel(editor: model.editor)"),
-            "the shared page host must preserve both dedicated adjustment panels"
-        )
-        XCTAssertTrue(
-            source.contains(".onChange(of: selectedTab)") &&
-                source.contains("expandedSections.insert(.geometry)") &&
-                source.contains("expandedSections.insert(.local)"),
-            "switching to a dedicated page must reveal its page-level content"
-        )
+        for (page, panel) in [("geometry", "GeometryAdjustmentPanel"), ("local", "LocalAdjustmentsPanel")] {
+            XCTAssertTrue(source.contains(
+                "case .\(page):\n                    ScrollView {\n                        \(panel)(editor: model.editor)"
+            ), page)
+        }
     }
 
     func testCatalogSearchDoesNotReplacePresetOrInfoPageControls() throws {

@@ -32,7 +32,13 @@ struct AdaptiveWidthContainer<Content: View>: View {
 struct AdaptiveRowContainer: Layout {
     let isAccessibilitySize: Bool
 
+    /// The Mac pane is narrower than any iPad column, so a row there stays on
+    /// one line whenever its label fits instead of waiting for a fixed width.
+    #if os(macOS)
+    private let labelSpacing: CGFloat = 8
+    #else
     private let labelSpacing: CGFloat = 12
+    #endif
     private let rowSpacing: CGFloat = 5
     private var actionSpacing: CGFloat { AdjustmentControlMetrics.actionSpacing }
 
@@ -67,9 +73,14 @@ struct AdaptiveRowContainer: Layout {
         let stackActions = AdaptiveRowLayout.stacksActions(
             availableWidth: width, valueWidth: valueWidth, actionsWidth: actions.width, spacing: actionSpacing
         )
-        let inlineLabel = AdaptiveRowLayout.composition(
-            forAvailableWidth: width, isAccessibilitySize: isAccessibilitySize
-        ) == .inline && controlsWidth + labelSpacing < width
+        #if os(macOS)
+        let labelFits = subviews[0].sizeThatFits(.unspecified).width.rounded(.up)
+            <= width - controlsWidth - labelSpacing
+        #else
+        let labelFits = false
+        #endif
+        let inlineLabel = !isAccessibilitySize && controlsWidth + labelSpacing < width
+            && (labelFits || AdaptiveRowLayout.composition(forAvailableWidth: width) == .inline)
 
         let labelWidth = inlineLabel ? width - controlsWidth - labelSpacing : width
         let labelHeight = subviews[0].sizeThatFits(ProposedViewSize(width: labelWidth, height: nil)).height

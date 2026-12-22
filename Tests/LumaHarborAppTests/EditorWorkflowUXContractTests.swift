@@ -26,7 +26,7 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
 
         XCTAssertTrue(source.contains("enum InspectorTab"))
-        XCTAssertTrue(source.contains("Picker"))
+        XCTAssertTrue(source.contains("ForEach(InspectorTab.allCases)"))
         XCTAssertTrue(source.contains("PresetBrowserView()"))
         XCTAssertTrue(source.contains("MetadataPanel"))
         XCTAssertTrue(source.contains("adjustmentContent"))

@@ -38,6 +38,7 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
     private let style: InspectorLevel1Style
     private let headerAccessibilityFocus: AccessibilityFocusState<Bool>.Binding?
     @Binding private var isExpanded: Bool
+    @Environment(\.inspectorContentInset) private var contentInset
     @ScaledMetric(relativeTo: .headline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level1TitleBaseSize
     @ScaledMetric(relativeTo: .caption) private var summaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
     @ViewBuilder private let content: () -> Content
@@ -78,11 +79,12 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
                     content()
                 }
                 .padding(.top, 8)
-                // Moves fields that render without their own Level 2 host to
-                // the right of the Level 1 title text. Level 2 components add
+                // By default this moves fields that render without their own
+                // Level 2 host to the right of the Level 1 title text. The Mac
+                // pane reduces it when it gets narrow. Level 2 components add
                 // only the further Level 3 relative step and must not reapply
                 // this inset.
-                .padding(.leading, InspectorHierarchyMetrics.level1ContentLeadingInset)
+                .padding(.leading, contentInset)
             }
 
             if style.drawsDivider {

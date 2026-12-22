@@ -1,0 +1,196 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import AdjustmentUI
+@testable import EditorCore
+@testable import LumaHarborApp
+import Localization
+import PhotoLibraryCore
+import RawProcessingCore
+
+/// Hosts the real inspector, because each panel looked right in its source and
+/// went wrong only at certain sizes.
+@MainActor
+final class InspectorLayoutTests: AppViewModelTestCase {
+    func testPresetsStartAtTheTopAndOnlyTheListScrolls() async throws {
+        let model = try await makeModelWithOpenPhoto()
+        await model.presetLibrary.load()
+        XCTAssertGreaterThan(model.presetLibrary.filteredItems.count, 1)
+
+        for height in [700.0, 230.0] {
+            let window = host(InspectorView(width: 300, initialTab: .presets), width: 300, height: height, model: model)
+            defer { window.close() }
+            try await settle(window)
+
+            let content = try XCTUnwrap(window.contentView)
+            let search = try XCTUnwrap(textFields(in: content).first { $0.isEditable })
+            XCTAssertLessThan(distanceFromTop(of: search, in: content), 170, "height \(height)")
+            let list = try XCTUnwrap(
+                scrollViews(in: content).first { !$0.isDescendant(of: search) && $0.documentView != nil },
+                "height \(height)"
+            )
+            XCTAssertFalse(search.isDescendant(of: list), "The search field must stay in place")
+            if height < 300 {
+                XCTAssertGreaterThan(try XCTUnwrap(list.documentView).frame.height, list.contentSize.height)
+            }
+        }
+        model.editor.close()
+    }
+
+    func testEveryTabAndHeaderButtonFitsAtAnyWidth() async throws {
+        let model = try await makeModelWithOpenPhoto()
+        for width in [WorkspaceLayoutState.minimumInspectorWidth, 300, 360, WorkspaceLayoutState.maximumInspectorWidth] {
+            for tab in InspectorTab.allCases {
+                let window = host(InspectorView(width: width, initialTab: tab), width: width, height: 700, model: model)
+                defer { window.close() }
+                try await settle(window)
+
+                let content = try XCTUnwrap(window.contentView)
+                let buttons = accessibleElements(in: content)
+                let tabs = try InspectorTab.allCases.map { item in
+                    try XCTUnwrap(buttons.first { $0.label == item.title && $0.frame.height >= 44 }, "\(item) at \(width)")
+                }
+                for (left, right) in zip(tabs, tabs.dropFirst()) {
+                    XCTAssertLessThanOrEqual(left.frame.maxX, right.frame.minX + 0.5, "\(tab) at \(width)")
+                    XCTAssertEqual(left.frame.width, right.frame.width, accuracy: 1, "\(tab) at \(width)")
+                    XCTAssertEqual(left.frame.height, right.frame.height, accuracy: 1, "\(tab) at \(width)")
+                }
+                let resetAll = try XCTUnwrap(buttons.first { $0.label == L10n.t("Reset All") })
+                for element in tabs + [resetAll] {
+                    XCTAssertGreaterThanOrEqual(element.frame.minX, window.frame.minX, "\(element.label) at \(width)")
+                    XCTAssertLessThanOrEqual(element.frame.maxX, window.frame.maxX, "\(element.label) at \(width)")
+                }
+            }
+        }
+        model.editor.close()
+    }
+
+    /// The numeric fields of the Basic group sit at the same distance from each
+    /// other at every width, also when one inspector is resized in place.
+    func testSliderRowsKeepTheirHeightWhileThePanelIsResized() async throws {
+        let widestLabel = ["Exposure", "Contrast", "Highlights", "Shadows", "Whites"].map {
+            (L10n.t($0) as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .callout)]).width
+        }.max() ?? 0
+        try XCTSkipIf(widestLabel > 58, "A longer label takes its own line in a narrow pane")
+
+        let model = try await makeModelWithOpenPhoto()
+        let pane = ResizablePane()
+        let window = host(ResizableInspector(pane: pane), width: 420, height: 900, model: model)
+        defer { window.close() }
+        let content = try XCTUnwrap(window.contentView)
+
+        func spacings() -> [CGFloat] {
+            // The first field is the tool search.
+            let tops = textFields(in: content).filter(\.isEditable)
+                .map { distanceFromTop(of: $0, in: content) }.sorted().dropFirst().prefix(5)
+            return zip(tops, tops.dropFirst()).map { $1 - $0 }
+        }
+
+        try await settle(window)
+        let widest = spacings()
+        XCTAssertEqual(widest.count, 4)
+        for width in [280.0, 300, 323, 324, 351, 280, 420] {
+            pane.width = width
+            try await settle(window)
+            for (spacing, expected) in zip(spacings(), widest) {
+                XCTAssertEqual(spacing, expected, accuracy: 1, "at \(width)")
+            }
+        }
+        model.editor.close()
+    }
+
+    private func makeModelWithOpenPhoto() async throws -> LibraryViewModel {
+        try seedPhotos(["DSC0001.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        model.requestSelectPhoto(try XCTUnwrap(model.photos.first).id)
+        let deadline = Date().addingTimeInterval(5)
+        while model.editor.photo == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(model.editor.photo)
+        return model
+    }
+
+    private func host(_ view: some View, width: Double, height: Double, model: LibraryViewModel) -> NSWindow {
+        // SwiftUI builds its accessibility tree only for an assistive client.
+        NSApplication.shared.accessibilitySetValue(
+            true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = NSHostingView(
+            rootView: view.frame(width: width, height: height).environmentObject(model)
+        )
+        window.orderFront(nil)
+        return window
+    }
+
+    /// Waits until the layout has stopped moving.
+    private func settle(_ window: NSWindow) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        var previous: [CGRect] = []
+        var stable = 0
+        while stable < 5, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let frames = window.contentView.map { content in
+                (textFields(in: content) as [NSView] + scrollViews(in: content))
+                    .map { $0.convert($0.bounds, to: content) }
+            } ?? []
+            stable = !frames.isEmpty && frames == previous ? stable + 1 : 0
+            previous = frames
+        }
+        XCTAssertGreaterThanOrEqual(stable, 5, "The layout did not settle")
+    }
+
+    private struct Element {
+        let label: String
+        let frame: CGRect
+    }
+
+    /// SwiftUI's nodes answer the accessibility messages without declaring
+    /// `NSAccessibilityProtocol`, so this asks by key.
+    private func accessibleElements(in root: Any) -> [Element] {
+        guard let node = root as? NSObject else { return [] }
+        func value(_ key: String) -> Any? {
+            node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) : nil
+        }
+        let labels = ["accessibilityLabel", "accessibilityTitle"].compactMap { value($0) as? String }
+        let frame = (value("accessibilityFrame") as? NSValue)?.rectValue ?? .zero
+        return [Element(label: labels.first { !$0.isEmpty } ?? "", frame: frame)]
+            + (value("accessibilityChildren") as? [Any] ?? []).flatMap(accessibleElements)
+    }
+
+    private func distanceFromTop(of view: NSView, in content: NSView) -> CGFloat {
+        let frame = view.convert(view.bounds, to: content)
+        return content.isFlipped ? frame.minY : content.bounds.height - frame.maxY
+    }
+
+    private func textFields(in view: NSView) -> [NSTextField] {
+        ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(textFields)
+    }
+
+    private func scrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+    }
+}
+
+@MainActor
+private final class ResizablePane: ObservableObject {
+    @Published var width = WorkspaceLayoutState.maximumInspectorWidth
+}
+
+private struct ResizableInspector: View {
+    @ObservedObject var pane: ResizablePane
+
+    var body: some View {
+        InspectorView(width: pane.width)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}

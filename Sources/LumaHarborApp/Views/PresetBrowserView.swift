@@ -92,13 +92,12 @@ enum PresetFocusNavigation {
     }
 }
 
-/// Spec §9.1: a collapsible Preset section in the editor inspector, with
+/// Spec §9.1: the Presets page of the editor inspector, with
 /// search, scope/favorite filtering, hover/keyboard preview, click-to-apply,
 /// and entry points for create/import/export.
 struct PresetBrowserView: View {
     @EnvironmentObject private var model: LibraryViewModel
     @AppStorage("preset.applicationMode") private var applicationModeRaw = PresetApplicationMode.merge.rawValue
-    @State private var isExpanded = true
     @State private var isShowingCreateSheet = false
     @State private var isShowingImportSheet = false
     @State private var renamingItem: PresetListItem?
@@ -123,16 +122,26 @@ struct PresetBrowserView: View {
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
+        VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 controls
                 previewDiagnostic
-                list
             }
-            .padding(.top, 8)
-        } label: {
-            Text(L10n.t("Presets"))
-                .font(.headline)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Divider()
+            // Only the list scrolls, so search and the apply mode stay in reach.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    list
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                }
+                .onChange(of: focusedPresetID) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+            }
         }
         .task { await presetLibrary.load() }
         .sheet(isPresented: $isShowingCreateSheet) { CreatePresetSheet() }
@@ -207,7 +216,12 @@ struct PresetBrowserView: View {
                     }
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease.circle")
+                        .frame(minWidth: 24, minHeight: 24)
+                        .contentShape(Rectangle())
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help(L10n.t("Filter presets"))
                 .accessibilityLabel(L10n.t("Filter presets"))
             }
@@ -218,6 +232,7 @@ struct PresetBrowserView: View {
                     Text(L10n.t("Replace")).tag(PresetApplicationMode.replace.rawValue)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .help(L10n.t("Merge keeps fields the preset doesn't set; Replace starts from neutral"))
 
                 Spacer()
@@ -331,11 +346,7 @@ struct PresetBrowserView: View {
         }
         // Round 3: arrow-key row-to-row navigation, so a preset's preview is
         // reachable without a mouse at all (spec §9.1: "hover *or* keyboard
-        // selection"). `List`'s own selection would give this for free, but
-        // `list` lives inside `InspectorView`'s own outer `ScrollView` --
-        // nesting a second, independently-scrolling `List` in there is its
-        // own can of layout problems, so this is a deliberately small,
-        // local substitute: move `focusedPresetID` by one row per press.
+        // selection"): move `focusedPresetID` by one row per press.
         .onMoveCommand { direction in
             let items = presetLibrary.filteredItems
             let currentIndex = focusedPresetID.flatMap { id in items.firstIndex { $0.id == id } }

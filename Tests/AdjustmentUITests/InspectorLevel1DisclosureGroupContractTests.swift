@@ -51,7 +51,7 @@ final class InspectorLevel1DisclosureGroupContractTests: XCTestCase {
         let expanded = try XCTUnwrap(source.range(of: "if isExpanded {"))
         let tail = source[expanded.upperBound...]
         XCTAssertTrue(tail.contains("content()"))
-        XCTAssertTrue(tail.contains(".padding(.leading, InspectorHierarchyMetrics.level1ContentLeadingInset)"))
+        XCTAssertTrue(tail.contains(".padding(.leading, contentInset)"))
     }
 
     /// The whole header row keeps a 44pt hit height, the blank gap belongs

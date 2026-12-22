@@ -162,6 +162,8 @@ public struct HistogramPanel: View {
             }
         }
         .pickerStyle(.segmented)
+        // The panel header already shows the same word.
+        .labelsHidden()
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 

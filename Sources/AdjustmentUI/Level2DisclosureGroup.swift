@@ -37,6 +37,12 @@ public enum InspectorHierarchyMetrics {
     /// rather than a gap measured from an unrelated origin.
     public static let level1ContentLeadingInset: CGFloat = level1TitleLeadingOffset + level2Inset
 
+    /// The narrow Mac pane gives up the content inset first, so the controls
+    /// keep one constant width until the full inset fits beside them.
+    public static func contentInset(paneWidth: CGFloat, minimumPaneWidth: CGFloat) -> CGFloat {
+        min(max(paneWidth - minimumPaneWidth, 0), level1ContentLeadingInset)
+    }
+
     /// Minimum header row height, and the actions menu's own independent
     /// hit-target size, per the inspector hierarchy spec's touch/pointer
     /// target requirements.
@@ -72,6 +78,18 @@ public enum InspectorHierarchyMetrics {
     public static let level1MacTitleBaseSize = level1TitleBaseSize
     public static let level2MacTitleBaseSize = level2TitleBaseSize
     public static let level1MacSummaryBaseSize = level1SummaryBaseSize
+}
+
+private struct InspectorContentInsetKey: EnvironmentKey {
+    static let defaultValue = InspectorHierarchyMetrics.level1ContentLeadingInset
+}
+
+public extension EnvironmentValues {
+    /// Leading inset of an expanded Level 1 group's content.
+    var inspectorContentInset: CGFloat {
+        get { self[InspectorContentInsetKey.self] }
+        set { self[InspectorContentInsetKey.self] = newValue }
+    }
 }
 
 /// Pure expansion-state rules shared by the Mac and iPad inspector hosts.

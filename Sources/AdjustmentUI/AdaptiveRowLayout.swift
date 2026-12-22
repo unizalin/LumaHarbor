@@ -11,8 +11,8 @@ public enum AdjustmentRowComposition: Equatable, Sendable {
 }
 
 /// Pure width-threshold policy shared by every adjustment row (`AdjustmentSliderRow`,
-/// `BasicAdjustmentPanel`) so macOS and iPad pick the same composition at the
-/// same width rather than each hard-coding their own breakpoint.
+/// `BasicAdjustmentPanel`). On macOS `AdaptiveRowContainer` also keeps a row
+/// inline below this width when its label fits.
 public enum AdaptiveRowLayout {
     /// Below this available row width, a row switches to the stacked
     /// composition (spec §5.4: "For available row width below 340 points").
