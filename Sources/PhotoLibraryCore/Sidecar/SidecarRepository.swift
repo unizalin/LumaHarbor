@@ -309,6 +309,20 @@ public struct FileSidecarRepository: SidecarStoring, @unchecked Sendable {
         }
     }
 
+    /// Removes what interrupted saves of the manifest and the edits left behind.
+    func removeAbandonedTemporaryFiles() {
+        guard isWritable,
+              let type = try? fileManager.attributesOfItem(atPath: containerURL.path)[.type] as? FileAttributeType,
+              type == .typeDirectory else { return }
+        AtomicFileWriter.removeAbandonedTemporaryFiles(in: containerURL, fileManager: fileManager) {
+            $0 == Self.manifestFilename
+        }
+        AtomicFileWriter.removeAbandonedTemporaryFiles(in: editsDirectoryURL, fileManager: fileManager) { name in
+            guard name.hasSuffix(".json") else { return false }
+            return PhotoID(uuidString: String(name.dropLast(5)))?.sidecarFilename == name
+        }
+    }
+
     private func cleanupEntryNames(in directory: URL) throws -> [String] {
         // Foundation's directory listings omit ._* entries on macOS.
         guard let stream = Darwin.opendir(directory.path) else {

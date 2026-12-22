@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 @testable import EditorCore
 @testable import LumaHarborApp
+import Localization
 import PhotoLibraryCore
 import RawProcessingCore
 
@@ -48,6 +49,27 @@ final class SaveFailureAlertPresentationTests: AppViewModelTestCase {
         model.presetLibrary.alert = UserAlert(title: "Preset title", message: "Preset message")
 
         try await assertPresented(["Preset title", "Preset message"], in: window)
+    }
+
+    func testAPresetErrorThatArrivesDuringAnotherOneAppearsNext() async throws {
+        let model = try await makeModelWithOpenPhoto()
+        let window = await host(PresetBrowserView(), model: model)
+        defer { close(window, model: model) }
+
+        model.presetLibrary.alert = UserAlert(title: "First title", message: "First message")
+        try await assertPresented(["First title"], in: window)
+        model.presetLibrary.alert = UserAlert(title: "Second title", message: "Second message")
+        try await Task.sleep(for: .milliseconds(500))
+        try await assertPresented(["First title"], in: window)
+
+        try pressDefaultButton(in: window)
+        try await waitUntil("the second error appears") {
+            Self.texts(in: window.attachedSheet?.contentView).contains { $0.contains("Second title") }
+        }
+
+        try pressDefaultButton(in: window)
+        try await waitUntil("the last error closes") { window.attachedSheet == nil }
+        XCTAssertNil(model.presetLibrary.alert)
     }
 
     func testPresetErrorsShareOneAlertAndLeaveOpenSheetsToShowTheirOwn() {
@@ -127,6 +149,14 @@ final class SaveFailureAlertPresentationTests: AppViewModelTestCase {
         model.editor.close()
         window.contentViewController = nil
         window.close()
+    }
+
+    private func pressDefaultButton(in window: NSWindow) throws {
+        func buttons(in view: NSView) -> [NSButton] {
+            ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
+        }
+        let content = try XCTUnwrap(window.attachedSheet?.contentView)
+        try XCTUnwrap(buttons(in: content).first { $0.title == L10n.t("OK") }).performClick(nil)
     }
 
     private static func texts(in view: NSView?) -> [String] {
