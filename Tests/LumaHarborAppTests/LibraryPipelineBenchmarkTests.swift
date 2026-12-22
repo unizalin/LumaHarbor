@@ -137,14 +137,16 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                 let services = try makeServices(decoder: DatedStubDecoder(stopwatch: Stopwatch()), scanner: FolderScanner())
                 let library = try await addLibrary(services)
                 let fetches = FetchLog()
-                let model = LibraryViewModel { index, query, cursor, limit in
+                samples.add("footprintBeforeMiB", footprintMiB())
+                var owner: LibraryViewModel? = LibraryViewModel { index, query, cursor, limit in
                     let page = try index.page(matching: query, after: cursor, limit: limit)
                     fetches.record(first: cursor == nil, last: page.nextCursor == nil, rows: page.photos.count)
                     return page
                 }
-                await model.attachForTesting(services: services)
-                await model.selectForTesting(libraryID: library.id)
+                await owner?.attachForTesting(services: services)
+                await owner?.selectForTesting(libraryID: library.id)
                 for pass in ["first", "rescan", "rescanClearingFilter"] {
+                    let model = try XCTUnwrap(owner)
                     let clearsFilter = pass == "rescanClearingFilter"
                     if clearsFilter {
                         // No photo has a rating, so the grid starts out empty.
@@ -221,6 +223,7 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     samples.add("\(pass).longestGridFreezeMS", longestFreezeMS)
                     samples.add("\(pass).mainGapMS", result.longestGapMS)
                     samples.add("\(pass).mainCPUMS", result.cpuMS)
+                    samples.add("\(pass).footprintPeakMiB", result.peakFootprintMiB)
                     if pass == "first" {
                         samples.add("\(pass).firstPhotosMS", try XCTUnwrap(firstPhotosMS))
                         samples.add("\(pass).first200MS", try XCTUnwrap(first200MS))
@@ -228,6 +231,15 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     if let firstPageMS { samples.add("\(pass).clearToFirstPageMS", firstPageMS) }
                     if let clearedAt { samples.add("\(pass).clearToFinalMS", clearedAt.duration(to: lastPublication).ms) }
                 }
+                samples.add("footprintScannedMiB", footprintMiB())
+                // Freed memory can stay with the allocator; ask for it back to tell that from memory in use.
+                malloc_zone_pressure_relief(nil, 0)
+                samples.add("footprintScannedAfterReliefMiB", footprintMiB())
+                await owner?.selectForTesting(libraryID: nil)
+                owner = nil
+                try await Task.sleep(for: .milliseconds(500))
+                malloc_zone_pressure_relief(nil, 0)
+                samples.add("footprintReleasedMiB", footprintMiB())
             }
             report("publish", size, samples.summary)
         }
