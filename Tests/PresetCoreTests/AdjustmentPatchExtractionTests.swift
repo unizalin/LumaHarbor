@@ -160,4 +160,55 @@ final class AdjustmentPatchExtractionTests: XCTestCase {
         let result = PresetApplicator().apply(patch, to: .neutral, mode: .replace, context: .none)
         XCTAssertEqual(result.adjustments, adjustments)
     }
+
+    func testNoiseReductionFromAnOldEditKeepsItsAlgorithm() throws {
+        let legacy = NoiseReduction.legacyAlgorithmVersion
+        let source = PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, colorAmount: 10, algorithmVersion: legacy
+        ))
+        let patch = AdjustmentPatch.extracting(Set(AdjustmentFieldID.allCases), from: source)
+        let stored = try JSONDecoder().decode(AdjustmentPatch.self, from: JSONEncoder().encode(patch))
+        let applied = PresetApplicator().apply(stored, to: .neutral, mode: .merge, context: .none).adjustments
+        XCTAssertEqual(applied.noiseReduction, source.noiseReduction)
+        XCTAssertEqual(stored.excluding([.basicExposure]).noiseReduction?.olderSource, source.noiseReduction)
+
+        let unrelated = AdjustmentPatch.extracting([.basicExposure], from: source)
+        XCTAssertNil(unrelated.noiseReduction)
+        XCTAssertEqual(
+            PresetApplicator().apply(unrelated, to: source, mode: .merge, context: .none).adjustments.noiseReduction,
+            source.noiseReduction
+        )
+    }
+
+    func testNoiseReductionPresetMovesAnOldEditToTheCurrentAlgorithm() {
+        let old = PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, colorAmount: 10, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+        ))
+        let patch = AdjustmentPatch(noiseReduction: NoiseReductionPatch(luminanceAmount: 30))
+        XCTAssertNil(AdjustmentPatch.extracting([.noiseReductionColorAmount], from: .neutral).noiseReduction?.olderSource)
+        XCTAssertEqual(
+            PresetApplicator().apply(patch, to: old, mode: .merge, context: .none).adjustments.noiseReduction.algorithmVersion,
+            NoiseReduction.currentAlgorithmVersion
+        )
+    }
+
+    /// The old look depends on all four values, so part of it must not turn a
+    /// newer edit back or mark an untouched photo as edited.
+    func testPartOfAnOldNoiseReductionEditUsesTheCurrentAlgorithm() {
+        let old = PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+        ))
+        func apply(_ field: AdjustmentFieldID, to target: PhotoAdjustments) -> PhotoAdjustments {
+            PresetApplicator().apply(
+                .extracting([field], from: old), to: target, mode: .merge, context: .none
+            ).adjustments
+        }
+        let newer = PhotoAdjustments(noiseReduction: NoiseReduction(colorAmount: 60))
+        XCTAssertEqual(
+            apply(.noiseReductionLuminanceAmount, to: newer).noiseReduction,
+            NoiseReduction(luminanceAmount: 30, colorAmount: 60)
+        )
+        XCTAssertTrue(apply(.noiseReductionColorAmount, to: .neutral).isNeutral)
+        XCTAssertEqual(apply(.noiseReductionLuminanceAmount, to: .neutral).noiseReduction, old.noiseReduction)
+    }
 }

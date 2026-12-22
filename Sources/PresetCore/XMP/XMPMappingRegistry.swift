@@ -186,9 +186,8 @@ public struct XMPMappingRegistry: Sendable {
         mappings.append(scalar(.cameraRaw("SharpenRadius"), .sharpeningRadius, .approximate))
 
         // MARK: Noise reduction -- approximate
-        // Core Image exposes one noise level and one sharpness control, so the
-        // renderer combines the imported luminance/colour amounts and details
-        // rather than claiming Adobe's independent channels are identical.
+        // Luminance and colour act separately, but the filter behind them is Core
+        // Image's, so the same values do not give Adobe's exact result.
         mappings.append(scalar(.cameraRaw("LuminanceSmoothing"), .noiseReductionLuminanceAmount, .approximate))
         mappings.append(scalar(.cameraRaw("LuminanceNoiseReductionDetail"), .noiseReductionLuminanceDetail, .approximate))
         mappings.append(scalar(.cameraRaw("ColorNoiseReduction"), .noiseReductionColorAmount, .approximate))

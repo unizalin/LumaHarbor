@@ -177,11 +177,17 @@ public struct NoiseReductionPatch: Codable, Equatable, Sendable {
     public var luminanceDetail: Double?
     public var colorAmount: Double?
     public var colorDetail: Double?
+    /// The complete source settings, set only when they use an older algorithm.
+    /// That look depends on all four values together, so applying the patch
+    /// restores it only when the result has exactly these values.
+    public var olderSource: NoiseReduction?
 
     public init(
         luminanceAmount: Double? = nil, luminanceDetail: Double? = nil,
-        colorAmount: Double? = nil, colorDetail: Double? = nil
+        colorAmount: Double? = nil, colorDetail: Double? = nil,
+        olderSource: NoiseReduction? = nil
     ) {
+        self.olderSource = olderSource
         self.luminanceAmount = luminanceAmount
         self.luminanceDetail = luminanceDetail
         self.colorAmount = colorAmount

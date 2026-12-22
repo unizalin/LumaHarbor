@@ -265,7 +265,7 @@ public actor BatchAdjustmentSyncService {
             defer { targetsInFlight.remove(targetID) }
             do {
                 let current = try await loadAdjustments(targetID)
-                guard AdjustmentPatch.extracting(modifiedFields, from: current) == syncedPatch,
+                guard Self.fieldValues(.extracting(modifiedFields, from: current)) == Self.fieldValues(syncedPatch),
                       transaction.syncedSpatial.values(from: current) == transaction.syncedSpatial,
                       (!transaction.brushMasksChanged || transaction.brushMasksAfter[targetID] == current.brushMasks) else {
                     summary.skipped += 1
@@ -370,6 +370,14 @@ public actor BatchAdjustmentSyncService {
         transaction.syncedSpatial = spatial
         transaction.priorSpatial = priorSpatial
         return transaction
+    }
+
+    /// Drops the noise reduction source, which also changes when a field that
+    /// the sync did not touch is edited.
+    private static func fieldValues(_ patch: AdjustmentPatch) -> AdjustmentPatch {
+        var patch = patch
+        patch.noiseReduction?.olderSource = nil
+        return patch
     }
 
     private static let conflictingOperationMessage = "a conflicting batch operation is already in progress for this photo"
