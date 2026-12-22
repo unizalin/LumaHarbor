@@ -4,14 +4,15 @@
 
 ## 現在從哪裡接
 
-**2026-12-22 · Claude Code 接手**　0.3.1（7）已由 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入主線，Mac 與 iPad 正式版均已安裝。依 [D-048 至 D-050](DECISIONS.md)，方案 B 由 Claude Code 主持。**唯一下一步**是使用者試用由新到舊排序、編輯與重開保存，再決定下一批範圍。目前沒有已核准的新開發。
+**2026-12-22 · Claude Code 接手**　0.3.1（7）已由 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入主線，Mac 與 iPad 正式版均已安裝。依 [D-048 至 D-050](DECISIONS.md)，方案 B 由 Claude Code 主持。使用者已完成 Mac 0.3.2（8）試用。2026-12-22 依 [D-051](DECISIONS.md) 核准 Phase 2 至 4，逐項狀態見下方[後續提案](#後續提案)表。
 
 | 項目 | 現況與界線 | 狀態 |
 | --- | --- | --- |
 | 0.3.1（7） | 已合併並安裝到兩端正式版。測試、安裝與 `NOT RUN` 項目見 [CURRENT.md](CURRENT.md) | DONE |
 | LH-OPT-B-16 | [隔離復原與量測](2026-12-21-lh-opt-b-16.md)已限定驗收，dev-flow 為 VERIFIED | DONE |
 | 日期由新到舊的分頁 | 5 萬筆合成資料在 Mac 完整載入，Debug 中位數由 4,967.5 ms 降至 169.8 ms，Release 為 109.5 ms。達到 2,500 ms 提案目標。未量首格實際繪製與 iPad | DONE |
-| LH-031-DAILY | 合成資料的復原演練與連續調整已通過。正式版日常操作待使用者試用 | WAITING_USER |
+| LH-031-DAILY | 合成資料的復原演練與連續調整已通過。使用者在 Mac 正式版試用排序、離開前存檔與重開，均沒有問題 | DONE |
+| LH-SAVE-DRILL-01 | 磁碟寫滿與存檔中斷的演練測試已進主線，預設不執行。複查由未參與撰寫的 Claude 代理完成。`dev-flow` 的 Codex 複查與 Sol 驗證因額度用完為 NOT RUN，正式結案待補 | DONE |
 | LH-D0-B | 六個合成案例已備妥。使用者手動送 R1 一次，尚未收到結果。不得代傳或重送 | WAITING_USER |
 
 ## 歷史快照
@@ -154,27 +155,27 @@ D-040 將 B0-03、04、05 的 BLOCKED 項延後追蹤。這些缺口不阻擋 Ph
 
 B0-04 後續研究可再調查如何縮短冷載。不得以啟動背景預熱、降低畫質或換模型換取時間。依 D-030，首次與更新後首次準備採 iPad 15 秒、Mac 8 秒。壓力後按需重載兩端各 8 秒。其餘條件不變。
 
-B2-03 起先由 Claude Code 比對量測收益、回歸風險與估算，送使用者決定。每項大型重構和高風險變更另交 Muse，獨立驗證與最終驗收依派工規則執行。
+B2-03 至 B4-05 已依 D-051 核准。每項大型重構和高風險變更另交 Muse，獨立驗證與最終驗收依派工規則執行。
 
 | ID | 工作與驗收重點 | 建議開發／交叉審查 | 狀態 |
 | --- | --- | --- | --- |
-| B2-03 | 縮圖並行上限，保留同鍵合併及取消 | Gemini／Codex | PENDING_APPROVAL |
-| B2-04 | 增量掃描及排序，維持虛擬副本順序。日期由新到舊的分頁已隨 PR #103 完成，其餘未開工 | Codex／Gemini | PENDING_APPROVAL |
-| B2-05 | 合併圖庫刷新，過期結果不得覆寫新查詢 | Codex／Gemini | PENDING_APPROVAL |
-| B2-06 | 全選、跨頁範圍、錨點、底片列及前後張 | Codex／Gemini | PENDING_APPROVAL |
-| B2-07 | 長時間壓測、記憶體回落、十萬筆合成圖庫 | Gemini／Codex | PENDING_APPROVAL |
-| B3-01 | EditorSession 狀態責任與可測試的拆分順序 | Codex／Gemini | PENDING_APPROVAL |
-| B3-02 | 預覽排程、取消、切圖後晚到結果 | Codex／Gemini | PENDING_APPROVAL |
-| B3-03 | AI 與影像資源優先順序，避免拖曳卡頓 | Codex／Gemini | PENDING_APPROVAL |
-| B3-04 | 筆刷、連續手勢及中斷復原 | Codex／Gemini | PENDING_APPROVAL |
-| B3-05 | 儲存、快照、批次復原與重做 | Codex／Gemini | PENDING_APPROVAL |
-| B3-06 | 共用調整面板，維持各平台操作與無障礙 | Gemini／Codex | PENDING_APPROVAL |
-| B3-07 | 以行為測試保護每次重構與跨平台契約 | Gemini／Codex | PENDING_APPROVAL |
-| B4-01 | 來源授權、離線與重新連線 | Codex／Gemini | PENDING_APPROVAL |
-| B4-02 | 掃描與索引責任分離 | Codex／Gemini | PENDING_APPROVAL |
-| B4-03 | Sidecar、XMP 與不可重建資料保護 | Codex／Gemini | PENDING_APPROVAL |
-| B4-04 | 異常終止後復原及重試 | Codex／Gemini | PENDING_APPROVAL |
-| B4-05 | 虛擬副本與資料完整性回歸 | Gemini／Codex | PENDING_APPROVAL |
+| B2-03 | 縮圖並行上限，保留同鍵合併及取消 | Gemini／Codex | READY |
+| B2-04 | 增量掃描及排序，維持虛擬副本順序。日期由新到舊的分頁已隨 PR #103 完成，其餘未開工 | Codex／Gemini | READY |
+| B2-05 | 合併圖庫刷新，過期結果不得覆寫新查詢 | Codex／Gemini | READY |
+| B2-06 | 全選、跨頁範圍、錨點、底片列及前後張 | Codex／Gemini | READY |
+| B2-07 | 長時間壓測、記憶體回落、十萬筆合成圖庫 | Gemini／Codex | READY |
+| B3-01 | EditorSession 狀態責任與可測試的拆分順序 | Codex／Gemini | READY |
+| B3-02 | 預覽排程、取消、切圖後晚到結果 | Codex／Gemini | READY |
+| B3-03 | AI 與影像資源優先順序，避免拖曳卡頓 | Codex／Gemini | READY |
+| B3-04 | 筆刷、連續手勢及中斷復原 | Codex／Gemini | READY |
+| B3-05 | 儲存、快照、批次復原與重做 | Codex／Gemini | READY |
+| B3-06 | 共用調整面板，維持各平台操作與無障礙 | Gemini／Codex | READY |
+| B3-07 | 以行為測試保護每次重構與跨平台契約 | Gemini／Codex | READY |
+| B4-01 | 來源授權、離線與重新連線 | Codex／Gemini | READY |
+| B4-02 | 掃描與索引責任分離 | Codex／Gemini | READY |
+| B4-03 | Sidecar、XMP 與不可重建資料保護 | Codex／Gemini | READY |
+| B4-04 | 異常終止後復原及重試 | Codex／Gemini | READY |
+| B4-05 | 虛擬副本與資料完整性回歸 | Gemini／Codex | READY |
 | B5-01 | AI 降噪六項決策與原型提案 | Claude 主持，Gemini 調查，Codex 評估整合 | PENDING_APPROVAL |
 
 ## 更新規則
