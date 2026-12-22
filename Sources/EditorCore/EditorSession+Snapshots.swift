@@ -101,8 +101,10 @@ extension EditorSession {
             enqueueSnapshotWrite(currentSnapshots, for: photo, save: save)
         } else {
             // Keep the existing library snapshot behavior on Mac.
-            Task {
+            let token = UUID()
+            unorderedSnapshotWrites[token] = Task { [weak self] in
                 try? await save(currentSnapshots, photo)
+                self?.unorderedSnapshotWrites[token] = nil
             }
         }
     }

@@ -220,10 +220,6 @@ public final class PhotoDocumentEditor: ObservableObject {
     private var documentScope: (any SecurityScopedResource)?
     private var startupTask: Task<Void, Never>?
     private var openingTask: Task<Void, Never>?
-    /// The in-flight flush shared by whichever operations are currently
-    /// racing to close/replace the same current document. See
-    /// `flushCurrentDocumentIfDirty()`.
-    private var activeFlushTask: Task<Bool, Never>?
 
     /// The currently-open document's creation, set the moment a fresh
     /// open's atomic hand-off installs it as `document`, and cleared only
@@ -294,7 +290,6 @@ public final class PhotoDocumentEditor: ObservableObject {
     deinit {
         startupTask?.cancel()
         openingTask?.cancel()
-        activeFlushTask?.cancel()
     }
 
     // MARK: - Token bookkeeping
@@ -1559,26 +1554,24 @@ public final class PhotoDocumentEditor: ObservableObject {
         return true
     }
 
+    /// Writes any edit still waiting for autosave and leaves the document
+    /// open. The system can end a suspended app without another callback, so
+    /// the app calls this as soon as it stops being active.
+    @discardableResult
+    public func saveBeforeSuspension() async -> Bool {
+        await flushCurrentDocumentIfDirty()
+    }
+
     /// Flushes whatever document is currently open, if any, without
     /// touching `document`/`documentScope`/`editor`/the active-document
     /// pointer itself — callers (`closeCurrentDocument`, and a fresh open's
     /// own phase-2 hand-off) decide what to do once this resolves, using
     /// their own token to check they are still allowed to act.
     ///
-    /// Safe to call from two places "at once": concurrent callers share the
-    /// *same* underlying flush via `activeFlushTask` rather than each
-    /// calling `EditorSession.flushPendingEdits()` independently, since two
-    /// concurrent flushes of the same session is not something
-    /// `EditorSession` is built to tolerate.
+    /// Safe to call from two places "at once": `flushPendingEdits()` makes
+    /// concurrent callers share one flush.
     private func flushCurrentDocumentIfDirty() async -> Bool {
         guard document != nil else { return true }
-        if let existing = activeFlushTask {
-            return await existing.value
-        }
-        let task = Task { [editor] in await editor.flushPendingEdits() }
-        activeFlushTask = task
-        let result = await task.value
-        activeFlushTask = nil
-        return result
+        return await editor.flushPendingEdits()
     }
 }

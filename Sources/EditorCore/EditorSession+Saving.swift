@@ -68,9 +68,38 @@ extension EditorSession {
     ///
     /// Returns `false` when the edit is still unsaved, in which case the caller
     /// must stay exactly where it is.
+    ///
+    /// Overlapping calls share one flush. Two at once would keep replacing
+    /// each other's save and report a failure for an edit that was written.
     @discardableResult
     public func flushPendingEdits() async -> Bool {
+        while let running = activeFlushTask {
+            guard await running.value else { return false }
+            // An edit made after that flush finished its write needs another one.
+            guard hasPendingWrites else { return true }
+        }
+        let task = Task {
+            let flushed = await performFlush()
+            // Cleared here, not by a caller, so no waiter can see a finished flush.
+            activeFlushTask = nil
+            return flushed
+        }
+        activeFlushTask = task
+        return await task.value
+    }
+
+    /// Whether leaving now would drop an adjustment or snapshot of the open photo.
+    public var hasPendingWrites: Bool {
+        if saveState.isDirty || !unorderedSnapshotWrites.isEmpty { return true }
+        guard let photoID = photo?.id else { return false }
+        return snapshotWrites[photoID] != nil
+    }
+
+    private func performFlush() async -> Bool {
         guard orderedSnapshotWrites, let photoID = photo?.id else {
+            // Snapshots go first, so nothing suspends between the last check
+            // of the adjustments and the caller moving on.
+            for write in unorderedSnapshotWrites.values { await write.value }
             return await flushPendingAdjustments()
         }
         guard await flushPendingAdjustments() else { return false }

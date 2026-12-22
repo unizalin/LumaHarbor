@@ -986,3 +986,5 @@
 "Preparing the sky model…" = "Preparing the sky model…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "Color label saved in LumaHarbor. The XMP file couldn't be written.";
 "Color Label: %@" = "Color Label: %@";
+"If you quit now, your latest edits will be lost." = "If you quit now, your latest edits will be lost.";
+"Quit Anyway" = "Quit Anyway";

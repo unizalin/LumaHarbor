@@ -588,6 +588,10 @@ public final class EditorSession: ObservableObject {
 
     internal let orderedSnapshotWrites: Bool
     internal var snapshotWrites: [PhotoID: SnapshotWrite] = [:]
+    /// Snapshot writes still running when `orderedSnapshotWrites` is false.
+    internal var unorderedSnapshotWrites: [UUID: Task<Void, Never>] = [:]
+    /// The flush shared by callers that overlap.
+    internal var activeFlushTask: Task<Bool, Never>?
     // The iPad document controller owns this transition. Library editors
     // leave it false and retain their existing snapshot behavior.
     var snapshotEditingSuspended = false
