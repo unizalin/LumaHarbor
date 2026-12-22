@@ -1031,22 +1031,37 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 // supplying the order and re-sort the whole scope on every page.
                 orderClause = "p.capture_date DESC, p.photo_id ASC"
             case .captureDate(descending: false):
-                orderClause = "(p.capture_date IS NULL) ASC, p.capture_date ASC, p.photo_id ASC"
+                // NULL sorts first in an ASC order, so this order covers dated
+                // rows only and the undated tail is always a second query.
+                orderClause = cursor != nil && cursor?.dateKey == nil
+                    ? "p.photo_id ASC" : "p.capture_date ASC, p.photo_id ASC"
             case .filename(let ascending):
                 orderClause = "p.filename_normalized \(ascending ? "ASC" : "DESC"), p.photo_id ASC"
             case .lastEditDate:
                 orderClause = "p.last_edit_at DESC, p.photo_id ASC"
             }
 
-            // The dated cursor for newest-first paging covers dated rows only,
-            // so the undated tail is a second query sharing the same filters.
-            // A capture-date range never matches an undated photo.
+            // A dated cursor, and oldest-first paging from the start, cover dated
+            // rows only, so the undated tail is a second query sharing the same
+            // filters. A capture-date range never matches an undated photo.
             var undatedTail: (conditions: [String], parameters: [SQLiteValue])?
-            if let cursor {
-                if case .captureDate(descending: true) = sortKey, cursor.dateKey != nil,
-                   query.captureDate?.start == nil, query.captureDate?.end == nil {
+            if case .captureDate(let descending) = sortKey,
+               cursor.map({ $0.dateKey != nil }) ?? !descending {
+                if query.captureDate?.start == nil, query.captureDate?.end == nil {
                     undatedTail = (conditions + ["p.capture_date IS NULL"], parameters)
                 }
+                if !descending { conditions.append("p.capture_date IS NOT NULL") }
+            }
+            if case .filename = sortKey, case .source(let libraryID) = query.scope,
+               query == LibraryQuery(scope: query.scope, sort: query.sort),
+               try readsFilenamesInIndexOrder(libraryID, limit: limit) {
+                // The `+` keeps SQLite off the library indexes, which cannot
+                // supply the filename order. The first page also needs a bound,
+                // true for every row, or descending order still sorts the
+                // source. Later pages seek to the cursor instead.
+                conditions = ["+p.library_id = ?"] + (cursor == nil ? ["p.filename_normalized >= ''"] : [])
+            }
+            if let cursor {
                 let (predicate, cursorParameters) = try Self.keysetPredicate(
                     for: sortKey, cursor: cursor
                 )
@@ -1121,11 +1136,27 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    /// Whether one library's filename pages should walk the filename index,
+    /// which spans all libraries, instead of sorting the library on every page.
+    ///
+    /// For a page of `k` rows from a library of `m` photos in an index of `n`,
+    /// the walk reads about `n * k / m` rows and the sort reads `m`, so the
+    /// walk is cheaper above `sqrt(n * k)`. The highest row ID stands in for
+    /// `n`; both reads only touch indexes. The rows returned are the same.
+    private func readsFilenamesInIndexOrder(_ libraryID: LibraryID, limit: Int) throws -> Bool {
+        let highestRowID = try database.query("SELECT COALESCE(MAX(rowid), 0) FROM photo;") { $0.int(0) }
+        let breakEven = (Double(highestRowID.first ?? 0) * Double(limit + 1)).squareRoot()
+        return try !database.query(
+            "SELECT 1 FROM photo WHERE library_id = ? LIMIT 1 OFFSET ?;",
+            [.text(libraryID.description), .integer(Int64(breakEven))]
+        ) { _ in true }.isEmpty
+    }
+
     /// Builds the keyset ("seek") predicate that selects exactly the rows
     /// strictly after `cursor` in the ordering `sortKey` implies. NULL dates
-    /// always sort last (in both directions), so a cursor sitting on a dated
-    /// row must also admit every NULL-dated row, while a cursor already on a
-    /// NULL-dated row only admits later NULL-dated rows by `photo_id`.
+    /// always sort last (in both directions). A cursor on a dated row selects
+    /// the later dated rows, and `page` adds the NULL-dated tail; a cursor on
+    /// a NULL-dated row only admits later NULL-dated rows by `photo_id`.
     ///
     /// Every branch validates the cursor's key *shape* against `sortKey`
     /// before touching its values: a capture-date cursor's `dateKey == nil`
@@ -1143,20 +1174,13 @@ public final class PhotoIndexStore: @unchecked Sendable {
             guard cursor.filenameKey == nil else { throw LibraryQueryError.invalidCursor }
             if let dateKey = cursor.dateKey {
                 let value = dateKey.timeIntervalSince1970
-                if descending {
-                    // The leading bound lets the index seek straight to the
-                    // cursor; `page` fetches the undated tail separately.
-                    return (
-                        "p.capture_date <= ? AND (p.capture_date < ? OR p.photo_id > ?)",
-                        [.real(value), .real(value), .text(cursor.photoID.description)]
-                    )
-                }
-                let sql = """
-                    (p.capture_date IS NOT NULL AND \
-                    (p.capture_date > ? OR (p.capture_date = ? AND p.photo_id > ?))) \
-                    OR p.capture_date IS NULL
-                    """
-                return (sql, [.real(value), .real(value), .text(cursor.photoID.description)])
+                // The leading bound lets the index seek straight to the
+                // cursor; `page` fetches the undated tail separately.
+                let comparison = descending ? "<" : ">"
+                return (
+                    "p.capture_date \(comparison)= ? AND (p.capture_date \(comparison) ? OR p.photo_id > ?)",
+                    [.real(value), .real(value), .text(cursor.photoID.description)]
+                )
             } else {
                 return (
                     "p.capture_date IS NULL AND p.photo_id > ?",
@@ -1169,8 +1193,8 @@ public final class PhotoIndexStore: @unchecked Sendable {
             }
             let comparisonOperator = ascending ? ">" : "<"
             let sql = """
-                p.filename_normalized \(comparisonOperator) ? \
-                OR (p.filename_normalized = ? AND p.photo_id > ?)
+                p.filename_normalized \(comparisonOperator)= ? \
+                AND (p.filename_normalized \(comparisonOperator) ? OR p.photo_id > ?)
                 """
             return (sql, [.text(filenameKey), .text(filenameKey), .text(cursor.photoID.description)])
         case .lastEditDate:

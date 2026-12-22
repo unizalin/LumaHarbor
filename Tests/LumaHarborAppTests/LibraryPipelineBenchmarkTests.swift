@@ -106,14 +106,13 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
         for (name, known) in [("first", false), ("rescan", true)] {
             var manifest = LibraryManifest(libraryID: library.id)
             if known { manifest = try XCTUnwrap(repository.loadManifest()) }
+            let scanManifest = ScanManifest(manifest)
             var resolve = Duration.zero, upsert = Duration.zero
             for photo in photos {
                 let began = ContinuousClock.now
-                _ = RelinkResolver.resolve(
-                    relativePath: photo.relativePath, fingerprint: photo.fingerprint, against: manifest.photos
-                )
+                _ = scanManifest.resolve(relativePath: photo.relativePath, fingerprint: photo.fingerprint)
                 let resolved = ContinuousClock.now
-                manifest.upsert(PhotoRecord(
+                scanManifest.upsert(PhotoRecord(
                     photoID: photo.id, relativePath: photo.relativePath, fingerprint: photo.fingerprint
                 ))
                 resolve += began.duration(to: resolved)
