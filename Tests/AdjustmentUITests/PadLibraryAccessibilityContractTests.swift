@@ -239,6 +239,57 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         XCTAssertTrue(source.contains("editor.beginRelinkSelection(url)"))
     }
 
+    /// SwiftUI resets `isPresented` before calling `onCompletion`. Clearing the
+    /// relink target there once made "Reconnect…" silently ignore the folder.
+    func testReconnectKeepsItsTargetUntilTheFolderIsHandled() throws {
+        let source = try Self.loadSource("PadLibrarySidebar.swift")
+
+        XCTAssertTrue(source.contains("isPresented: $isPickingRelinkFolder"))
+        XCTAssertEqual(
+            source.components(separatedBy: "relinkTarget = nil").count - 1, 1,
+            "only the picker's completion may clear the relink target"
+        )
+        // The root alert cannot show while the sidebar sheet covers it.
+        XCTAssertEqual(source.components(separatedBy: "performAfterClosing {").count - 1, 2)
+        let library = try Self.loadSource("PadLibraryView.swift")
+        try Self.assertInOrder([
+            ".sheet(isPresented: $isSidebarPresented, onDismiss: {",
+            "let action = actionAfterSidebarCloses",
+            "actionAfterSidebarCloses = nil",
+            "action?()",
+            "sidebarSheet",
+        ], in: library)
+        try Self.assertInOrder([
+            "performAfterClosing: { action in",
+            "guard isSidebarPresented else { return action() }",
+            "actionAfterSidebarCloses = action",
+            "isSidebarPresented = false",
+        ], in: library)
+    }
+
+    /// The service reads the folder's manifest before it takes its own grant,
+    /// so on a real iPad the picked folder must already be accessible.
+    func testReconnectHoldsFolderAccessUntilTheServiceFinishes() throws {
+        try Self.assertInOrder([
+            "isPresented: $isPickingRelinkFolder",
+            "ScopedFolderAccess(url: url, startAccessing: true)",
+            "performAfterClosing {",
+            "Task {",
+            "defer { scope.stop() }",
+            "await library.relinkSource(target.id, to: url)",
+        ], in: Self.loadSource("PadLibrarySidebar.swift"))
+    }
+
+    private static func assertInOrder(
+        _ parts: [String], in source: String, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        var rest = source[...]
+        for part in parts {
+            let range = try XCTUnwrap(rest.range(of: part), "missing or out of order: \(part)", file: file, line: line)
+            rest = rest[range.upperBound...]
+        }
+    }
+
     func testFolderDocumentPickerOpensFoldersWithoutCopying() throws {
         let source = try Self.loadSource("FolderDocumentPicker.swift")
 
@@ -498,7 +549,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
 
         let viewSource = try Self.loadSource("PadLibraryView.swift")
-        guard viewSource.contains(".sheet(isPresented: $isSidebarPresented)"),
+        guard viewSource.contains(".sheet(isPresented: $isSidebarPresented"),
               viewSource.contains("private var sidebarSheet"),
               viewSource.contains("case .persistent:"),
               viewSource.contains("showsOperationOverlay: true"),

@@ -31,16 +31,21 @@ struct PadLibrarySidebar: View {
     /// and the grid are mounted side by side under `PadLibraryView`'s own
     /// global overlay; it passes `true` for the compact-width `.sheet`
     /// presentation, which sits visually *above* that global overlay and
-    /// would otherwise hide a reconnect/remove already in progress until
-    /// the user dismisses the sheet (spec §5.2/§5.3).
+    /// would otherwise hide a remove in progress, or a reconnect if the user
+    /// reopens the sheet while it runs (spec §5.2/§5.3).
     let showsOperationOverlay: Bool
+    /// Runs work whose result may need the root view's alert. A sheet hides
+    /// that alert, so the sheet presentation closes itself first.
+    let performAfterClosing: (@escaping @MainActor () -> Void) -> Void
     /// The source a remove confirmation is currently pending for. Non-nil
     /// drives `.confirmationDialog` below; set back to `nil` on every path
     /// out (confirm, cancel, or the dialog's own dismiss).
     @State private var pendingRemoval: LibraryFolder?
-    /// The source a folder picker was opened to reconnect. Non-nil drives
-    /// its own `.fileImporter`, distinct from `isAddingSource`'s.
+    /// The source a folder picker was opened to reconnect. Kept apart from
+    /// `isPickingRelinkFolder`: SwiftUI resets `isPresented` before it calls
+    /// `onCompletion`, so a target tied to it would already be gone.
     @State private var relinkTarget: LibraryFolder?
+    @State private var isPickingRelinkFolder = false
 
     var body: some View {
         List {
@@ -92,10 +97,7 @@ struct PadLibrarySidebar: View {
             }
         }
         .fileImporter(
-            isPresented: Binding(
-                get: { relinkTarget != nil },
-                set: { isPresented in if !isPresented { relinkTarget = nil } }
-            ),
+            isPresented: $isPickingRelinkFolder,
             allowedContentTypes: [.folder],
             allowsMultipleSelection: false
         ) { result in
@@ -104,17 +106,25 @@ struct PadLibrarySidebar: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                Task {
-                    await library.relinkSource(target.id, to: url)
+                // Take access before the sheet closes and hold it until the
+                // service has checked the folder and stored its own grant.
+                let scope = ScopedFolderAccess(url: url, startAccessing: true)
+                performAfterClosing {
+                    Task {
+                        defer { scope.stop() }
+                        await library.relinkSource(target.id, to: url)
+                    }
                 }
             case .failure(let error):
                 let nsError = error as NSError
                 guard nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError else {
-                    library.alert = EditorAlert(
-                        title: L10n.t("Couldn't reconnect this source"),
-                        message: L10n.t("Couldn't read the file."),
-                        nextStep: nil
-                    )
+                    performAfterClosing {
+                        library.alert = EditorAlert(
+                            title: L10n.t("Couldn't reconnect this source"),
+                            message: L10n.t("Couldn't read the file."),
+                            nextStep: nil
+                        )
+                    }
                     return
                 }
             }
@@ -188,6 +198,7 @@ struct PadLibrarySidebar: View {
         if needsReconnection(source) {
             Button {
                 relinkTarget = source
+                isPickingRelinkFolder = true
             } label: {
                 Label(L10n.t("Reconnect…"), systemImage: "arrow.triangle.2.circlepath")
             }

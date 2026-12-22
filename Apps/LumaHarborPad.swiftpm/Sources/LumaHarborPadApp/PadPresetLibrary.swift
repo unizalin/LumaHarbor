@@ -26,6 +26,9 @@ final class PadPresetLibrary: ObservableObject {
     @Published var scope: PadPresetScope = .all
     @Published var favoritesOnly = false
     @Published private(set) var isLoading = false
+    /// True while an import or restore runs. Lives here, not in the panel, so
+    /// closing and reopening the panel cannot start a second one.
+    @Published private(set) var isProcessingFiles = false
     @Published var message: String?
 
     let myPresetsRepository: FilePresetRepository
@@ -186,24 +189,44 @@ final class PadPresetLibrary: ObservableObject {
         return try PresetBackupCoding.encode(archive)
     }
 
-    func restoreBackup(_ data: Data, conflict: PresetConflictResolution = .keepBoth) async {
+    /// Restores a backup chosen in Files. The file may be large or live on a
+    /// slow provider, so it is read and decoded off the main actor.
+    func restoreBackup(from url: URL, conflict: PresetConflictResolution = .keepBoth) async {
+        guard !isProcessingFiles else { return }
+        isProcessingFiles = true
+        defer { isProcessingFiles = false }
+
+        let archive: PresetBackupArchive
         do {
-            let archive = try PresetBackupCoding.decode(data)
-            _ = await restorePresets(archive.documents, into: myPresetsRepository, conflict: conflict)
-            await load()
+            archive = try await Task.detached(priority: .userInitiated) {
+                try PresetBackupCoding.decode(Self.withScopedAccess(to: url) {
+                    try PresetBackupCoding.read(from: url)
+                })
+            }.value
         } catch {
-            message = L10n.t("This backup could not be restored.")
+            message = L10n.t("This backup could not be read.")
+            return
         }
+        _ = await restorePresets(archive.documents, into: myPresetsRepository, conflict: conflict)
+        await load()
     }
 
     /// Imports one or more `.lhpreset` or Adobe `.xmp` files. Import always
     /// mints a new identity; backups are intentionally handled by
     /// `restoreBackup` so users never confuse the two flows.
     func importFiles(_ urls: [URL]) async -> PresetImportResult? {
+        guard !isProcessingFiles else { return nil }
+        isProcessingFiles = true
+        defer { isProcessingFiles = false }
+
         var imported: [PresetImportSummary] = []
         for url in urls {
             do {
-                let data = try boundedData(from: url)
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try Self.withScopedAccess(to: url) {
+                        try PresetFileLimits.read(from: url, limitBytes: PresetDocument.maximumEncodedBytes)
+                    }
+                }.value
                 let proposed: PresetDocument
                 let xmpFields: [XMPImportField]?
                 if url.pathExtension.caseInsensitiveCompare("lhpreset") == .orderedSame {
@@ -243,25 +266,12 @@ final class PadPresetLibrary: ObservableObject {
         return PresetImportResult(imported: imported, failed: urls.count - imported.count)
     }
 
-    /// Reads a Files-picker URL while its security scope is held. The caller
-    /// only receives bytes, so no scoped URL escapes the operation lifetime.
-    func readData(from url: URL) -> Data? {
-        try? boundedData(from: url)
-    }
-
-    private func boundedData(from url: URL) throws -> Data {
+    /// Holds a Files-picker URL's security scope only for the operation.
+    private nonisolated static func withScopedAccess<T>(to url: URL, _ body: () throws -> T) rethrows -> T {
         let didStartAccessing = url.startAccessingSecurityScopedResource()
         defer {
             if didStartAccessing { url.stopAccessingSecurityScopedResource() }
         }
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size > PresetDocument.maximumEncodedBytes {
-            throw PresetError.documentTooLarge(limitBytes: PresetDocument.maximumEncodedBytes)
-        }
-        let data = try Data(contentsOf: url)
-        guard data.count <= PresetDocument.maximumEncodedBytes else {
-            throw PresetError.documentTooLarge(limitBytes: PresetDocument.maximumEncodedBytes)
-        }
-        return data
+        return try body()
     }
 }

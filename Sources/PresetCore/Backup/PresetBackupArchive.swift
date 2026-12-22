@@ -113,10 +113,6 @@ public enum PresetBackupCoding {
            fileSize.int64Value > Int64(PresetBackupArchive.maximumEncodedBytes) {
             throw PresetError.documentTooLarge(limitBytes: PresetBackupArchive.maximumEncodedBytes)
         }
-        let data = try Data(contentsOf: url)
-        guard data.count <= PresetBackupArchive.maximumEncodedBytes else {
-            throw PresetError.documentTooLarge(limitBytes: PresetBackupArchive.maximumEncodedBytes)
-        }
-        return data
+        return try PresetFileLimits.read(from: url, limitBytes: PresetBackupArchive.maximumEncodedBytes)
     }
 }

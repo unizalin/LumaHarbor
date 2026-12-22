@@ -208,26 +208,30 @@ struct PadEditorView: View {
         // same full-resolution export `exportFullResolution()` already
         // produced -- never a second encode of the photo, just a
         // `FileDocument` wrapper (`ExportedPhotoFileDocument`) around the
-        // bytes already on disk at `exportedURL`.
-        .fileExporter(
-            isPresented: $isPresentingFileExporter,
-            document: exportedURL.map { ExportedPhotoFileDocument(fileURL: $0) },
-            contentType: exportedURL.flatMap { UTType(filenameExtension: $0.pathExtension) } ?? .data,
-            defaultFilename: exportedURL?.deletingPathExtension().lastPathComponent
-        ) { result in
-            switch result {
-            case .success:
-                break
-            case .failure(let error):
-                // Spec §5.5.3/§5.5.4: the user dismissing the picker is
-                // `cancelled`, never shown as a failure alert.
-                guard (error as? CocoaError)?.code != .userCancelled else { return }
-                model.alert = EditorAlert(
-                    title: L10n.t("Couldn't save to Files"),
-                    message: error.localizedDescription,
-                    nextStep: L10n.t("Try again.")
-                )
-            }
+        // bytes already on disk at `exportedURL`. It sits on its own
+        // background view so it cannot disable the preset panel's pickers.
+        .background {
+            Color.clear
+                .fileExporter(
+                    isPresented: $isPresentingFileExporter,
+                    document: exportedURL.map { ExportedPhotoFileDocument(fileURL: $0) },
+                    contentType: exportedURL.flatMap { UTType(filenameExtension: $0.pathExtension) } ?? .data,
+                    defaultFilename: exportedURL?.deletingPathExtension().lastPathComponent
+                ) { result in
+                    switch result {
+                    case .success:
+                        break
+                    case .failure(let error):
+                        // Spec §5.5.3/§5.5.4: the user dismissing the picker is
+                        // `cancelled`, never shown as a failure alert.
+                        guard (error as? CocoaError)?.code != .userCancelled else { return }
+                        model.alert = EditorAlert(
+                            title: L10n.t("Couldn't save to Files"),
+                            message: error.localizedDescription,
+                            nextStep: L10n.t("Try again.")
+                        )
+                    }
+                }
         }
         .sheet(item: $adjustmentAction) { action in
             adjustmentSettings(for: action)

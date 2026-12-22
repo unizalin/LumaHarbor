@@ -72,35 +72,40 @@ struct PadRootView: View {
                 }
                 // One importer serves both opening and relinking: SwiftUI only
                 // honours the last `fileImporter` attached to the same view,
-                // so a second one here would silently disable the first.
-                .fileImporter(
-                    isPresented: $isImporting,
-                    allowedContentTypes: [.image, .data],
-                    allowsMultipleSelection: false
-                ) { result in
-                    switch result {
-                    case .success(let urls):
-                        guard let url = urls.first else { return }
-                        switch filePickerPurpose {
-                        case .open:
-                            editor.beginSelecting(url)
-                        case .relink:
-                            // Verifies the file against the existing
-                            // document's fingerprint before touching
-                            // anything, rather than starting a brand new
-                            // document under a new ID.
-                            editor.beginRelinkSelection(url)
+                // so a second one here would silently disable the first. It
+                // sits on a background view because a picker on an ancestor
+                // also disables the pickers in the views below it.
+                .background {
+                    Color.clear
+                        .fileImporter(
+                            isPresented: $isImporting,
+                            allowedContentTypes: [.image, .data],
+                            allowsMultipleSelection: false
+                        ) { result in
+                            switch result {
+                            case .success(let urls):
+                                guard let url = urls.first else { return }
+                                switch filePickerPurpose {
+                                case .open:
+                                    editor.beginSelecting(url)
+                                case .relink:
+                                    // Verifies the file against the existing
+                                    // document's fingerprint before touching
+                                    // anything, rather than starting a brand new
+                                    // document under a new ID.
+                                    editor.beginRelinkSelection(url)
+                                }
+                            case .failure(let error):
+                                // A plain user cancellation must stay silent; any
+                                // other provider failure needs a safe, actionable
+                                // alert instead of being swallowed.
+                                let nsError = error as NSError
+                                guard nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError else {
+                                    editor.reportFileImporterFailure(error)
+                                    return
+                                }
+                            }
                         }
-                    case .failure(let error):
-                        // A plain user cancellation must stay silent; any
-                        // other provider failure needs a safe, actionable
-                        // alert instead of being swallowed.
-                        let nsError = error as NSError
-                        guard nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError else {
-                            editor.reportFileImporterFailure(error)
-                            return
-                        }
-                    }
                 }
                 .confirmationDialog(
                     L10n.t("How should LumaHarbor use this photo?"),
