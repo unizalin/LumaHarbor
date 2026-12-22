@@ -9,7 +9,7 @@ import SwiftUI
 /// handle resizes from the opposite corner (fixed-corner math in
 /// `CropDragMath`, unit-tested independently of this view ever rendering),
 /// dragging the interior moves the whole rect. Every edit goes through
-/// `EditorSession.updateAdjustments(_:)`, so undo/autosave/preview-refresh
+/// `EditorSession.updateCanvasDrag`, so undo/autosave/preview-refresh
 /// come for free with no separate wiring (same pattern every other
 /// adjustment control in this app already uses).
 struct CropOverlayView: View {
@@ -18,13 +18,6 @@ struct CropOverlayView: View {
     /// rectangle the photo itself occupies, so the overlay lines up with it
     /// pixel for pixel regardless of window size or aspect ratio.
     let imageFrame: CGRect
-
-    /// The crop at the moment the current drag gesture began. `nil` between
-    /// drags. Captured once per gesture so cumulative `translation` (always
-    /// relative to the gesture's own start point) is applied against a
-    /// stable base rather than compounding against whatever
-    /// `updateAdjustments` last wrote.
-    @State private var dragBaseCrop: NormalizedCropRect?
 
     private static let handleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 28
@@ -97,7 +90,7 @@ struct CropOverlayView: View {
             .contentShape(Rectangle())
             .frame(width: cropRectInFrame.width, height: cropRectInFrame.height)
             .position(x: cropRectInFrame.midX, y: cropRectInFrame.midY)
-            .gesture(dragGesture(for: .move))
+            .modifier(drag(for: .move))
     }
 
     private func handleView(_ handle: CropHandle) -> some View {
@@ -108,7 +101,7 @@ struct CropOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(handlePosition(handle))
-            .gesture(dragGesture(for: handle))
+            .modifier(drag(for: handle))
     }
 
     private func handlePosition(_ handle: CropHandle) -> CGPoint {
@@ -121,25 +114,21 @@ struct CropOverlayView: View {
         }
     }
 
-    private func dragGesture(for handle: CropHandle) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let base = dragBaseCrop ?? currentCrop
-                if dragBaseCrop == nil { dragBaseCrop = base }
-                let updated = CropDragMath.updatedCrop(
-                    base: base,
-                    handle: handle,
-                    translation: value.translation,
-                    imageFrameSize: imageFrame.size,
-                    normalizedAspectRatio: normalizedAspectRatio
-                )
-                // Writing back to `nil` when the drag lands back on the full
-                // frame keeps `GeometryAdjustments.isIdentity`/`hasEdits`
-                // exact, matching the sidecar's own neutral encoding
-                // (Task 2.1) rather than leaving a redundant, visually
-                // identical `.full` crop recorded as an edit.
-                editor.updateAdjustments { $0.geometry.crop = updated.isFull ? nil : updated }
-            }
-            .onEnded { _ in dragBaseCrop = nil }
+    private func drag(for handle: CropHandle) -> CanvasDrag<NormalizedCropRect> {
+        CanvasDrag(base: { currentCrop }) { base, value, isFirstTick in
+            let updated = CropDragMath.updatedCrop(
+                base: base,
+                handle: handle,
+                translation: value.translation,
+                imageFrameSize: imageFrame.size,
+                normalizedAspectRatio: normalizedAspectRatio
+            )
+            // Writing back to `nil` when the drag lands back on the full
+            // frame keeps `GeometryAdjustments.isIdentity`/`hasEdits`
+            // exact, matching the sidecar's own neutral encoding
+            // (Task 2.1) rather than leaving a redundant, visually
+            // identical `.full` crop recorded as an edit.
+            editor.updateCanvasDrag(isFirstTick: isFirstTick) { $0.geometry.crop = updated.isFull ? nil : updated }
+        }
     }
 }

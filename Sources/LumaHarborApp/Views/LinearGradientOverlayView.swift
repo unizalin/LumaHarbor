@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import RawProcessingCore
@@ -9,7 +10,7 @@ import SwiftUI
 /// dot (drag to move the gradient's anchor position) and an arrowhead dot at
 /// the end of a line pointing in the gradient's direction (drag to set
 /// angle + range together, by dragging where the arrow's tip lands). Every
-/// edit goes through `EditorSession.updateAdjustments(_:)`, the same
+/// edit goes through `EditorSession.updateCanvasDrag`, the same
 /// undo/autosave path every other adjustment control in this app already
 /// uses (same pattern as `CropOverlayView`).
 ///
@@ -32,14 +33,6 @@ struct LinearGradientOverlayView: View {
     /// against, so a handle lines up with the photo pixel for pixel
     /// regardless of window size or aspect ratio.
     let imageFrame: CGRect
-
-    /// The gradient/direction pair's position at the moment the current
-    /// drag began, keyed by which `LocalAdjustment.id` is being dragged.
-    /// `nil` between drags. Captured once per gesture so cumulative
-    /// `translation` (always relative to the gesture's own start point) is
-    /// applied against a stable base, matching `CropOverlayView
-    /// .dragBaseCrop`'s own reasoning.
-    @State private var dragBaseGeometry: [UUID: LocalAdjustmentGeometry] = [:]
 
     private static let handleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 28
@@ -91,7 +84,7 @@ struct LinearGradientOverlayView: View {
         at point: CGPoint,
         filled: Bool,
         accessibilityLabel: String,
-        drag: some Gesture
+        drag: CanvasDrag<LocalAdjustmentGeometry>
     ) -> some View {
         Circle()
             .fill(filled ? Color.accentColor : Color.white)
@@ -100,7 +93,7 @@ struct LinearGradientOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(point)
-            .gesture(drag)
+            .modifier(drag)
             .accessibilityLabel(accessibilityLabel)
     }
 
@@ -128,44 +121,39 @@ struct LinearGradientOverlayView: View {
 
     // MARK: - Gestures
 
-    private func positionDragGesture(for gradient: LocalMaskEditTarget) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
-                let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
-                if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
-                let updated = LinearGradientDragMath.updatedPosition(
-                    base: base,
-                    translation: value.translation,
-                    imageFrameSize: imageFrame.size
-                )
-                setGeometry(updated, for: gradient)
-            }
-            .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
+    private func positionDragGesture(for gradient: LocalMaskEditTarget) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID) },
+            base: { gradient.geometry }
+        ) { base, value, isFirstTick in
+            let updated = LinearGradientDragMath.updatedPosition(
+                base: base,
+                translation: value.translation,
+                imageFrameSize: imageFrame.size
+            )
+            setGeometry(updated, for: gradient, isFirstTick: isFirstTick)
+        }
     }
 
-    private func directionDragGesture(for gradient: LocalMaskEditTarget) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
-                let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
-                if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
-
-                let anchor = anchorPoint(for: base)
-                let baseHandle = directionPoint(for: base)
-                let newHandle = CGPoint(x: baseHandle.x + value.translation.width, y: baseHandle.y + value.translation.height)
-                let updated = LinearGradientDragMath.updatedDirection(
-                    base: base,
-                    anchorToTipTranslation: CGVector(dx: newHandle.x - anchor.x, dy: newHandle.y - anchor.y),
-                    imageFrameSize: imageFrame.size
-                )
-                setGeometry(updated, for: gradient)
-            }
-            .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
+    private func directionDragGesture(for gradient: LocalMaskEditTarget) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID) },
+            base: { gradient.geometry }
+        ) { base, value, isFirstTick in
+            let anchor = anchorPoint(for: base)
+            let baseHandle = directionPoint(for: base)
+            let newHandle = CGPoint(x: baseHandle.x + value.translation.width, y: baseHandle.y + value.translation.height)
+            let updated = LinearGradientDragMath.updatedDirection(
+                base: base,
+                anchorToTipTranslation: CGVector(dx: newHandle.x - anchor.x, dy: newHandle.y - anchor.y),
+                imageFrameSize: imageFrame.size
+            )
+            setGeometry(updated, for: gradient, isFirstTick: isFirstTick)
+        }
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget) {
-        editor.updateAdjustments { adjustments in
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget, isFirstTick: Bool) {
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
             target.updateGeometry(in: &adjustments) { $0 = geometry }
         }
     }

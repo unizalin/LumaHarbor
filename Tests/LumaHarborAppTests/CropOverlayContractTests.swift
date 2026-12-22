@@ -44,12 +44,12 @@ final class CropOverlayContractTests: XCTestCase {
         XCTAssertTrue(source.contains("imageFrame:"))
     }
 
-    func testCropOverlayViewRoutesEveryDragThroughEditorSessionUpdateAdjustments() throws {
+    func testCropOverlayViewRoutesEveryDragThroughTheSharedCanvasDrag() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/CropOverlayView.swift")
 
-        XCTAssertTrue(source.contains("editor.updateAdjustments"), "crop edits must go through the same undo/autosave path every other adjustment uses")
+        XCTAssertTrue(source.contains("editor.updateCanvasDrag"), "crop edits must go through the same undo/autosave path every other adjustment uses")
         XCTAssertTrue(source.contains("CropDragMath.updatedCrop("), "the drag math itself must be the unit-tested pure function, not reimplemented inline")
-        XCTAssertTrue(source.contains("DragGesture"))
+        XCTAssertTrue(source.contains("CanvasDrag("))
     }
 
     func testIPadCropHandlesKeepA44PointTouchTarget() throws {
