@@ -96,6 +96,10 @@ public actor ThumbnailProvider {
     /// Renders that are really running, including cancelled ones that have not
     /// ended yet: a decode can't be interrupted, so it still uses the memory.
     private var activeRenders = 0
+    /// Render tasks that have not returned yet, so also those that only store
+    /// their result. Test observability only: a dropped render has no waiter
+    /// left that a test could await.
+    private(set) var unfinishedRenders = 0
     private var generationCounter: UInt64 = 0
     private var waiterCounter: UInt64 = 0
 
@@ -147,7 +151,6 @@ public actor ThumbnailProvider {
             throw ThumbnailError.unavailableOffline(photoID)
         }
 
-        try Task.checkCancellation()
         waiterCounter += 1
         let waiterID = waiterCounter
 
@@ -298,6 +301,12 @@ public actor ThumbnailProvider {
         waiterID: UInt64,
         continuation: CheckedContinuation<Data, Error>
     ) {
+        // `leave` may already have run for a caller cancelled before this point,
+        // and it won't run again.
+        guard !Task.isCancelled else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
         if producers[key] != nil {
             // Spec addendum §3.3: many waiters, at most one decode.
             producers[key]?.waiters[waiterID] = continuation
@@ -339,6 +348,7 @@ public actor ThumbnailProvider {
             let key = queue.removeFirst()
             guard let producer = producers[key] else { continue }
             activeRenders += 1
+            unfinishedRenders += 1
             diagnostics.decodes += 1
             producers[key]?.task = Task(priority: producer.priority) {
                 await self.render(key: key, sourceURL: producer.sourceURL, generation: producer.generation)
@@ -352,6 +362,7 @@ public actor ThumbnailProvider {
         let pixelDimension = self.pixelDimension
         let jpegQuality = self.jpegQuality
 
+        defer { unfinishedRenders -= 1 }
         let result: Result<Data, Error>
         do {
             // Spec §11: decoding never runs on the main thread. `runOffActor`

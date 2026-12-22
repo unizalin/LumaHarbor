@@ -122,6 +122,8 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         var settle = 0.0, firstOfLast = 0.0, topRow = 0.0
         var previous: [Task<Double?, Never>] = []
         var left: [Task<Double?, Never>] = []
+        var started: [Task<Double?, Never>] = []
+        defer { started.forEach { $0.cancel() } }
         func leave(_ cells: [Task<Double?, Never>]) {
             cells.forEach { $0.cancel() }
             left += cells
@@ -135,6 +137,7 @@ final class ImageWorkBenchmarkTests: XCTestCase {
                     return start.elapsedMS
                 }
             }
+            started += cells
             if !isLast {
                 try await Task.sleep(for: .milliseconds(100))
                 leave(leavingLate ? previous : cells)
