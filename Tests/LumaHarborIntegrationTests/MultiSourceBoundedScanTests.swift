@@ -374,7 +374,13 @@ final class MultiSourceBoundedScanTests: TemporaryDirectoryTestCase {
             active, [blockerB.id, selectedSource.id],
             "The selected-priority source must start before the earlier-queued normal source"
         )
-        try await waitForQueue([normalSource.id], in: coordinator)
+        let queued = await coordinator.queuedLibraryIDs
+        XCTAssertEqual(queued, [normalSource.id])
+        // The events must be recorded before the next source may start.
+        for _ in 0..<2_000 {
+            if await startOrder.order.count >= 3 { break }
+            try await Task.sleep(for: .milliseconds(1))
+        }
         gate.release()
 
         await blockerTaskA.value
