@@ -673,12 +673,29 @@ public final class PhotoIndexStore: @unchecked Sendable {
     /// deleted regardless of how recently it was created. A copy's
     /// lifecycle is managed entirely by `createVirtualCopy`/
     /// `deleteVirtualCopy` instead.
-    public func removePhotos(inLibrary libraryID: LibraryID, notSeenSince cutoff: Date) throws {
+    ///
+    /// `unreadPaths` are files, or whole folders, that the scan found but could
+    /// not read. Their photos count as seen.
+    public func removePhotos(
+        inLibrary libraryID: LibraryID, notSeenSince cutoff: Date, keeping unreadPaths: [String] = []
+    ) throws {
         try withLock {
-            try database.run(
-                "DELETE FROM photo WHERE library_id = ? AND last_seen_at < ? AND variant_of IS NULL;",
-                [.text(libraryID.description), .real(cutoff.timeIntervalSince1970)]
-            )
+            try database.transaction {
+                let library = SQLiteValue.text(libraryID.description)
+                let seen = SQLiteValue.real(cutoff.timeIntervalSince1970)
+                for path in unreadPaths {
+                    // "0" is the character after "/".
+                    try database.run("""
+                        UPDATE photo SET last_seen_at = ?
+                        WHERE library_id = ? AND last_seen_at < ? AND variant_of IS NULL
+                            AND (relative_path = ? OR (relative_path > ? AND relative_path < ?));
+                        """, [seen, library, seen, .text(path), .text(path + "/"), .text(path + "0")])
+                }
+                try database.run(
+                    "DELETE FROM photo WHERE library_id = ? AND last_seen_at < ? AND variant_of IS NULL;",
+                    [library, seen]
+                )
+            }
         }
     }
 

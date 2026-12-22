@@ -242,6 +242,34 @@ public actor PhotoLibraryService {
     private var scanGenerationCounter: UInt64 = 0
     // A scan already in flight must never overwrite a newer local label.
     private var colorLabelWritesDuringScan: [LibraryID: Set<PhotoID>] = [:]
+    /// The same for curation and the edit badge. Each value is dropped when the
+    /// scan reads the photo, so what is left is newer than the scan's own read.
+    private var projectionsDuringScan: [LibraryID: [PhotoID: NewerProjection]] = [:]
+
+    private struct NewerProjection {
+        var curation: PhotoCuration?
+        var editState: (hasEdits: Bool, lastEditAt: Date?)?
+    }
+
+    private func noteProjectionDuringScan(of id: PhotoID, _ update: (inout NewerProjection) -> Void) {
+        for libraryID in Array(projectionsDuringScan.keys) {
+            update(&projectionsDuringScan[libraryID, default: [:]][id, default: NewerProjection()])
+        }
+    }
+
+    private func applyProjectionDuringScan(to asset: inout PhotoAsset) {
+        guard let newer = projectionsDuringScan[asset.libraryID]?[asset.id] else { return }
+        if let curation = newer.curation {
+            asset.rating = curation.rating
+            asset.flag = curation.flag
+            asset.keywords = curation.keywords
+            asset.curationMigrationPending = false
+        }
+        if let editState = newer.editState {
+            asset.hasEdits = editState.hasEdits
+            asset.lastEditAt = editState.lastEditAt
+        }
+    }
 
     private func isCurrentScan(libraryID: LibraryID, generation: UInt64) -> Bool {
         currentScanGeneration[libraryID] == generation
@@ -1207,8 +1235,10 @@ public actor PhotoLibraryService {
     }
 
     public func projectDocumentEditState(_ adjustments: PhotoAdjustments, for id: PhotoID, at date: Date = Date()) {
-        try? index.setEditState(for: id, hasEdits: !adjustments.isNeutral,
-                                lastEditAt: adjustments.isNeutral ? nil : date)
+        let hasEdits = !adjustments.isNeutral
+        let lastEditAt = hasEdits ? date : nil
+        noteProjectionDuringScan(of: id) { $0.editState = (hasEdits, lastEditAt) }
+        try? index.setEditState(for: id, hasEdits: hasEdits, lastEditAt: lastEditAt)
     }
 
     // MARK: - App-storage projection
@@ -1523,9 +1553,11 @@ public actor PhotoLibraryService {
         let generation = scanGenerationCounter
         currentScanGeneration[libraryID] = generation
         colorLabelWritesDuringScan[libraryID] = []
+        projectionsDuringScan[libraryID] = [:]
         defer {
             if isCurrentScan(libraryID: libraryID, generation: generation) {
                 colorLabelWritesDuringScan.removeValue(forKey: libraryID)
+                projectionsDuringScan.removeValue(forKey: libraryID)
             }
         }
 
@@ -1617,6 +1649,7 @@ public actor PhotoLibraryService {
         var ambiguous = 0
         var moved = 0
         var cancelled = false
+        var unreadPaths: [String] = []
 
         // Breaking out of this loop releases the folder-scan iterator, whose
         // `deinit` cancels the walk. Equally, while this loop is suspended in
@@ -1638,6 +1671,7 @@ public actor PhotoLibraryService {
 
             case .fileFailed(let relativePath, let reason):
                 failed += 1
+                unreadPaths.append(relativePath)
                 await emit(.photoFailed(relativePath: relativePath, reason: reason))
 
             case .discovered(let files):
@@ -1665,6 +1699,7 @@ public actor PhotoLibraryService {
                         cancelled = true
                     case .failure(let reason):
                         failed += 1
+                        unreadPaths.append(file.relativePath)
                         await emit(.photoFailed(relativePath: file.relativePath, reason: reason))
                     case .success(let asset, let record, let decision, let label):
                         if case .ambiguous = decision { ambiguous += 1 }
@@ -1696,6 +1731,7 @@ public actor PhotoLibraryService {
                         guard !Task.isCancelled,
                               isCurrentScan(libraryID: libraryID, generation: generation) else { break }
                         let asset = batch[offset]
+                        projectionsDuringScan[libraryID]?[asset.id]?.editState = nil
                         let resolved: Result<PhotoSidecar?, Error>
                         do {
                             resolved = .success(try await indexedEditStore?.indexedFallbackEditState(
@@ -1706,9 +1742,11 @@ public actor PhotoLibraryService {
                         }
                         guard !Task.isCancelled,
                               isCurrentScan(libraryID: libraryID, generation: generation) else { break }
+                        projectionsDuringScan[libraryID]?[asset.id]?.curation = nil
                         Self.hydrateCurationAndEditState(
                             asset: &batch[offset],
                             existingSQLiteCuration: curationSnapshot[asset.id],
+                            lastIndexed: try? index.photo(id: asset.id),
                             repository: repository,
                             decoder: decoderDescriptor,
                             indexedFallback: resolved
@@ -1736,6 +1774,7 @@ public actor PhotoLibraryService {
                         // while this scan was reentrant, so recovery must be
                         // rechecked immediately before this synchronous write.
                         try recoverPendingRegistryTransaction()
+                        for offset in batch.indices { applyProjectionDuringScan(to: &batch[offset]) }
                         try index.upsert(photos: batch)
                         // Must run after the batch upsert above: `photo_keyword`
                         // has a foreign key onto `photo.photo_id` (enforced,
@@ -1837,9 +1876,12 @@ public actor PhotoLibraryService {
             return
         }
 
-        // Drop rows for files that disappeared from the drive.
+        // Drop rows for files that disappeared from the drive. A file or folder
+        // that could not be read is still there.
         if !cancelled {
-            try? index.removePhotos(inLibrary: libraryID, notSeenSince: scanStartedAt)
+            try? index.removePhotos(
+                inLibrary: libraryID, notSeenSince: scanStartedAt, keeping: unreadPaths
+            )
         }
 
         var manifestFailure: String?
@@ -2247,7 +2289,8 @@ public actor PhotoLibraryService {
     /// its sidecar, and runs the curation migration state machine (plan gap
     /// G1) against `existingSQLiteCuration` -- the current SQLite row's
     /// rating/flag/keywords, taken from a `curationSnapshot` computed once
-    /// per scan, or `nil` for a photo with no prior row.
+    /// per scan, or `nil` for a photo with no prior row. `lastIndexed` is that
+    /// row now, and is only read when the sidecar cannot be.
     ///
     /// Edit-state reconstruction is unchanged from before this plan: the
     /// sidecar is authoritative, SQLite is a rebuildable projection of it
@@ -2266,6 +2309,7 @@ public actor PhotoLibraryService {
     private static func hydrateCurationAndEditState(
         asset: inout PhotoAsset,
         existingSQLiteCuration: PhotoCuration?,
+        lastIndexed: @autoclosure () -> PhotoAsset?,
         repository: FileSidecarRepository,
         decoder: DecoderDescriptor,
         indexedFallback: Result<PhotoSidecar?, Error>
@@ -2280,9 +2324,14 @@ public actor PhotoLibraryService {
             // A newer-schema sidecar must remain byte-for-byte untouched, and
             // a corrupt/unavailable one must not be treated as absent. Keep the
             // last known projection visible and mark it for a later retry.
-            let fallback = existingSQLiteCuration ?? .neutral
-            asset.hasEdits = false
-            asset.lastEditAt = nil
+            let last = lastIndexed()
+            let fallback = last.map {
+                PhotoCuration(rating: $0.rating, flag: $0.flag, keywords: $0.keywords)
+            } ?? existingSQLiteCuration ?? .neutral
+            // Edits of a replaced file belong to its previous content.
+            let keepsEdits = last?.fingerprint == asset.fingerprint
+            asset.hasEdits = keepsEdits && last?.hasEdits == true
+            asset.lastEditAt = asset.hasEdits ? last?.lastEditAt : nil
             asset.rating = fallback.rating
             asset.flag = fallback.flag
             asset.keywords = fallback.keywords
@@ -2487,11 +2536,7 @@ public actor PhotoLibraryService {
             // successfully persisted sidecar into an apparently-unsaved
             // photo, so this doesn't throw and doesn't get folded into the
             // `catch` below.
-            try? index.setEditState(
-                for: photo.id,
-                hasEdits: !adjustments.isNeutral,
-                lastEditAt: adjustments.isNeutral ? nil : sidecar.modifiedAt
-            )
+            projectDocumentEditState(adjustments, for: photo.id, at: sidecar.modifiedAt)
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
@@ -2750,6 +2795,7 @@ public actor PhotoLibraryService {
                 variantOf: photo.variantOf ?? existing?.variantOf
             )
             try repository.write(sidecar: sidecar)
+            noteProjectionDuringScan(of: photo.id) { $0.curation = curation }
             try? index.setRating(curation.rating, for: photo.id)
             try? index.setFlag(curation.flag, for: photo.id)
             try? index.setKeywords(curation.keywords.map(\.displayValue), for: photo.id)
