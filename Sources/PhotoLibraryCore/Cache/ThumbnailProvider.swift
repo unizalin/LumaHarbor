@@ -69,29 +69,37 @@ public struct ThumbnailDiagnostics: Sendable, Equatable {
 public actor ThumbnailProvider {
     public static let defaultPixelDimension = 512
 
+    /// More than two renders at once barely add throughput, but they use far more
+    /// memory and make both the visible cells and the editor wait longer.
+    public static let defaultMaximumConcurrentRenders = 2
+
     private let cache: DiskCache
     private let decoder: any RawDecoding
     private let renderService: ImageRenderService
     private let pixelDimension: Int
     private let jpegQuality: Double
+    private let maximumConcurrentRenders: Int
 
-    /// One in-flight render, shared by every caller that wants the same key.
+    /// One render, shared by every caller that wants the same key.
     private struct Producer {
         let generation: UInt64
-        let task: Task<Data, Error>
-        var waiters: Set<UInt64>
-    }
-
-    /// Identifies one caller's stake in a producer, so a single cancelled
-    /// scroll cell can't take down a render the rest of the grid still wants.
-    private struct WaiterTicket: Sendable {
-        let key: CacheKey
-        let generation: UInt64
-        let waiterID: UInt64
-        let task: Task<Data, Error>
+        let sourceURL: URL
+        let priority: TaskPriority
+        /// `nil` exactly while the key waits in `queue`.
+        var task: Task<Void, Never>?
+        var waiters: [UInt64: CheckedContinuation<Data, Error>]
     }
 
     private var producers: [CacheKey: Producer] = [:]
+    /// Keys that wait for a place, oldest first.
+    private var queue: [CacheKey] = []
+    /// Renders that are really running, including cancelled ones that have not
+    /// ended yet: a decode can't be interrupted, so it still uses the memory.
+    private var activeRenders = 0
+    /// Render tasks that have not returned yet, so also those that only store
+    /// their result. Test observability only: a dropped render has no waiter
+    /// left that a test could await.
+    private(set) var unfinishedRenders = 0
     private var generationCounter: UInt64 = 0
     private var waiterCounter: UInt64 = 0
 
@@ -102,13 +110,15 @@ public actor ThumbnailProvider {
         decoder: any RawDecoding = CoreImageRawDecoder(),
         renderService: ImageRenderService = ImageRenderService(),
         pixelDimension: Int = ThumbnailProvider.defaultPixelDimension,
-        jpegQuality: Double = 0.8
+        jpegQuality: Double = 0.8,
+        maximumConcurrentRenders: Int = ThumbnailProvider.defaultMaximumConcurrentRenders
     ) {
         self.cache = cache
         self.decoder = decoder
         self.renderService = renderService
         self.pixelDimension = pixelDimension
         self.jpegQuality = jpegQuality
+        self.maximumConcurrentRenders = max(1, maximumConcurrentRenders)
     }
 
     public nonisolated func cacheKey(for photoID: PhotoID) -> CacheKey {
@@ -141,23 +151,24 @@ public actor ThumbnailProvider {
             throw ThumbnailError.unavailableOffline(photoID)
         }
 
-        let ticket = attachWaiter(key: key, sourceURL: sourceURL)
+        waiterCounter += 1
+        let waiterID = waiterCounter
 
         let outcome: Result<Data, Error>
         do {
             let data = try await withTaskCancellationHandler {
-                try await ticket.task.value
+                try await withCheckedThrowingContinuation { continuation in
+                    join(key: key, sourceURL: sourceURL, waiterID: waiterID, continuation: continuation)
+                }
             } onCancel: {
                 // Leaving is what decides whether the render carries on for the
                 // other waiters or stops because nobody wants it any more.
-                Task { await self.detachWaiter(ticket) }
+                Task { await self.leave(key: key, waiterID: waiterID) }
             }
             outcome = .success(data)
         } catch {
             outcome = .failure(error)
         }
-
-        detachWaiter(ticket)
 
         // A cancelled caller gets a cancellation, never bytes — even when the
         // shared producer finished successfully for somebody else.
@@ -174,26 +185,24 @@ public actor ThumbnailProvider {
     /// Drops the cached bytes and makes sure nothing in flight can put them back.
     public func invalidate(photoID: PhotoID) async {
         let key = cacheKey(for: photoID)
-        if let producer = producers[key] {
-            // This render started before the invalidation, so its pixels are
-            // stale by definition. Detaching it from `producers` is what stops
-            // `storeIfCurrent` accepting the result later, even if the decoder
-            // ignores the cancel and returns normally.
-            producer.task.cancel()
-            producers[key] = nil
-        }
+        // A render that started before the invalidation has stale pixels by
+        // definition. Dropping it from `producers` is what stops
+        // `storeIfCurrent` accepting the result later, even if the decoder
+        // ignores the cancel and returns normally.
+        drop(key)
         await cache.remove(key)
     }
 
-    /// Stops every in-flight render. For teardown, or when the library goes away.
+    /// Stops every waiting and running render. For teardown, or when the library goes away.
     public func cancelAll() {
-        for (_, producer) in producers {
-            producer.task.cancel()
-        }
-        producers.removeAll()
+        for key in Array(producers.keys) { drop(key) }
     }
 
+    /// Renders that are running or waiting for a place.
     public var inFlightCount: Int { producers.count }
+
+    /// Test observability only, like `waiterCount(for:)`.
+    var queuedCount: Int { queue.count }
 
     /// How many callers are currently waiting on the shared render for
     /// `photoID`.
@@ -286,61 +295,80 @@ public actor ThumbnailProvider {
 
     // MARK: - Producer lifecycle
 
-    private func attachWaiter(key: CacheKey, sourceURL: URL) -> WaiterTicket {
-        waiterCounter += 1
-        let waiterID = waiterCounter
-
-        if var existing = producers[key] {
-            // Spec addendum §3.3: many waiters, at most one decode.
-            existing.waiters.insert(waiterID)
-            producers[key] = existing
-            return WaiterTicket(
-                key: key,
-                generation: existing.generation,
-                waiterID: waiterID,
-                task: existing.task
-            )
-        }
-
-        generationCounter += 1
-        let generation = generationCounter
-        diagnostics.decodes += 1
-        let task = makeProducerTask(key: key, sourceURL: sourceURL, generation: generation)
-        producers[key] = Producer(generation: generation, task: task, waiters: [waiterID])
-        return WaiterTicket(key: key, generation: generation, waiterID: waiterID, task: task)
-    }
-
-    /// Idempotent: it runs both from the cancellation handler and on the normal
-    /// path, and the generation check keeps an old ticket from disturbing a
-    /// newer producer under the same key.
-    private func detachWaiter(_ ticket: WaiterTicket) {
-        guard var producer = producers[ticket.key],
-              producer.generation == ticket.generation else { return }
-
-        producer.waiters.remove(ticket.waiterID)
-        if producer.waiters.isEmpty {
-            producer.task.cancel()
-            producers[ticket.key] = nil
-        } else {
-            producers[ticket.key] = producer
-        }
-    }
-
-    private func makeProducerTask(
+    private func join(
         key: CacheKey,
         sourceURL: URL,
-        generation: UInt64
-    ) -> Task<Data, Error> {
+        waiterID: UInt64,
+        continuation: CheckedContinuation<Data, Error>
+    ) {
+        // `leave` may already have run for a caller cancelled before this point,
+        // and it won't run again.
+        guard !Task.isCancelled else {
+            continuation.resume(throwing: CancellationError())
+            return
+        }
+        if producers[key] != nil {
+            // Spec addendum §3.3: many waiters, at most one decode.
+            producers[key]?.waiters[waiterID] = continuation
+            return
+        }
+        generationCounter += 1
+        producers[key] = Producer(
+            generation: generationCounter,
+            sourceURL: sourceURL,
+            priority: Task.currentPriority,
+            waiters: [waiterID: continuation]
+        )
+        queue.append(key)
+        startRenders()
+    }
+
+    /// Answers a cancelled waiter at once, and drops the render when it was the
+    /// last one. Does nothing when the waiter already has its result.
+    private func leave(key: CacheKey, waiterID: UInt64) {
+        guard let waiter = producers[key]?.waiters.removeValue(forKey: waiterID) else { return }
+        if producers[key]?.waiters.isEmpty == true { drop(key) }
+        waiter.resume(throwing: CancellationError())
+    }
+
+    /// Forgets the render for `key`. A waiting one leaves the queue; a running
+    /// one is cancelled, and keeps its place until it has really ended.
+    private func drop(_ key: CacheKey) {
+        guard let producer = producers.removeValue(forKey: key) else { return }
+        if let task = producer.task {
+            task.cancel()
+        } else {
+            queue.removeAll { $0 == key }
+        }
+        for waiter in producer.waiters.values { waiter.resume(throwing: CancellationError()) }
+    }
+
+    private func startRenders() {
+        while activeRenders < maximumConcurrentRenders, !queue.isEmpty {
+            let key = queue.removeFirst()
+            guard let producer = producers[key] else { continue }
+            activeRenders += 1
+            unfinishedRenders += 1
+            diagnostics.decodes += 1
+            producers[key]?.task = Task(priority: producer.priority) {
+                await self.render(key: key, sourceURL: producer.sourceURL, generation: producer.generation)
+            }
+        }
+    }
+
+    private func render(key: CacheKey, sourceURL: URL, generation: UInt64) async {
         let decoder = self.decoder
         let renderService = self.renderService
         let pixelDimension = self.pixelDimension
         let jpegQuality = self.jpegQuality
 
-        return Task {
+        defer { unfinishedRenders -= 1 }
+        let result: Result<Data, Error>
+        do {
             // Spec §11: decoding never runs on the main thread. `runOffActor`
             // rather than a bare `Task.detached` so cancellation actually
             // reaches the decode.
-            let data = try await runOffActor(priority: .utility) { () -> Data in
+            result = .success(try await runOffActor(priority: .utility) { () -> Data in
                 try Task.checkCancellation()
                 let decoded = try decoder.decode(RawDecodeRequest(
                     url: sourceURL,
@@ -348,12 +376,20 @@ public actor ThumbnailProvider {
                 ))
                 try Task.checkCancellation()
                 return try renderService.jpegData(from: decoded.image, quality: jpegQuality)
-            }
-
-            try Task.checkCancellation()
-            await self.storeIfCurrent(data, key: key, generation: generation)
-            return data
+            })
+        } catch {
+            result = .failure(error)
         }
+        activeRenders -= 1
+        startRenders()
+
+        if case .success(let data) = result {
+            await storeIfCurrent(data, key: key, generation: generation)
+        }
+        // Checked again: the key may have been dropped, or replaced, meanwhile.
+        guard producers[key]?.generation == generation,
+              let producer = producers.removeValue(forKey: key) else { return }
+        for waiter in producer.waiters.values { waiter.resume(with: result) }
     }
 
     /// Writes the bytes back only if this render is still the one the provider
