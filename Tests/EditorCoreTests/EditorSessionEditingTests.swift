@@ -519,7 +519,8 @@ final class EditorSessionEditingTests: XCTestCase {
 
     private func makeOpenEditorWithGestureHooks(
         onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil
+        onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
+        onResumeAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil
     ) -> EditorSession {
         let renderer = NoOpPreviewRenderer()
         let editor = EditorSession()
@@ -529,7 +530,8 @@ final class EditorSessionEditingTests: XCTestCase {
             loadAdjustments: { _ in .neutral },
             saveAdjustments: { _, _ in },
             onBeginAdjustmentGesture: onBeginAdjustmentGesture,
-            onEndAdjustmentGesture: onEndAdjustmentGesture
+            onEndAdjustmentGesture: onEndAdjustmentGesture,
+            onResumeAdjustmentGesture: onResumeAdjustmentGesture
         ))
         editor.open(
             photo: PhotoAsset(
@@ -601,6 +603,56 @@ final class EditorSessionEditingTests: XCTestCase {
 
         XCTAssertEqual(began?.exposure, 0, "begin must capture the value before this drag's own change")
         XCTAssertEqual(ended?.exposure, 2.0, "end must capture the value after this drag's own change")
+    }
+
+    private func waitForGestureTimeout(_ editor: EditorSession) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while editor.continuousEdit != nil, .now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(editor.continuousEdit)
+    }
+
+    func testAHeldControlResumesItsGestureAfterEveryTimeout() async throws {
+        var resumed: [Double] = []
+        let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { resumed.append($0.exposure) })
+        editor.beginAdjustmentGesture()
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        try await waitForGestureTimeout(editor)
+        editor.previewContinuousEdit { $0.exposure = 2 }
+        editor.previewContinuousEdit { $0.exposure = 3 }
+        try await waitForGestureTimeout(editor)
+        editor.previewContinuousEdit { $0.exposure = 4 }
+        editor.commitContinuousEdit()
+        editor.endAdjustmentGesture()
+
+        XCTAssertEqual(resumed, [1, 3])
+
+        editor.previewContinuousEdit { $0.exposure = 5 }
+        XCTAssertEqual(resumed, [1, 3], "A released gesture must not resume")
+    }
+
+    func testAnotherControlDoesNotResumeAGestureWhoseControlVanished() async throws {
+        var resumed = 0
+        let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
+        editor.beginAdjustmentGesture()
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        try await waitForGestureTimeout(editor)
+
+        // Color grading does not take part in batch sync.
+        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        editor.commitContinuousEdit()
+        editor.previewContinuousEdit { $0.exposure = 2 }
+
+        XCTAssertEqual(resumed, 0)
+    }
+
+    func testAControlOutsideBatchSyncNeverResumesAGesture() async throws {
+        var resumed = 0
+        let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
+        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        try await waitForGestureTimeout(editor)
+        editor.previewContinuousEdit { $0.colorGrading.balance = 30 }
+
+        XCTAssertEqual(resumed, 0)
     }
 
     /// Independent review of Task 3.3: `resetAdjustment(_:)`/`resetAll()`

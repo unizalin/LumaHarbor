@@ -55,14 +55,29 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     }
 
     private var gesture: BatchAdjustmentSyncService.Gesture?
+    /// The open photo and selection the latest batch gesture started with.
+    private var gestureOrigin: (source: PhotoID, selection: Set<PhotoID>)?
     private var pendingBatchOperation: Task<Void, Never>?
 
     func beginGesture(baseline: PhotoAdjustments) {
         gesture = nil
+        gestureOrigin = nil
         guard !isSyncing, let sourcePhotoID, library.selectedPhotoIDs.count > 1 else { return }
         gesture = .init(
             sourcePhotoID: sourcePhotoID, targetPhotoIDs: library.selectedPhotoIDs, sourceBaseline: baseline
         )
+        gestureOrigin = (sourcePhotoID, library.selectedPhotoIDs)
+    }
+
+    /// A drag that goes on after a long pause is a new batch step, but only
+    /// for the photos it started with.
+    func resumeGesture(baseline: PhotoAdjustments) {
+        guard let origin = gestureOrigin, origin.source == sourcePhotoID,
+              origin.selection == library.selectedPhotoIDs else {
+            gestureOrigin = nil
+            return
+        }
+        beginGesture(baseline: baseline)
     }
 
     func endGesture(after: PhotoAdjustments) {

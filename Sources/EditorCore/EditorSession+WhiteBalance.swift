@@ -1,6 +1,7 @@
 import Combine
 import CoreGraphics
 import Foundation
+import PresetCore
 import RawProcessingCore
 
 extension EditorSession {
@@ -255,18 +256,32 @@ extension EditorSession {
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.interruptedGestureDelay)
             guard !Task.isCancelled, let self, self.continuousEdit != nil else { return }
+            let wasOpen = self.isAdjustmentGestureOpen
             self.commitContinuousEdit()
             self.endAdjustmentGesture()
+            self.timedOutGestureFields = wasOpen ? self.continuousEditFields : nil
         }
         if let gesture = continuousEdit {
             guard updated != gesture.adjustments else { return }
             continuousEdit = (gesture.id, updated)
         } else {
+            continuousEditFields = AdjustmentPatch.modifiedFields(in: updated, comparedTo: history.current)
+            resumeTimedOutGesture()
             previewIntentVersion += 1
             continuousEdit = (UUID(), updated)
         }
         let dragTick = PreviewLatencyInterval.begin("Drag Tick to Submit")
         requestInteractivePreview(dragTick: dragTick)
+    }
+
+    /// The field check keeps a control that vanished without an end callback
+    /// from handing its gesture to a different control.
+    private func resumeTimedOutGesture() {
+        guard let fields = timedOutGestureFields else { return }
+        timedOutGestureFields = nil
+        guard fields == continuousEditFields else { return }
+        isAdjustmentGestureOpen = true
+        services?.onResumeAdjustmentGesture?(history.current)
     }
 
     /// Commits the current continuous-adjustment preview as one undoable step.

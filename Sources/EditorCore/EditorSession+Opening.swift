@@ -51,6 +51,8 @@ extension EditorSession {
         self.previewedPresetAdjustments = nil
         self.previewedEyedropperAdjustments = nil
         self.continuousEdit = nil
+        self.isAdjustmentGestureOpen = false
+        self.timedOutGestureFields = nil
         self.presetPreviewDiagnostics = []
         self.previewRenderFailureMessage = nil
         self.previewIntentVersion += 1
@@ -129,6 +131,8 @@ extension EditorSession {
         previewedPresetAdjustments = nil
         previewedEyedropperAdjustments = nil
         continuousEdit = nil
+        isAdjustmentGestureOpen = false
+        timedOutGestureFields = nil
         editRevision &+= 1
         activeEyedropperContext = nil
         requiresFreshEyedropperGesture = true

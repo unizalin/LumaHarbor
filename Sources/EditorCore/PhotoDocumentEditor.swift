@@ -70,6 +70,7 @@ public struct PhotoDocumentEditorDependencies {
     /// multi-selection; document-only callers keep the default `nil` values.
     public let onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
+    public let onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
 
     public init(
         store: PhotoDocumentStore,
@@ -82,7 +83,8 @@ public struct PhotoDocumentEditorDependencies {
         resolveIndexedAsset: (@Sendable (URL, PhotoID?) async throws -> LibraryOpenAsset?)? = nil,
         projectEditState: (@Sendable (PhotoID, PhotoAdjustments) async -> Void)? = nil,
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil
+        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil
     ) {
         self.store = store
         self.decoder = decoder
@@ -95,6 +97,7 @@ public struct PhotoDocumentEditorDependencies {
         self.projectEditState = projectEditState
         self.onBeginAdjustmentGesture = onBeginAdjustmentGesture
         self.onEndAdjustmentGesture = onEndAdjustmentGesture
+        self.onResumeAdjustmentGesture = onResumeAdjustmentGesture
     }
 }
 
@@ -271,6 +274,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             },
             onBeginAdjustmentGesture: dependencies.onBeginAdjustmentGesture,
             onEndAdjustmentGesture: dependencies.onEndAdjustmentGesture,
+            onResumeAdjustmentGesture: dependencies.onResumeAdjustmentGesture,
             loadSnapshots: { photo in
                 try await store.loadSnapshots(documentID: photo.id.rawValue)
             },

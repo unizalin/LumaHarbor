@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import EditorCore
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
 @testable import RawProcessingCore
@@ -646,6 +647,150 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         }
         let otherResult = await store.get(other.id)
         XCTAssertEqual(otherResult.exposure, editAfterSync ? 2 : -0.5)
+    }
+
+    // MARK: - A drag that pauses longer than the interrupted-gesture timeout
+
+    private struct PausedDrag {
+        let model: LibraryViewModel
+        let store: AdjustmentStore
+        let log: ServiceCallLog
+        let source: PhotoID
+        let targets: [PhotoID]
+
+        func targetExposures() async -> [Double] {
+            var values: [Double] = []
+            for id in targets { values.append(await store.get(id).exposure) }
+            return values
+        }
+
+        func targetWrites() async -> Int {
+            await log.savedAdjustments.filter { targets.contains($0.0) }.count
+        }
+    }
+
+    /// Drags to `values` with two other photos selected, then holds still
+    /// until the timeout has committed the drag.
+    private func makePausedDrag(values: [Double]) async throws -> PausedDrag {
+        try seedPhotos(["S1.ARW", "S2.ARW", "S3.ARW", "S4.ARW"])
+        let log = ServiceCallLog()
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in
+                await store.set(photo.id, adjustments)
+                await log.recordSave(photo.id, adjustments)
+            }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let ids = model.photos.map(\.id)
+        let drag = PausedDrag(model: model, store: store, log: log, source: ids[0], targets: [ids[1], ids[2]])
+        await store.set(ids[1], PhotoAdjustments(exposure: 0.75, contrast: 10))
+        await store.set(ids[2], PhotoAdjustments(exposure: -0.5))
+        model.requestSelectPhoto(ids[0])
+        await waitUntilAppCondition("source photo to open") {
+            await MainActor.run { model.editor.photo?.id == ids[0] }
+        }
+        model.toggleMultiSelect(ids[1])
+        model.toggleMultiSelect(ids[2])
+        model.editor.beginAdjustmentGesture()
+        for value in values { model.editor.previewContinuousEdit { $0.exposure = value } }
+        await waitUntilAppCondition("the paused drag to be committed") {
+            await MainActor.run { model.editor.continuousEdit == nil }
+        }
+        await model.pendingBatchOperation?.value
+        return drag
+    }
+
+    private func continueAndRelease(_ model: LibraryViewModel, at exposure: Double) async {
+        model.editor.previewContinuousEdit { $0.exposure = exposure - 0.1 }
+        model.editor.previewContinuousEdit { $0.exposure = exposure }
+        model.editor.commitContinuousEdit()
+        model.editor.endAdjustmentGesture()
+        await model.pendingBatchOperation?.value
+    }
+
+    func testTargetsGetTheReleasedValueWhenADragContinuesAfterAPause() async throws {
+        let drag = try await makePausedDrag(values: [1.0])
+        let model = drag.model
+        let paused = await drag.targetExposures()
+        XCTAssertEqual(paused, [1.0, 1.0])
+
+        await continueAndRelease(model, at: 1.5)
+
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.5)
+        let released = await drag.targetExposures()
+        XCTAssertEqual(released, [1.5, 1.5])
+        let writes = await drag.targetWrites()
+        XCTAssertEqual(writes, 4, "Each target is written once for the pause and once for the release")
+
+        model.editor.undo()
+        await model.pendingBatchOperation?.value
+        XCTAssertEqual(model.editor.adjustments.exposure, 1.0)
+        let afterFirstUndo = await drag.targetExposures()
+        XCTAssertEqual(afterFirstUndo, [1.0, 1.0])
+
+        model.editor.undo()
+        await model.pendingBatchOperation?.value
+        XCTAssertEqual(model.editor.adjustments.exposure, 0)
+        let afterSecondUndo = await drag.targetExposures()
+        XCTAssertEqual(afterSecondUndo, [0.75, -0.5])
+        let contrast = await drag.store.get(drag.targets[0]).contrast
+        XCTAssertEqual(contrast, 10)
+    }
+
+    func testTargetsGetTheReleasedValueWhenTheDragPausedBackAtItsStart() async throws {
+        let drag = try await makePausedDrag(values: [1.0, 0])
+        let paused = await drag.targetWrites()
+        XCTAssertEqual(paused, 0)
+
+        await continueAndRelease(drag.model, at: 1.5)
+
+        let released = await drag.targetExposures()
+        XCTAssertEqual(released, [1.5, 1.5])
+    }
+
+    func testReleasingAPausedDragWithoutMovingSyncsOnlyOnce() async throws {
+        let drag = try await makePausedDrag(values: [1.0])
+
+        drag.model.editor.commitContinuousEdit()
+        drag.model.editor.endAdjustmentGesture()
+        await drag.model.pendingBatchOperation?.value
+
+        let writes = await drag.targetWrites()
+        XCTAssertEqual(writes, 2)
+    }
+
+    func testAPausedDragDoesNotSyncAgainAfterTheSelectionChanged() async throws {
+        let drag = try await makePausedDrag(values: [1.0])
+        drag.model.toggleMultiSelect(drag.targets[1])
+
+        await continueAndRelease(drag.model, at: 1.5)
+
+        XCTAssertEqual(drag.model.editor.adjustments.exposure, 1.5)
+        let values = await drag.targetExposures()
+        XCTAssertEqual(values, [1.0, 1.0])
+        let writes = await drag.targetWrites()
+        XCTAssertEqual(writes, 2)
+    }
+
+    func testAPausedDragDoesNotSyncAfterAnotherPhotoOpened() async throws {
+        let drag = try await makePausedDrag(values: [1.0])
+        let model = drag.model
+        let next = try XCTUnwrap(model.photos.last?.id)
+        model.requestSelectPhoto(next)
+        await waitUntilAppCondition("the next photo to open") {
+            await MainActor.run { model.editor.photo?.id == next }
+        }
+        // Even with several photos selected again, this drag started elsewhere.
+        for id in drag.targets { model.toggleMultiSelect(id) }
+
+        await continueAndRelease(model, at: 1.5)
+
+        let values = await drag.targetExposures()
+        XCTAssertEqual(values, [1.0, 1.0])
     }
 
     func testUndoLastBatchTransactionWithNothingToUndoReturnsNil() async throws {
