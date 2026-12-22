@@ -24,7 +24,6 @@ struct PadPresetPanel: View {
     @State private var isCreatingPreset = false
     @State private var editingPreset: PresetDocument?
     @State private var isImportingFiles = false
-    @State private var isSavingImport = false
     @State private var importResult: PresetImportResult?
     @State private var isRestoringBackup = false
     @State private var isExportingFile = false
@@ -89,11 +88,12 @@ struct PadPresetPanel: View {
                     allowedContentTypes: [.data],
                     allowsMultipleSelection: true
                 ) { result in
-                    guard case .success(let urls) = result else { return }
-                    isSavingImport = true
-                    Task {
-                        importResult = await presetLibrary.importFiles(urls)
-                        isSavingImport = false
+                    switch result {
+                    case .success(let urls):
+                        Task { importResult = await presetLibrary.importFiles(urls) }
+                    case .failure(let error):
+                        guard !isUserCancellation(error) else { return }
+                        presetLibrary.message = L10n.t("No supported preset files were imported.")
                     }
                 }
         }
@@ -104,13 +104,13 @@ struct PadPresetPanel: View {
                     allowedContentTypes: [.data],
                     allowsMultipleSelection: false
                 ) { result in
-                    guard case .success(let urls) = result, let url = urls.first else { return }
-                    Task {
-                        guard let data = presetLibrary.readBackupData(from: url) else {
-                            presetLibrary.message = L10n.t("This backup could not be read.")
-                            return
-                        }
-                        await presetLibrary.restoreBackup(data)
+                    switch result {
+                    case .success(let urls):
+                        guard let url = urls.first else { return }
+                        Task { await presetLibrary.restoreBackup(from: url) }
+                    case .failure(let error):
+                        guard !isUserCancellation(error) else { return }
+                        presetLibrary.message = L10n.t("This backup could not be read.")
                     }
                 }
         }
@@ -122,7 +122,7 @@ struct PadPresetPanel: View {
                     contentType: .data,
                     defaultFilename: exportFilename
                 ) { result in
-                    if case .failure = result {
+                    if case .failure(let error) = result, !isUserCancellation(error) {
                         presetLibrary.message = L10n.t("The preset file could not be saved.")
                     }
                     exportDocument = nil
@@ -139,6 +139,10 @@ struct PadPresetPanel: View {
         } message: {
             Text(presetLibrary.message ?? "")
         }
+    }
+
+    private func isUserCancellation(_ error: Error) -> Bool {
+        (error as? CocoaError)?.code == .userCancelled
     }
 
     /// Keeps Preset actions attached to the page instead of relying on the
@@ -194,19 +198,24 @@ struct PadPresetPanel: View {
             } label: {
                 Label(L10n.t("Import preset files"), systemImage: "square.and.arrow.down")
             }
-            .disabled(isSavingImport)
+            .disabled(presetLibrary.isProcessingFiles)
             Button {
                 isRestoringBackup = true
             } label: {
                 Label(L10n.t("Restore backup"), systemImage: "arrow.counterclockwise")
             }
+            .disabled(presetLibrary.isProcessingFiles)
             Button {
                 exportBackup()
             } label: {
                 Label(L10n.t("Export backup"), systemImage: "archivebox")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            if presetLibrary.isProcessingFiles {
+                ProgressView()
+            } else {
+                Image(systemName: "ellipsis.circle")
+            }
         }
         .frame(width: 44, height: 44)
         .accessibilityLabel(Text(L10n.t("Preset actions")))
