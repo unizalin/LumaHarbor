@@ -10,7 +10,7 @@ struct PadRootView: View {
     @ObservedObject var editor: PadEditorModel
     @ObservedObject var library: PadLibraryModel
     @State private var isImporting = false
-    @State private var isRelinking = false
+    @State private var filePickerPurpose = FilePickerPurpose.open
     @State private var isShowingSettings = false
     @State private var showsReadOnlySaveNotice = false
 
@@ -36,7 +36,7 @@ struct PadRootView: View {
                     if editor.document == nil {
                         ToolbarItem {
                             Button(L10n.t("Open RAW…")) {
-                                isImporting = true
+                                presentFilePicker(for: .open)
                             }
                             // A selection or restore already in flight owns
                             // `document`/`editor` until it settles; starting a
@@ -68,6 +68,9 @@ struct PadRootView: View {
                             }
                     }
                 }
+                // One importer serves both opening and relinking: SwiftUI only
+                // honours the last `fileImporter` attached to the same view,
+                // so a second one here would silently disable the first.
                 .fileImporter(
                     isPresented: $isImporting,
                     allowedContentTypes: [.image, .data],
@@ -76,7 +79,16 @@ struct PadRootView: View {
                     switch result {
                     case .success(let urls):
                         guard let url = urls.first else { return }
-                        editor.beginSelecting(url)
+                        switch filePickerPurpose {
+                        case .open:
+                            editor.beginSelecting(url)
+                        case .relink:
+                            // Verifies the file against the existing
+                            // document's fingerprint before touching
+                            // anything, rather than starting a brand new
+                            // document under a new ID.
+                            editor.beginRelinkSelection(url)
+                        }
                     case .failure(let error):
                         // A plain user cancellation must stay silent; any
                         // other provider failure needs a safe, actionable
@@ -111,32 +123,6 @@ struct PadRootView: View {
                     }
                 } message: {
                     Text(L10n.t("The RAW original is never modified."))
-                }
-                // Separate from the normal `fileImporter` above: picking a
-                // file here goes through `beginRelinkSelection`, which
-                // verifies it against the existing document's fingerprint
-                // before touching anything, rather than starting a brand
-                // new document under a new ID.
-                .fileImporter(
-                    isPresented: $isRelinking,
-                    allowedContentTypes: [.image, .data],
-                    allowsMultipleSelection: false
-                ) { result in
-                    switch result {
-                    case .success(let urls):
-                        guard let url = urls.first else { return }
-                        editor.beginRelinkSelection(url)
-                    case .failure(let error):
-                        // Same distinction as the main fileImporter above:
-                        // a plain cancellation stays silent, but any other
-                        // provider failure needs a safe alert rather than
-                        // being swallowed by `try?`.
-                        let nsError = error as NSError
-                        guard nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError else {
-                            editor.reportFileImporterFailure(error)
-                            return
-                        }
-                    }
                 }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -187,6 +173,16 @@ struct PadRootView: View {
         .onChange(of: editor.document?.id) { _, _ in
             Task { await services.refreshAppStorageProjection() }
         }
+    }
+
+    private enum FilePickerPurpose {
+        case open
+        case relink
+    }
+
+    private func presentFilePicker(for purpose: FilePickerPurpose) {
+        filePickerPurpose = purpose
+        isImporting = true
     }
 
     private enum PresentedAlert: Identifiable {
@@ -268,7 +264,7 @@ struct PadRootView: View {
                 Text(L10n.t("LumaHarbor no longer has access to this file."))
             } actions: {
                 Button(L10n.t("Choose the file again from Files.")) {
-                    isRelinking = true
+                    presentFilePicker(for: .relink)
                 }
             }
         } else if editor.isPreparingDocument {
