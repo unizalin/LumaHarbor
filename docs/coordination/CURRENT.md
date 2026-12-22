@@ -1,10 +1,17 @@
 # LumaHarbor 目前協作狀態
 
-> **LH-OPT-B 接續點**　2026-12-15，使用者已確認 Phase 0A。依 [D-023](DECISIONS.md) 和[核准交接](2026-12-15-lh-opt-b-0a-approval.md)核對審查與主線。整合後由 Claude Code 主持[任務表](OPTIMIZATION-STATUS.md)的 B0-01 至 B0-06，完成後交使用者確認。[主計畫](../superpowers/plans/MASTER-PLAN.md)中的後續階段仍待核准。
+> **LH-OPT-B 接續點**　2026-12-22，Codex 已停止，方案 B 由 Claude Code 接手。0.3.1（7）已隨 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103) 進入 `origin/main`。Phase 0 及後續量測的最新紀錄在本機分支 `codex/lh-opt-b-15`，尚未推送，另有 12 個未提交檔案，不得覆寫或清理。主線的[任務表](OPTIMIZATION-STATUS.md)與[主計畫](../superpowers/plans/MASTER-PLAN.md)仍是 2026-12-15 版本，不要據此重派 B0-01。新的開發階段仍待使用者核准。
 
 ## 已驗證的產品基準
 
-截至 2026-12-15，已驗證的產品基準為 `df9800b`（[PR #101](https://github.com/unizalin/LumaHarbor/pull/101)）。Mac 與實體 iPad 均安裝 `df9800b` 建置的 0.3.0（build 6），兩端都內含 DETR 天空模型。 iPad 描述檔 2026-12-18 到期。
+截至 2026-12-22，已驗證的產品基準為 `1e11c59`（[PR #103](https://github.com/unizalin/LumaHarbor/pull/103)），版本 0.3.1（build 7）。產品內容與受驗提交 `ea4a0df` 完全相同。Mac 與實體 iPad 正式版均安裝 `ea4a0df` 建置的 0.3.1（7），兩端都內含 DETR 天空模型。iPad 正式版描述檔 2026-12-29 03:19 UTC 到期。
+
+- 2026-12-22 從 `ea4a0df` 建置並安裝 Mac 與實體 iPad 0.3.1（7）。建置、簽章、隱私掃描、模型比對、安裝、版本讀回與啟動均 `PASS`。安裝前已備份兩端 App 內的資料。更新後兩端的圖庫、照片與色標筆數均不變。iPad 另有獨立的 031 QA 測試版，更新為 0.3.1（9），描述檔 2026-12-27 12:58 UTC 到期。
+- 2026-12-22 以 merge commit 合併 [PR #103](https://github.com/unizalin/LumaHarbor/pull/103)（0.3.1（7），`1e11c59`），共三個提交。資料庫格式不變。完整測試 3,392 項，3,367 通過、25 跳過、0 失敗。跳過為 16 項私人 RAW、3 項私人 XMP、6 項選配效能。
+  - `afb4f56`：重建索引時保護原地色標、天空遮罩按需準備、比較畫面重用已驗證遮罩、iPad 匯出保留狀態。撰寫者 Codex，Gemini、GPT-6.2 Sol 與 Muse 審查通過，Claude 限定終驗。
+  - `2994651`：減少天空遮罩誤選前景，減少偵測期間的工具列與面板更新。撰寫者 Codex，Gemini 與 GPT-6.2 Sol 審查通過，Claude 限定終驗，`LH-031-SKY-FIX` 與 `LH-031-MAC-INTEGRATE` 均為 VERIFIED。測試版 5 次量測，點選天空至遮罩完成的主執行緒最長間隔 88.5 ms，正式 build 7 未直接計時。
+  - `ea4a0df`：由新到舊的日期分頁改用現有索引。5 萬筆合成資料在 Mac 完整載入，Debug 中位數由 4,967.5 ms 降至 169.8 ms，Release 為 109.5 ms。撰寫者 Claude，Gemini 第一輪 `FAIL`（兩次查詢未共用快照），修正並補測試後第二輪 `PASS`。
+  - `NOT RUN`：iPad 實機操作與計時、天空遮罩實拍品質、Mac 連續拖曳與畫面繪製計時、VoiceOver、跨裝置 XMP、公證。
 
 - 2026-12-15 從 `df9800b` 建置並安裝 Mac 與實體 iPad 0.3.0（6），建置時以 `LUMAHARBOR_SKY_MODEL_DIR` 帶入已驗證的 DETR 模型。建置、簽章、隱私掃描、模型與來源逐檔比對一致、安裝、版本讀回與啟動均 `PASS`。
 - 2026-12-15 以 merge commit 合併 [PR #101](https://github.com/unizalin/LumaHarbor/pull/101)（W3-2 AI 天空 B，`df9800b`，[報告](../testing/reports/2026-12-14-w3-2-ai-sky-b.md)）。撰寫者 Codex，Claude 完成第二輪驗證與第三輪修正。非同步天空遮罩來源、DETR 模型來源（不進 Git，建置時以 `LUMAHARBOR_SKY_MODEL_DIR` 或 `Vendor/Models/` 帶入）、粗遮罩快取、低信心第二次推論、導向濾波邊緣細化，預覽與匯出一致。agy 三輪審查，最後一輪無 blocker。完整 `swift test` 出碼 0，3,319 項，30 跳過、0 失敗；真模型合約測試 `PASS`。Mac M4 粗遮罩冷啟 p95 單次 217 ms、兩次推論 274 ms，皆低於 D-021 的 0.5 s；偵測中拖曳幀間隔 p95 23.8 ms（閒置 22.6 ms）。延後 2 項 should-fix：解碼中收到記憶體警告後仍會啟動偵測；與解碼選項不同的有遮罩快照比較時會重新偵測。`NOT RUN`：iPad 速度與記憶體、M1 Mac、實拍邊緣品質與難例集、ProRAW 自動鏡頭校正對齊、VoiceOver、模型網路下載。
@@ -73,10 +80,11 @@
 
 ## 進行中的分支
 
-`codex/lh-opt-b-0a` 由 Codex 單獨撰寫文件，起點為 `origin/main` 的 `1deed8ee4aec3f093b68a247f5d2fb20acfcd06f`。此基準與已驗證產品只差本頁。[原始送審紀錄](2026-12-15-lh-opt-b-0a-handoff.md)僅適用於 `fab861e`。本次確認與初審修訂見[核准交接](2026-12-15-lh-opt-b-0a-approval.md)。沒有產品寫入或裝置更新授權。
+`codex/lh-opt-b-0a` 的文件已收錄在主線，見[核准交接](2026-12-15-lh-opt-b-0a-approval.md)。`codex/lh-031-rc` 已由 PR #103 合併，分支保留。
 
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
+| `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送。方案 B 協調文件與量測證據，另有 12 個未提交檔案。是否併入主線待使用者決定 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
@@ -167,7 +175,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 
 ## 下一步
 
-**方案 B 的唯一下一步**為 Claude Code 核對 Phase 0A 已驗收且收錄在遠端主線後，先派 B0-01 核定基準。下列各波是保留的產品進度與待辦，後續派工須核對[任務表](OPTIMIZATION-STATUS.md)和實際授權。
+**方案 B 的唯一下一步**為使用者在 Mac 與 iPad 正式版試用 0.3.1（7）的由新到舊排序、編輯與重開保存。結果確認後，再由使用者決定 `codex/lh-opt-b-15` 的文件是否併入主線，以及下一批開發範圍。下列各波是保留的產品進度與待辦，後續派工須核對實際授權。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 
@@ -191,7 +199,7 @@ PR #6 已將 NaN 座標放開的回歸測試補入 `origin/main`（`fc78f8f`）�
 - 目視（W1-6 後剩餘）：W2-1 天空遮罩（真實 ProRAW）、W1-3 舊編輯照片外觀前後對照、T4b 調整面板前後對照、T4a 局部分離色調與雙色漸層、G1 透視後手繪、W2-3 iPad 裁切與 T1／T3 拖動手感。W1-6 已 `PASS`：向量示波器、對焦點橫直拍與 ILCE-6400、拉直後筆刷、iPad 鎖定比例裁切行為、無天空提示。
 - W3 第 4 輪修正（PR #100）實機複驗：Mac 從多張選取進入編輯器的數字鍵、iPad 比較三種觸點變化、iPad 原地編輯色標與 XMP 寫入、Mac 色點提示，以及不捲動的 iPad 快速切換。VoiceOver 實際語音 `NOT RUN`。
 - W3-2 AI 天空 B 實機驗收：iPad 偵測速度（D-021 上限 1 s）與記憶體、M1 Mac 速度、實拍照片邊緣品質與難例集、ProRAW 自動鏡頭校正後的遮罩對齊、VoiceOver。
-- iPad 描述檔 2026-12-18 到期前重新簽章安裝。
+- iPad 正式版描述檔 2026-12-29 03:19 UTC 到期前重新簽章安裝。
 - 是否讓 App 支援開啟 HEIC（W2-1 只能以合成 HEIC 驗證內嵌天空遮罩）。
 - SD 卡唯讀匯出與峰值量測等 USB-C Hub 到位後進行。AI-F1 可先手動在 iPad 加入再移除來源，再接回 Mac 查驗。
 - 實機手部操作依上表補驗 B1 筆劃中斷、IPAD-F3 放大後遮罩操作、實體鍵盤、Pencil 與 VoiceOver。
