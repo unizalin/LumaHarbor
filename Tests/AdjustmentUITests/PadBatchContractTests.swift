@@ -50,7 +50,8 @@ final class PadBatchContractTests: XCTestCase {
         let exporterStart = try XCTUnwrap(source.range(of: ".fileExporter("))
         let exporterEnd = try XCTUnwrap(
             source.range(
-                of: "\n        ) {",
+                of: #"\n *\) \{"#,
+                options: .regularExpression,
                 range: exporterStart.upperBound..<source.endIndex
             )
         )

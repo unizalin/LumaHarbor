@@ -39,6 +39,36 @@ final class PadPresetContractTests: XCTestCase {
         )
     }
 
+    // MARK: - File pickers
+
+    /// Pickers chained on one view, or on a view and its ancestor, disable
+    /// each other: preset import, backup restore and backup export once all
+    /// did nothing. Each picker must sit alone on its own `Color.clear`.
+    func testEachFilePickerSitsOnItsOwnBackgroundView() throws {
+        let expected = ["PadRootView.swift": 1, "PadEditorView.swift": 1, "PadEditorPresetViews.swift": 3]
+        for (file, count) in expected {
+            let lines = try Self.loadAppSource(file)
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            let pickers = lines.indices.filter {
+                lines[$0].hasPrefix(".fileImporter(") || lines[$0].hasPrefix(".fileExporter(")
+            }
+            XCTAssertEqual(pickers.count, count, "unexpected number of file pickers in \(file)")
+            for index in pickers where index >= 2 {
+                XCTAssertEqual(lines[index - 1], "Color.clear", "\(file):\(index + 1)")
+                XCTAssertEqual(lines[index - 2], ".background {", "\(file):\(index + 1)")
+            }
+        }
+    }
+
+    /// Backups may be larger than one preset, so restoring must not apply the
+    /// single-preset size limit.
+    func testRestoringABackupUsesTheBackupSizeLimit() throws {
+        let library = try Self.loadAppSource("PadPresetLibrary.swift")
+        XCTAssertTrue(library.contains("boundedData(from: url, limitBytes: PresetBackupArchive.maximumEncodedBytes)"))
+        XCTAssertTrue(try Self.loadPresetViewSource().contains("presetLibrary.readBackupData(from: url)"))
+    }
+
     // MARK: - PadPresetLibrary
 
     func testPadPresetLibraryExistsWithBothScopes() throws {

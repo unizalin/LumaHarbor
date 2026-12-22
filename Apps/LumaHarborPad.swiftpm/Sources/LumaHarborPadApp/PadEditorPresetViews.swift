@@ -80,42 +80,53 @@ struct PadPresetPanel: View {
                     }
             }
         }
-        .fileImporter(
-            isPresented: $isImportingFiles,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: true
-        ) { result in
-            guard case .success(let urls) = result else { return }
-            isSavingImport = true
-            Task {
-                importResult = await presetLibrary.importFiles(urls)
-                isSavingImport = false
-            }
-        }
-        .fileImporter(
-            isPresented: $isRestoringBackup,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            guard case .success(let urls) = result, let url = urls.first else { return }
-            Task {
-                guard let data = presetLibrary.readData(from: url) else {
-                    presetLibrary.message = L10n.t("This backup could not be read.")
-                    return
+        // Each file picker sits on its own background view. Pickers chained on
+        // one view, or on a view and its ancestor, silently disable each other.
+        .background {
+            Color.clear
+                .fileImporter(
+                    isPresented: $isImportingFiles,
+                    allowedContentTypes: [.data],
+                    allowsMultipleSelection: true
+                ) { result in
+                    guard case .success(let urls) = result else { return }
+                    isSavingImport = true
+                    Task {
+                        importResult = await presetLibrary.importFiles(urls)
+                        isSavingImport = false
+                    }
                 }
-                await presetLibrary.restoreBackup(data)
-            }
         }
-        .fileExporter(
-            isPresented: $isExportingFile,
-            document: exportDocument,
-            contentType: .data,
-            defaultFilename: exportFilename
-        ) { result in
-            if case .failure = result {
-                presetLibrary.message = L10n.t("The preset file could not be saved.")
-            }
-            exportDocument = nil
+        .background {
+            Color.clear
+                .fileImporter(
+                    isPresented: $isRestoringBackup,
+                    allowedContentTypes: [.data],
+                    allowsMultipleSelection: false
+                ) { result in
+                    guard case .success(let urls) = result, let url = urls.first else { return }
+                    Task {
+                        guard let data = presetLibrary.readBackupData(from: url) else {
+                            presetLibrary.message = L10n.t("This backup could not be read.")
+                            return
+                        }
+                        await presetLibrary.restoreBackup(data)
+                    }
+                }
+        }
+        .background {
+            Color.clear
+                .fileExporter(
+                    isPresented: $isExportingFile,
+                    document: exportDocument,
+                    contentType: .data,
+                    defaultFilename: exportFilename
+                ) { result in
+                    if case .failure = result {
+                        presetLibrary.message = L10n.t("The preset file could not be saved.")
+                    }
+                    exportDocument = nil
+                }
         }
         .alert(
             L10n.t("Preset"),

@@ -243,24 +243,28 @@ final class PadPresetLibrary: ObservableObject {
         return PresetImportResult(imported: imported, failed: urls.count - imported.count)
     }
 
-    /// Reads a Files-picker URL while its security scope is held. The caller
-    /// only receives bytes, so no scoped URL escapes the operation lifetime.
-    func readData(from url: URL) -> Data? {
-        try? boundedData(from: url)
+    /// Reads a backup archive, which may be larger than a single preset.
+    func readBackupData(from url: URL) -> Data? {
+        try? boundedData(from: url, limitBytes: PresetBackupArchive.maximumEncodedBytes)
     }
 
-    private func boundedData(from url: URL) throws -> Data {
+    /// Reads a Files-picker URL while its security scope is held. The caller
+    /// only receives bytes, so no scoped URL escapes the operation lifetime.
+    private func boundedData(
+        from url: URL,
+        limitBytes: Int = PresetDocument.maximumEncodedBytes
+    ) throws -> Data {
         let didStartAccessing = url.startAccessingSecurityScopedResource()
         defer {
             if didStartAccessing { url.stopAccessingSecurityScopedResource() }
         }
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           size > PresetDocument.maximumEncodedBytes {
-            throw PresetError.documentTooLarge(limitBytes: PresetDocument.maximumEncodedBytes)
+           size > limitBytes {
+            throw PresetError.documentTooLarge(limitBytes: limitBytes)
         }
         let data = try Data(contentsOf: url)
-        guard data.count <= PresetDocument.maximumEncodedBytes else {
-            throw PresetError.documentTooLarge(limitBytes: PresetDocument.maximumEncodedBytes)
+        guard data.count <= limitBytes else {
+            throw PresetError.documentTooLarge(limitBytes: limitBytes)
         }
         return data
     }
