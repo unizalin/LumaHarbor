@@ -376,11 +376,12 @@ final class MultiSourceBoundedScanTests: TemporaryDirectoryTestCase {
         )
         let queued = await coordinator.queuedLibraryIDs
         XCTAssertEqual(queued, [normalSource.id])
-        // The events must be recorded before the next source may start.
-        for _ in 0..<2_000 {
-            if await startOrder.order.count >= 3 { break }
+        // The event must be recorded before the next source may start.
+        for _ in 0..<5_000 where await !startOrder.order.contains(selectedSource.id) {
             try await Task.sleep(for: .milliseconds(1))
         }
+        let recorded = await startOrder.order
+        XCTAssertTrue(recorded.contains(selectedSource.id))
         gate.release()
 
         await blockerTaskA.value
@@ -389,7 +390,11 @@ final class MultiSourceBoundedScanTests: TemporaryDirectoryTestCase {
         await selectedTask.value
 
         let order = await startOrder.order
-        XCTAssertEqual(Array(order.suffix(2)), [selectedSource.id, normalSource.id])
+        // A blocker can record late, so only these two are compared.
+        XCTAssertEqual(
+            order.filter { [normalSource.id, selectedSource.id].contains($0) },
+            [selectedSource.id, normalSource.id]
+        )
     }
 
     private func waitForQueue(
