@@ -271,6 +271,61 @@ public actor PhotoLibraryService {
         }
     }
 
+    /// Virtual copies made or deleted while a library is being scanned. The
+    /// scan works from what it read at its start and must not undo these. The
+    /// list stays until the manifest has them, also when no scan is running.
+    private struct CopyChanges {
+        private(set) var added: [PhotoRecord] = []
+        private(set) var deleted: Set<PhotoID> = []
+
+        mutating func add(_ record: PhotoRecord) { added.append(record) }
+
+        mutating func delete(_ id: PhotoID) {
+            added.removeAll { $0.photoID == id }
+            deleted.insert(id)
+        }
+
+        /// Changes copy records only. For originals the scan is right.
+        /// `stored` is the manifest as it is on disk now: a copy can also be
+        /// recorded by the document store or by another device.
+        func apply(to manifest: inout LibraryManifest, stored: LibraryManifest?) {
+            let replaced = deleted.union(added.map(\.photoID))
+            manifest.photos.removeAll { replaced.contains($0.photoID) }
+            let known = replaced.union(manifest.photos.map(\.photoID))
+            let copies = added + (stored?.photos.filter { $0.variantOf != nil && !known.contains($0.photoID) } ?? [])
+            guard !copies.isEmpty else { return }
+            manifest.photos += copies
+            manifest.photos.sort { $0.relativePath < $1.relativePath }
+        }
+
+        /// What `stored` does not show yet, or `nil` when it shows everything.
+        func missing(from stored: LibraryManifest) -> CopyChanges? {
+            let rest = CopyChanges(
+                // The document store records a copy without its name.
+                added: added.filter { copy in
+                    stored.record(for: copy.photoID).map { $0.variantName != copy.variantName } ?? true
+                },
+                deleted: deleted.intersection(stored.photos.map(\.photoID))
+            )
+            return rest.added.isEmpty && rest.deleted.isEmpty ? nil : rest
+        }
+    }
+    private var copyChangesDuringScan: [LibraryID: CopyChanges] = [:]
+
+    /// For a scan that ended. Without a manifest to compare with, all is kept.
+    private func dropStoredCopyChanges(of libraryID: LibraryID, in repository: FileSidecarRepository) {
+        guard let changes = copyChangesDuringScan[libraryID] else { return }
+        if changes.added.isEmpty, changes.deleted.isEmpty {
+            copyChangesDuringScan[libraryID] = nil
+        } else if let stored = try? repository.loadManifest(quarantinesCorruption: false) {
+            copyChangesDuringScan[libraryID] = changes.missing(from: stored)
+        }
+    }
+
+    private func wasDeletedDuringScan(_ photo: PhotoAsset) -> Bool {
+        copyChangesDuringScan[photo.libraryID]?.deleted.contains(photo.id) == true
+    }
+
     private func isCurrentScan(libraryID: LibraryID, generation: UInt64) -> Bool {
         currentScanGeneration[libraryID] == generation
     }
@@ -1140,6 +1195,7 @@ public actor PhotoLibraryService {
         // A scan that still holds a manifest snapshot must not write it back
         // after the library has been removed.
         currentScanGeneration[id] = nil
+        copyChangesDuringScan[id] = nil
         if let library = libraries[id], library.sourceKind != .appStorage {
             if library.isOnline, access[id] != nil {
                 do {
@@ -1551,11 +1607,14 @@ public actor PhotoLibraryService {
         // recognise it has been replaced.
         scanGenerationCounter += 1
         let generation = scanGenerationCounter
+        // Changes that an earlier scan did not write are kept.
+        copyChangesDuringScan[libraryID] = copyChangesDuringScan[libraryID] ?? CopyChanges()
         currentScanGeneration[libraryID] = generation
         colorLabelWritesDuringScan[libraryID] = []
         projectionsDuringScan[libraryID] = [:]
         defer {
             if isCurrentScan(libraryID: libraryID, generation: generation) {
+                dropStoredCopyChanges(of: libraryID, in: repository)
                 colorLabelWritesDuringScan.removeValue(forKey: libraryID)
                 projectionsDuringScan.removeValue(forKey: libraryID)
             }
@@ -1602,6 +1661,7 @@ public actor PhotoLibraryService {
             }
         }
         _ = manifest.migrateRawRenderingCompatibilityIfNeeded()
+        copyChangesDuringScan[libraryID]?.apply(to: &manifest, stored: nil)
 
         // Phase 3 Task 3.5: a snapshot, taken once, of every virtual copy
         // record this manifest already knows about, keyed by whatever it
@@ -1736,6 +1796,7 @@ public actor PhotoLibraryService {
                         guard !Task.isCancelled,
                               isCurrentScan(libraryID: libraryID, generation: generation) else { break }
                         let asset = batch[offset]
+                        if wasDeletedDuringScan(asset) { continue }
                         projectionsDuringScan[libraryID]?[asset.id]?.editState = nil
                         let resolved: Result<PhotoSidecar?, Error>
                         do {
@@ -1745,6 +1806,7 @@ public actor PhotoLibraryService {
                         } catch {
                             resolved = .failure(error)
                         }
+                        if wasDeletedDuringScan(asset) { continue }
                         guard !Task.isCancelled,
                               isCurrentScan(libraryID: libraryID, generation: generation) else { break }
                         projectionsDuringScan[libraryID]?[asset.id]?.curation = nil
@@ -1773,6 +1835,7 @@ public actor PhotoLibraryService {
                         cancelled = true
                         break
                     }
+                    batch.removeAll(where: wasDeletedDuringScan)
                     do {
                         // `emitter.isCancelled` suspended the actor. A
                         // registry mutation may have failed and left a journal
@@ -1894,8 +1957,12 @@ public actor PhotoLibraryService {
         // A cancelled scan did not check every path, and its index rows stay.
         manifest = cancelled ? scanManifest.manifest : scanManifest.manifestAfterCompleteScan
         manifest.lastSuccessfulScanAt = cancelled ? manifest.lastSuccessfulScanAt : Date()
+        copyChangesDuringScan[libraryID]?.apply(
+            to: &manifest, stored: try? repository.loadManifest(quarantinesCorruption: false)
+        )
         do {
             try repository.write(manifest: manifest)
+            copyChangesDuringScan[libraryID] = nil
         } catch {
             // Spec §10: a read-only drive stays browsable. The portable copy is
             // stale, but nothing is lost and the user is told why.
@@ -3015,18 +3082,21 @@ public actor PhotoLibraryService {
 
         // Best-effort, matching every scan's own tolerance for a manifest
         // write failing on a read-only drive (spec §10): the sidecar above
-        // is what makes the copy real, and library.json is a portable cache
-        // of it, re-derivable by a future successful write or rescan.
+        // is what makes the copy real. A running scan writes the record again
+        // at its end. Without a scan nothing repeats a failed write: the copy
+        // then stays usable here, but an index rebuild will not find it.
+        let record = PhotoRecord(
+            photoID: copyID,
+            relativePath: photo.relativePath,
+            fingerprint: photo.fingerprint,
+            lastSeenAt: now,
+            variantOf: photo.id,
+            variantName: name,
+            rawRenderingCompatibility: sourceAdjustments.rawRenderingCompatibility
+        )
+        copyChangesDuringScan[photo.libraryID]?.add(record)
         if var manifest = try? repository.loadManifest() {
-            manifest.upsert(PhotoRecord(
-                photoID: copyID,
-                relativePath: photo.relativePath,
-                fingerprint: photo.fingerprint,
-                lastSeenAt: now,
-                variantOf: photo.id,
-                variantName: name,
-                rawRenderingCompatibility: sourceAdjustments.rawRenderingCompatibility
-            ))
+            manifest.upsert(record)
             try? repository.write(manifest: manifest)
         }
 
@@ -3056,11 +3126,16 @@ public actor PhotoLibraryService {
         // -- removing it is what makes the deletion real, so it's the one
         // step allowed to throw and leave everything else untouched.
         do {
-            try repository.removeSidecar(for: copy.id)
+            if let indexedEditStore {
+                try indexedEditStore.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
+            } else {
+                try repository.removeSidecar(for: copy.id)
+            }
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
 
+        copyChangesDuringScan[copy.libraryID]?.delete(copy.id)
         Self.labelSidecar(for: copy, in: folder).removeVirtualCopyPacket()
 
         // Best-effort, same reasoning as createVirtualCopy's own manifest
@@ -3071,6 +3146,7 @@ public actor PhotoLibraryService {
             manifest.remove(photoID: copy.id)
             try? repository.write(manifest: manifest)
         }
+        if activeScanCount == 0 { dropStoredCopyChanges(of: copy.libraryID, in: repository) }
 
         try index.removePhotos(ids: [copy.id])
     }

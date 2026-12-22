@@ -58,6 +58,19 @@ public actor PhotoDocumentStore {
     private let copyFile: @Sendable (URL, URL) throws -> Void
     private let checkCancellation: @Sendable () throws -> Void
     private let writeRecordData: @Sendable (Data, URL, FileManager) throws -> Void
+    /// The library service deletes a copy while this store may be about to
+    /// write it. Both hold the lock, so a write is either deleted or refused.
+    private let copyDeletionLock = NSLock()
+    /// Guarded by `copyDeletionLock`. IDs are never reused.
+    nonisolated(unsafe) private var deletedCopies: Set<PhotoID> = []
+
+    nonisolated func recordDeletion(of id: PhotoID, removing: () throws -> Void) rethrows {
+        try copyDeletionLock.withLock {
+            try removing()
+            deletedCopies.insert(id)
+        }
+    }
+
     /// Keeps a failed rebuild from being retried as a partial first save.
     private var pendingSidecarRecoveries: [UUID: SidecarError] = [:]
     /// In-memory lifecycle of every receipt `openInPlace`/`importCopy` has
@@ -452,6 +465,13 @@ public actor PhotoDocumentStore {
         _ sidecar: PhotoSidecar, for source: IndexedSource, copies: IndexedSidecars, backingUp: Bool
     ) throws {
         let repository = copies.repository
+        copyDeletionLock.lock()
+        defer { copyDeletionLock.unlock() }
+        // A sidecar that is there again was restored, for example from a backup.
+        if deletedCopies.contains(source.id),
+           !fileManager.fileExists(atPath: repository.sidecarURL(for: source.id).path) {
+            throw SidecarError.sourceMismatch
+        }
         if copies.portable == nil || backingUp {
             // A first scan may have been read-only. Publish its identity
             // before the edit so a fresh Mac scan can discover that edit.
