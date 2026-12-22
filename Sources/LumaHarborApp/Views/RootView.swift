@@ -179,7 +179,10 @@ struct RootView: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 0)
+            // The handle moves with the width it controls. A `.local`
+            // translation would change on every layout pass, feed back into
+            // the width, and abort in AppKit's constraint loop check.
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { value in
                     let baseline = inspectorWidthDragBaseline ?? inspectorWidth
                     inspectorWidthDragBaseline = baseline
