@@ -23,6 +23,7 @@ private actor SaveRaceGate {
     }
 
     func requestCount() -> Int { requests.count }
+    func requestedExposures() -> [Double] { requests.map(\.exposure) }
 
     func release(_ index: Int) {
         continuations.removeValue(forKey: index)?.resume()
@@ -85,21 +86,23 @@ final class EditorSessionSaveRaceTests: XCTestCase {
 
         editor.setAdjustment(.exposure, to: 2)
         let saveB = Task { await editor.save() }
-        try await waitForRequests(gate, 2)
-
         editor.setAdjustment(.exposure, to: 3)
         let saveC = Task { await editor.save() }
-        try await waitForRequests(gate, 3)
+        for _ in 0..<50 { await Task.yield() }
 
-        // Completion order is deliberately newer-to-older.  A, B and C all
-        // started from a dirty state; only C still describes the current edit.
-        await gate.release(2)
-        await saveC.value
-        await gate.release(1)
-        await saveB.value
+        // B and C wait for A, so completion order can't differ from edit
+        // order. One more write then covers both of them.
+        let whileARuns = await gate.requestedExposures()
+        XCTAssertEqual(whileARuns, [1])
         await gate.release(0)
+        try await waitForRequests(gate, 2)
+        await gate.release(1)
         await saveA.value
+        await saveB.value
+        await saveC.value
 
+        let all = await gate.requestedExposures()
+        XCTAssertEqual(all, [1, 3])
         XCTAssertEqual(editor.adjustments.exposure, 3)
         guard case .saved = editor.saveState else {
             return XCTFail("latest save should remain saved, got \(editor.saveState)")
@@ -107,8 +110,7 @@ final class EditorSessionSaveRaceTests: XCTestCase {
         XCTAssertEqual(callbacks.count, 1)
         XCTAssertEqual(callbacks.first?.1, true)
 
-        // If stale B had overwritten lastSavedAdjustments, undoing C would be
-        // reported clean.  It must remain dirty because C is the disk value.
+        // C is the value on disk, so undoing it must be dirty.
         editor.undo()
         XCTAssertEqual(editor.adjustments.exposure, 2)
         XCTAssertEqual(editor.saveState, .pending)
@@ -145,12 +147,14 @@ final class EditorSessionSaveRaceTests: XCTestCase {
 
         editor.setAdjustment(.exposure, to: 2)
         let saveB = Task { await editor.save() }
-        try await waitForRequests(gate, 2)
 
-        await gate.release(1)
-        await saveB.value
         await gate.fail(0)
         await saveA.value
+        XCTAssertTrue(editor.saveState.isDirty)
+        XCTAssertNil(editor.alert)
+        try await waitForRequests(gate, 2)
+        await gate.release(1)
+        await saveB.value
 
         XCTAssertEqual(editor.adjustments.exposure, 2)
         guard case .saved = editor.saveState else {

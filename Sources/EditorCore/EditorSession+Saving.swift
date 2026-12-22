@@ -1,6 +1,7 @@
 import Foundation
 import Localization
 import PhotoLibraryCore
+import RawProcessingCore
 
 extension EditorSession {
     // MARK: - Saving
@@ -19,43 +20,81 @@ extension EditorSession {
     }
 
     /// Writes the sidecar now. Also used by ⌘S and by "close photo".
+    ///
+    /// Only one write runs at a time, so an older value can never land after a
+    /// newer one. A call made during a write waits, then writes what is on
+    /// screen at that point, or nothing if the drive already has it.
     public func save() async {
+        let session = saveSession
+        while let running = adjustmentWrite {
+            await running.task.value
+            guard session == saveSession else { return }
+        }
         guard let photo, let services, saveState.isDirty else { return }
         guard !isReadOnlyLibrary else {
             historyState.saveState = .failed(L10n.t("This drive is read-only, so edits can't be saved."))
             return
         }
         let adjustments = history.current
-        saveOperationGeneration &+= 1
-        let operationGeneration = saveOperationGeneration
-        let photoID = photo.id
         historyState.saveState = .saving
-        do {
-            try await services.saveAdjustments(adjustments, photo)
-            guard operationGeneration == saveOperationGeneration,
-                  self.photo?.id == photoID,
-                  history.current == adjustments else { return }
-            lastSavedAdjustments = adjustments
-            // Only report success once the atomic write actually returned.
-            if history.current == adjustments {
-                historyState.saveState = .saved(Date())
+        // Its own task, so cancelling the autosave delay can't cancel a write.
+        let task = Task {
+            let failure: Error?
+            do {
+                try await services.saveAdjustments(adjustments, photo)
+                failure = nil
+            } catch {
+                failure = error
             }
-            onSaved?(photo.id, !adjustments.isNeutral)
-        } catch {
-            guard operationGeneration == saveOperationGeneration, self.photo?.id == photoID else { return }
-            if orderedSnapshotWrites, case .corruptSidecar(_, .some, _)? = error as? SidecarError {
-                lastSavedAdjustments = nil
-                if history.current != adjustments {
-                    historyState.saveState = .pending
-                    scheduleAutosave()
-                    alert = saveErrorAlert(for: error)
-                    return
-                }
+            adjustmentWrite = nil
+            guard session == saveSession else { return }
+            if let failure {
+                didFailToWrite(adjustments, error: failure)
+            } else {
+                didWrite(adjustments, for: photo.id)
             }
-            guard history.current == adjustments else { return }
-            historyState.saveState = .failed(SafeErrorPresentation.message(for: error))
-            alert = saveErrorAlert(for: error)
         }
+        adjustmentWrite = (session, task)
+        await task.value
+    }
+
+    /// The open photo's file changes while this is true, so no value on
+    /// screen can count as saved yet.
+    internal var isWritingAdjustments: Bool { adjustmentWrite?.session == saveSession }
+
+    private func didWrite(_ adjustments: PhotoAdjustments, for photoID: PhotoID) {
+        // True even if the user has moved on: this is what the file holds now.
+        lastSavedAdjustments = adjustments
+        // After an edit during the write, the state stays pending and the
+        // autosave or flush that is waiting writes the newer value.
+        guard history.current == adjustments else { return }
+        autosaveTask?.cancel()
+        autosaveTask = nil
+        historyState.saveState = .saved(Date())
+        onSaved?(photoID, !adjustments.isNeutral)
+    }
+
+    private func didFailToWrite(_ adjustments: PhotoAdjustments, error: Error) {
+        if orderedSnapshotWrites, case .corruptSidecar(_, .some, _)? = error as? SidecarError {
+            lastSavedAdjustments = nil
+            if history.current != adjustments {
+                historyState.saveState = .pending
+                scheduleAutosave()
+                alert = saveErrorAlert(for: error)
+                return
+            }
+        }
+        if history.current == lastSavedAdjustments {
+            // Undone during the write, and the file still has the older value.
+            autosaveTask?.cancel()
+            autosaveTask = nil
+            historyState.saveState = .unchanged
+            return
+        }
+        // An edit during the write already has its own save on the way.
+        guard saveState == .saving else { return }
+        historyState.saveState = .failed(SafeErrorPresentation.message(for: error))
+        alert = saveErrorAlert(for: error)
     }
 
     /// Writes everything the user has typed, and keeps writing until the sidecar
@@ -90,6 +129,7 @@ extension EditorSession {
 
     /// Whether leaving now would drop an adjustment or snapshot of the open photo.
     public var hasPendingWrites: Bool {
+        if continuousEdit != nil { return true }
         if saveState.isDirty || !unorderedSnapshotWrites.isEmpty { return true }
         guard let photoID = photo?.id else { return false }
         return snapshotWrites[photoID] != nil
@@ -107,6 +147,8 @@ extension EditorSession {
     }
 
     private func flushPendingAdjustments() async -> Bool {
+        // Leaving can come before the control reports the end of its drag.
+        commitContinuousEdit()
         // The debounce is about to be redundant either way.
         autosaveTask?.cancel()
         autosaveTask = nil

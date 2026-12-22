@@ -1347,48 +1347,75 @@ public final class LibraryViewModel: ObservableObject {
         openTask = Task { [weak self] in
             guard let self, let services else { return }
             let url = photo.url(inLibraryRootedAt: library.rootURL)
+            var loadFailure: Error?
 
-            let loaded: Result<(adjustments: PhotoAdjustments, snapshots: [EditSnapshot]), Error>
-            do {
-                await pendingBatchOperation?.value
-                try Task.checkCancellation()
-                let adjustments = try await services.loadAdjustments(photo)
-                let snapshots = try await services.loadSnapshots(photo)
-                loaded = .success((adjustments, snapshots))
-            } catch {
-                loaded = .failure(error)
-            }
+            // The editor still shows the previous photo, and accepts edits to
+            // it, until `open` below. Those edits, or a batch sync they start,
+            // can also change the file read here, so read again after either.
+            while true {
+                let batch = pendingBatchOperation
+                await batch?.value
+                guard isOpening(photo, in: library, generation) else { return }
+                while editor.hasPendingWrites {
+                    let flushed = await editor.flushPendingEdits()
+                    guard isOpening(photo, in: library, generation) else { return }
+                    guard flushed else {
+                        returnToEditedPhoto()
+                        return
+                    }
+                }
+                let editorState = (editor.adjustments, editor.snapshots)
 
-            // The user may have moved on while the sidecar was being read. The
-            // token *and* the current selection are both checked: a late read
-            // must not open the photo they left, and must not drop its error
-            // on top of the one they're looking at now either.
-            guard !Task.isCancelled,
-                  self.selectionGeneration == generation,
-                  self.selectedPhotoID == photo.id,
-                  self.selectedLibraryID == library.id else { return }
-
-            switch loaded {
-            case .success(let loadedPhoto):
-                self.editor.open(
-                    photo: photo,
-                    sourceURL: url,
-                    adjustments: loadedPhoto.adjustments,
-                    isReadOnly: !library.isWritable,
-                    snapshots: loadedPhoto.snapshots
-                )
-            case .failure(let error):
                 // Spec §10: a damaged sidecar is reported, never silently
                 // replaced. Open at neutral so the photo is still viewable.
-                self.editor.open(
+                var adjustments = PhotoAdjustments.neutral
+                var snapshots: [EditSnapshot] = []
+                do {
+                    let loaded = try await services.loadAdjustments(photo)
+                    snapshots = try await services.loadSnapshots(photo)
+                    adjustments = loaded
+                } catch {
+                    // Kept for the alert: a damaged file is moved away, so
+                    // reading again would not report it.
+                    loadFailure = error
+                }
+
+                // The user may have moved on while the sidecar was being read.
+                // A late read must not open the photo they left, and must not
+                // drop its error on top of the one they're looking at now.
+                guard isOpening(photo, in: library, generation) else { return }
+                guard !editor.hasPendingWrites, pendingBatchOperation == batch,
+                      editorState == (editor.adjustments, editor.snapshots) else { continue }
+
+                editor.open(
                     photo: photo,
                     sourceURL: url,
-                    adjustments: .neutral,
-                    isReadOnly: !library.isWritable
+                    adjustments: adjustments,
+                    isReadOnly: !library.isWritable,
+                    snapshots: snapshots
                 )
-                self.alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: error)
+                if let loadFailure {
+                    alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: loadFailure)
+                }
+                return
             }
         }
+    }
+
+    /// Whether this open is still the latest selection. Both the token and the
+    /// selection are checked.
+    private func isOpening(_ photo: PhotoAsset, in library: LibraryFolder, _ generation: UInt64) -> Bool {
+        !Task.isCancelled && selectionGeneration == generation
+            && selectedPhotoID == photo.id && selectedLibraryID == library.id
+    }
+
+    /// The edit made while the next photo loaded could not be saved. Its photo
+    /// stays open, like after a failed save before a switch; the editor has
+    /// already raised the error.
+    private func returnToEditedPhoto() {
+        guard let photoID = editor.photo?.id else { return }
+        selectedPhotoID = photoID
+        libraryQuery.setOpenedPhoto(photoID)
     }
 
     func selectNextPhoto() {
