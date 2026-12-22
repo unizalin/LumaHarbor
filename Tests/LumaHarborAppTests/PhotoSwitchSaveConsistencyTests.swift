@@ -53,7 +53,7 @@ private actor EditStore {
         savedNames.append(name)
         await saveGates[name]?.enter()
         if failingNames.contains(name) {
-            throw LibraryError.sidecar(.notWritable(path: "/Volumes/SSD"))
+            throw LibraryError.sidecar(.notWritable(path: "Photos"))
         }
         values[name] = adjustments
     }
