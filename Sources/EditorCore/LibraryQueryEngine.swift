@@ -48,6 +48,8 @@ public final class LibraryQueryEngine: ObservableObject {
     private var sourceSnapshotID: LibraryID?
     private var gridReturnTarget: PhotoID?
     private var openedPhotoID: PhotoID?
+    /// The source changed after the current run started reading.
+    private var needsRefresh = false
 
     private enum SelectionCommand {
         case all
@@ -125,7 +127,15 @@ public final class LibraryQueryEngine: ObservableObject {
         selectionAnchor = nil
     }
 
-    public func refreshSource(_ sourceID: LibraryID?) {
+    /// - Parameter keepingCurrentRun: Lets a running query of this source finish
+    ///   and refreshes once more afterwards. Use it for changes that arrive in a
+    ///   steady stream, which would otherwise cancel every query before its result.
+    public func refreshSource(_ sourceID: LibraryID?, keepingCurrentRun: Bool = false) {
+        if keepingCurrentRun, task != nil, sourceSnapshotID == sourceID,
+           sourceID.map({ parameters.scope == .source($0) }) ?? true {
+            needsRefresh = true
+            return
+        }
         invalidate()
         if sourceSnapshotID != sourceID {
             resetPublication()
@@ -156,6 +166,7 @@ public final class LibraryQueryEngine: ObservableObject {
         generation += 1
         task?.handle.cancel()
         task = nil
+        needsRefresh = false
         if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
     }
 
@@ -183,7 +194,9 @@ public final class LibraryQueryEngine: ObservableObject {
             guard isCurrent(generation) else { return }
             switch request {
             case .progressive:
+                needsRefresh = false
                 await loadProgressively(query, using: fetchPage, generation: generation)
+                if needsRefresh, isCurrent(generation) { schedule(.progressive) }
             case .firstPage:
                 if delay != nil { photos = [] }
                 await loadWindow(query, after: nil, using: fetchPage, generation: generation)
@@ -211,11 +224,14 @@ public final class LibraryQueryEngine: ObservableObject {
         var completed = false
         defer {
             if isCurrent(generation) {
-                if pendingScrollAnchor == nil { gridReturnTarget = nil }
-                let commands = pendingSelections
-                pendingSelections.removeAll()
-                if completed {
-                    for command in commands { apply(command) }
+                // The next run can still find the photo or complete the result.
+                if pendingScrollAnchor == nil, !needsRefresh { gridReturnTarget = nil }
+                if completed || !needsRefresh {
+                    let commands = pendingSelections
+                    pendingSelections.removeAll()
+                    if completed {
+                        for command in commands { apply(command) }
+                    }
                 }
             }
         }
