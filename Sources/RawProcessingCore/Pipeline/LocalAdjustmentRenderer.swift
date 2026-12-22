@@ -558,7 +558,11 @@ enum LocalAdjustmentPatchRenderer {
             blacks: patch.blacks ?? 0,
             saturation: patch.saturation ?? 0,
             sharpening: Sharpening(amount: patch.sharpness ?? 0),
-            noiseReduction: NoiseReduction(luminanceAmount: noiseAmount, colorAmount: noiseAmount),
+            // Masks have one amount and keep the original response.
+            noiseReduction: noiseAmount == 0 ? .neutral : NoiseReduction(
+                luminanceAmount: noiseAmount, colorAmount: noiseAmount,
+                algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+            ),
             presence: PresenceAdjustments(clarity: patch.clarity ?? 0, dehaze: patch.dehaze ?? 0),
             colorGrading: colorGrading
         )

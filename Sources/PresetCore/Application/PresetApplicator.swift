@@ -185,6 +185,12 @@ public struct PresetApplicator: Sendable {
             if let value = noiseReduction.luminanceDetail { result.noiseReduction.luminanceDetail = value }
             if let value = noiseReduction.colorAmount { result.noiseReduction.colorAmount = value }
             if let value = noiseReduction.colorDetail { result.noiseReduction.colorDetail = value }
+            if !noiseReduction.isEmpty {
+                result.noiseReduction.algorithmVersion = NoiseReduction.currentAlgorithmVersion
+                if let source = noiseReduction.olderSource, source.hasSameValues(as: result.noiseReduction) {
+                    result.noiseReduction = source
+                }
+            }
             didApplyAdobeLeaf = !noiseReduction.isEmpty || didApplyAdobeLeaf
         }
 

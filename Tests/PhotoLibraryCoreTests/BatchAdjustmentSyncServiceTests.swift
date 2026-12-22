@@ -311,6 +311,69 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
     /// (its own load/save was already broken) has nothing to revert --
     /// undo must not touch it, and must not count it as a failure of its
     /// own.
+    private func syncLuminance40(to target: PhotoID, in store: Store) async -> (BatchAdjustmentSyncService, BatchAdjustmentTransaction) {
+        let service = makeService(store)
+        let transaction = await service.syncPatch(
+            AdjustmentPatch(noiseReduction: NoiseReductionPatch(luminanceAmount: 40)),
+            sourcePhotoID: PhotoID(), targetPhotoIDs: [target]
+        )
+        return (service, transaction)
+    }
+
+    func testUndoRestoresTheOldNoiseReductionLook() async throws {
+        let target = PhotoID()
+        let old = PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, colorAmount: 10, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+        ))
+        let store = Store([target: old])
+        let (service, transaction) = await syncLuminance40(to: target, in: store)
+        let synced = await store.current(target)
+        XCTAssertEqual(synced.noiseReduction, NoiseReduction(luminanceAmount: 40, colorAmount: 10))
+
+        let summary = await service.undo(transaction)
+        XCTAssertEqual(summary.affected, 1)
+        let restored = await store.current(target)
+        XCTAssertEqual(restored, old)
+    }
+
+    func testUndoKeepsALaterColorNoiseReductionEditOnTheCurrentAlgorithm() async throws {
+        let target = PhotoID()
+        let store = Store([target: PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, colorAmount: 10, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+        ))])
+        let (service, transaction) = await syncLuminance40(to: target, in: store)
+        var edited = await store.current(target)
+        edited.noiseReduction.colorAmount = 50
+        try await store.save(edited, target)
+
+        let summary = await service.undo(transaction)
+        XCTAssertEqual(summary.affected, 1)
+        let restored = await store.current(target)
+        XCTAssertEqual(restored.noiseReduction, NoiseReduction(luminanceAmount: 30, colorAmount: 50))
+    }
+
+    /// Pasting an old edit and then changing its color must not block undo.
+    func testUndoOfAPastedOldNoiseReductionSurvivesAnUnrelatedChange() async throws {
+        let target = PhotoID()
+        let store = Store([target: .neutral])
+        let service = makeService(store)
+        let old = PhotoAdjustments(noiseReduction: NoiseReduction(
+            luminanceAmount: 30, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+        ))
+        let transaction = await service.syncPatch(
+            .extracting([.noiseReductionLuminanceAmount], from: old), sourcePhotoID: PhotoID(), targetPhotoIDs: [target]
+        )
+        var edited = await store.current(target)
+        XCTAssertEqual(edited.noiseReduction, old.noiseReduction)
+        edited.noiseReduction.colorAmount = 50
+        try await store.save(edited, target)
+
+        let summary = await service.undo(transaction)
+        XCTAssertEqual(summary.affected, 1)
+        let restored = await store.current(target)
+        XCTAssertEqual(restored.noiseReduction, NoiseReduction(colorAmount: 50))
+    }
+
     func testUndoSkipsTargetsThatFailedTheOriginalSync() async throws {
         let source = PhotoID()
         let goodTarget = PhotoID()

@@ -81,7 +81,9 @@ final class LocalAdjustmentEffectsTests: XCTestCase {
             (.init(clarity: 100), .init(presence: .init(clarity: 100))),
             (.init(dehaze: 100), .init(presence: .init(dehaze: 100))),
             (.init(sharpness: 150), .init(sharpening: .init(amount: 150))),
-            (.init(noiseReduction: 100), .init(noiseReduction: .init(luminanceAmount: 100, colorAmount: 100)))
+            (.init(noiseReduction: 100), .init(noiseReduction: .init(
+                luminanceAmount: 100, colorAmount: 100, algorithmVersion: NoiseReduction.legacyAlgorithmVersion
+            )))
         ]
 
         for (patch, global) in samples {

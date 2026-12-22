@@ -35,4 +35,30 @@ final class NoiseReductionTests: XCTestCase {
     func testMissingKeysFallBackToNeutral() throws {
         XCTAssertEqual(try JSONDecoder().decode(NoiseReduction.self, from: Data("{}".utf8)), .neutral)
     }
+
+    func testUnversionedEditIsLegacyUntilAValueChanges() throws {
+        let saved = Data(#"{"luminanceAmount":30,"colorAmount":10}"#.utf8)
+        var settings = try JSONDecoder().decode(NoiseReduction.self, from: saved)
+        XCTAssertEqual(settings.algorithmVersion, NoiseReduction.legacyAlgorithmVersion)
+
+        settings.luminanceAmount = 30
+        XCTAssertEqual(settings.algorithmVersion, NoiseReduction.legacyAlgorithmVersion)
+        let resaved = try JSONDecoder().decode(NoiseReduction.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(resaved, settings)
+
+        settings.colorDetail = 60
+        XCTAssertEqual(settings.algorithmVersion, NoiseReduction.currentAlgorithmVersion)
+    }
+
+    func testVersionSurvivesSavingAndIsLeftOutWhenUnused() throws {
+        for version in [NoiseReduction.legacyAlgorithmVersion, NoiseReduction.currentAlgorithmVersion] {
+            for amount in [0.0, 40] {
+                let settings = NoiseReduction(luminanceAmount: amount, algorithmVersion: version)
+                let data = try JSONEncoder().encode(settings)
+                XCTAssertEqual(try JSONDecoder().decode(NoiseReduction.self, from: data), settings)
+            }
+        }
+        let neutral = String(decoding: try JSONEncoder().encode(NoiseReduction.neutral), as: UTF8.self)
+        XCTAssertFalse(neutral.contains("algorithmVersion"))
+    }
 }

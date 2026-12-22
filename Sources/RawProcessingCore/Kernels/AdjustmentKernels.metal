@@ -377,3 +377,42 @@ float4 skyGuidedReconstruction(sample_t coefficients, sample_t guide, sample_t c
 
 } // namespace coreimage
 } // extern "C"
+
+namespace {
+    // Noise reduction mixes in a perceptual space. Mixing luminance in linear
+    // light changes how strong the colour noise looks. Values outside 0...1
+    // keep their sign.
+    float3 perceptual(float3 v) { return sign(v) * pow(abs(v), 1.0 / 2.2); }
+    float3 linearLight(float3 v) { return sign(v) * pow(abs(v), 2.2); }
+
+    // CINoiseReduction also filters alpha, and at transparent edges its result
+    // goes below 0 and above 1. Dividing by such an alpha gives huge values.
+    float3 perceptualColor(float4 pixel) {
+        return pixel.a > 0.01 ? perceptual(pixel.rgb / pixel.a) : float3(0.0);
+    }
+    float4 premultiplied(float3 color, float alpha) {
+        alpha = clamp(alpha, 0.0, 1.0);
+        return float4(linearLight(color) * alpha, alpha);
+    }
+}
+
+extern "C" {
+namespace coreimage {
+
+float4 noiseReductionBlend(sample_t from, sample_t to, float amount) {
+    float3 mixed = mix(perceptualColor(from), perceptualColor(to), amount);
+    return premultiplied(mixed, mix(from.a, to.a, amount));
+}
+
+/// Luminance of the first image with the colour of the second.
+float4 noiseReductionCombine(sample_t luminance, sample_t color) {
+    const float3 weights(0.299, 0.587, 0.114);
+    float3 l = perceptualColor(luminance);
+    float3 c = perceptualColor(color);
+    // The shift must not push a channel below zero when neither input is.
+    float3 mixed = max(c + dot(l - c, weights), min(min(l, c), 0.0));
+    return premultiplied(mixed, color.a);
+}
+
+} // namespace coreimage
+} // extern "C"

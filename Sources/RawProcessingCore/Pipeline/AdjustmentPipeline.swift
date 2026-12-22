@@ -203,19 +203,9 @@ public struct AdjustmentPipeline: Sendable {
             working = filter.outputImage ?? working
         }
 
-        // 9. Noise reduction (spec §4.2 step 9). CINoiseReduction exposes one
-        // noise-level knob and one sharpness knob, not independent
-        // luminance/colour controls, so both amounts are averaged into the
-        // former and both detail values into the latter (see the span
-        // constants' doc comments in AdjustmentMapping).
+        // 9. Noise reduction (spec §4.2 step 9).
         if !parameters.isNoiseReductionIdentity {
-            let filter = CIFilter.noiseReduction()
-            filter.inputImage = working
-            let averageAmount = (parameters.noiseReduction.luminanceAmount + parameters.noiseReduction.colorAmount) / 2
-            let averageDetail = (parameters.noiseReduction.luminanceDetail + parameters.noiseReduction.colorDetail) / 2
-            filter.noiseLevel = Float(averageAmount * AdjustmentMapping.noiseReductionNoiseLevelSpan)
-            filter.sharpness = Float(averageDetail * AdjustmentMapping.noiseReductionSharpnessSpan)
-            working = filter.outputImage ?? working
+            working = NoiseReductionRenderer.apply(parameters.noiseReduction, to: working)
         }
 
         // 10. Vignette (spec §4.2 step 10). Built with an explicit radial-alpha

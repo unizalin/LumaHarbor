@@ -94,6 +94,9 @@ public extension AdjustmentPatch {
                 }
             }
         }
+        if adjustments.noiseReduction.algorithmVersion != NoiseReduction.currentAlgorithmVersion {
+            builder.noiseReduction.olderSource = adjustments.noiseReduction
+        }
         return builder.build()
     }
 
@@ -155,6 +158,7 @@ public extension AdjustmentPatch {
                 }
             }
         }
+        builder.noiseReduction.olderSource = noiseReduction?.olderSource
         return builder.build()
     }
 }

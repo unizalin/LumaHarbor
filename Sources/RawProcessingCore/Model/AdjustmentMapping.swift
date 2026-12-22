@@ -90,9 +90,11 @@ public enum AdjustmentMapping {
     /// 0.5...3.0 already matches the filter's own expected units).
     public static let sharpenLuminanceSharpnessSpan = 3.0 / 150.0
     /// `CINoiseReduction` exposes exactly two knobs (`inputNoiseLevel`,
-    /// `inputSharpness`), not independent luminance/colour controls. Amount is
-    /// the average of the two Lightroom-style amounts, mapped to a noise level
-    /// span Apple's own filter treats as strong (its own default is 0.02).
+    /// `inputSharpness`), not independent luminance/colour controls. The
+    /// legacy algorithm maps the average amount to this noise level span.
+    /// Small levels sharpen more than they smooth, and levels above about
+    /// 0.04 change nothing, so the current algorithm uses one fixed level and
+    /// blends (see `NoiseReductionRenderer`).
     public static let noiseReductionNoiseLevelSpan = 0.1 / 100.0
     public static let noiseReductionSharpnessSpan = 2.0 / 100.0
 
