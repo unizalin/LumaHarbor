@@ -49,6 +49,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetAdjustment(kind) else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)
@@ -65,6 +66,7 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         let baseline = history.current
         guard history.resetToNeutral() else { return }
+        timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
         services?.onEndAdjustmentGesture?(history.current)

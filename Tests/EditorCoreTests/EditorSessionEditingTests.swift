@@ -645,6 +645,20 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertEqual(resumed, 0)
     }
 
+    func testAResetEndsAGestureThatTimedOut() async throws {
+        for reset in [{ $0.resetAll() }, { $0.resetAdjustment(.exposure) }] as [(EditorSession) -> Void] {
+            var resumed = 0
+            let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
+            editor.beginAdjustmentGesture()
+            editor.previewContinuousEdit { $0.exposure = 1 }
+            try await waitForGestureTimeout(editor)
+            reset(editor)
+            editor.previewContinuousEdit { $0.exposure = 2 }
+
+            XCTAssertEqual(resumed, 0)
+        }
+    }
+
     func testAControlOutsideBatchSyncNeverResumesAGesture() async throws {
         var resumed = 0
         let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
