@@ -305,7 +305,8 @@ class AppViewModelTestCase: XCTestCase {
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil,
         previewRenderer: (any PreviewRendering)? = nil,
-        decoder: (any RawDecoding)? = nil
+        decoder: (any RawDecoding)? = nil,
+        scanner: FolderScanner = FolderScanner(batchSize: 1)
     ) throws -> AppServices {
         try locations.createDirectories()
         let decoder = decoder ?? StubRawDecoder()
@@ -313,7 +314,7 @@ class AppViewModelTestCase: XCTestCase {
         let libraryService = try PhotoLibraryService(
             locations: locations,
             decoder: decoder,
-            scanner: FolderScanner(batchSize: 1)
+            scanner: scanner
         )
         let cache = try DiskCache(
             directoryURL: locations.thumbnailCacheURL,
