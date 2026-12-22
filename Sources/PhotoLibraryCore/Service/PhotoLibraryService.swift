@@ -1546,10 +1546,10 @@ public actor PhotoLibraryService {
         // recognise it has been replaced.
         scanGenerationCounter += 1
         let generation = scanGenerationCounter
-        currentScanGeneration[libraryID] = generation
-        colorLabelWritesDuringScan[libraryID] = []
         // Kept when this scan replaces a running one, which will write nothing.
         copyChangesDuringScan[libraryID] = copyChangesDuringScan[libraryID] ?? CopyChanges()
+        currentScanGeneration[libraryID] = generation
+        colorLabelWritesDuringScan[libraryID] = []
         defer {
             if isCurrentScan(libraryID: libraryID, generation: generation) {
                 copyChangesDuringScan.removeValue(forKey: libraryID)
