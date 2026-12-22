@@ -163,7 +163,7 @@ B2-03 至 B4-05 已依 D-051 核准。每項大型重構和高風險變更另交
 | B2-04 | 增量掃描及排序，維持虛擬副本順序。日期由新到舊的分頁已隨 PR #103 完成，其餘未開工。掃描比對與三種排序加速，結果不變。見[報告](../testing/reports/2026-12-23-b2-04.md) | Codex／Gemini | DONE |
 | B2-05 | 合併圖庫刷新，過期結果不得覆寫新查詢。掃描更新合併，舊結果不覆蓋新查詢。見[報告](../testing/reports/2026-12-23-b2-05.md) | Codex／Gemini | DONE |
 | B2-06 | 全選、跨頁範圍、錨點、底片列及前後張。保留現況：5 萬筆全選 7.8 ms、範圍 8.2 ms、返回 0.3 ms，無瓶頸。依據見 [B2-01](../testing/reports/2026-12-23-b2-01.md) | Codex／Gemini | DONE |
-| B2-07 | 長時間壓測、記憶體回落、十萬筆合成圖庫 | Gemini／Codex | READY |
+| B2-07 | 長時間壓測、記憶體回落、十萬筆合成圖庫。十萬筆可用；修正掃描逾時計時器的記憶體占用。見[報告](../testing/reports/2026-12-23-b2-07.md) | Gemini／Codex | DONE |
 | B3-01 | EditorSession 狀態責任與可測試的拆分順序 | Codex／Gemini | READY |
 | B3-02 | 預覽排程、取消、切圖後晚到結果。裁切工具、比較模式與預設滑過後都會回到高畫質畫面 | Codex／Gemini | DONE |
 | B3-03 | AI 與影像資源優先順序，避免拖曳卡頓 | Codex／Gemini | READY |
