@@ -1594,7 +1594,8 @@ public actor PhotoLibraryService {
         do {
             curationSnapshot = try index.curationSnapshot(inLibrary: libraryID)
             recovered = Self.recordsMissing(
-                from: manifest, in: try index.originalIdentities(inLibrary: libraryID), repository: repository
+                from: manifest, in: try index.originalIdentities(inLibrary: libraryID),
+                curation: curationSnapshot, repository: repository
             )
         } catch {
             await emit(.failed(.indexUnavailable((error as NSError).localizedDescription)))
@@ -1927,26 +1928,35 @@ public actor PhotoLibraryService {
     static func recordsMissing(
         from manifest: LibraryManifest,
         in rows: [PhotoIndexStore.OriginalIdentity],
+        curation: [PhotoID: PhotoCuration],
         repository: FileSidecarRepository
     ) -> [PhotoRecord] {
-        let ids = Set(manifest.photos.map(\.photoID))
-        let paths = Set(manifest.photos.filter { $0.variantOf == nil }.map(\.relativePath))
-        let missing = rows.filter { !ids.contains($0.photoID) && !paths.contains($0.relativePath) }
-
-        // Several interrupted scans can have left one file with several IDs.
-        // Keep the one that has the user's work, otherwise the latest.
         struct File: Hashable {
             var path: String
             var fingerprint: FileFingerprint
         }
+        let ids = Set(manifest.photos.map(\.photoID))
+        // Other content at a known path is a photo whose place was taken.
+        let files = Set(manifest.photos.filter { $0.variantOf == nil }.map {
+            File(path: $0.relativePath, fingerprint: $0.fingerprint)
+        })
+        let missing = rows.filter {
+            !ids.contains($0.photoID) && !files.contains(File(path: $0.relativePath, fingerprint: $0.fingerprint))
+        }
+
+        // Several interrupted scans can have left one file with several IDs.
+        // Keep the one that has the user's work, otherwise the latest.
         let candidates = Dictionary(grouping: missing) { File(path: $0.relativePath, fingerprint: $0.fingerprint) }
         let withSidecar = candidates.count == missing.count
             ? [] : Set((try? repository.storedSidecarIDs()) ?? [])
+        func hasWork(_ row: PhotoIndexStore.OriginalIdentity) -> Bool {
+            row.hasEdits || withSidecar.contains(row.photoID) || curation[row.photoID]?.isNeutral == false
+        }
         return candidates.values.compactMap { rows in
             rows.max {
-                let left = $0.hasEdits || withSidecar.contains($0.photoID)
-                let right = $1.hasEdits || withSidecar.contains($1.photoID)
-                return left == right ? $0.lastSeenAt < $1.lastSeenAt : right
+                let left = hasWork($0), right = hasWork($1)
+                guard left == right else { return right }
+                return ($0.lastSeenAt, $0.photoID.description) < ($1.lastSeenAt, $1.photoID.description)
             }
         }.map {
             PhotoRecord(

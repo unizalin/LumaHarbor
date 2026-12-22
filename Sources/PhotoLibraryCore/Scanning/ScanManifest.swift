@@ -54,7 +54,8 @@ final class ScanManifest: @unchecked Sendable {
         }
     }
 
-    /// `recovered` must not repeat a photo or a path of `manifest`.
+    /// `recovered` must not repeat a photo of `manifest`, or a file: a path
+    /// together with its content.
     init(_ manifest: LibraryManifest, recovered: [PhotoRecord] = []) {
         storage = manifest
         self.recovered = Dictionary(grouping: recovered, by: \.fingerprint)
@@ -70,7 +71,9 @@ final class ScanManifest: @unchecked Sendable {
             guard recovered.values.contains(where: { !$0.isEmpty }) else { return storage }
             var result = storage
             var paths = Set(storage.photos.filter { $0.variantOf == nil }.map(\.relativePath))
-            let missing = recovered.values.joined().sorted { $0.lastSeenAt > $1.lastSeenAt }
+            let missing = recovered.values.joined().sorted {
+                ($0.lastSeenAt, $0.photoID.description) > ($1.lastSeenAt, $1.photoID.description)
+            }
             for record in missing where paths.insert(record.relativePath).inserted {
                 result.photos.append(record)
             }
@@ -84,16 +87,23 @@ final class ScanManifest: @unchecked Sendable {
     func resolve(relativePath: String, fingerprint: FileFingerprint) -> RelinkDecision {
         lock.withLock {
             let known = resolveInManifest(relativePath: relativePath, fingerprint: fingerprint)
+            guard let matches = recovered[fingerprint], !matches.isEmpty else { return known }
+            var candidates = matches.map(\.photoID)
             switch known {
             case .unchanged, .contentChanged: return known
-            case .moved, .ambiguous, .new: break
+            case .moved(let photoID, _): candidates.append(photoID)
+            case .ambiguous(let photoIDs): candidates += photoIDs
+            case .new: break
             }
-            guard let matches = recovered[fingerprint], !matches.isEmpty else { return known }
             if let samePath = matches.first(where: { $0.relativePath == relativePath }) {
                 return .unchanged(samePath.photoID)
             }
-            guard known == .new else { return known }
-            return RelinkResolver.resolve(relativePath: relativePath, fingerprint: fingerprint, against: matches)
+            // Photos found earlier in this scan count too. Otherwise the file
+            // would take over the only one that is already in the manifest.
+            guard candidates.count == 1 else {
+                return .ambiguous(candidates.sorted { $0.description < $1.description })
+            }
+            return .moved(matches[0].photoID, previousRelativePath: matches[0].relativePath)
         }
     }
 

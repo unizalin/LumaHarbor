@@ -122,16 +122,29 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
 
     func testEditsMadeDuringAnInterruptedFirstScanStayWithThePhoto() async throws {
         for interruption in Interruption.allCases {
-            for withDocumentStore in [false, true] {
-                try await assertEditsSurvive(interruption, withDocumentStore: withDocumentStore)
+            // Saving an edit on the iPad records the photo's ID at once, a rating does not.
+            for (withDocumentStore, onlyRating) in [(false, false), (true, false), (true, true)] {
+                try await assertEditsSurvive(
+                    interruption, withDocumentStore: withDocumentStore, onlyRating: onlyRating
+                )
                 try tearDownWithError()
                 try setUpWithError()
             }
         }
     }
 
-    private func assertEditsSurvive(_ interruption: Interruption, withDocumentStore: Bool) async throws {
-        let label = "\(interruption), document store: \(withDocumentStore)"
+    private func assertEditsSurvive(
+        _ interruption: Interruption, withDocumentStore: Bool, onlyRating: Bool
+    ) async throws {
+        let label = "\(interruption), document store: \(withDocumentStore), only rating: \(onlyRating)"
+        func assertKept(_ photo: PhotoAsset, _ service: PhotoLibraryService, _ id: LibraryID) async throws {
+            guard onlyRating else {
+                return try await assertEdited(photo.relativePath, is: photo.id, service, id, label)
+            }
+            let found = try await self.photo(photo.relativePath, service, id)
+            XCTAssertEqual(found?.id, photo.id, label)
+            XCTAssertEqual(found?.rating, 4, label)
+        }
         for index in 1...3 { try write("\(index).ARW", UInt8(index)) }
         let decoder = Decoder()
         defer { decoder.release() }
@@ -145,7 +158,12 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
         let visible = try await first.photos(inLibrary: id)
         let edited = try XCTUnwrap(visible.first, label)
         XCTAssertEqual(visible.count, 1, label)
-        try await edit(edited, first)
+        if onlyRating {
+            _ = try await first.setRating(4, for: edited)
+            XCTAssertNil(try repository.loadManifest()?.record(for: edited.id), label)
+        } else {
+            try await edit(edited, first)
+        }
 
         var next = first
         var nextScan: Task<LibraryScanResult?, Never>?
@@ -156,7 +174,7 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
             _ = try await next.restoreLibraries()
             let result = await scan(next, id)
             XCTAssertEqual(result?.indexedCount, 3, label)
-            try await assertEdited(edited.relativePath, is: edited.id, next, id, label)
+            try await assertKept(edited, next, id)
         case .superseded:
             let newer = Task { await scan(first, id) }
             nextScan = newer
@@ -176,7 +194,7 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
             if let nextScan { result = await nextScan.value } else { result = await scan(next, id) }
             XCTAssertEqual(result?.wasCancelled, false, label)
             XCTAssertEqual(result?.indexedCount, 3, label)
-            try await assertEdited(edited.relativePath, is: edited.id, next, id, label)
+            try await assertKept(edited, next, id)
         }
         let count = try await next.photos(inLibrary: id).count
         XCTAssertEqual(count, 3, label)
@@ -257,6 +275,58 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(other?.rating, 0)
     }
 
+    /// Two files with the same content and different edits, then one is renamed.
+    /// Nothing says which photo the renamed file is, so it must not take over one.
+    func testARenamedDuplicateNeverTakesTheEditsOfTheOther() async throws {
+        for isInManifest in [false, true] {
+            for name in ["3.ARW", "0.ARW"] {
+                let label = "in manifest: \(isInManifest), \(name)"
+                try write("1.ARW", 1)
+                let service = try makeService()
+                let id = try await addLibrary(service)
+                await scan(service, id)
+                let found = try await photo("1.ARW", service, id)
+                let first = try XCTUnwrap(found, label)
+                try write("2.ARW", 1)
+                var second = first
+                second.id = PhotoID()
+                second.relativePath = "2.ARW"
+                try await service.indexStore.upsert(photo: second)
+                try await edit(first, service)
+                try await service.saveAdjustments(PhotoAdjustments(exposure: -1), for: second)
+                _ = try await service.setRating(1, for: second)
+                try repository.write(manifest: LibraryManifest(libraryID: id, photos: isInManifest ? [first, second].map {
+                    PhotoRecord(photoID: $0.id, relativePath: $0.relativePath, fingerprint: $0.fingerprint)
+                } : []))
+                try FileManager.default.moveItem(
+                    at: root.appendingPathComponent("2.ARW"), to: root.appendingPathComponent(name)
+                )
+
+                for _ in 0..<2 {
+                    await scan(service, id)
+                    try await assertEdited("1.ARW", is: first.id, service, id, label)
+                    let other = try await photo(name, service, id)
+                    let renamed = try XCTUnwrap(other, label)
+                    XCTAssertFalse([first.id, second.id].contains(renamed.id), label)
+                    XCTAssertEqual(renamed.rating, 0, label)
+                    XCTAssertFalse(renamed.hasEdits, label)
+                }
+
+                // Under its old name the file is itself again.
+                try FileManager.default.moveItem(
+                    at: root.appendingPathComponent(name), to: root.appendingPathComponent("2.ARW")
+                )
+                await scan(service, id)
+                let restored = try await photo("2.ARW", service, id)
+                XCTAssertEqual(restored?.id, second.id, label)
+                XCTAssertEqual(restored?.rating, 1, label)
+                XCTAssertEqual(restored?.hasEdits, true, label)
+                try tearDownWithError()
+                try setUpWithError()
+            }
+        }
+    }
+
     func testTheManifestWinsOverTheIndex() async throws {
         let (service, id, edited) = try await makeUnfinishedLibrary()
         let fingerprint = edited.fingerprint
@@ -319,28 +389,53 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
                 metadata: RawMetadata(), status: .ready, lastSeenAt: Date().addingTimeInterval(offset)
             ))
         }
-        // The next scan must be later than every row it is meant to replace.
         let rows = try await service.indexStore.originalIdentities(inLibrary: id)
-        let records = PhotoLibraryService.recordsMissing(
-            from: LibraryManifest(libraryID: id), in: rows, repository: repository
-        )
-        XCTAssertEqual(records.filter { $0.relativePath == "A.ARW" }.map(\.photoID), [edited.id])
-        XCTAssertEqual(records.count, 2)
-        // A rating alone counts too: it has a sidecar but no `hasEdits`.
-        let unmarked = rows.map { row in
-            var row = row
-            row.hasEdits = false
-            return row
+        let curation = try await service.indexStore.curationSnapshot(inLibrary: id)
+        // What marks the photo as edited: the index, a sidecar, or a rating.
+        func chosen(edits: Bool, curation: [PhotoID: PhotoCuration], equalDates: Bool = false) -> [PhotoID] {
+            var rows = rows
+            for index in rows.indices {
+                if !edits { rows[index].hasEdits = false }
+                if equalDates { rows[index].lastSeenAt = .distantPast }
+            }
+            return PhotoLibraryService.recordsMissing(
+                from: LibraryManifest(libraryID: id), in: rows.shuffled(), curation: curation, repository: repository
+            ).filter { $0.relativePath == "A.ARW" }.map(\.photoID)
         }
-        XCTAssertTrue(PhotoLibraryService.recordsMissing(
-            from: LibraryManifest(libraryID: id), in: unmarked, repository: repository
-        ).contains { $0.photoID == edited.id })
-        // Without any work, the latest one.
+        XCTAssertEqual(chosen(edits: false, curation: [:]), [edited.id], "Its sidecar")
         try repository.removeSidecar(for: edited.id)
-        let latest = rows.filter { $0.relativePath == "A.ARW" }.max { $0.lastSeenAt < $1.lastSeenAt }
-        XCTAssertEqual(PhotoLibraryService.recordsMissing(
-            from: LibraryManifest(libraryID: id), in: unmarked, repository: repository
-        ).first { $0.relativePath == "A.ARW" }?.photoID, latest?.photoID)
+        XCTAssertEqual(chosen(edits: true, curation: [:]), [edited.id])
+        XCTAssertEqual(chosen(edits: false, curation: curation), [edited.id], "Its rating")
+
+        let candidates = rows.filter { $0.relativePath == "A.ARW" }
+        XCTAssertEqual(candidates.count, 3)
+        XCTAssertEqual(
+            chosen(edits: false, curation: [:]), candidates.max { $0.lastSeenAt < $1.lastSeenAt }.map { [$0.photoID] }
+        )
+        let last = candidates.map(\.photoID).max { $0.description < $1.description }
+        for _ in 0..<10 {
+            XCTAssertEqual(chosen(edits: false, curation: [:], equalDates: true), last.map { [$0] })
+        }
+    }
+
+    /// A cancelled scan has already recorded the file that took the photo's
+    /// place, but had not reached the new place of the photo itself.
+    func testAMovedPhotoIsFoundAfterACancelledScanRecordedItsReplacement() async throws {
+        let (service, id, edited) = try await makeUnfinishedLibrary()
+        try FileManager.default.moveItem(
+            at: root.appendingPathComponent("A.ARW"), to: root.appendingPathComponent("Z.ARW")
+        )
+        try write("A.ARW", 9)
+        let replacement = PhotoRecord(
+            photoID: PhotoID(), relativePath: "A.ARW",
+            fingerprint: try FingerprintCalculator.fingerprint(forFileAt: root.appendingPathComponent("A.ARW"))
+        )
+        try repository.write(manifest: LibraryManifest(libraryID: id, photos: [replacement]))
+        await scan(service, id)
+        try await assertEdited("Z.ARW", is: edited.id, service, id)
+        let other = try await photo("A.ARW", service, id)
+        XCTAssertEqual(other?.id, replacement.photoID)
+        XCTAssertEqual(other?.rating, 0)
     }
 
     func testTheIndexIsUsedWhenBothManifestCopiesOfTheIPadAppAreGone() async throws {
@@ -382,7 +477,8 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
                 var recovered: [PhotoRecord] = []
                 let start = try clock.measure {
                     recovered = PhotoLibraryService.recordsMissing(
-                        from: manifest, in: try store.originalIdentities(inLibrary: folder.id), repository: repository
+                        from: manifest, in: try store.originalIdentities(inLibrary: folder.id),
+                        curation: [:], repository: repository
                     )
                 }
                 XCTAssertEqual(recovered.count, 20_000 - records.count)
