@@ -1559,6 +1559,14 @@ public final class PhotoDocumentEditor: ObservableObject {
         return true
     }
 
+    /// Writes any edit still waiting for autosave and leaves the document
+    /// open. The system can end a suspended app without another callback, so
+    /// the app calls this as soon as it stops being active.
+    @discardableResult
+    public func saveBeforeSuspension() async -> Bool {
+        await flushCurrentDocumentIfDirty()
+    }
+
     /// Flushes whatever document is currently open, if any, without
     /// touching `document`/`documentScope`/`editor`/the active-document
     /// pointer itself — callers (`closeCurrentDocument`, and a fresh open's

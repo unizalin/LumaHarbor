@@ -986,3 +986,5 @@
 "Preparing the sky model…" = "하늘 감지 모델을 준비하는 중…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "색상 레이블을 LumaHarbor에 저장했습니다. XMP 파일에 쓸 수 없었습니다.";
 "Color Label: %@" = "색상 레이블: %@";
+"If you quit now, your latest edits will be lost." = "지금 종료하면 최근 편집 내용이 사라집니다.";
+"Quit Anyway" = "그래도 종료";

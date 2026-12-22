@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import EditorCore
+import Localization
 import SwiftUI
 
 /// The SwiftUI app entry point.
@@ -87,6 +89,44 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
 
     func applicationDidBecomeActive(_ notification: Notification) {
         installUndoRedoMenuRouting(in: mainMenuProvider())
+    }
+
+    var replyToTermination: (Bool) -> Void = { NSApplication.shared.reply(toApplicationShouldTerminate: $0) }
+    /// Returns `true` when the user accepts losing the edits that couldn't be saved.
+    var confirmQuitWithUnsavedEdits: (EditorAlert?) -> Bool = LumaHarborAppDelegate.presentUnsavedEditsAlert
+    private var isSavingBeforeTermination = false
+
+    /// Autosave waits for a pause in editing, so quitting inside that window
+    /// has to write the last edit first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isSavingBeforeTermination { return .terminateLater }
+        guard let editor = model?.editor, editor.saveState.isDirty else { return .terminateNow }
+
+        isSavingBeforeTermination = true
+        Task { @MainActor in
+            var shouldQuit = await editor.flushPendingEdits()
+            if !shouldQuit {
+                // Shown here with a way to quit, so don't show it again in the editor.
+                let failure = editor.alert
+                editor.alert = nil
+                shouldQuit = confirmQuitWithUnsavedEdits(failure)
+            }
+            isSavingBeforeTermination = false
+            replyToTermination(shouldQuit)
+        }
+        return .terminateLater
+    }
+
+    private static func presentUnsavedEditsAlert(_ failure: EditorAlert?) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = failure?.title ?? L10n.t("Couldn't save your edits")
+        alert.informativeText = [failure?.message, L10n.t("If you quit now, your latest edits will be lost.")]
+            .compactMap { $0 }
+            .joined(separator: "\n\n")
+        alert.addButton(withTitle: L10n.t("Cancel"))
+        alert.addButton(withTitle: L10n.t("Quit Anyway")).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     func applicationWillTerminate(_ notification: Notification) {

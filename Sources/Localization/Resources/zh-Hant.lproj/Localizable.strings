@@ -986,3 +986,5 @@
 "Preparing the sky model…" = "正在準備天空辨識模型…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "色標已儲存在 LumaHarbor。無法寫入 XMP 檔案。";
 "Color Label: %@" = "色標：%@";
+"If you quit now, your latest edits will be lost." = "如果現在結束，最近的編輯將會遺失。";
+"Quit Anyway" = "仍要結束";

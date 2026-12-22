@@ -986,3 +986,5 @@
 "Preparing the sky model…" = "Préparation du modèle de détection du ciel…";
 "Color label saved in LumaHarbor. The XMP file couldn't be written." = "Le libellé de couleur a été enregistré dans LumaHarbor. Impossible d’écrire le fichier XMP.";
 "Color Label: %@" = "Libellé de couleur : %@";
+"If you quit now, your latest edits will be lost." = "Si vous quittez maintenant, vos dernières retouches seront perdues.";
+"Quit Anyway" = "Quitter quand même";

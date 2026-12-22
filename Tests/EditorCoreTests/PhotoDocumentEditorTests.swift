@@ -499,6 +499,31 @@ final class PhotoDocumentEditorTests: XCTestCase {
         }
     }
 
+    /// iPadOS can end a suspended app at any time, so leaving the foreground
+    /// inside the autosave debounce must write the edit and keep it open.
+    func testSuspensionWritesTheEditStillWaitingForAutosave() async throws {
+        let harness = Harness()
+        let model = harness.makeEditor()
+        let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+        model.editor.setAdjustment(.exposure, to: 0.7)
+        XCTAssertTrue(model.editor.saveState.isDirty)
+
+        async let first = model.saveBeforeSuspension()
+        async let second = model.saveBeforeSuspension()
+        let results = await [first, second]
+
+        XCTAssertEqual(results, [true, true])
+        let saved = try await harness.store.loadAdjustments(documentID: id)
+        XCTAssertEqual(saved.exposure, 0.7)
+        XCTAssertEqual(model.document?.id, id)
+        XCTAssertFalse(model.editor.saveState.isDirty)
+    }
+
+    func testSuspensionWithNoOpenDocumentSucceeds() async {
+        let saved = await Harness().makeEditor().saveBeforeSuspension()
+        XCTAssertTrue(saved)
+    }
+
     private func makeBrushRaceDocument(
         in model: PhotoDocumentEditor,
         source: URL,

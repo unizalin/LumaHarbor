@@ -3,12 +3,14 @@ import EditorCore
 import Localization
 import PhotoLibraryCore
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct PadRootView: View {
     let services: PadAppServices
     @ObservedObject var editor: PadEditorModel
     @ObservedObject var library: PadLibraryModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isImporting = false
     @State private var isRelinking = false
     @State private var isShowingSettings = false
@@ -187,6 +189,10 @@ struct PadRootView: View {
         .onChange(of: editor.document?.id) { _, _ in
             Task { await services.refreshAppStorageProjection() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            saveBeforeSuspension()
+        }
     }
 
     private enum PresentedAlert: Identifiable {
@@ -232,6 +238,26 @@ struct PadRootView: View {
                                 confirmAmbiguousSource: confirmAmbiguousSource)
         if let newSource = library.sources.first(where: { !idsBefore.contains($0.id) }) {
             library.scanSource(newSource.id)
+        }
+    }
+
+    /// Asks for background time so the write can finish if the app is
+    /// suspended straight away.
+    private func saveBeforeSuspension() {
+        guard editor.editor.saveState.isDirty else { return }
+        let application = UIApplication.shared
+        var backgroundTask = UIBackgroundTaskIdentifier.invalid
+        let endBackgroundTask = { @MainActor in
+            guard backgroundTask != .invalid else { return }
+            application.endBackgroundTask(backgroundTask)
+            backgroundTask = .invalid
+        }
+        backgroundTask = application.beginBackgroundTask(withName: "Save edits") {
+            MainActor.assumeIsolated { endBackgroundTask() }
+        }
+        Task { @MainActor in
+            await editor.saveBeforeSuspension()
+            endBackgroundTask()
         }
     }
 
