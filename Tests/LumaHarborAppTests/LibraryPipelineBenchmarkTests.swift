@@ -157,6 +157,7 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     var sourceRebuilds = 0, sourceRows = 0, gridPublications = 0
                     var lastPublication = ContinuousClock.now
                     var clearedAt: ContinuousClock.Instant?, firstPageMS: Double?, longestFreezeMS = 0.0
+                    var firstPhotosMS: Double?, first200MS: Double?
                     // The model reloads once more after it reports the end of a scan.
                     // Its query must complete and stay quiet before the pass ends.
                     var rebuildsAtFinish: Int?, queriesAtLastRebuild: Int?, settledSince: ContinuousClock.Instant?
@@ -174,6 +175,8 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                             gridPublications += 1
                             longestFreezeMS = max(longestFreezeMS, lastPublication.duration(to: now).ms)
                             lastPublication = now
+                            if firstPhotosMS == nil, !photos.isEmpty { firstPhotosMS = start.duration(to: now).ms }
+                            if first200MS == nil, photos.count >= min(200, size) { first200MS = start.duration(to: now).ms }
                             if let clearedAt, firstPageMS == nil, photos.count >= min(200, size) {
                                 firstPageMS = clearedAt.duration(to: now).ms
                             }
@@ -218,6 +221,10 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     samples.add("\(pass).longestGridFreezeMS", longestFreezeMS)
                     samples.add("\(pass).mainGapMS", result.longestGapMS)
                     samples.add("\(pass).mainCPUMS", result.cpuMS)
+                    if pass == "first" {
+                        samples.add("\(pass).firstPhotosMS", try XCTUnwrap(firstPhotosMS))
+                        samples.add("\(pass).first200MS", try XCTUnwrap(first200MS))
+                    }
                     if let firstPageMS { samples.add("\(pass).clearToFirstPageMS", firstPageMS) }
                     if let clearedAt { samples.add("\(pass).clearToFinalMS", clearedAt.duration(to: lastPublication).ms) }
                 }
