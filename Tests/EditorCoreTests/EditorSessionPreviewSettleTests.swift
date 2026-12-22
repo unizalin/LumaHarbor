@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import PhotoLibraryCore
+import PresetCore
 @testable import RawProcessingCore
 import XCTest
 @testable import EditorCore
@@ -48,6 +49,9 @@ final class EditorSessionPreviewSettleTests: XCTestCase {
     private static let cropped = PhotoAdjustments(
         geometry: GeometryAdjustments(crop: NormalizedCropRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
     )
+
+    /// Changes nothing on the photos of these tests.
+    private static let unchangedPreset = PresetDocument(name: "Unchanged", patch: AdjustmentPatch())
 
     // MARK: - Crop tool
 
@@ -158,6 +162,32 @@ final class EditorSessionPreviewSettleTests: XCTestCase {
         }
         try await assertRequests(renderer, after: before, equal: [.high])
         XCTAssertFalse(editor.isRendering)
+    }
+
+    func testUnchangedPresetHoverBeforeTheSettledRequestIsSubmittedStillSettles() async throws {
+        let (editor, renderer) = try await openSettled()
+        let before = await renderer.requests.count
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        editor.commitContinuousEdit()
+        // Same main-actor turn: the settled request is not submitted yet.
+        editor.previewPreset(Self.unchangedPreset, mode: .merge)
+        try await waitUntil {
+            editor.displayedFrameContext?.recipe.exposure == 1 && editor.previewQuality == .high
+        }
+        try await assertRequests(renderer, after: before, equal: [.high])
+        XCTAssertFalse(editor.isRendering)
+    }
+
+    func testUnchangedPresetHoverInTheCropToolStillSettles() async throws {
+        let (editor, renderer) = try await openSettled(adjustments: Self.cropped)
+        let before = await renderer.requests.count
+        editor.setToolMode(.crop)
+        try await waitUntil { editor.previewImage?.width == 4 }
+        editor.scheduleSettledPreview(immediately: true)
+        editor.previewPreset(Self.unchangedPreset, mode: .merge)
+        try await waitUntil { editor.previewQuality == .high && !editor.isRendering }
+        XCTAssertEqual(editor.previewImage?.width, 4)
+        try await assertRequests(renderer, after: before, equal: [.interactive, .high])
     }
 
     func testNoOpWhileASavedSkyMaskIsCheckedStillSettles() async throws {

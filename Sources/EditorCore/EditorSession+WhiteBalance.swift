@@ -213,9 +213,9 @@ extension EditorSession {
     internal func restoreAuthoritativePreview(
         rerenderOnlyDisplayedPreview: Bool = false, settleImmediately: Bool = false
     ) {
-        // An opening request must reach the relevance check if this restore
-        // doesn't submit a replacement. That check can recover the first frame.
-        if openingPreviewRequestID == nil {
+        // An opening or settled request must reach the relevance check if this
+        // restore doesn't submit a replacement. That check can recover the frame.
+        if openingPreviewRequestID == nil, settledPreviewRequestID == nil {
             previewSubmissionTask?.cancel()
             previewSubmissionTask = nil
         }
