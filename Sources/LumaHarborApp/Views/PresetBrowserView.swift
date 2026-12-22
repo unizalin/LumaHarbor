@@ -148,19 +148,11 @@ struct PresetBrowserView: View {
                 renamingItem = nil
             }
         }
-        .alert(item: $exportError) { alert in
-            Alert(title: Text(alert.title), message: Text(alert.message))
-        }
-        // `PresetLibraryViewModel.alert` -- set on a failed rename, delete,
-        // copy or toggleFavorite (all of which act directly on rows in
-        // `list` below, never behind a sheet) -- was never bound to any
-        // View at all (round 2, finding #4): every one of those failures
-        // was invisible. `CreatePresetSheet` binds this same property
-        // separately, since its own sheet would otherwise cover this alert
-        // and keep it from presenting while open.
+        // One alert for every preset error: of two stacked `.alert(item:)`
+        // modifiers, only the outer one appears.
         .alert(item: Binding(
-            get: { presetLibrary.alert },
-            set: { presetLibrary.alert = $0 }
+            get: { visibleAlert },
+            set: { _ in dismissVisibleAlert() }
         )) { alert in
             Alert(
                 title: Text(alert.title),
@@ -168,6 +160,28 @@ struct PresetBrowserView: View {
                 dismissButton: .default(Text(L10n.t("OK")))
             )
         }
+    }
+
+    private var visibleAlert: UserAlert? {
+        Self.visibleAlert(
+            exportError: exportError,
+            libraryAlert: presetLibrary.alert,
+            isPresetSheetOpen: isShowingCreateSheet || editingItem != nil
+        )
+    }
+
+    /// `CreatePresetSheet` and `EditPresetSheet` show `presetLibrary.alert`
+    /// themselves. Showing it here too would queue a second copy behind them.
+    static func visibleAlert(
+        exportError: UserAlert?, libraryAlert: UserAlert?, isPresetSheetOpen: Bool
+    ) -> UserAlert? {
+        guard !isPresetSheetOpen else { return nil }
+        return exportError ?? libraryAlert
+    }
+
+    private func dismissVisibleAlert() {
+        guard let shown = visibleAlert else { return }
+        if exportError?.id == shown.id { exportError = nil } else { presetLibrary.alert = nil }
     }
 
     private var controls: some View {
