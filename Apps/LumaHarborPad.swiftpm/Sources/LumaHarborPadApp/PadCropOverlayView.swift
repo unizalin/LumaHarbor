@@ -18,8 +18,6 @@ struct PadCropOverlayView: View {
     /// usable in portrait and Split View layouts.
     private static let handleHitAreaSize: CGFloat = 44
 
-    @State private var dragBaseCrop: NormalizedCropRect?
-
     init(editor: EditorSession, imageFrame: CGRect) {
         self.editor = editor
         self.imageFrame = imageFrame
@@ -74,7 +72,7 @@ struct PadCropOverlayView: View {
                 .contentShape(Rectangle())
                 .frame(width: cropFrame.width, height: cropFrame.height)
                 .position(x: cropFrame.midX, y: cropFrame.midY)
-                .gesture(dragGesture(for: .move))
+                .modifier(drag(for: .move))
 
             ForEach(CropHandle.padCorners, id: \.self) { handle in
                 Circle()
@@ -84,7 +82,7 @@ struct PadCropOverlayView: View {
                     .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
                     .contentShape(Circle())
                     .position(handlePosition(handle))
-                    .gesture(dragGesture(for: handle))
+                    .modifier(drag(for: handle))
                     .accessibilityLabel(Text(handle.padAccessibilityLabel))
             }
         }
@@ -100,21 +98,17 @@ struct PadCropOverlayView: View {
         }
     }
 
-    private func dragGesture(for handle: CropHandle) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let base = dragBaseCrop ?? crop
-                if dragBaseCrop == nil { dragBaseCrop = base }
-                let updated = CropDragMath.updatedCrop(
-                    base: base,
-                    handle: handle,
-                    translation: value.translation,
-                    imageFrameSize: imageFrame.size,
-                    normalizedAspectRatio: aspectRatio
-                )
-                editor.updateAdjustments { $0.geometry.crop = updated.isFull ? nil : updated }
-            }
-            .onEnded { _ in dragBaseCrop = nil }
+    private func drag(for handle: CropHandle) -> CanvasDrag<NormalizedCropRect> {
+        CanvasDrag(base: { crop }) { base, value, isFirstTick in
+            let updated = CropDragMath.updatedCrop(
+                base: base,
+                handle: handle,
+                translation: value.translation,
+                imageFrameSize: imageFrame.size,
+                normalizedAspectRatio: aspectRatio
+            )
+            editor.updateCanvasDrag(isFirstTick: isFirstTick) { $0.geometry.crop = updated.isFull ? nil : updated }
+        }
     }
 }
 
