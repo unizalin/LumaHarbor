@@ -38,10 +38,14 @@ final class PadBatchContractTests: XCTestCase {
 
         let services = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift")
         XCTAssertTrue(services.contains("batchCoordinator"))
+        // The iPad app target has no unit tests. The Mac tests cover the behavior.
+        XCTAssertTrue(dependencies.contains("onResumeAdjustmentGesture: dependencies.onResumeAdjustmentGesture"))
+        XCTAssertTrue(services.contains("batchCoordinator?.resumeGesture(baseline: baseline)"))
 
         let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(coordinator.contains("beginGesture"))
         XCTAssertTrue(coordinator.contains("undoLastTransaction"))
+        XCTAssertTrue(coordinator.contains("origin.selection == library.selectedPhotoIDs"))
     }
 
     func testEditorFileExporterUsesSelectedExportFormat() throws {

@@ -379,6 +379,9 @@ public final class LibraryViewModel: ObservableObject {
             },
             onEnd: { [weak self] after in
                 self?.endBatchGesture(after: after)
+            },
+            onResume: { [weak self] baseline in
+                self?.resumeBatchGesture(baseline: baseline)
             }
         ))
         editor.onSaved = { [weak self] photoID, hasEdits in
@@ -595,14 +598,29 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private var batchGesture: BatchAdjustmentSyncService.Gesture?
-    private var pendingBatchOperation: Task<Void, Never>?
+    /// The open photo and selection the latest batch gesture started with.
+    private var batchGestureOrigin: (source: PhotoID, selection: Set<PhotoID>)?
+    private(set) var pendingBatchOperation: Task<Void, Never>?
 
     private func beginBatchGesture(baseline: PhotoAdjustments) {
         batchGesture = nil
+        batchGestureOrigin = nil
         guard !isSyncingSettings, let source = editor.photo?.id, selectedPhotoIDs.count > 1 else { return }
         batchGesture = .init(
             sourcePhotoID: source, targetPhotoIDs: selectedPhotoIDs, sourceBaseline: baseline
         )
+        batchGestureOrigin = (source, selectedPhotoIDs)
+    }
+
+    /// A drag that goes on after a long pause is a new batch step, but only
+    /// for the photos it started with.
+    private func resumeBatchGesture(baseline: PhotoAdjustments) {
+        guard let origin = batchGestureOrigin, origin.source == editor.photo?.id,
+              origin.selection == selectedPhotoIDs else {
+            batchGestureOrigin = nil
+            return
+        }
+        beginBatchGesture(baseline: baseline)
     }
 
     private func endBatchGesture(after: PhotoAdjustments) {

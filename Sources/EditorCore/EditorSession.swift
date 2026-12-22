@@ -502,6 +502,13 @@ public final class EditorSession: ObservableObject {
     /// from what was originally curve-only state under the name
     /// `previewedCurveAdjustments`).
     internal var continuousEdit: (id: UUID, adjustments: PhotoAdjustments)?
+    /// The fields changed by the first tick of the latest continuous edit.
+    internal var continuousEditFields: Set<AdjustmentFieldID> = []
+    /// Whether `beginAdjustmentGesture()` still waits for its end.
+    internal var isAdjustmentGestureOpen = false
+    /// Set when the timeout, not the control, ended a gesture. The control may
+    /// still be held, so the next tick on the same fields resumes the gesture.
+    internal var timedOutGestureFields: Set<AdjustmentFieldID>?
 
     /// What `previewPreset(_:mode:)` reported about the *currently previewed*
     /// preset -- e.g. a contextual leaf skipped for lack of a white-balance
@@ -602,6 +609,7 @@ public final class EditorSession: ObservableObject {
     internal var snapshotWrites: [PhotoID: SnapshotWrite] = [:]
     /// Snapshot writes still running when `orderedSnapshotWrites` is false.
     internal var unorderedSnapshotWrites: [UUID: Task<Void, Never>] = [:]
+    internal var latestUnorderedSnapshotWrite: UUID?
     /// The flush shared by callers that overlap.
     internal var activeFlushTask: Task<Bool, Never>?
     // The iPad document controller owns this transition. Library editors

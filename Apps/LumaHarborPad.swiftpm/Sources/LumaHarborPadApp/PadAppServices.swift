@@ -106,6 +106,9 @@ final class PadAppServices {
             },
             onEndAdjustmentGesture: { [weak batchCoordinator] after in
                 batchCoordinator?.endGesture(after: after)
+            },
+            onResumeAdjustmentGesture: { [weak batchCoordinator] baseline in
+                batchCoordinator?.resumeGesture(baseline: baseline)
             }
         )
 
