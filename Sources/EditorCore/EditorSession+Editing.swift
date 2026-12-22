@@ -203,7 +203,12 @@ extension EditorSession {
         if mode != .brushMask {
             resetBrushMaskPreviewState()
         }
+        let previouslyDisplayed = displayedAdjustments
         toolMode = mode
+        // The crop tool shows the frame without its crop.
+        guard photo != nil, displayedAdjustments != previouslyDisplayed else { return }
+        previewIntentVersion &+= 1
+        refreshPreview(settleImmediately: false)
     }
 
     /// Selects one legacy local adjustment.  The explicit discriminator keeps

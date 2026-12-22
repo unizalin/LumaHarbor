@@ -406,6 +406,8 @@ public final class EditorSession: ObservableObject {
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
     internal var openingPreviewRequestID: UUID?
+    /// The latest request, when it asked for a settled frame.
+    internal var settledPreviewRequestID: UUID?
     internal var isReadOnlyLibrary = false
     /// Generations increase globally, so this alone rejects any frame that is
     /// older than what's already on screen.
