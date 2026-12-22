@@ -519,6 +519,44 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertFalse(model.editor.saveState.isDirty)
     }
 
+    func testSuspensionWaitsForASnapshotWhenAdjustmentsAreAlreadySaved() async throws {
+        let harness = Harness()
+        let model = harness.makeEditor()
+        let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+        let flushed = await model.editor.flushPendingEdits()
+        XCTAssertTrue(flushed)
+        XCTAssertFalse(model.editor.hasPendingWrites)
+
+        model.editor.createSnapshot(name: "Before leaving")
+        XCTAssertFalse(model.editor.saveState.isDirty)
+        XCTAssertTrue(model.editor.hasPendingWrites, "The app would skip the save")
+
+        let saved = await model.saveBeforeSuspension()
+
+        XCTAssertTrue(saved)
+        XCTAssertFalse(model.editor.hasPendingWrites)
+        let stored = try await harness.store.loadSnapshots(documentID: id)
+        XCTAssertEqual(stored.map(\.id), model.editor.snapshots.map(\.id))
+    }
+
+    /// A caller that joins a running flush must not miss a later edit.
+    func testJoiningAFlushStillWritesAnEditMadeWhileItRan() async throws {
+        let harness = Harness()
+        let model = harness.makeEditor()
+        let id = try await makeBrushRaceDocument(in: model, source: harness.makeSourceFile(), name: "A")
+        model.editor.setAdjustment(.exposure, to: 0.3)
+        let running = Task { await model.editor.flushPendingEdits() }
+        await Task.yield()
+        model.editor.setAdjustment(.exposure, to: 0.7)
+
+        let saved = await model.saveBeforeSuspension()
+        _ = await running.value
+
+        XCTAssertTrue(saved)
+        let stored = try await harness.store.loadAdjustments(documentID: id)
+        XCTAssertEqual(stored.exposure, 0.7)
+    }
+
     func testSuspensionWithNoOpenDocumentSucceeds() async {
         let saved = await Harness().makeEditor().saveBeforeSuspension()
         XCTAssertTrue(saved)

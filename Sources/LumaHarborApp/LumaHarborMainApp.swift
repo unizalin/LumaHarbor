@@ -100,10 +100,12 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     /// has to write the last edit first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if isSavingBeforeTermination { return .terminateLater }
-        guard let editor = model?.editor, editor.saveState.isDirty else { return .terminateNow }
+        guard let editor = model?.editor, editor.hasPendingWrites else { return .terminateNow }
 
         isSavingBeforeTermination = true
         Task { @MainActor in
+            // An older alert must not be shown as the reason this save failed.
+            editor.alert = nil
             var shouldQuit = await editor.flushPendingEdits()
             if !shouldQuit {
                 // Shown here with a way to quit, so don't show it again in the editor.
@@ -118,10 +120,12 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     }
 
     private static func presentUnsavedEditsAlert(_ failure: EditorAlert?) -> Bool {
+        // Quitting from the Dock or logging out can leave another app in front.
+        NSApplication.shared.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = failure?.title ?? L10n.t("Couldn't save your edits")
-        alert.informativeText = [failure?.message, L10n.t("If you quit now, your latest edits will be lost.")]
+        alert.informativeText = [failure?.message, failure?.nextStep, L10n.t("If you quit now, your latest edits will be lost.")]
             .compactMap { $0 }
             .joined(separator: "\n\n")
         alert.addButton(withTitle: L10n.t("Cancel"))

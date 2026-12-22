@@ -189,8 +189,11 @@ struct PadRootView: View {
         .onChange(of: editor.document?.id) { _, _ in
             Task { await services.refreshAppStorageProjection() }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { previous, phase in
             guard phase != .active else { return }
+            // Going from inactive to background only needs a save for a new
+            // edit. Retrying a failed save here would repeat its alert.
+            guard previous == .active || editor.editor.saveState == .pending else { return }
             saveBeforeSuspension()
         }
     }
@@ -244,7 +247,7 @@ struct PadRootView: View {
     /// Asks for background time so the write can finish if the app is
     /// suspended straight away.
     private func saveBeforeSuspension() {
-        guard editor.editor.saveState.isDirty else { return }
+        guard editor.editor.hasPendingWrites else { return }
         let application = UIApplication.shared
         var backgroundTask = UIBackgroundTaskIdentifier.invalid
         let endBackgroundTask = { @MainActor in
