@@ -50,6 +50,20 @@ public struct EditHistory<Value: Equatable>: Equatable {
         return true
     }
 
+    /// Changes the current step instead of adding one, so the ticks of one drag
+    /// stay one step. Going back to the value before the step removes it.
+    @discardableResult
+    public mutating func replaceCurrent(with newValue: Value) -> Bool {
+        guard newValue != current else { return false }
+        redoStack.removeAll()
+        if newValue == undoStack.last?.value {
+            entry = undoStack.removeLast()
+        } else {
+            entry.value = newValue
+        }
+        return true
+    }
+
     @discardableResult
     public mutating func undo() -> Value? {
         guard let previous = undoStack.popLast() else { return nil }

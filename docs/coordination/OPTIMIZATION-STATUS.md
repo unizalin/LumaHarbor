@@ -167,13 +167,13 @@ B2-03 至 B4-05 已依 D-051 核准。每項大型重構和高風險變更另交
 | B3-01 | EditorSession 狀態責任與可測試的拆分順序 | Codex／Gemini | READY |
 | B3-02 | 預覽排程、取消、切圖後晚到結果 | Codex／Gemini | READY |
 | B3-03 | AI 與影像資源優先順序，避免拖曳卡頓 | Codex／Gemini | READY |
-| B3-04 | 筆刷、連續手勢及中斷復原 | Codex／Gemini | READY |
+| B3-04 | 筆刷、連續手勢及中斷復原。8 種畫布拖曳改為一次一步復原。暫停後續拖的批次同步見 B3-05 | Codex／Gemini | DONE |
 | B3-05 | 儲存、快照、批次復原與重做 | Codex／Gemini | READY |
 | B3-06 | 共用調整面板，維持各平台操作與無障礙 | Gemini／Codex | READY |
 | B3-07 | 以行為測試保護每次重構與跨平台契約 | Gemini／Codex | READY |
 | B4-01 | 來源授權、離線與重新連線 | Codex／Gemini | READY |
 | B4-02 | 掃描與索引責任分離 | Codex／Gemini | READY |
-| B4-03 | Sidecar、XMP 與不可重建資料保護 | Codex／Gemini | READY |
+| B4-03 | Sidecar、XMP 與不可重建資料保護。較新或讀不到的對照檔不再被覆蓋。損壞後重建的編號問題屬 B4-04，等使用者決定 | Codex／Gemini | DONE |
 | B4-04 | 異常終止後復原及重試 | Codex／Gemini | READY |
 | B4-05 | 虛擬副本與資料完整性回歸 | Gemini／Codex | READY |
 | B5-01 | AI 降噪六項決策與原型提案 | Claude 主持，Gemini 調查，Codex 評估整合 | PENDING_APPROVAL |

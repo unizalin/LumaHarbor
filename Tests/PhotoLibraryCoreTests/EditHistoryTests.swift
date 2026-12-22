@@ -181,4 +181,33 @@ final class EditHistoryTests: XCTestCase {
         }
         XCTAssertTrue(history.current.isNeutral)
     }
+
+    func testReplacingTheCurrentStepKeepsItsIDAndTheStepsBefore() {
+        var history = EditHistory(initial: 0, limit: 2)
+        history.record(1)
+        history.record(2)
+        let id = history.currentEditID
+        for value in 3...10 { XCTAssertTrue(history.replaceCurrent(with: value)) }
+        XCTAssertFalse(history.replaceCurrent(with: 10))
+
+        XCTAssertEqual(history.currentEditID, id)
+        XCTAssertEqual(history.undoCount, 2)
+        XCTAssertEqual(history.undo(), 1)
+        XCTAssertEqual(history.redo(), 10)
+        XCTAssertEqual(history.undo(), 1)
+        XCTAssertEqual(history.undo(), 0)
+    }
+
+    func testReplacingTheCurrentStepClearsRedoAndRemovesAStepWithoutAChange() {
+        var history = EditHistory(initial: 0)
+        history.record(1)
+        history.record(2)
+        history.undo()
+        XCTAssertTrue(history.replaceCurrent(with: 5))
+        XCTAssertFalse(history.canRedo)
+
+        XCTAssertTrue(history.replaceCurrent(with: 0))
+        XCTAssertFalse(history.canUndo)
+        XCTAssertEqual(history.currentEditID, 0)
+    }
 }
