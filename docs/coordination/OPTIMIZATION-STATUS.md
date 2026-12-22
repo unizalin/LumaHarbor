@@ -50,7 +50,7 @@
 
 ## 本機成果索引
 
-盤點日的主線是 `c8caa3d56e473494c67c27fac07c4c66a565eb97`。以下原十筆與本批初修一筆，均在各自工作樹執行 `dev-flow status` 核對。盤點時 HEAD 都是上述提交，差異只在本機。其後 KEYS、ON-DEMAND、PAD-SWATCHES、PAD-EXPORT 與 EXPORT-CONTRACT 的成果，經 39 檔整合候選由 PR #103 併入主線，來源見[整合對照](2026-12-20-lh-031-daily.md)。DIAG、AI-0、AI-1、AI-2 與 AI-2P **仍未併入主線**。最後一欄是工作內容的 revision，不是 Git commit。先用 `git worktree list --porcelain` 找完整分支，進原樹核對。`VERIFIED` 只代表 Claude 已驗收列明的交付，`RELEASED` 不可沿用舊指派寫入。
+盤點日的主線是 `c8caa3d56e473494c67c27fac07c4c66a565eb97`。以下原十筆與本批初修一筆，均在各自工作樹執行 `dev-flow status` 核對。盤點時 HEAD 都是上述提交，差異只在本機。其後 KEYS、ON-DEMAND、PAD-SWATCHES、PAD-EXPORT 與 EXPORT-CONTRACT 的成果，經 39 檔整合候選由 PR #103 併入主線，來源見[整合對照](2026-12-20-lh-031-daily.md)。DIAG、AI-0、AI-1、AI-2 與 AI-2P 的文件已於 2026-12-22 收錄，**工具與原型程式仍未併入主線**。最後一欄是工作內容的 revision，不是 Git commit。先用 `git worktree list --porcelain` 找完整分支，進原樹核對。`VERIFIED` 只代表 Claude 已驗收列明的交付，`RELEASED` 不可沿用舊指派寫入。
 
 | 原任務與交付 | 分支與差異 | dev-flow | revision |
 | --- | --- | --- | --- |
@@ -66,15 +66,15 @@
 | `LH-B0-DIAG-02` · QA11 自動對照與 QA12 工具 | `codex/lh-b0-diag-02` · 3 檔 | `VERIFIED` | `7d0fbe60f36e40e8debc2b0ff573ac369a5777db3b48f7b4e13d374427e7ac56` |
 | `LH-AI-2P` · 一鍵初修合成預覽 | `codex/lh-ai-2p` · 6 檔 | `VERIFIED` | `fd7c1b33ba6d8e1f302bef1a8c67a50642f9e676301ebcad5fb46c724ae5cf3c` |
 
-各證據路徑均相對於表中原分支。缺少原工作樹時先找證據，不能直接重測或將任務重新派出。
+下列文件已收錄到主線，只加了歷史註記並修正失效連結。文中引用的 `.build` 證據與 `Tools/` 仍只在表中原分支的工作樹。缺少原工作樹時先找證據，不能直接重測或將任務重新派出。
 
-- `LH-B0-DIAG-01`　`docs/testing/reports/lh-b0-ipad-interaction-diagnosis.md`
-- `LH-AI-0-SPEC`　`docs/superpowers/specs/lh-ai-one-tap-edit.md`
-- `LH-AI-1-QUALITY`　`docs/testing/lh-ai-one-tap-acceptance.md`
-- `LH-AI-2-PROTOTYPE`　`docs/testing/reports/lh-ai-2-prototype.md`
-- `LH-B0-DIAG-02`　`docs/testing/reports/lh-b0-ipad-interaction-control.md`
-- `LH-AI-2P`　`docs/testing/reports/lh-ai-2p-preview.md`。同版補充證據見[首批交接](2026-12-18-lh-opt-b-15-batch1.md)
-- PLAN-14 與 B0-03 至 05 詳細交接在 `codex/lh-opt-b-0`。以 `cb2b9182e4b45d70e144608ffa48c2f063dcd6bb` 加六份既有文件修改、`docs/coordination/2026-12-17-lh-b0-on-demand-handoff.md` 和 `docs/testing/reports/2026-12-17-lh-b0-on-demand.md` 為一組。前述八檔仍在原樹。搜尋修正另見該樹 `docs/coordination/2026-12-15-lh-opt-b-0-followup.md`。
+- `LH-B0-DIAG-01`　[lh-b0-ipad-interaction-diagnosis.md](../testing/reports/lh-b0-ipad-interaction-diagnosis.md)
+- `LH-AI-0-SPEC`　[lh-ai-one-tap-edit.md](../superpowers/specs/lh-ai-one-tap-edit.md)
+- `LH-AI-1-QUALITY`　[lh-ai-one-tap-acceptance.md](../testing/lh-ai-one-tap-acceptance.md)
+- `LH-AI-2-PROTOTYPE`　[lh-ai-2-prototype.md](../testing/reports/lh-ai-2-prototype.md)
+- `LH-B0-DIAG-02`　[lh-b0-ipad-interaction-control.md](../testing/reports/lh-b0-ipad-interaction-control.md)
+- `LH-AI-2P`　[lh-ai-2p-preview.md](../testing/reports/lh-ai-2p-preview.md)。同版補充證據見[首批交接](2026-12-18-lh-opt-b-15-batch1.md)
+- PLAN-14 與 B0-03 至 05 詳細交接在 `codex/lh-opt-b-0`。以 `cb2b9182e4b45d70e144608ffa48c2f063dcd6bb` 加六份既有文件修改、[按需載入交接](2026-12-17-lh-b0-on-demand-handoff.md)和[按需載入報告](../testing/reports/2026-12-17-lh-b0-on-demand.md)為一組，後兩份已收錄到主線。前述八檔仍在原樹。搜尋修正另見該樹 `docs/coordination/2026-12-15-lh-opt-b-0-followup.md`。
 
 ## 可沿用的驗收紀錄
 
@@ -143,7 +143,7 @@ D-040 將 B0-03、04、05 的 BLOCKED 項延後追蹤。這些缺口不阻擋 Ph
 | B0-05 | 裝置及匯出 | Codex／Gemini | E1 至 E3，程式已驗收，實機與發布仍有缺口 | BLOCKED |
 | B0-06 | 原工作樹清冊 | Gemini／Codex | 保留原盤點，不授權清理或重做全量清查 | DONE |
 | B1-01 | 原地色標隔離重現、保存與復原設計、核准後修正 | Codex／Gemini＋Muse | B0-02，先拒絕有覆寫、未完成寫入或無法查證時的重建，不遷移，39480ca7 已由 Claude 限定終驗，隨 PR #103 併入主線 | DONE |
-| B1-02 | D-021 與 DETR 輸出及實拍品質差異報告 | Codex／Gemini | B0-02，只做輸出比較報告，九類實拍未驗。報告只在本機分支 `codex/lh-b1-02`，尚未併入 | DONE |
+| B1-02 | D-021 與 DETR 輸出及實拍品質差異報告 | Codex／Gemini | B0-02，只做輸出比較報告，九類實拍未驗。見[報告](../testing/reports/2026-12-19-b1-02-sky-output.md) | DONE |
 | B1-03 | 記憶體警告與快照重複偵測的回歸測試、修正 | Codex／Gemini＋Muse | B0-02，保護解碼中警告與跨解碼快照，49f9893c 已由 Claude 限定終驗，隨 PR #103 併入主線 | DONE |
 | B2-01 | 合成索引及隔離線上來源量測 | Codex／Gemini | 5 萬筆首批達標。完整結果原為 4,792.45 ms，超過提案目標，日期分頁修正後已達標。大型線上來源未驗 | IN_PROGRESS |
 | B2-02 | 解碼、縮圖、UI、Core Image 與 GPU 分項成本 | Codex／Gemini | 10 輪持續調整與縮圖已量。完整 UI、GPU 成本與回落未驗 | IN_PROGRESS |
