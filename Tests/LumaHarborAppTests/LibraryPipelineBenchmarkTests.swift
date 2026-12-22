@@ -159,10 +159,14 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                     var lastPublication = ContinuousClock.now
                     var clearedAt: ContinuousClock.Instant?, firstPageMS: Double?, longestFreezeMS = 0.0
                     // The model reloads once more after it reports the end of a scan.
-                    var rebuildsAtFinish: Int?
+                    // Its query must complete and stay quiet before the pass ends.
+                    var rebuildsAtFinish: Int?, queriesAtLastRebuild: Int?, settledSince: ContinuousClock.Instant?
                     let start = ContinuousClock.now
                     let observations = [
-                        model.$photos.dropFirst().sink { sourceRebuilds += 1; sourceRows += $0.count },
+                        model.$photos.dropFirst().sink {
+                            sourceRebuilds += 1; sourceRows += $0.count
+                            if rebuildsAtFinish != nil { queriesAtLastRebuild = fetches.snapshot.completed }
+                        },
                         model.$scanProgress.dropFirst().sink {
                             if $0?.isFinished == true, rebuildsAtFinish == nil { rebuildsAtFinish = sourceRebuilds }
                         },
@@ -185,13 +189,20 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                             clearedAt = .now
                             model.ratingFilter = nil
                         }
-                        if let rebuildsAtFinish, sourceRebuilds > rebuildsAtFinish, model.visiblePhotos.count == size,
-                           lastPublication.duration(to: .now) > .milliseconds(300), fetches.isIdle { break }
+                        if let queriesAtLastRebuild, fetches.snapshot.completed > queriesAtLastRebuild,
+                           fetches.isIdle, model.visiblePhotos.count == size,
+                           lastPublication.duration(to: .now) > .milliseconds(300) {
+                            let since = settledSince ?? .now
+                            settledSince = since
+                            if since.duration(to: .now) > .milliseconds(300) { break }
+                        } else {
+                            settledSince = nil
+                        }
                         try await Task.sleep(for: .milliseconds(5))
                     }
                     let result = main.stop()
                     observations.forEach { $0.cancel() }
-                    XCTAssertNotNil(rebuildsAtFinish, "The scan did not finish in time.")
+                    XCTAssertNotNil(settledSince, "The scan and its last query did not finish in time.")
                     XCTAssertEqual(model.photos.count, size)
                     XCTAssertEqual(model.visiblePhotos.count, size)
                     XCTAssertEqual(Set(model.visiblePhotos.map(\.id)), Set(model.photos.map(\.id)))
@@ -342,6 +353,7 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                         while model.visiblePhotos.isEmpty, !Task.isCancelled {
                             try? await Task.sleep(for: .milliseconds(1))
                         }
+                        guard !Task.isCancelled else { return }
                         // A small library can be complete already, then this is an ordinary select all.
                         samples.add("selectAllStartedWhileLoading", model.visiblePhotos.count < size ? 1 : 0)
                         requestedAt = .now
