@@ -1540,20 +1540,28 @@ public actor PhotoLibraryService {
         }
 
         let localIdentity = localIdentityRepository(for: libraryID)
-        let localManifest = localIdentity.flatMap { repository in
-            repository.isAvailable ? try? repository.loadManifest() : nil
-        }
-        var manifest: LibraryManifest
+        let localManifest: LibraryManifest?
+        let portable: (manifest: LibraryManifest?, damage: SidecarError?)
         do {
-            manifest = try repository.loadManifest() ?? localManifest ?? LibraryManifest(libraryID: libraryID)
-        } catch let error as SidecarError {
-            // A damaged manifest has already been quarantined; rebuilding from
-            // the sidecars still on disk is better than refusing to scan.
-            guard await emit(.failed(.sidecar(error))) else { return }
-            manifest = localManifest ?? LibraryManifest(libraryID: libraryID)
+            // The local copy goes first: a refusal must come before a damaged
+            // portable manifest is moved into quarantine.
+            localManifest = try localIdentity.flatMap { repository in
+                repository.isAvailable ? try Self.manifestForScan(in: repository).manifest : nil
+            }
+            portable = try Self.manifestForScan(in: repository)
         } catch {
-            manifest = localManifest ?? LibraryManifest(libraryID: libraryID)
+            // Continuing would give every photo a new ID and disconnect it
+            // from its edits. Nothing has been written yet.
+            let failure = error as? SidecarError ?? .libraryUnavailable(path: folder.rootURL.path)
+            await emit(.failed(repository.isAvailable ? .sidecar(failure) : .offline(path: folder.rootURL.path)))
+            return
         }
+        // A damaged manifest has already been quarantined; rebuilding from
+        // the files still on disk is better than refusing to scan.
+        if let damage = portable.damage {
+            guard await emit(.failed(.sidecar(damage))) else { return }
+        }
+        var manifest = portable.manifest ?? localManifest ?? LibraryManifest(libraryID: libraryID)
         if let localManifest {
             let ids = Set(manifest.photos.map(\.photoID))
             let paths = Set(manifest.photos.filter { $0.variantOf == nil }.map(\.relativePath))
@@ -1888,6 +1896,26 @@ public actor PhotoLibraryService {
         )))
     }
 
+    /// The manifest a scan starts from. `nil` means that no manifest exists,
+    /// or that it was damaged. Throws when a manifest exists, or may exist,
+    /// but this build cannot use it.
+    private static func manifestForScan(
+        in repository: FileSidecarRepository
+    ) throws -> (manifest: LibraryManifest?, damage: SidecarError?) {
+        do {
+            if let manifest = try repository.loadManifest() { return (manifest, nil) }
+        } catch let error as SidecarError {
+            guard case .corruptManifest = error else { throw error }
+            return (nil, error)
+        }
+        // `loadManifest` also returns `nil` when the management folder cannot
+        // be searched or the drive has just gone. Only a proven absence counts.
+        guard repository.probeManifest() == .absent else {
+            throw SidecarError.libraryUnavailable(path: repository.libraryRootURL.path)
+        }
+        return (nil, nil)
+    }
+
     private enum InspectionOutcome: Sendable {
         case success(PhotoAsset, PhotoRecord, RelinkDecision, ColorLabelInspection)
         case failure(reason: String)
@@ -1936,6 +1964,7 @@ public actor PhotoLibraryService {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<InspectionOutcome, Never>?
         private var inspectTask: Task<Void, Never>?
+        private var timeoutTask: Task<Void, Never>?
         private var isCancelled = false
 
         func start(
@@ -1979,10 +2008,17 @@ public actor PhotoLibraryService {
                 return
             }
 
-            Task { [weak self] in
+            let timer = Task { [weak self] in
                 guard let outcome = await timeout() else { return }
                 self?.resolve(outcome)
             }
+            // The inspection may already have won. Otherwise `resolve` ends
+            // the timer, so that no timer outlives its file.
+            lock.lock()
+            let isResolved = self.continuation == nil
+            if !isResolved { timeoutTask = timer }
+            lock.unlock()
+            if isResolved { timer.cancel() }
         }
 
         func cancel() {
@@ -1998,7 +2034,10 @@ public actor PhotoLibraryService {
             lock.lock()
             let pending = continuation
             continuation = nil
+            let timer = timeoutTask
+            timeoutTask = nil
             lock.unlock()
+            timer?.cancel()
             pending?.resume(returning: value)
         }
     }

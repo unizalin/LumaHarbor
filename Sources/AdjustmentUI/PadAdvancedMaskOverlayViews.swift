@@ -12,8 +12,6 @@ public struct LinearGradientMaskOverlayView: View {
     @ObservedObject private var editor: EditorSession
     private let imageFrame: CGRect
 
-    @State private var dragBaseGeometry: [UUID: LocalAdjustmentGeometry] = [:]
-
     private static let visualHandleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 44
 
@@ -62,7 +60,7 @@ public struct LinearGradientMaskOverlayView: View {
         at point: CGPoint,
         filled: Bool,
         label: String,
-        drag: () -> some Gesture
+        drag: () -> CanvasDrag<LocalAdjustmentGeometry>
     ) -> some View {
         Circle()
             .fill(filled ? Color.accentColor : Color.white)
@@ -71,7 +69,7 @@ public struct LinearGradientMaskOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(point)
-            .gesture(drag())
+            .modifier(drag())
             .accessibilityLabel(Text(L10n.t(label)))
     }
 
@@ -93,50 +91,46 @@ public struct LinearGradientMaskOverlayView: View {
         )
     }
 
-    private func positionDrag(for gradient: LocalMaskEditTarget) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
-                let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
-                if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
-                var updated = base
-                guard imageFrame.width > 0, imageFrame.height > 0 else { return }
-                updated.x = base.x + Double(value.translation.width / imageFrame.width)
-                updated.y = base.y + Double(value.translation.height / imageFrame.height)
-                setGeometry(updated, for: gradient)
-            }
-            .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
+    private func positionDrag(for gradient: LocalMaskEditTarget) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID) },
+            base: { gradient.geometry }
+        ) { base, value, isFirstTick in
+            var updated = base
+            guard imageFrame.width > 0, imageFrame.height > 0 else { return }
+            updated.x = base.x + Double(value.translation.width / imageFrame.width)
+            updated.y = base.y + Double(value.translation.height / imageFrame.height)
+            setGeometry(updated, for: gradient, isFirstTick: isFirstTick)
+        }
     }
 
-    private func directionDrag(for gradient: LocalMaskEditTarget) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID)
-                let base = dragBaseGeometry[gradient.id] ?? gradient.geometry
-                if dragBaseGeometry[gradient.id] == nil { dragBaseGeometry[gradient.id] = base }
-                let anchor = point(for: base)
-                let baseDirection = directionPoint(for: base)
-                let tip = CGPoint(
-                    x: baseDirection.x + value.translation.width,
-                    y: baseDirection.y + value.translation.height
-                )
-                let dx = tip.x - anchor.x
-                let dy = tip.y - anchor.y
-                let distance = (dx * dx + dy * dy).squareRoot()
-                guard imageFrame.width > 0, imageFrame.height > 0 else { return }
-                let diagonal = (imageFrame.width * imageFrame.width + imageFrame.height * imageFrame.height).squareRoot()
-                var updated = base
-                if distance > 1 {
-                    updated.angleDegrees = Double(atan2(dy, dx) * 180 / .pi)
-                }
-                updated.range = Double(distance / max(diagonal / 2, 1))
-                setGeometry(updated, for: gradient)
+    private func directionDrag(for gradient: LocalMaskEditTarget) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectLocalMask(adjustmentID: gradient.adjustmentID, componentID: gradient.componentID) },
+            base: { gradient.geometry }
+        ) { base, value, isFirstTick in
+            let anchor = point(for: base)
+            let baseDirection = directionPoint(for: base)
+            let tip = CGPoint(
+                x: baseDirection.x + value.translation.width,
+                y: baseDirection.y + value.translation.height
+            )
+            let dx = tip.x - anchor.x
+            let dy = tip.y - anchor.y
+            let distance = (dx * dx + dy * dy).squareRoot()
+            guard imageFrame.width > 0, imageFrame.height > 0 else { return }
+            let diagonal = (imageFrame.width * imageFrame.width + imageFrame.height * imageFrame.height).squareRoot()
+            var updated = base
+            if distance > 1 {
+                updated.angleDegrees = Double(atan2(dy, dx) * 180 / .pi)
             }
-            .onEnded { _ in dragBaseGeometry[gradient.id] = nil }
+            updated.range = Double(distance / max(diagonal / 2, 1))
+            setGeometry(updated, for: gradient, isFirstTick: isFirstTick)
+        }
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget) {
-        editor.updateAdjustments { adjustments in
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for target: LocalMaskEditTarget, isFirstTick: Bool) {
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
             target.updateGeometry(in: &adjustments) { $0 = geometry }
         }
     }
@@ -148,8 +142,6 @@ public struct LinearGradientMaskOverlayView: View {
 public struct SpotHealMaskOverlayView: View {
     @ObservedObject private var editor: EditorSession
     private let imageFrame: CGRect
-
-    @State private var dragBaseGeometry: [UUID: LocalAdjustmentGeometry] = [:]
 
     private static let visualHandleSize: CGFloat = 12
     private static let handleHitAreaSize: CGFloat = 44
@@ -209,7 +201,7 @@ public struct SpotHealMaskOverlayView: View {
         at point: CGPoint,
         tint: Color,
         label: String,
-        drag: () -> some Gesture
+        drag: () -> CanvasDrag<LocalAdjustmentGeometry>
     ) -> some View {
         Circle()
             .fill(tint)
@@ -218,7 +210,7 @@ public struct SpotHealMaskOverlayView: View {
             .frame(width: Self.handleHitAreaSize, height: Self.handleHitAreaSize)
             .contentShape(Circle())
             .position(point)
-            .gesture(drag())
+            .modifier(drag())
             .accessibilityLabel(Text(L10n.t(label)))
     }
 
@@ -244,53 +236,47 @@ public struct SpotHealMaskOverlayView: View {
         return CGPoint(x: target.x + distance, y: target.y)
     }
 
-    private func targetDrag(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? heal.geometry
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-                var updated = base
-                guard imageFrame.width > 0, imageFrame.height > 0 else { return }
-                updated.x = base.x + Double(value.translation.width / imageFrame.width)
-                updated.y = base.y + Double(value.translation.height / imageFrame.height)
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func targetDrag(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { heal.geometry }
+        ) { base, value, isFirstTick in
+            var updated = base
+            guard imageFrame.width > 0, imageFrame.height > 0 else { return }
+            updated.x = base.x + Double(value.translation.width / imageFrame.width)
+            updated.y = base.y + Double(value.translation.height / imageFrame.height)
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
-    private func sourceDrag(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? resolvedSourceBase(heal.geometry)
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-                var updated = base
-                guard imageFrame.width > 0, imageFrame.height > 0 else { return }
-                updated.sourceX = (base.sourceX ?? base.x) + Double(value.translation.width / imageFrame.width)
-                updated.sourceY = (base.sourceY ?? base.y) + Double(value.translation.height / imageFrame.height)
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func sourceDrag(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { resolvedSourceBase(heal.geometry) }
+        ) { base, value, isFirstTick in
+            var updated = base
+            guard imageFrame.width > 0, imageFrame.height > 0 else { return }
+            updated.sourceX = (base.sourceX ?? base.x) + Double(value.translation.width / imageFrame.width)
+            updated.sourceY = (base.sourceY ?? base.y) + Double(value.translation.height / imageFrame.height)
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
-    private func sizeDrag(for heal: LocalAdjustment) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                editor.selectedLocalAdjustmentID = heal.id
-                let base = dragBaseGeometry[heal.id] ?? heal.geometry
-                if dragBaseGeometry[heal.id] == nil { dragBaseGeometry[heal.id] = base }
-                let target = point(for: base)
-                let baseHandle = sizePoint(for: base)
-                let dx = baseHandle.x + value.translation.width - target.x
-                let dy = baseHandle.y + value.translation.height - target.y
-                let shorterSide = min(imageFrame.width, imageFrame.height)
-                guard shorterSide > 0 else { return }
-                var updated = base
-                updated.radius = Double((dx * dx + dy * dy).squareRoot() / shorterSide)
-                setGeometry(updated, for: heal.id)
-            }
-            .onEnded { _ in dragBaseGeometry[heal.id] = nil }
+    private func sizeDrag(for heal: LocalAdjustment) -> CanvasDrag<LocalAdjustmentGeometry> {
+        CanvasDrag(
+            onPress: { editor.selectedLocalAdjustmentID = heal.id },
+            base: { heal.geometry }
+        ) { base, value, isFirstTick in
+            let target = point(for: base)
+            let baseHandle = sizePoint(for: base)
+            let dx = baseHandle.x + value.translation.width - target.x
+            let dy = baseHandle.y + value.translation.height - target.y
+            let shorterSide = min(imageFrame.width, imageFrame.height)
+            guard shorterSide > 0 else { return }
+            var updated = base
+            updated.radius = Double((dx * dx + dy * dy).squareRoot() / shorterSide)
+            setGeometry(updated, for: heal.id, isFirstTick: isFirstTick)
+        }
     }
 
     private func resolvedSourceBase(_ geometry: LocalAdjustmentGeometry) -> LocalAdjustmentGeometry {
@@ -300,8 +286,8 @@ public struct SpotHealMaskOverlayView: View {
         return result
     }
 
-    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID) {
-        editor.updateAdjustments { adjustments in
+    private func setGeometry(_ geometry: LocalAdjustmentGeometry, for id: UUID, isFirstTick: Bool) {
+        editor.updateCanvasDrag(isFirstTick: isFirstTick) { adjustments in
             guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == id }) else { return }
             adjustments.localAdjustments[index].geometry = geometry
         }

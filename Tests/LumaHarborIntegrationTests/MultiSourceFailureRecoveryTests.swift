@@ -388,4 +388,36 @@ final class MultiSourceFailureRecoveryTests: TemporaryDirectoryTestCase {
             "A scan whose index writes failed must not stamp the portable success timestamp"
         )
     }
+
+    /// A timer that outlives its file keeps its task in memory for the whole
+    /// timeout. With 100,000 photos that added up to hundreds of megabytes.
+    func testAFinishedInspectionEndsItsTimeout() async throws {
+        actor Waits {
+            private(set) var started = 0
+            private(set) var ended = 0
+            func start() { started += 1 }
+            func end() { ended += 1 }
+        }
+        let waits = Waits()
+        let names = (0..<20).map { "Photo-\($0).DNG" }
+        try seedPhotos(names, at: libraryRoot)
+        let service = try makeService(decoder: GatedScanDecoder(), batchSize: 8) { _ in
+            await waits.start()
+            do { try await Task.sleep(for: .seconds(60)) } catch {
+                await waits.end()
+                throw error
+            }
+        }
+        let library = try await addLibrary(service, at: libraryRoot, displayName: "Photos")
+        let events = await runScanToCompletion(service, libraryID: library.id)
+        XCTAssertEqual(finishedResult(in: events)?.indexedCount, names.count)
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while await waits.ended < names.count, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let (started, ended) = await (waits.started, waits.ended)
+        XCTAssertEqual(started, names.count)
+        XCTAssertEqual(ended, names.count)
+    }
 }

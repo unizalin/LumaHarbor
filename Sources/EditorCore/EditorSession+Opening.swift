@@ -18,6 +18,8 @@ extension EditorSession {
         self.photo = photo
         self.sourceURL = sourceURL
         self.history = EditHistory(initial: adjustments)
+        // Edit IDs start again with each history.
+        canvasDragEditID = nil
         batchUndoActions.removeAll()
         self.lastSavedAdjustments = adjustments
         self.isReadOnlyLibrary = isReadOnly

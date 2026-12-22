@@ -1169,6 +1169,9 @@ public final class LibraryViewModel: ObservableObject {
                     self.alert = UserAlert(title: L10n.t("Scan problem"), error: error)
                 }
             }
+            // A scan that stops on `.failed` sends no `.finished`.
+            guard !Task.isCancelled else { return }
+            self?.scanProgress?.isFinished = true
         }
     }
 
