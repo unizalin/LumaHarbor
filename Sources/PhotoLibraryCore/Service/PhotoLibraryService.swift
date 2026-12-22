@@ -1602,6 +1602,7 @@ public actor PhotoLibraryService {
             return
         }
         let decoderDescriptor = DecoderDescriptor(decoder.identifier)
+        let scanManifest = ScanManifest(manifest)
 
         var indexed = 0
         var failed = 0
@@ -1642,7 +1643,7 @@ public actor PhotoLibraryService {
 
                     let outcome = await self.inspectWithTimeout(
                         file: file,
-                        manifest: manifest,
+                        manifest: scanManifest,
                         decoder: decoder,
                         libraryID: libraryID
                     )
@@ -1660,7 +1661,7 @@ public actor PhotoLibraryService {
                     case .success(let asset, let record, let decision, let label):
                         if case .ambiguous = decision { ambiguous += 1 }
                         if case .moved = decision { moved += 1 }
-                        manifest.upsert(record)
+                        scanManifest.upsert(record)
                         batch.append(asset)
                         inspectedLabels[asset.id] = label
                         indexed += 1
@@ -1835,6 +1836,7 @@ public actor PhotoLibraryService {
 
         var manifestFailure: String?
         var manifestFailureRecoverySuggestion: String?
+        manifest = scanManifest.manifest
         manifest.lastSuccessfulScanAt = cancelled ? manifest.lastSuccessfulScanAt : Date()
         do {
             try repository.write(manifest: manifest)
@@ -2014,7 +2016,7 @@ public actor PhotoLibraryService {
     /// `.photoFailed` event, and the scan moves straight on to the next file.
     private func inspectWithTimeout(
         file: ScannedFile,
-        manifest: LibraryManifest,
+        manifest: ScanManifest,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) async -> InspectionOutcome {
@@ -2057,11 +2059,10 @@ public actor PhotoLibraryService {
     /// returns is what stops the result being used.
     private static func inspect(
         file: ScannedFile,
-        manifest: LibraryManifest,
+        manifest: ScanManifest,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) async -> InspectionOutcome {
-        let records = manifest.photos
         let url = file.url
 
         let outcome: InspectionOutcome
@@ -2069,7 +2070,7 @@ public actor PhotoLibraryService {
             outcome = try await runOffActor(priority: .utility) { () -> InspectionOutcome in
                 try Task.checkCancellation()
                 return Self.inspectSynchronously(
-                    file: file, url: url, records: records,
+                    file: file, url: url, manifest: manifest,
                     decoder: decoder, libraryID: libraryID
                 )
             }
@@ -2086,7 +2087,7 @@ public actor PhotoLibraryService {
     private static func inspectSynchronously(
         file: ScannedFile,
         url: URL,
-        records: [PhotoRecord],
+        manifest: ScanManifest,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) -> InspectionOutcome {
@@ -2103,10 +2104,8 @@ public actor PhotoLibraryService {
                 )
             }
 
-            let decision = RelinkResolver.resolve(
-                relativePath: file.relativePath,
-                fingerprint: fingerprint,
-                against: records
+            let decision = manifest.resolve(
+                relativePath: file.relativePath, fingerprint: fingerprint
             )
 
             let photoID: PhotoID
@@ -2172,7 +2171,7 @@ public actor PhotoLibraryService {
                 fingerprint: fingerprint,
                 lastSeenAt: Date(),
                 needsConfirmation: needsConfirmation,
-                rawRenderingCompatibility: records.first(where: { $0.photoID == photoID })?
+                rawRenderingCompatibility: manifest.record(for: photoID)?
                     .effectiveRawRenderingCompatibility ?? Self.defaultRawRenderingCompatibility(for: url)
             )
             let label = inspectColorLabel(PhotoLabelSidecar(rawURL: url))
