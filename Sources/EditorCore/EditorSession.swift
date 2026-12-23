@@ -409,7 +409,9 @@ public final class EditorSession: ObservableObject {
     internal var cloudAnchors = FirstEditCloudAnchors()
     internal var cloudAngles: [UUID: GeometryAdjustments] = [:]
     internal var cloudAnalysisTask: Task<Void, Never>?
-    internal var pendingClouds: [PendingClouds] = []
+    /// Undo steps whose automatic clouds are off until they are measured.
+    internal var cloudWaits: [UInt64: CloudWait] = [:]
+    internal var measuredCloudToken: UUID?
 
     internal var services: EditorDependencies?
     internal var eventTask: Task<Void, Never>?
@@ -596,7 +598,9 @@ public final class EditorSession: ObservableObject {
         if toolMode == .crop {
             if FirstEditCloudLayer.contains(adjustments.localAdjustments) {
                 // Their fade is stored in the cropped frame.
-                adjustments = cloudAnchors.uncropped(adjustments, frameSize: uncroppedFrameSize)
+                adjustments = cloudAnchors.uncropped(
+                    adjustments, frameSize: uncroppedFrameSize, switchedOff: cloudWait?.switchedOff ?? []
+                )
             }
             adjustments.geometry.crop = nil
         }

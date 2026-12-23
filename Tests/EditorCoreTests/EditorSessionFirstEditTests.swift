@@ -618,6 +618,94 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.adjustments, start)
     }
 
+    private var cropA: NormalizedCropRect { .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+    private var cropB: NormalizedCropRect { .init(x: 0.2, y: 0.65, width: 0.35, height: 0.35) }
+
+    func testUndoFromOneWaitingCropToAnotherMeasuresTheRightOne() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.updateAdjustments { $0.geometry.crop = self.cropB }
+        editor.undo()
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        XCTAssertEqual(editor.adjustments.geometry.crop, cropA)
+        editor.redo()
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        let crops = await analyzer.requests.map(\.adjustments.geometry.crop)
+        XCTAssertEqual(crops, [cropA, cropB])
+        for _ in 1...2 { editor.undo() }
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testCroppingAgainFromAWaitingStepAfterUndoKeepsTheFadeAndTheSwitch() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.updateAdjustments { $0.geometry.crop = self.cropB }
+        editor.undo()
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testCloudsThatTheUserSwitchesOffAfterTheCropStayOff() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.updateAdjustments { $0.localAdjustments[0].isEnabled = true }
+        editor.updateAdjustments { $0.localAdjustments[0].isEnabled = false }
+        XCTAssertNil(editor.cloudAnalysisTask)
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+
+        // The same crop on another branch, after the user switched them off.
+        for _ in 1...4 { editor.undo() }
+        XCTAssertEqual(editor.adjustments, start)
+        editor.updateAdjustments { $0.localAdjustments[0].isEnabled = false }
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        try await waitUntil { await analyzer.requests.count == 1 }
+        try await waitUntil { editor.cloudAnalysisTask == nil }
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+    }
+
+    func testAToolChangeThatClosesOneTapEditMeasuresTheCloudsThatStillWait() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.startFirstEdit()
+        editor.setToolMode(.crop)
+        XCTAssertNil(editor.firstEdit)
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+    }
+
+    func testTheResultKeepsHighlightsThatTheUserSet() async throws {
+        start.localAdjustments = recipe.layers()
+        let next = FirstEditCloudRecipe(
+            highlights: -60, luminanceMin: 0.3, fade: .init(y: 0.5, range: 0.1), exposure: -0.2, contrast: 100, saturation: 0
+        )
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(next))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.setAdjustment(.highlights, to: 40)
+        editor.undo()
+        try await waitUntil { editor.adjustments.localAdjustments == next.layers() }
+        XCTAssertEqual(editor.adjustments.highlights, -60)
+        editor.redo()
+        XCTAssertEqual(editor.adjustments.highlights, 40)
+        XCTAssertEqual(editor.adjustments.localAdjustments, next.layers())
+    }
+
+    func testAnotherPhotoForgetsTheWaitingClouds() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        open(editor)
+        XCTAssertNil(editor.cloudAnalysisTask)
+        XCTAssertTrue(editor.cloudWaits.isEmpty)
+        try await Task.sleep(for: .milliseconds(450))
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 0)
+    }
+
     func testRedoingTheCropMeasuresTheCloudsThatStillWait() async throws {
         start.localAdjustments = recipe.layers()
         let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])

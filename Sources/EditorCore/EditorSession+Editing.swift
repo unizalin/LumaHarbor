@@ -120,7 +120,7 @@ extension EditorSession {
         updated = clouds.0
         guard replacingCurrentStep ? history.replaceCurrent(with: updated) : history.record(updated) else { return }
         didChangeAdjustments()
-        if clouds.needsAnalysis { reanalyzeAutomaticClouds() }
+        if let switchedOff = clouds.waiting { measureClouds(switchedOff: switchedOff) }
         if let resolution {
             committedWhiteBalanceDiagnostic = resolution.diagnostic
             refreshWhiteBalanceDiagnostic()

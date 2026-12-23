@@ -108,6 +108,6 @@ extension EditorSession {
         let clouds = convertAutomaticClouds(in: result)
         guard history.record(clouds.0) else { return }
         didChangeAdjustments()
-        if clouds.needsAnalysis { reanalyzeAutomaticClouds() }
+        if let switchedOff = clouds.waiting { measureClouds(switchedOff: switchedOff) }
     }
 }
