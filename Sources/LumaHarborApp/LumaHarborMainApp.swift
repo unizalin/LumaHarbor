@@ -122,13 +122,14 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
                         shouldQuit = confirmQuitWithUnsavedEdits(failure)
                         if shouldQuit {
                             model.endOpenBatchDrag()
-                            await model.finishBatchWork()
+                            repeat { await model.finishBatchWork() } while model.endOpenBatchDrag()
                         }
                         break
                     }
                 }
                 await model.finishBatchWork()
-            } while editor.hasPendingWrites || model.hasBatchWork
+                // Saving can write the value of a drag that is still open.
+            } while model.endOpenBatchDrag() || editor.hasPendingWrites || model.hasBatchWork
             isSavingBeforeTermination = false
             replyToTermination(shouldQuit)
         }

@@ -9,7 +9,7 @@ import XCTest
 /// Quitting right after a batch step must not leave some photos without it.
 @MainActor
 final class QuitDuringBatchTests: AppViewModelTestCase {
-    private enum Step: CaseIterable { case releasedDrag, heldDrag, dragWhileWaiting, sync, undoCommand, editorUndo }
+    private enum Step: CaseIterable { case releasedDrag, heldDrag, dragWhileWaiting, dragWhileSaving, sync, undoCommand, editorUndo }
 
     private actor Store {
         private var values: [PhotoID: PhotoAdjustments] = [:]
@@ -56,6 +56,9 @@ final class QuitDuringBatchTests: AppViewModelTestCase {
 
             var expected = 1.5
             switch step {
+            case .dragWhileSaving:
+                await store.slowDown()
+                model.editor.setAdjustment(.exposure, to: 1)
             case .releasedDrag, .dragWhileWaiting:
                 await store.slowDown()
                 drag()
@@ -91,10 +94,19 @@ final class QuitDuringBatchTests: AppViewModelTestCase {
             }
             XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateLater, "\(step)")
             if step == .dragWhileWaiting {
-                await waitUntilAppCondition("the first photo to be saved") {
-                    await store.get(photos[1].id).exposure == 1.5
+                // Any of them: the order of a batch step is not fixed.
+                await waitUntilAppCondition("one photo to be saved") {
+                    for photo in photos.dropFirst() where await store.get(photo.id).exposure == 1.5 { return true }
+                    return false
                 }
                 XCTAssertTrue(model.hasBatchWork)
+                drag(to: 2.5, releases: false)
+                expected = 2.5
+            }
+            if step == .dragWhileSaving {
+                await waitUntilAppCondition("the save to start") {
+                    await MainActor.run { model.editor.saveState == .saving }
+                }
                 drag(to: 2.5, releases: false)
                 expected = 2.5
             }

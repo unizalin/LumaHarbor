@@ -614,11 +614,16 @@ public final class LibraryViewModel: ObservableObject {
     private var batchWorkWaiters: [CheckedContinuation<Void, Never>] = []
     var hasBatchWork: Bool { batchWorkCount > 0 }
 
-    /// Quitting while a slider is held counts as releasing it.
-    func endOpenBatchDrag() {
-        guard batchGesture != nil else { return }
+    /// Quitting while a slider is held counts as releasing it. Returns whether
+    /// a drag was open.
+    @discardableResult
+    func endOpenBatchDrag() -> Bool {
+        guard batchGesture != nil else { return false }
         editor.commitContinuousEdit()
         editor.endAdjustmentGesture()
+        // The editor ignores the end of a drag when its photo was closed.
+        batchGesture = nil
+        return true
     }
 
     /// Quitting before this returns would leave some photos without the change.
