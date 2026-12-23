@@ -194,10 +194,9 @@ extension EditorSession {
     }
 
     internal func cancelPendingWork() {
-        endFirstEdit()
+        endFirstEdit(isInterrupted: true)
         firstEditSummary = nil
-        cloudAnalysisTask?.cancel()
-        cloudAnalysisTask = nil
+        stopCloudMeasurement()
         cloudAnchors = FirstEditCloudAnchors()
         cloudAngles = [:]
         cloudWaits = [:]

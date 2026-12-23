@@ -33,18 +33,22 @@ public struct FirstEditCloudAnchors: Sendable {
     /// layer is switched off until the clouds are analyzed again.
     /// `switchedOff` names the layers that are off for this reason only, before
     /// and after the conversion. The user's own switch is never changed.
+    /// Pass `isReplacing` when the new edit takes the place of the old one, as
+    /// each tick of a drag does. The old position is then forgotten.
     public mutating func convert(
-        from old: PhotoAdjustments, to new: PhotoAdjustments, frameSize: CGSize, switchedOff: Set<UUID> = []
+        from old: PhotoAdjustments, to new: PhotoAdjustments, frameSize: CGSize, switchedOff: Set<UUID> = [],
+        isReplacing: Bool = false
     ) -> (adjustments: PhotoAdjustments, needsAnalysis: Bool, switchedOff: Set<UUID>) {
         guard old.geometry.crop != new.geometry.crop, old.geometry.withoutCrop == new.geometry.withoutCrop,
               frameSize.width > 0, frameSize.height > 0 else { return (new, false, switchedOff) }
         let angle = old.geometry.withoutCrop
         var result = new, needsAnalysis = false, nowOff: Set<UUID> = []
-        for (index, layer) in new.localAdjustments.enumerated()
+        for (position, layer) in new.localAdjustments.enumerated()
         where FirstEditCloudLayer.isAutomatic(layer) && old.localAdjustments.contains(layer) {
-            let known = anchors[layer.id]?.last {
+            let index = anchors[layer.id]?.lastIndex {
                 $0.written == layer && $0.crop == old.geometry.crop && $0.angle == angle
             }
+            let known = index.map { anchors[layer.id]![$0] }
             guard let whole = known?.whole ?? FirstEditCloudLayer.fade(of: layer)?
                 .converted(from: old.geometry.crop, to: nil, fullFrameSize: frameSize) else { continue }
             let origin = known?.origin ?? (crop: old.geometry.crop, layer: layer)
@@ -55,7 +59,8 @@ public struct FirstEditCloudAnchors: Sendable {
             written.isEnabled = isWanted && fits
             if !fits { needsAnalysis = true }
             if isWanted, !fits { nowOff.insert(layer.id) }
-            result.localAdjustments[index] = written
+            result.localAdjustments[position] = written
+            if isReplacing, let index { anchors[layer.id]!.remove(at: index) }
             anchors[layer.id, default: []].append(
                 Anchor(whole: whole, origin: origin, written: written, crop: new.geometry.crop, angle: angle)
             )

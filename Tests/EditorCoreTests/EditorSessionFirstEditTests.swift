@@ -694,6 +694,74 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.adjustments.localAdjustments, next.layers())
     }
 
+    func testTheResultKeepsHighlightsInTheStepThatIsMeasured() async throws {
+        start.localAdjustments = recipe.layers()
+        let next = FirstEditCloudRecipe(
+            highlights: -60, luminanceMin: 0.3, fade: .init(y: 0.5, range: 0.1), exposure: -0.2, contrast: 100, saturation: 0
+        )
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(next))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.setAdjustment(.highlights, to: 40)
+        try await waitUntil { editor.adjustments.localAdjustments == next.layers() }
+        XCTAssertEqual(editor.adjustments.highlights, 40)
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.highlights, -60)
+    }
+
+    func testADragThatReturnsToAWaitingStepKeepsItsWait() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.setAdjustment(.exposure, to: 1)
+        editor.updateCanvasDrag(isFirstTick: true) { $0.geometry.crop = self.cropB }
+        editor.updateCanvasDrag(isFirstTick: false) { $0.geometry.crop = self.cropA }
+        XCTAssertEqual(editor.undoCountForTesting, 2)
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [true])
+        XCTAssertNil(editor.cloudAnalysisTask)
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 1)
+    }
+
+    func testALongDragDoesNotForgetTheFadeOfAnEarlierCrop() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        for tick in 0..<150 {
+            editor.updateCanvasDrag(isFirstTick: tick == 0) {
+                $0.geometry.crop = .init(x: Double(tick) / 1000, y: 0.65, width: 0.35, height: 0.35)
+            }
+        }
+        editor.undo()
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testAnotherRatioWithTheSameCropStillWaits() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        editor.updateAdjustments { $0.geometry.cropAspectRatio = .square }
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+    }
+
+    func testAnInterruptionBeforeTheFirstSuggestionsSaysThatCloudsAreOff() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = self.cropA }
+        await analyzer.hold()
+        editor.startFirstEdit()
+        editor.interruptFirstEditAnalysis()
+        XCTAssertNil(editor.firstEdit)
+        XCTAssertNotNil(editor.alert)
+        XCTAssertNil(editor.cloudAnalysisTask)
+        await analyzer.release()
+        // The interrupted measurement does not start again by itself.
+        editor.setAdjustment(.exposure, to: 1)
+        XCTAssertNil(editor.cloudAnalysisTask)
+    }
+
     func testAnotherPhotoForgetsTheWaitingClouds() async throws {
         start.localAdjustments = recipe.layers()
         let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])

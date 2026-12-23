@@ -95,7 +95,8 @@ extension EditorSession {
     /// Stops running analysis on a memory warning or when the app leaves the
     /// foreground. Suggestions that are already on screen stay.
     public func interruptFirstEditAnalysis() {
-        if cloudAnalysisTask != nil { reportCloudsLeftOff() }
+        // One-Tap Edit may have stopped the measurement of the current step.
+        if cloudWait?.hasEnded == false { reportCloudsLeftOff() }
         guard let state = firstEdit else { return }
         guard state.isReviewing else { return closeFirstEdit(isInterrupted: true) }
         firstEditWork?.cancel()
@@ -364,10 +365,13 @@ extension EditorSession {
     /// Moves the automatic layers with the crop, inside the same edit.
     /// `waiting` is set when their fade does not fit the new crop, with the
     /// layers that only this switched off.
-    internal func convertAutomaticClouds(in updated: PhotoAdjustments) -> (PhotoAdjustments, waiting: Set<UUID>?) {
+    internal func convertAutomaticClouds(
+        in updated: PhotoAdjustments, isReplacing: Bool = false
+    ) -> (PhotoAdjustments, waiting: Set<UUID>?) {
         guard FirstEditCloudLayer.contains(updated.localAdjustments) else { return (updated, nil) }
         let result = cloudAnchors.convert(
-            from: history.current, to: updated, frameSize: uncroppedFrameSize, switchedOff: cloudWait?.switchedOff ?? []
+            from: history.current, to: updated, frameSize: uncroppedFrameSize,
+            switchedOff: cloudWait?.switchedOff ?? [], isReplacing: isReplacing
         )
         return (result.adjustments, result.needsAnalysis ? result.switchedOff : nil)
     }
@@ -379,7 +383,7 @@ extension EditorSession {
         return known?.matches(history.current) == true ? known : nil
     }
 
-    private func stopCloudMeasurement() {
+    internal func stopCloudMeasurement() {
         cloudAnalysisTask?.cancel()
         cloudAnalysisTask = nil
         measuredCloudToken = nil
@@ -397,10 +401,12 @@ extension EditorSession {
 
     /// Measures the clouds again after a crop that their fade does not fit.
     internal func measureClouds(switchedOff: Set<UUID>) {
+        // A drag that returns to a waiting step finds the wait of that step.
+        guard cloudWait == nil else { return }
         let current = history.current
         let wait = CloudWait(
             geometry: current.geometry, layers: current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic),
-            switchedOff: switchedOff
+            switchedOff: switchedOff, highlights: current.highlights
         )
         cloudWaits = cloudWaits.filter { history.containsEdit($0.key) }
         cloudWaits[history.currentEditID] = wait
@@ -429,13 +435,11 @@ extension EditorSession {
             guard let self else { return }
             // A failure says nothing about the clouds, so the layers stay.
             guard let result else { return self.reportCloudsLeftOff() }
-            self.finishCloudMeasurement(for: wait, with: result, measuredHighlights: base.highlights)
+            self.finishCloudMeasurement(for: wait, with: result)
         }
     }
 
-    private func finishCloudMeasurement(
-        for wait: CloudWait, with result: FirstEditCloudResult, measuredHighlights: Double
-    ) {
+    private func finishCloudMeasurement(for wait: CloudWait, with result: FirstEditCloudResult) {
         stopCloudMeasurement()
         let steps = Set(cloudWaits.filter { $0.value.token == wait.token }.keys)
         steps.forEach { cloudWaits[$0] = nil }
@@ -449,8 +453,8 @@ extension EditorSession {
             step.replaceAutomaticClouds(
                 with: recipe, strength: first.opacity, isEnabled: wait.switchedOff.contains(first.id)
             )
-            // The user moved this slider in the step, or moved it back later.
-            if highlights != measuredHighlights { step.highlights = highlights }
+            // The user moved this slider after the crop.
+            if highlights != wait.highlights { step.highlights = highlights }
             step = step.clamped()
         }
         if case .leftAlone = result {
@@ -501,11 +505,13 @@ struct CloudWait {
     var layers: [LocalAdjustment]
     /// The layers that the user wants on.
     var switchedOff: Set<UUID>
+    /// The value in the step with the crop.
+    var highlights: Double
     /// The measurement failed or was interrupted. It does not start again.
     var hasEnded = false
 
     func matches(_ adjustments: PhotoAdjustments) -> Bool {
-        adjustments.geometry == geometry
+        adjustments.geometry.crop == geometry.crop && adjustments.geometry.withoutCrop == geometry.withoutCrop
             && adjustments.localAdjustments.filter(FirstEditCloudLayer.isAutomatic) == layers
     }
 }

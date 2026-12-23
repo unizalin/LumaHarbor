@@ -116,7 +116,7 @@ extension EditorSession {
             updated.temperature = resolution?.effectiveStoredOffset ?? history.current.temperature
         }
         if !updated.tint.isFinite { updated.tint = history.current.tint }
-        let clouds = convertAutomaticClouds(in: updated.clamped())
+        let clouds = convertAutomaticClouds(in: updated.clamped(), isReplacing: replacingCurrentStep)
         updated = clouds.0
         guard replacingCurrentStep ? history.replaceCurrent(with: updated) : history.record(updated) else { return }
         didChangeAdjustments()
