@@ -2537,7 +2537,9 @@ public actor PhotoLibraryService {
                 // Only an edit can have been saved since the sidecar was read
                 // above: ratings are written by this actor, and nothing here
                 // suspends. If that changes, read the rating again as well.
-                if let latest = try repository.loadSidecar(for: id, matching: fingerprint) {
+                let latest = try repository.loadSidecar(for: id, matching: fingerprint)
+                try locks.refuseDeleted(id, existing: latest)
+                if let latest {
                     if latest.modifiedAt > (editSidecar?.modifiedAt ?? .distantPast) {
                         asset.hasEdits = !latest.adjustments.isNeutral
                         asset.lastEditAt = asset.hasEdits ? latest.modifiedAt : nil
