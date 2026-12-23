@@ -21,6 +21,8 @@ final class FirstEditCloudTests: XCTestCase {
         var groundBefore: Double?
         /// A dark lens corner at the top left, as a share of the width.
         var corner = 0.0
+        /// Strength of upright streaks, like water that falls in front of the sky.
+        var streaks = 0.0
     }
 
     private func isSky(_ scene: Scene, x: Int, y: Int) -> Bool {
@@ -51,6 +53,7 @@ final class FirstEditCloudTests: XCTestCase {
                     let u = Double(x) / Double(width), v = Double(y) / Double(height)
                     value = scene.sky + scene.clouds * sin(u * 16) * cos(v * 20)
                         + scene.noise * Double.random(in: -1...1, using: &generator)
+                        + scene.streaks * sin(u * 60)
                     if u < scene.blown { value = 1 }
                     value -= max(0, scene.corner - u - v) * 2
                 }
@@ -100,6 +103,11 @@ final class FirstEditCloudTests: XCTestCase {
         XCTAssertEqual(try refusal(Scene(noise: 0.04)), .noise)
         XCTAssertEqual(try refusal(Scene(horizon: 0.22, sky: 0.8)), .brightEdges)
         XCTAssertEqual(try refusal(Scene(horizon: 0.8, ground: 0.75, hill: 0.75)), .darkGround)
+    }
+
+    func testAWaterfallInFrontOfTheSkyIsNotACloud() throws {
+        XCTAssertEqual(try refusal(Scene(clouds: 0.01, streaks: 0.03)), .noClouds)
+        XCTAssertNil(try refusal(Scene(clouds: 0.04, streaks: 0.002)))
     }
 
     /// Darkening a white sky paints it grey and brings out nothing.

@@ -44,6 +44,7 @@ struct FirstEditCloudSolver {
     static let maximumBlownShare = 0.15
     static let maximumSpill = 0.5
     static let minimumEvenness = 0.6
+    static let maximumUprightness = 1.1
 
     let frame: FirstEditFrame
     let sky: FirstEditSkyGrid
@@ -84,6 +85,19 @@ struct FirstEditCloudSolver {
         return Double(blown.count) / Double(max(1, cells.count))
     }
 
+    /// Brightness change from side to side, relative to the change from top to bottom.
+    private func uprightness(_ pixels: FirstEditPixels) -> Double {
+        let luma = pixels.luma, width = sky.width
+        var across = 0.0, down = 0.0
+        for cell in cells {
+            let x = cell % width, y = cell / width
+            guard x > 0, y > 0, x < width - 1, y < sky.height - 1 else { continue }
+            across += Double(abs(luma[cell + 1] - luma[cell - 1]))
+            down += Double(abs(luma[cell + width] - luma[cell - width]))
+        }
+        return across / max(down, 1e-9)
+    }
+
     /// Every strength searches the same steps, so most sky levels are known already.
     private struct TrialKey: Hashable {
         let contrast: Double
@@ -101,6 +115,8 @@ struct FirstEditCloudSolver {
         if sky.share < Self.minimumSkyShare || cells.count <= 200 { return .leftAlone(.noSky) }
         if base.median < 0.2 { return .leftAlone(.tooDark) }
         if base.cloud < 0.007 || blownShare(shownPixels) > Self.maximumBlownShare { return .leftAlone(.noClouds) }
+        // Water that falls in front of the sky has upright streaks. Clouds lie flat.
+        if uprightness(before) > Self.maximumUprightness { return .leftAlone(.noClouds) }
         // One dark lens corner is not a sky full of clouds.
         if base.evenness < Self.minimumEvenness { return .leftAlone(.falseBands) }
 
