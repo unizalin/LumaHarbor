@@ -71,6 +71,7 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
         try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
 
         files.holdNextWrite()
+        defer { files.release() }
         let edit = Task { try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo) }
         let held = await Task.detached { files.waitUntilHeld() }.value
         XCTAssertTrue(held)
@@ -87,7 +88,8 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
 
     /// How often it happens without help. Set `LUMAHARBOR_RACE_ROUNDS` to run it.
     func testHowOftenRatingsAndEditsAreLost() async throws {
-        guard let rounds = ProcessInfo.processInfo.environment["LUMAHARBOR_RACE_ROUNDS"].flatMap(Int.init) else {
+        guard let rounds = ProcessInfo.processInfo.environment["LUMAHARBOR_RACE_ROUNDS"].flatMap(Int.init),
+              rounds > 0 else {
             throw XCTSkip("Set LUMAHARBOR_RACE_ROUNDS to measure")
         }
         let (service, photo, repository) = try await makePhoto()
