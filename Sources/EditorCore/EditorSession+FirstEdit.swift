@@ -306,8 +306,7 @@ extension EditorSession {
             firstEdit?.clouds = .analyzing
             analyzeFirstEditClouds(for: updated)
         case .needsAnalysis?:
-            // Measured when the clouds are switched on again.
-            firstEdit?.clouds = .suggested
+            firstEdit?.clouds = .notMeasured
         case nil: break
         }
         if updated.localAdjustments == base.localAdjustments {
@@ -367,19 +366,35 @@ extension EditorSession {
     }
 
     /// Measures the clouds again after a crop that their fade does not fit.
-    /// The result joins the crop's own undo step.
+    /// The result joins the latest undo step. An edit that keeps the crop and
+    /// the layers, such as a slider, only starts the measurement again.
     internal func reanalyzeAutomaticClouds() {
         cloudAnalysisTask?.cancel()
-        guard let sourceURL, let analyzer = services?.firstEditAnalyzer else { return }
-        let base = history.current, editID = history.currentEditID, photoID = photo?.id
+        cloudAnalysisTask = nil
+        guard let sourceURL, let analyzer = services?.firstEditAnalyzer else { return reportCloudsLeftOff() }
+        let geometry = history.current.geometry, photoID = photo?.id
+        let layers = history.current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic)
         cloudAnalysisTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.firstEditCropDelay)
-            guard !Task.isCancelled else { return }
-            let result = try? await analyzer.clouds(for: FirstEditRequest(url: sourceURL, adjustments: base))
-            guard let self, !Task.isCancelled else { return }
+            var base: PhotoAdjustments, result: FirstEditCloudResult?
+            repeat {
+                // A drag still holds the old layers and would write them back.
+                repeat {
+                    try? await Task.sleep(for: Self.firstEditCropDelay)
+                    guard !Task.isCancelled, self != nil else { return }
+                } while self?.continuousEdit != nil
+                guard let current = self?.history.current else { return }
+                guard self?.photo?.id == photoID, current.geometry == geometry,
+                      current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic) == layers else {
+                    self?.cloudAnalysisTask = nil
+                    return
+                }
+                base = current
+                result = try? await analyzer.clouds(for: FirstEditRequest(url: sourceURL, adjustments: base))
+                guard !Task.isCancelled else { return }
+            } while self?.continuousEdit != nil || self?.history.current != base
+            guard let self else { return }
             self.cloudAnalysisTask = nil
-            guard self.photo?.id == photoID,
-                  self.history.currentEditID == editID, self.history.current == base else { return }
+            guard self.photo?.id == photoID else { return }
             // A failure says nothing about the clouds, so the layers stay.
             guard let result else { return self.reportCloudsLeftOff() }
             var updated = base

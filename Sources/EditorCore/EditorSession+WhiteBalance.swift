@@ -334,7 +334,6 @@ extension EditorSession {
     ) {
         continuousEdit = nil
         endFirstEdit()
-        cloudAnalysisTask?.cancel()
         recordCloudAngles()
         activeBrushMaskGesture = nil
         editRevision &+= 1

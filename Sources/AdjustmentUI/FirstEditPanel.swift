@@ -133,7 +133,7 @@ public struct FirstEditReviewPanel: View {
 
     @ViewBuilder private func clouds(_ state: FirstEditState) -> some View {
         let isOn = Binding(get: { state.isCloudsOn }, set: { editor.setFirstEditClouds($0) })
-        let isAvailable = state.clouds == .suggested || (state.clouds == .analyzing && state.isCloudsOn)
+        let isAvailable = [.suggested, .notMeasured].contains(state.clouds) || (state.clouds == .analyzing && state.isCloudsOn)
         if state.hasEarlierClouds {
             Text(L10n.t("Bring Out Clouds"))
             if isAvailable {
@@ -155,6 +155,7 @@ public struct FirstEditReviewPanel: View {
                 note(L10n.t("Analyzing…"))
             }
         case .suggested: note(L10n.t("The sky has cloud texture. This darkens the sky and adds contrast."))
+        case .notMeasured: EmptyView()
         case .leftAlone(let reason): note(reason.explanation)
         case .failed:
             note(L10n.t("The sky could not be analyzed. Try again."))

@@ -22,6 +22,9 @@ public struct FirstEditState {
     public enum Clouds: Equatable, Sendable {
         case analyzing
         case suggested
+        /// The clouds are off and the chosen crop needs a new measurement,
+        /// which starts when they are switched on.
+        case notMeasured
         case leftAlone(FirstEditCloudRefusal)
         case failed
     }

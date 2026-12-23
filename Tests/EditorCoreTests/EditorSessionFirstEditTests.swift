@@ -499,7 +499,7 @@ final class EditorSessionFirstEditTests: XCTestCase {
         editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
         XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
         editor.setFirstEditClouds(false)
-        XCTAssertNotEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertEqual(editor.firstEdit?.clouds, .notMeasured)
         XCTAssertTrue(editor.canApplyFirstEdit)
         editor.setFirstEditClouds(true)
         XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
@@ -562,6 +562,52 @@ final class EditorSessionFirstEditTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(450))
         let count = await analyzer.requests.count
         XCTAssertEqual(count, 0)
+    }
+
+    func testAnEditDuringTheMeasurementMeasuresAgainInsteadOfLosingTheClouds() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        await analyzer.hold()
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        try await waitUntil { await analyzer.heldCount == 1 }
+        editor.setAdjustment(.exposure, to: 1)
+        await analyzer.release()
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        XCTAssertEqual(editor.adjustments.exposure, 1)
+        XCTAssertNil(editor.alert)
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.map(\.adjustments.exposure), [0.5, 1])
+    }
+
+    func testASliderDragDuringTheMeasurementDoesNotOverwriteTheClouds() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        await analyzer.hold()
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        try await waitUntil { await analyzer.heldCount == 1 }
+        editor.previewContinuousEdit { $0.exposure = 1 }
+        await analyzer.release()
+        // The answer arrives in the middle of the drag, which then just ends.
+        try await Task.sleep(for: .milliseconds(100))
+        editor.commitContinuousEdit()
+        XCTAssertEqual(editor.adjustments.exposure, 1)
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        XCTAssertEqual(editor.adjustments.exposure, 1)
+    }
+
+    func testUndoingTheCropDuringTheMeasurementDropsTheAnswer() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noSky))])
+        await analyzer.hold()
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        try await waitUntil { await analyzer.heldCount == 1 }
+        editor.undo()
+        await analyzer.release()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(editor.adjustments, start)
+        XCTAssertNil(editor.alert)
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 1)
     }
 
     func testCloudsThatTheUserSwitchedOffDoNotChangeHighlights() async throws {
