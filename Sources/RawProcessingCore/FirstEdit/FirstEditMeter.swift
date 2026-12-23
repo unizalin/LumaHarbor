@@ -106,6 +106,14 @@ struct FirstEditSkyMeasure {
     var chroma = 0.0
     var shape: [Double] = []
 
+    /// Near 1 when the variation is spread over the sky, near 0 when a small
+    /// part, such as a dark lens corner, causes nearly all of it.
+    var evenness: Double {
+        guard cloud > 0, !shape.isEmpty else { return 0 }
+        let core = shape.map { $0 * $0 }.sorted().prefix(shape.count * 9 / 10)
+        return (core.reduce(0, +) / Double(max(1, core.count))).squareRoot() / cloud
+    }
+
     static func median(_ pixels: FirstEditPixels, in cells: [Int]) -> Double {
         guard cells.count > 200 else { return 0 }
         return Double(cells.map(pixels.luma(at:)).sorted()[cells.count / 2])

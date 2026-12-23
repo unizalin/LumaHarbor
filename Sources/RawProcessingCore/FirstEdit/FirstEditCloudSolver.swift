@@ -41,16 +41,22 @@ struct FirstEditCloudSolver {
     static let minimumSkyShare = 0.08
     static let brightSkyMedian = 0.75
     static let recoveredHighlights = -60.0
+    static let maximumBlownShare = 0.15
+    static let maximumSpill = 0.5
+    static let minimumEvenness = 0.6
 
     let frame: FirstEditFrame
     let sky: FirstEditSkyGrid
     private let start: CIImage
+    /// The picture that the user sees now, before the highlights came down.
+    private let shown: CIImage
     private let cells: [Int]
 
-    init(frame: FirstEditFrame, sky: FirstEditSkyGrid) {
+    init(frame: FirstEditFrame, shown: FirstEditFrame? = nil, sky: FirstEditSkyGrid) {
         self.frame = frame
         self.sky = sky
         start = CIImage(cgImage: frame.image)
+        self.shown = shown.map { CIImage(cgImage: $0.image) } ?? start
         let inner = FirstEditSkyGrid.eroded(sky.isSky, width: sky.width, height: sky.height, steps: 4)
         cells = inner.indices.filter { inner[$0] }
     }
@@ -66,8 +72,16 @@ struct FirstEditCloudSolver {
 
     /// A very bright sky needs its highlights back before clouds can grow.
     var needsHighlightRecovery: Bool {
-        sky.share >= Self.minimumSkyShare
-            && FirstEditSkyMeasure.median(pixels(start), in: cells) > Self.brightSkyMedian
+        guard sky.share >= Self.minimumSkyShare else { return false }
+        let pixels = pixels(start)
+        return FirstEditSkyMeasure.median(pixels, in: cells) > Self.brightSkyMedian
+            && blownShare(pixels) <= Self.maximumBlownShare
+    }
+
+    /// Pure white sky holds no clouds. Darkening it only paints it grey.
+    private func blownShare(_ pixels: FirstEditPixels) -> Double {
+        let blown = cells.filter { cell in (0..<3).allSatisfy { pixels.values[cell * 4 + $0] > 0.985 } }
+        return Double(blown.count) / Double(max(1, cells.count))
     }
 
     /// Every strength searches the same steps, so most sky levels are known already.
@@ -82,11 +96,13 @@ struct FirstEditCloudSolver {
     }
 
     func solve(highlights: Double?, isCancelled: () -> Bool = { Task.isCancelled }) throws -> FirstEditCloudResult {
-        let before = pixels(start), base = FirstEditSkyMeasure(before, cells: cells)
+        let before = pixels(start), base = FirstEditSkyMeasure(before, cells: cells), shownPixels = pixels(shown)
         // Sky in pieces too thin to measure says nothing about its brightness.
         if sky.share < Self.minimumSkyShare || cells.count <= 200 { return .leftAlone(.noSky) }
         if base.median < 0.2 { return .leftAlone(.tooDark) }
-        if base.cloud < 0.007 { return .leftAlone(.noClouds) }
+        if base.cloud < 0.007 || blownShare(shownPixels) > Self.maximumBlownShare { return .leftAlone(.noClouds) }
+        // One dark lens corner is not a sky full of clouds.
+        if base.evenness < Self.minimumEvenness { return .leftAlone(.falseBands) }
 
         // Dusk takes a light touch; a bright grey sky can take more.
         let brightness = min(max((base.median - 0.55) / 0.25, 0), 1)
@@ -126,11 +142,13 @@ struct FirstEditCloudSolver {
         }
         recipe.exposure = (recipe.exposure * 100).rounded() / 100
 
-        let change = zip(pixels(applying(recipe)).luma, before.luma).map { Double($0 - $1) }
+        let after = pixels(applying(recipe)).luma
+        let change = zip(after, before.luma).map { Double($0 - $1) }
         let growth = base.growth(to: measure)
         let refusal = Self.refusal(
             gain: growth.gain, falseShare: growth.invented / base.cloud, limit: limit, noise: measure.noise,
-            edge: brightEdge(change), ground: groundChange(change)
+            edge: brightEdge(change), ground: groundChange(change),
+            spill: spill(zip(after, shownPixels.luma).map { Double($0 - $1) })
         )
         if let refusal { return .leftAlone(refusal) }
         return .suggested(recipe)
@@ -138,13 +156,13 @@ struct FirstEditCloudSolver {
 
     /// Checks the finished picture. The first problem found is the one to show.
     static func refusal(
-        gain: Double, falseShare: Double, limit: Double, noise: Double, edge: Double, ground: Double
+        gain: Double, falseShare: Double, limit: Double, noise: Double, edge: Double, ground: Double, spill: Double
     ) -> FirstEditCloudRefusal? {
         if gain < 1.15 { return .tooWeak }
         if falseShare > limit { return .falseBands }
         if noise > 0.016 { return .noise }
         if edge > 0.05 { return .brightEdges }
-        if ground > 0.03 { return .darkGround }
+        if ground > 0.03 || spill > maximumSpill { return .darkGround }
         return nil
     }
 
@@ -215,6 +233,14 @@ struct FirstEditCloudSolver {
     private func groundChange(_ change: [Double]) -> Double {
         let ground = FirstEditSkyGrid.eroded(sky.isSky.map { !$0 }, width: sky.width, height: sky.height, steps: 3)
         return Self.mean(change.indices.lazy.filter { ground[$0] }.map { abs(change[$0]) })
+    }
+
+    /// Everything outside the sky that changes visibly, such as a face or a
+    /// waterfall, as a share of the sky.
+    private func spill(_ change: [Double]) -> Double {
+        let other = FirstEditSkyGrid.eroded(sky.isSky.map { !$0 }, width: sky.width, height: sky.height, steps: 3)
+        let changed = change.indices.lazy.filter { other[$0] && abs(change[$0]) > 0.04 }.count
+        return Double(changed) / Double(max(1, cells.count))
     }
 
     private static func mean(_ values: some Sequence<Double>) -> Double {

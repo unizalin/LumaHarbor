@@ -1006,7 +1006,7 @@
 "The sky is too flat. Forcing it would create false gray bands, so nothing is adjusted." = "空が均一すぎます。無理に強調すると偽の灰色の帯が出るため、調整しません。";
 "The sky would become too noisy, so nothing is adjusted." = "空のノイズが目立ちすぎるため、調整しません。";
 "Bright edges would appear along the skyline, so nothing is adjusted." = "空との境目に明るい縁が出るため、調整しません。";
-"The ground would become too dark, so nothing is adjusted." = "地面が暗くなりすぎるため、調整しません。";
+"People or the ground would become too dark, so nothing is adjusted." = "人物や地面が暗くなりすぎるため、調整しません。";
 "The sky could not be analyzed. Try again." = "空を分析できませんでした。もう一度お試しください。";
 "Try Again" = "再試行";
 "Composition" = "構図";

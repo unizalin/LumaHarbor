@@ -92,6 +92,61 @@ final class FirstEditCropTests: XCTestCase {
         XCTAssertEqual(FirstEditRatio(width: 4, height: 5).cropAspectRatio, .custom(width: 4, height: 5))
     }
 
+    // MARK: - People whom the photo cuts
+
+    private func person(_ body: FirstEditBox, head: FirstEditBox) -> FirstEditSubject {
+        FirstEditSubject(box: body, kind: .person, head: head)
+    }
+
+    /// Someone standing in front of a view, cut by the lower frame edge.
+    func testAPersonAtTheFrameEdgeGetsSuggestionsWithTheHeadOnTheLine() throws {
+        let head = box(0.6, 0.55, 0.15, 0.13), body = box(0.5, 0.55, 0.45, 0.45)
+        let planner = FirstEditCropPlanner(
+            subjects: [person(body, head: head)], things: [], heads: [head], frameSize: portrait
+        )
+        let picks = planner.recommendations()
+        XCTAssertFalse(picks.isEmpty)
+        XCTAssertNotEqual(picks[0].composition, .space, "the person comes before the empty space")
+        for pick in picks {
+            let frame = pick.rect
+            XCTAssertLessThanOrEqual(frame.x, body.minX)
+            XCTAssertGreaterThanOrEqual(frame.x + frame.width, body.maxX - 1e-6)
+            XCTAssertLessThanOrEqual(frame.y, head.minY)
+            XCTAssertGreaterThanOrEqual(frame.y + frame.height, body.minY + 0.62 * body.height - 1e-6)
+            XCTAssertGreaterThanOrEqual(min(frame.x, frame.y), 0)
+            XCTAssertLessThanOrEqual(max(frame.x + frame.width, frame.y + frame.height), 1 + 1e-6)
+        }
+        let golden = try XCTUnwrap(planner.crop(composition: .golden, ratio: FirstEditRatio(width: 1, height: 1)))
+        XCTAssertEqual((head.midY - golden.rect.y) / golden.rect.height, 0.382, accuracy: 0.05)
+    }
+
+    func testACloseUpKeepsHandsAndOffersNoEmptySpace() {
+        let heads = box(0.1, 0.1, 0.8, 0.4)
+        let planner = FirstEditCropPlanner(subjects: [person(heads, head: heads)], things: [], frameSize: portrait)
+        let picks = planner.recommendations()
+        XCTAssertFalse(picks.isEmpty)
+        XCTAssertTrue(picks.allSatisfy { $0.composition != .space && $0.ratio.value < 1.6 })
+        XCTAssertNotNil(planner.crop(composition: .space, ratio: FirstEditRatio(width: 4, height: 5)))
+    }
+
+    func testHalfAFaceCostsMoreThanAnyLine() throws {
+        let target = subject(box(0.45, 0.45, 0.1, 0.1)), face = box(0.62, 0.1, 0.36, 0.5)
+        let ratio = FirstEditRatio(width: 1, height: 1)
+        let free = FirstEditCropPlanner(subjects: [target], things: [], frameSize: portrait)
+        let near = FirstEditCropPlanner(subjects: [target], things: [], heads: [face], frameSize: portrait)
+        let before = try XCTUnwrap(free.crop(composition: .centered, ratio: ratio))
+        let after = try XCTUnwrap(near.crop(composition: .centered, ratio: ratio))
+        XCTAssertTrue(after.cutsPerson)
+        XCTAssertEqual(after.score, before.score - 0.7, accuracy: 0.2)
+    }
+
+    /// No line can be reached exactly, so the nearest crop is offered.
+    func testAnObjectAtTheFrameEdgeStillGetsTheNearestCrop() {
+        let planner = FirstEditCropPlanner(subjects: [subject(box(0.88, 0.7, 0.12, 0.1))], things: [], frameSize: portrait)
+        XCTAssertNil(planner.crop(composition: .golden, ratio: FirstEditRatio(width: 2, height: 3)))
+        XCTAssertFalse(planner.recommendations().isEmpty)
+    }
+
     // MARK: - What was tapped
 
     private func image(width: Int = 600, height: Int = 900, draw: (CGContext) -> Void = { _ in }) throws -> CGImage {
@@ -122,6 +177,29 @@ final class FirstEditCropTests: XCTestCase {
         XCTAssertEqual(found.kind, .person)
         XCTAssertEqual(found.box.minX, 0.4, accuracy: 1e-9)
         XCTAssertEqual(found.box.maxX, 0.49, accuracy: 1e-9)
+    }
+
+    func testOnlyAPersonCutByThePhotoIsFramedByTheHead() throws {
+        let cut = FirstEditThing(isPerson: true, box: box(0.4, 0.5, 0.3, 0.5)), head = box(0.45, 0.5, 0.15, 0.15)
+        let found = try finder(image()).subject(x: 0.5, y: 0.8, things: [cut], heads: [head])
+        XCTAssertEqual(found.box, cut.box)
+        XCTAssertEqual(found.head, head)
+        // Without a detected face, the top of the body stands for it.
+        let back = try XCTUnwrap(finder(image()).subject(x: 0.5, y: 0.8, things: [cut]).head)
+        XCTAssertEqual(back.minY, 0.5)
+        XCTAssertLessThan(back.height, 0.16)
+
+        let whole = FirstEditThing(isPerson: true, box: box(0.4, 0.4, 0.2, 0.4))
+        XCTAssertNil(try finder(image()).subject(x: 0.5, y: 0.6, things: [whole], heads: [head]).head)
+    }
+
+    func testTwoHeadsSideBySideStayTogether() throws {
+        let things = [FirstEditThing(isPerson: true, box: box(0, 0.1, 1, 0.9))]
+        let heads = [box(0.1, 0.2, 0.35, 0.3), box(0.5, 0.25, 0.35, 0.3), box(0, 0.9, 0.05, 0.05)]
+        let found = try finder(image()).subject(x: 0.2, y: 0.3, things: things, heads: heads)
+        XCTAssertEqual(found.kind, .person)
+        XCTAssertEqual(found.head, heads[0].union(heads[1]))
+        XCTAssertEqual(found.box, found.head)
     }
 
     func testAPersonWhoFillsThePhotoCountsAsAPlace() throws {

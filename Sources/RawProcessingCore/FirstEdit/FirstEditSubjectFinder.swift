@@ -84,11 +84,24 @@ struct FirstEditSubjectFinder {
         return found
     }
 
+    /// Every head with its hair or hat. Without a detector there are none.
+    func heads() -> [FirstEditBox] {
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).map { face in
+            let box = face.boundingBox
+            return FirstEditBox(minX: box.minX, minY: 1 - box.maxY, maxX: box.maxX, maxY: 1 - box.minY)
+                .grown(left: 0.25, right: 0.25, top: 0.55, bottom: 0.12)
+        }.filter { $0.area > 0.0006 }
+    }
+
     // MARK: - The tapped subject
 
     /// Order: the person under the tap, a clear object, something standing
     /// against the sky, a person close by, else the tapped place itself.
-    func subject(x: Double, y: Double, things: [FirstEditThing]) throws -> FirstEditSubject {
+    func subject(
+        x: Double, y: Double, things: [FirstEditThing], heads: [FirstEditBox] = []
+    ) throws -> FirstEditSubject {
         // People who fill the photo cannot be framed as a whole.
         let people = things.filter { $0.isPerson && $0.box.area < 0.6 }.map(\.box)
         let near = people.filter { $0.distance(toX: x, y: y) < 0.015 }
@@ -102,11 +115,12 @@ struct FirstEditSubjectFinder {
             let hidesSkyline = skyline.map {
                 !isCrowd(near) && $0.box.overlap(near) > 0.3 * min(near.area, $0.box.area)
             } ?? false
-            if near.contains(x, y) || hidesSkyline { return person(near, people) }
+            if near.contains(x, y) || hidesSkyline { return person(near, people, heads) }
         }
+        if near == nil, let close = closeUp(x: x, y: y, things: things, heads: heads) { return close }
         if let object = try clearObject(x: x, y: y) { return object }
         if let skyline { return skyline }
-        if let near { return person(near, people) }
+        if let near { return person(near, people, heads) }
         return FirstEditSubject(
             box: FirstEditBox(
                 minX: max(0, x - 0.13), minY: max(0, y - 0.13 * aspect),
@@ -117,9 +131,31 @@ struct FirstEditSubjectFinder {
     }
 
     /// People standing together belong together.
-    private func person(_ box: FirstEditBox, _ people: [FirstEditBox]) -> FirstEditSubject {
+    private func person(_ box: FirstEditBox, _ people: [FirstEditBox], _ heads: [FirstEditBox]) -> FirstEditSubject {
         let group = people.filter { hypot($0.midX - box.midX, $0.midY - box.midY) < 0.07 }
-        return FirstEditSubject(box: group.reduce(box) { $0.union($1) }, kind: .person)
+        let whole = group.reduce(box) { $0.union($1) }
+        guard whole.touchesFrame else { return FirstEditSubject(box: whole, kind: .person) }
+        let own = heads.filter { $0.overlap(whole) > 0.5 * $0.area }
+        // Without a face, the top of the body stands for the head.
+        let top = FirstEditBox(
+            minX: whole.minX, minY: whole.minY, maxX: whole.maxX,
+            maxY: whole.minY + min(0.3 * whole.height, 0.7 * whole.width * aspect)
+        )
+        return FirstEditSubject(box: whole, kind: .person, head: own.dropFirst().reduce(own.first ?? top) { $0.union($1) })
+    }
+
+    /// People who fill the photo are framed by their heads. Heads side by side
+    /// stay together.
+    private func closeUp(
+        x: Double, y: Double, things: [FirstEditThing], heads: [FirstEditBox]
+    ) -> FirstEditSubject? {
+        guard things.contains(where: { $0.isPerson && $0.box.area >= 0.6 && $0.box.contains(x, y) }),
+              let tapped = heads.min(by: { $0.distance(toX: x, y: y) < $1.distance(toX: x, y: y) }) else { return nil }
+        let together = heads.filter {
+            abs($0.midX - tapped.midX) < 1.3 * max($0.width, tapped.width)
+                && abs($0.midY - tapped.midY) < 1.3 * max($0.height, tapped.height)
+        }.reduce(tapped) { $0.union($1) }
+        return FirstEditSubject(box: together, kind: .person, head: together)
     }
 
     /// A clear object keeps the same outline in at least two different views.

@@ -1006,7 +1006,7 @@
 "The sky is too flat. Forcing it would create false gray bands, so nothing is adjusted." = "天空太平，硬拉會出現假的灰帶，不調整。";
 "The sky would become too noisy, so nothing is adjusted." = "天空的雜訊會太明顯，不調整。";
 "Bright edges would appear along the skyline, so nothing is adjusted." = "天空邊緣會出現亮邊，不調整。";
-"The ground would become too dark, so nothing is adjusted." = "地面會變得太暗，不調整。";
+"People or the ground would become too dark, so nothing is adjusted." = "人物或地面會變得太暗，不調整。";
 "The sky could not be analyzed. Try again." = "無法分析天空，請再試一次。";
 "Try Again" = "再試一次";
 "Composition" = "構圖";

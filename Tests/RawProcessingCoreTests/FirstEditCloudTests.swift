@@ -15,6 +15,12 @@ final class FirstEditCloudTests: XCTestCase {
         var ground = 0.05
         /// Bright ground that rises into the sky band on the right.
         var hill = 0.0
+        /// Share of the sky, from the left, that is pure white.
+        var blown = 0.0
+        /// Brightness of the ground in the picture before the highlights came down.
+        var groundBefore: Double?
+        /// A dark lens corner at the top left, as a share of the width.
+        var corner = 0.0
     }
 
     private func isSky(_ scene: Scene, x: Int, y: Int) -> Bool {
@@ -23,19 +29,30 @@ final class FirstEditCloudTests: XCTestCase {
     }
 
     private func solver(_ scene: Scene) throws -> FirstEditCloudSolver {
+        var before = scene
+        before.ground = scene.groundBefore ?? scene.ground
+        return try FirstEditCloudSolver(frame: frame(scene), shown: frame(before), sky: skyGrid(scene))
+    }
+
+    private func skyGrid(_ scene: Scene) -> FirstEditSkyGrid {
+        let cells = (0..<scene.width * scene.height).map { isSky(scene, x: $0 % scene.width, y: $0 / scene.width) }
+        return FirstEditSkyGrid(width: scene.width, height: scene.height, isSky: cells)
+    }
+
+    private func frame(_ scene: Scene) throws -> FirstEditFrame {
         let width = scene.width, height = scene.height
         var generator = SystemLikeGenerator(state: 7)
         var values = [Float](repeating: 1, count: width * height * 4)
-        var sky = [Bool](repeating: false, count: width * height)
         for y in 0..<height {
             for x in 0..<width {
                 let cell = y * width + x
-                sky[cell] = isSky(scene, x: x, y: y)
                 var value = scene.ground
-                if sky[cell] {
+                if isSky(scene, x: x, y: y) {
                     let u = Double(x) / Double(width), v = Double(y) / Double(height)
                     value = scene.sky + scene.clouds * sin(u * 16) * cos(v * 20)
                         + scene.noise * Double.random(in: -1...1, using: &generator)
+                    if u < scene.blown { value = 1 }
+                    value -= max(0, scene.corner - u - v) * 2
                 }
                 let linear = value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
                 for channel in 0..<3 { values[cell * 4 + channel] = Float(linear) }
@@ -46,8 +63,7 @@ final class FirstEditCloudTests: XCTestCase {
             size: CGSize(width: width, height: height), format: .RGBAf,
             colorSpace: ImageRenderService.workingColorSpace
         )
-        let frame = try XCTUnwrap(FirstEditFrame.make(from: image, scaleFactor: 1))
-        return FirstEditCloudSolver(frame: frame, sky: FirstEditSkyGrid(width: width, height: height, isSky: sky))
+        return try XCTUnwrap(FirstEditFrame.make(from: image, scaleFactor: 1))
     }
 
     private struct SystemLikeGenerator: RandomNumberGenerator {
@@ -86,6 +102,25 @@ final class FirstEditCloudTests: XCTestCase {
         XCTAssertEqual(try refusal(Scene(horizon: 0.8, ground: 0.75, hill: 0.75)), .darkGround)
     }
 
+    /// Darkening a white sky paints it grey and brings out nothing.
+    func testAWhiteSkyWithoutDetailIsLeftAlone() throws {
+        XCTAssertEqual(try refusal(Scene(sky: 0.9, blown: 0.3)), .noClouds)
+        XCTAssertFalse(try solver(Scene(sky: 0.9, blown: 0.3)).needsHighlightRecovery)
+        XCTAssertNotEqual(try refusal(Scene(sky: 0.9, blown: 0.1)), .noClouds)
+    }
+
+    func testADarkLensCornerIsNotACloud() throws {
+        XCTAssertEqual(try refusal(Scene(clouds: 0.002, corner: 0.25)), .falseBands)
+        XCTAssertNil(try refusal(Scene()))
+    }
+
+    /// Bringing the highlights down darkens faces and waterfalls too, before
+    /// any cloud layer exists.
+    func testPeopleThatTurnDarkWithTheHighlightsCount() throws {
+        XCTAssertNil(try refusal(Scene(ground: 0.4)))
+        XCTAssertEqual(try refusal(Scene(ground: 0.4, groundBefore: 0.5)), .darkGround)
+    }
+
     func testSkyInThinStripesIsNotCalledDark() throws {
         let stripes = (0..<160 * 120).map { ($0 % 160) % 8 < 4 }
         let solver = try FirstEditCloudSolver(
@@ -97,10 +132,12 @@ final class FirstEditCloudTests: XCTestCase {
     /// False bands rarely survive the lighter touch, so this checks the rule itself.
     func testTheFinishedPictureIsCheckedInOrder() {
         func refusal(
-            gain: Double = 1.5, falseShare: Double = 0.5, noise: Double = 0.01, edge: Double = 0, ground: Double = 0
+            gain: Double = 1.5, falseShare: Double = 0.5, noise: Double = 0.01, edge: Double = 0, ground: Double = 0,
+            spill: Double = 0
         ) -> FirstEditCloudRefusal? {
             FirstEditCloudSolver.refusal(
-                gain: gain, falseShare: falseShare, limit: 0.7, noise: noise, edge: edge, ground: ground
+                gain: gain, falseShare: falseShare, limit: 0.7, noise: noise, edge: edge, ground: ground,
+                spill: spill
             )
         }
         XCTAssertNil(refusal())
@@ -109,6 +146,7 @@ final class FirstEditCloudTests: XCTestCase {
         XCTAssertEqual(refusal(noise: 0.017), .noise)
         XCTAssertEqual(refusal(edge: 0.051), .brightEdges)
         XCTAssertEqual(refusal(ground: 0.031), .darkGround)
+        XCTAssertEqual(refusal(spill: 0.51), .darkGround)
     }
 
     func testOnlyAVeryBrightSkyNeedsItsHighlightsBack() throws {

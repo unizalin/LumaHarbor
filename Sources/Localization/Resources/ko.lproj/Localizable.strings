@@ -1006,7 +1006,7 @@
 "The sky is too flat. Forcing it would create false gray bands, so nothing is adjusted." = "하늘이 너무 평평합니다. 억지로 강조하면 가짜 회색 띠가 생겨 조정하지 않습니다.";
 "The sky would become too noisy, so nothing is adjusted." = "하늘에 노이즈가 너무 많아져 조정하지 않습니다.";
 "Bright edges would appear along the skyline, so nothing is adjusted." = "하늘 경계에 밝은 테두리가 생겨 조정하지 않습니다.";
-"The ground would become too dark, so nothing is adjusted." = "땅이 너무 어두워져 조정하지 않습니다.";
+"People or the ground would become too dark, so nothing is adjusted." = "인물이나 땅이 너무 어두워져 조정하지 않습니다.";
 "The sky could not be analyzed. Try again." = "하늘을 분석하지 못했습니다. 다시 시도하세요.";
 "Try Again" = "다시 시도";
 "Composition" = "구도";

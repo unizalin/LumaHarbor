@@ -378,7 +378,7 @@ extension FirstEditCloudRefusal {
         case .falseBands: L10n.t("The sky is too flat. Forcing it would create false gray bands, so nothing is adjusted.")
         case .noise: L10n.t("The sky would become too noisy, so nothing is adjusted.")
         case .brightEdges: L10n.t("Bright edges would appear along the skyline, so nothing is adjusted.")
-        case .darkGround: L10n.t("The ground would become too dark, so nothing is adjusted.")
+        case .darkGround: L10n.t("People or the ground would become too dark, so nothing is adjusted.")
         }
     }
 }

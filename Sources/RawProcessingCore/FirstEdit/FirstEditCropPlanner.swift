@@ -17,6 +17,17 @@ public struct FirstEditBox: Hashable, Sendable {
 
     static let full = FirstEditBox(minX: 0, minY: 0, maxX: 1, maxY: 1)
 
+    /// Grows by shares of its own size and stays inside the frame.
+    func grown(left: Double, right: Double, top: Double, bottom: Double) -> FirstEditBox {
+        FirstEditBox(
+            minX: max(0, minX - width * left), minY: max(0, minY - height * top),
+            maxX: min(1, maxX + width * right), maxY: min(1, maxY + height * bottom)
+        )
+    }
+
+    /// The photo itself cuts this thing.
+    var touchesFrame: Bool { minX < 0.015 || minY < 0.015 || maxX > 0.985 || maxY > 0.985 }
+
     public var width: Double { maxX - minX }
     public var height: Double { maxY - minY }
     public var midX: Double { (minX + maxX) / 2 }
@@ -54,12 +65,18 @@ public struct FirstEditSubject: Hashable, Sendable {
     public var centerX: Double
     public var centerY: Double
     public var kind: Kind
+    /// Set for a person whom the photo cuts, and for heads that fill the
+    /// photo. The head then goes on the guide line, not the middle of the body.
+    public var head: FirstEditBox?
 
-    public init(box: FirstEditBox, centerX: Double? = nil, centerY: Double? = nil, kind: Kind) {
+    public init(
+        box: FirstEditBox, centerX: Double? = nil, centerY: Double? = nil, kind: Kind, head: FirstEditBox? = nil
+    ) {
         self.box = box
         self.centerX = centerX ?? box.midX
         self.centerY = centerY ?? box.midY
         self.kind = kind
+        self.head = head
     }
 }
 
@@ -113,12 +130,17 @@ public struct FirstEditCrop: Hashable, Sendable {
 public struct FirstEditCropPlanner: Sendable {
     public let subjects: [FirstEditSubject]
     public let things: [FirstEditThing]
+    /// Whole heads. A crop keeps each of them whole or leaves it out.
+    public let heads: [FirstEditBox]
     /// Frame height divided by frame width, without a crop.
     public let frameAspect: Double
 
-    public init(subjects: [FirstEditSubject], things: [FirstEditThing], frameSize: CGSize) {
+    public init(
+        subjects: [FirstEditSubject], things: [FirstEditThing], heads: [FirstEditBox] = [], frameSize: CGSize
+    ) {
         self.subjects = subjects
         self.things = things
+        self.heads = heads
         frameAspect = frameSize.width > 0 && frameSize.height > 0 ? Double(frameSize.height / frameSize.width) : 1
     }
 
@@ -126,17 +148,30 @@ public struct FirstEditCropPlanner: Sendable {
     private var target: FirstEditSubject? {
         guard let first = subjects.first else { return nil }
         guard subjects.count > 1 else { return first }
-        return FirstEditSubject(box: subjects.dropFirst().reduce(first.box) { $0.union($1.box) }, kind: .place)
+        let heads = subjects.compactMap(\.head)
+        return FirstEditSubject(
+            box: subjects.dropFirst().reduce(first.box) { $0.union($1.box) }, kind: .place,
+            head: heads.count == subjects.count ? heads.dropFirst().reduce(heads[0]) { $0.union($1) } : nil
+        )
     }
+
+    private var isCloseUp: Bool { (target?.head?.height ?? 0) > 0.3 }
 
     /// At most three different crops. Empty when nothing keeps the subjects whole.
     public func recommendations() -> [FirstEditCrop] {
         let portrait = frameAspect > 1
         let titles = portrait ? ["2:3", "4:5", "1:1", "5:4", "3:2"] : ["3:2", "5:4", "16:9", "1:1", "4:5"]
         let ratios = titles.compactMap { title in FirstEditRatio.all.first { $0.title == title } }
-        let all = ratios.flatMap { ratio in
-            FirstEditComposition.allCases.compactMap { crop(composition: $0, ratio: ratio) }
-        }.filter { $0.rect.width * $0.rect.height < 0.97 } // Nearly the whole photo is no crop.
+        func crops(_ make: (FirstEditComposition, FirstEditRatio) -> FirstEditCrop?) -> [FirstEditCrop] {
+            ratios.flatMap { ratio in FirstEditComposition.allCases.compactMap { make($0, ratio) } }
+                .filter { $0.rect.width * $0.rect.height < 0.97 } // Nearly the whole photo is no crop.
+        }
+        // Heads that fill the photo leave no room for empty space, and a flat
+        // 16:9 cuts their hands. The user can still choose both.
+        let isCloseUp = isCloseUp
+        var all = crops { isCloseUp && ($0 == .space || $1.value > 1.6) ? nil : crop(composition: $0, ratio: $1) }
+        // A subject at the frame edge cannot reach a line exactly.
+        if all.isEmpty, subjects.count == 1 { all = crops { nearestCrop(composition: $0, ratio: $1) } }
         // A stable order keeps equal scores in the listed ratio order.
         let sorted = all.enumerated().sorted {
             $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset
@@ -164,14 +199,9 @@ public struct FirstEditCropPlanner: Sendable {
     /// a subject or remove too much.
     public func crop(composition: FirstEditComposition, ratio: FirstEditRatio) -> FirstEditCrop? {
         guard let subject = target else { return nil }
+        if subject.head != nil { return nearestCrop(composition: composition, ratio: ratio) }
         let box = subject.box, isGroup = subjects.count > 1
-        let keep = FirstEditBox(
-            minX: max(0, box.minX - box.width * 0.12), minY: max(0, box.minY - box.height * 0.12),
-            maxX: min(1, box.maxX + box.width * 0.12), maxY: min(1, box.maxY + box.height * 0.12)
-        )
-        let others = things.filter { thing in
-            thing.box.overlap(box) < 0.5 * thing.box.area && thing.box.area < 0.6 && !(thing.isPerson && isCrowd(thing.box))
-        }
+        let keep = box.grown(left: 0.12, right: 0.12, top: 0.12, bottom: 0.12), others = others(than: box)
         let positions = Self.positions(for: composition)
         let shape = ratio.value * frameAspect
         var best: FirstEditCrop?
@@ -196,6 +226,61 @@ public struct FirstEditCropPlanner: Sendable {
         return best
     }
 
+    private func others(than box: FirstEditBox) -> [FirstEditThing] {
+        things.filter { thing in
+            thing.box.overlap(box) < 0.5 * thing.box.area && thing.box.area < 0.6 && !(thing.isPerson && isCrowd(thing.box))
+        }
+    }
+
+    /// The crop that comes nearest to the line while it stays in the photo.
+    /// A person whom the photo already cuts may be cut a little higher.
+    private func nearestCrop(composition: FirstEditComposition, ratio: FirstEditRatio) -> FirstEditCrop? {
+        guard let subject = target else { return nil }
+        let box = subject.box, shape = ratio.value * frameAspect
+        var keep = box.grown(left: 0.06, right: 0.06, top: 0.06, bottom: 0.06)
+        var x = subject.centerX, y = subject.centerY, positions = Self.positions(for: composition)
+        if let head = subject.head {
+            x = head.midX
+            y = head.midY
+            if box.maxY > 0.985 { keep.maxY = max(head.maxY, box.minY + 0.62 * box.height) }
+            switch composition {
+            case .golden: positions.y = [0.382]
+            case .thirds: positions.y = [0.3333]
+            case .centered: positions.y = [0.4]
+            case .space: positions.y = [0.58]
+            }
+        }
+        let others = others(than: box), widest = min(1, shape)
+        var best: FirstEditCrop?
+        for size in stride(from: 1.0, through: 0.4, by: -0.06) {
+            let width = widest * size, height = width / shape
+            guard width * height >= 0.15, width >= keep.width - 1e-6, height >= keep.height - 1e-6 else { continue }
+            for lineX in positions.x {
+                for lineY in positions.y {
+                    let left = min(max(x - width * lineX, 0, keep.maxX - width), 1 - width, keep.minX)
+                    let top = min(max(y - height * lineY, 0, keep.maxY - height), 1 - height, keep.minY)
+                    let candidate = FirstEditBox(minX: left, minY: top, maxX: left + width, maxY: top + height)
+                    let miss = hypot((x - left) / width - lineX, (y - top) / height - lineY)
+                    var crop = scored(
+                        candidate, box: box, others: others, isGroup: subjects.count > 1, composition, ratio,
+                        ideal: subject.head == nil ? nil : 0.62
+                    )
+                    crop.score -= 1.2 * miss
+                    if subject.head != nil {
+                        // A tight crop of a close-up loses the hands.
+                        if isCloseUp {
+                            crop.score += 0.5 * (min(1, candidate.area / 0.85) - min(1, candidate.area / 0.6))
+                        }
+                        // A portrait is about the person, not the space.
+                        if composition == .space { crop.score -= 0.15 }
+                    }
+                    if best == nil || crop.score > best!.score { best = crop }
+                }
+            }
+        }
+        return best
+    }
+
     /// A long row of people may be cut; keeping all of it rarely makes a picture.
     private func isCrowd(_ box: FirstEditBox) -> Bool { box.width >= 4 * box.height * frameAspect }
 
@@ -210,12 +295,12 @@ public struct FirstEditCropPlanner: Sendable {
 
     private func scored(
         _ candidate: FirstEditBox, box: FirstEditBox, others: [FirstEditThing], isGroup: Bool,
-        _ composition: FirstEditComposition, _ ratio: FirstEditRatio
+        _ composition: FirstEditComposition, _ ratio: FirstEditRatio, ideal: Double? = nil
     ) -> FirstEditCrop {
         // Keep the picture, up to a point.
         var score = 0.5 * min(1, candidate.area / 0.6)
         let size = max(box.width / candidate.width, box.height / candidate.height)
-        let ideal = composition == .space && !isGroup ? 0.12 : 0.32
+        let ideal = ideal ?? (composition == .space && !isGroup ? 0.12 : 0.32)
         score -= 0.35 * min(1.5, abs(log(max(size, 0.01) / ideal)))
         var cutsPerson = false, cutsVehicle = false
         for thing in others {
@@ -226,6 +311,14 @@ public struct FirstEditCropPlanner: Sendable {
                 if thing.isPerson { cutsPerson = true } else { cutsVehicle = true }
             } else if !thing.isPerson {
                 score -= 0.25 + 2 * thing.box.area / candidate.area
+            }
+        }
+        // Half a face spoils any picture.
+        for head in heads {
+            let inside = candidate.overlap(head) / max(head.area, 1e-9)
+            if inside > 0.02, inside < 0.98 {
+                score -= 0.7
+                cutsPerson = true
             }
         }
         switch composition {

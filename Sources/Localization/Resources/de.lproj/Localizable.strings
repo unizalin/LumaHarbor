@@ -1006,7 +1006,7 @@
 "The sky is too flat. Forcing it would create false gray bands, so nothing is adjusted." = "Der Himmel ist zu gleichmäßig. Es würden falsche graue Streifen entstehen, daher wird nichts angepasst.";
 "The sky would become too noisy, so nothing is adjusted." = "Der Himmel würde zu stark rauschen, daher wird nichts angepasst.";
 "Bright edges would appear along the skyline, so nothing is adjusted." = "Am Horizont würden helle Ränder entstehen, daher wird nichts angepasst.";
-"The ground would become too dark, so nothing is adjusted." = "Der Boden würde zu dunkel, daher wird nichts angepasst.";
+"People or the ground would become too dark, so nothing is adjusted." = "Personen oder der Boden würden zu dunkel, daher wird nichts angepasst.";
 "The sky could not be analyzed. Try again." = "Der Himmel konnte nicht analysiert werden. Versuche es erneut.";
 "Try Again" = "Erneut versuchen";
 "Composition" = "Bildaufbau";

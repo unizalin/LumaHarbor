@@ -29,16 +29,19 @@ public struct FirstEditRequest: Sendable {
 public struct FirstEditScene: @unchecked Sendable {
     public let image: CGImage
     public let things: [FirstEditThing]
+    /// Whole heads, with hair or hat.
+    public let heads: [FirstEditBox]
 
-    public init(image: CGImage, things: [FirstEditThing]) {
+    public init(image: CGImage, things: [FirstEditThing], heads: [FirstEditBox] = []) {
         self.image = image
         self.things = things
+        self.heads = heads
     }
 
     public var frameSize: CGSize { CGSize(width: image.width, height: image.height) }
 
     public func planner(for subjects: [FirstEditSubject]) -> FirstEditCropPlanner {
-        FirstEditCropPlanner(subjects: subjects, things: things, frameSize: frameSize)
+        FirstEditCropPlanner(subjects: subjects, things: things, heads: heads, frameSize: frameSize)
     }
 
     public func thumbnail(of crop: NormalizedCropRect?) -> CGImage {
@@ -113,7 +116,9 @@ public struct FirstEditAnalyzer: FirstEditAnalyzing {
         preview.adjustments.highlights = highlights
         let recovered = try await renderer.render(preview)
         guard let frame = recovered.firstEditFrame else { throw FirstEditError.unavailable }
-        return try await Self.solve(FirstEditCloudSolver(frame: frame, sky: first.sky), highlights: highlights)
+        return try await Self.solve(
+            FirstEditCloudSolver(frame: frame, shown: first.frame, sky: first.sky), highlights: highlights
+        )
     }
 
     private static func solve(_ solver: FirstEditCloudSolver, highlights: Double?) async throws -> FirstEditCloudResult {
@@ -158,12 +163,12 @@ public struct FirstEditAnalyzer: FirstEditAnalyzing {
     }
 
     package func scene(of image: CGImage) async throws -> FirstEditScene {
-        let things = try await withFinder(for: image) { try $0.things() }
-        return FirstEditScene(image: image, things: things)
+        let found = try await withFinder(for: image) { (things: try $0.things(), heads: $0.heads()) }
+        return FirstEditScene(image: image, things: found.things, heads: found.heads)
     }
 
     public func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject {
-        try await withFinder(for: scene.image) { try $0.subject(x: x, y: y, things: scene.things) }
+        try await withFinder(for: scene.image) { try $0.subject(x: x, y: y, things: scene.things, heads: scene.heads) }
     }
 
     private func withFinder<T: Sendable>(
