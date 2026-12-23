@@ -1,3 +1,4 @@
+import AdjustmentUI
 import SwiftUI
 import Localization
 
@@ -10,6 +11,7 @@ import Localization
 /// choice it just collected.
 struct SettingsView: View {
     @AppStorage("appTheme") private var theme: AppTheme = .default
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
 
     var body: some View {
         Form {
@@ -19,6 +21,9 @@ struct SettingsView: View {
                 }
             }
             .pickerStyle(.inline)
+
+            FirstEditPreferenceToggle(isOn: $isFirstEditOn)
+                .frame(maxWidth: 420, alignment: .leading)
         }
         .font(.body)
         .controlSize(.large)

@@ -122,6 +122,11 @@ public struct GeometryAdjustmentPanel: View {
                         Text(L10n.t("Freeform")).tag(CropAspectRatio.freeform)
                         Text(L10n.t("Original")).tag(CropAspectRatio.original)
                         Text(L10n.t("Square")).tag(CropAspectRatio.square)
+                        // One-Tap Edit can store a ratio that is not in this list.
+                        if case .custom(let width, let height) = editor.adjustments.geometry.cropAspectRatio {
+                            Text(verbatim: "\(width.formatted()):\(height.formatted())")
+                                .tag(editor.adjustments.geometry.cropAspectRatio)
+                        }
                     }
                     .pickerStyle(.menu)
                     .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)

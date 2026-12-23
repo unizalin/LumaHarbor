@@ -257,7 +257,7 @@ final class PadLibraryCompositionContractTests: XCTestCase {
         let inspector = try String(contentsOf: Self.padAppSourceURL("PadEditorInspectorContainer.swift"), encoding: .utf8)
         let source = inspector + (try String(contentsOf: Self.padAppSourceURL("PadEditorCanvasView.swift"), encoding: .utf8))
         let compactBranch = try XCTUnwrap(
-            inspector.components(separatedBy: "if showsDomainBar && dynamicTypeSize.isAccessibilitySize {").last?
+            inspector.components(separatedBy: "if showsDomainBar && (dynamicTypeSize.isAccessibilitySize || isReviewingFirstEdit) {").last?
                 .components(separatedBy: "} else {").first
         )
         XCTAssertTrue(compactBranch.contains("if case .failed = editor.saveState"))

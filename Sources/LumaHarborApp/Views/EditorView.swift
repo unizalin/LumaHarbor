@@ -212,6 +212,11 @@ struct EditorView: View {
                                     SpotHealOverlayView(editor: model.editor, imageFrame: spotHealImageFrame)
                                 }
 
+                                FirstEditOverlayView(
+                                    editor: model.editor, imageFrame: imageFrame, viewportScale: viewport.scale,
+                                    isPanning: { isSpaceKeyDown }
+                                )
+
                                 if FocusPointOverlayPolicy.shouldDraw(
                                     isEnabled: showFocusPoint,
                                     hasLocation: model.editor.focusLocation != nil,
@@ -254,6 +259,8 @@ struct EditorView: View {
                     ProgressView(L10n.t("Decoding RAW…"))
                         .controlSize(.large)
                 }
+
+                FirstEditHintView(editor: model.editor)
 
                 if model.editor.compareMode == .single, model.editor.isShowingOriginal,
                    model.editor.originalImage != nil {
@@ -349,7 +356,8 @@ struct EditorView: View {
     private func viewportDoubleClick(in size: CGSize) -> some Gesture {
         SpatialTapGesture(count: 2)
             .onEnded { value in
-                guard model.editor.toolMode == .adjust else { return }
+                // Two quick clicks select two subjects during a one-tap edit.
+                guard model.editor.toolMode == .adjust, model.editor.firstEdit == nil else { return }
                 if viewport.mode == .fit {
                     setViewportScale(1, anchor: value.location)
                 } else {
@@ -616,8 +624,10 @@ struct EditorView: View {
             } label: {
                 Label(L10n.t("Export"), systemImage: "square.and.arrow.up")
             }
-            .disabled(model.selectedPhoto == nil)
-            .help(L10n.t("Export a full-resolution photo"))
+            .disabled(model.selectedPhoto == nil || model.editor.firstEdit != nil)
+            .help(model.editor.firstEdit == nil
+                ? L10n.t("Export a full-resolution photo")
+                : L10n.t("Apply or cancel One-Tap Edit before you export."))
         }
     }
 

@@ -32,6 +32,7 @@ struct PadInspectorHost: View {
         let labelKey: String
     }
 
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
     @State private var selectedEntry: CompactEntry = .tools
     @State private var lastConsumedSelectionRequestID: UUID?
     @State private var maskSummarySelectionID: UUID?
@@ -46,6 +47,18 @@ struct PadInspectorHost: View {
         .union([.geometry, .local])
 
     var body: some View {
+        if editor.firstEdit?.isReviewing == true {
+            VStack(spacing: 0) {
+                ScrollView { FirstEditReviewPanel(editor: editor).padding() }
+                Divider()
+                FirstEditActionBar(editor: editor)
+            }
+        } else {
+            tools
+        }
+    }
+
+    private var tools: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsDomainBar {
                 compactDomainBar
@@ -628,6 +641,7 @@ struct PadInspectorHost: View {
         switch inspector.adjustSubmode {
         case .light:
             level1Section(.basic, titleKey: "Basic") {
+                if isFirstEditOn { FirstEditStartPanel(editor: editor) }
                 RenderingProfilePanel(editor: editor)
                 BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.basic).adjustmentKinds)
             }

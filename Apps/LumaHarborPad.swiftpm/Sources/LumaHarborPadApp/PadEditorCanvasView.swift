@@ -26,6 +26,10 @@ struct PadEditorCanvasView: View {
     @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
     @GestureState private var navigationValue: NavigationGesture.Value?
     @State private var wipeDragStartPosition: CGFloat?
+    /// A SwiftUI tap may travel about 40 points, so a short drag would also count as one.
+    @State private var fingerTravel = FingerTravel()
+
+    private final class FingerTravel { var isDrag = false }
 
     private typealias NavigationGesture = SimultaneousGesture<MagnificationGesture, DragGesture>
 
@@ -129,7 +133,15 @@ struct PadEditorCanvasView: View {
                 .updating($navigationValue) { value, state, _ in state = value }
                 .onEnded { canvasViewport = transformed(for: $0) }
         )
+        // Only watches; it must not take the drag away from the navigation above.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.viewport)).onChanged {
+                fingerTravel.isDrag = hypot($0.translation.width, $0.translation.height) >= 8
+            },
+            including: editor.firstEdit?.isReviewing == true ? .all : .subviews
+        )
         .coordinateSpace(name: CanvasSpace.viewport)
+        .overlay { FirstEditHintView(editor: editor) }
         .overlay(alignment: .topLeading) {
             if navigationValue?.first != nil {
                 let zoom = Double(visibleViewport.scale).formatted(.number.precision(.fractionLength(0...2)))
@@ -264,6 +276,10 @@ struct PadEditorCanvasView: View {
             if editor.toolMode == .whiteBalance {
                 WhiteBalanceEyedropperOverlay(editor: editor, imageFrame: imageFrame, image: image)
             }
+            FirstEditOverlayView(
+                editor: editor, imageFrame: imageFrame, viewportScale: viewportScale,
+                isPanning: { fingerTravel.isDrag }
+            )
             if FocusPointOverlayPolicy.shouldDraw(
                 isEnabled: showFocusPoint,
                 hasLocation: editor.focusLocation != nil,

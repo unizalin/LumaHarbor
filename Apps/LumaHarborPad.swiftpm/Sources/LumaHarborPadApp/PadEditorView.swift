@@ -379,6 +379,7 @@ struct PadEditorView: View {
                         get: { inspector.activeDomain },
                         set: { inspector.selectDomain($0) }
                     ))
+                    .disabled(editor.firstEdit?.isReviewing == true)
                     Divider()
                     PadEditorCanvasView(
                         editor: editor,
@@ -413,6 +414,8 @@ struct PadEditorView: View {
                     onSelectFilmstripPhoto: openFilmstripPhoto,
                     focusZoomTrigger: focusZoomTrigger
                 )
+                .padding(.bottom, firstEditCanvasInset(for: size))
+                .background(Color.black, ignoresSafeAreaEdges: [])
                 if !isInspectorMinimized {
                     inspectorContainer(
                         presentation: .bottomDrawer,
@@ -434,6 +437,14 @@ struct PadEditorView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
         }
+    }
+
+    /// Keeps the photo above the movable panel while the one-tap edit is open.
+    private func firstEditCanvasInset(for size: CGSize) -> CGFloat {
+        guard editor.firstEdit?.isReviewing == true, !isInspectorMinimized else { return 0 }
+        return PadEditorLayoutPolicy.firstEditCanvasInset(
+            for: size, panelSize: floatingPanelMeasuredSize, panelOffset: workspaceState.floatingPanelOffset
+        )
     }
 
     /// Builds the one Inspector surface used by both adaptive presentations.

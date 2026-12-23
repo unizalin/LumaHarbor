@@ -259,7 +259,8 @@ public struct LocalAdjustmentsPanel: View {
 
     private func maskRow(for mask: LocalAdjustment) -> some View {
         let isSelected = editor.selectedLocalAdjustmentID == mask.id
-        let title = mask.name.isEmpty ? maskKindTitle(mask.kind) : mask.name
+        let title = FirstEditCloudLayer.isAutomatic(mask) ? L10n.t("Automatic Clouds")
+            : mask.name.isEmpty ? maskKindTitle(mask.kind) : mask.name
         #if os(macOS)
         let isPendingSkyControls = mask.kind == .sky
             && pendingSkyControlsID == mask.id

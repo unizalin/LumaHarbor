@@ -193,6 +193,20 @@ public enum PadEditorLayoutPolicy {
         )
     }
 
+    /// The one-tap edit needs the whole photo in view, because its subjects are
+    /// tapped there. The movable panel then takes at most half of the height.
+    public static func firstEditInspectorHeight(for size: CGSize) -> CGFloat {
+        min(movableInspectorHeight(for: size), max(movableInspectorMinimumHeight, size.height / 2))
+    }
+
+    /// Space to leave free below the photo while the movable panel shows the
+    /// one-tap edit. A panel the user moved down needs less; one moved up never
+    /// takes more than 60% of the height, so the photo cannot disappear.
+    public static func firstEditCanvasInset(for size: CGSize, panelSize: CGSize, panelOffset: CGSize) -> CGFloat {
+        let top = movableInspectorOrigin(for: size, panelSize: panelSize).y + panelOffset.height
+        return min(max(0, size.height - top), max(0, size.height) * 0.6)
+    }
+
     /// A downward gesture on the compact Inspector header is an intentional
     /// dismissal only when it is long enough and predominantly vertical. This
     /// keeps a short adjustment-panel drag or a horizontal repositioning drag

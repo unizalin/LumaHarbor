@@ -181,6 +181,7 @@ struct PadRootView: View {
             Task { await services.refreshAppStorageProjection() }
         }
         .onChange(of: scenePhase) { previous, phase in
+            if phase == .background { editor.editor.interruptFirstEditAnalysis() }
             guard phase != .active else {
                 Task { await library.reconnectReturnedSources() }
                 return

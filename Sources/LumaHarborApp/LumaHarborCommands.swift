@@ -39,13 +39,13 @@ struct LumaHarborCommands: Commands {
                 model.isShowingExportSheet = true
             }
             .keyboardShortcut("e", modifiers: .command)
-            .disabled(model.selectedPhotoID == nil)
+            .disabled(model.selectedPhotoID == nil || model.editor.firstEdit != nil)
 
             Button(L10n.t("Export Selected Photos…")) {
                 model.isShowingBatchExportSheet = true
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(model.selectedPhotoIDs.isEmpty)
+            .disabled(model.selectedPhotoIDs.isEmpty || model.editor.firstEdit != nil)
         }
 
         // Phase 2.3 (spec §6.3): a menu-bar path to the same workspace

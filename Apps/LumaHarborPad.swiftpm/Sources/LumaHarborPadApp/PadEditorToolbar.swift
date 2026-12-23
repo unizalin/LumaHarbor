@@ -51,7 +51,7 @@ struct PadEditorToolbar: ToolbarContent {
                     Label(L10n.t("Export"), systemImage: "square.and.arrow.up")
                 }
             }
-            .disabled(isExporting || model.document == nil)
+            .disabled(isExporting || model.document == nil || editor.firstEdit != nil)
             .accessibilityLabel(Text(L10n.t("Export")))
 
             if let exportedURL {
