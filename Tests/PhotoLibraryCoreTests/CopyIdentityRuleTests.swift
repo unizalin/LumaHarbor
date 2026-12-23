@@ -186,10 +186,33 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
         try move("Trip/0.ARW", "Trip/2.ARW")
         try await scan(service, library)
         try await assertAll("Trip/")
-        // All of them at once, with their folder.
+        // All of them at once, with their folder and one file moved on: a match by
+        // name could swap edits, so nothing is picked and no edit is lost.
         try move("Trip", "Album")
+        try move("Album/1.ARW", "Album/Archive/1.ARW")
         try await scan(service, library)
-        try await assertAll("Album/")
+        for path in ["Album/Archive/1.ARW", "Album/2.ARW", "Album/Sub/1.ARW"] {
+            let found = try await original(path, service, library)
+            XCTAssertFalse(ids.values.contains(found.id), path)
+            XCTAssertEqual(try repository.loadManifest()?.record(for: found.id)?.needsConfirmation, true, path)
+        }
+        try move("Album/Archive/1.ARW", "Album/1.ARW")
+        try move("Album", "Trip")
+        try await scan(service, library)
+        try await assertAll("Trip/")
+    }
+
+    func testAHardLinkIsANewPhoto() async throws {
+        let (service, library) = try await makeLibrary(["M.ARW"])
+        let first = try await original("M.ARW", service, library)
+        try FileManager.default.linkItem(at: url("M.ARW"), to: url("A.ARW"))
+        for _ in 0..<2 {
+            try await scan(service, library)
+            let kept = try await original("M.ARW", service, library)
+            let link = try await original("A.ARW", service, library)
+            XCTAssertEqual(kept.id, first.id)
+            XCTAssertNotEqual(link.id, first.id)
+        }
     }
 
     func testTwoRenamedDuplicatesAreNotGuessed() async throws {
@@ -268,6 +291,30 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
                 try tearDownWithError()
                 try setUpWithError()
             }
+        }
+    }
+
+    func testDeletingACopyMovesItsCopiesAtOnceAlsoWhenTheFileWasReplaced() async throws {
+        for manifestKeepsDeletedCopy in [false, true] {
+            let (service, library) = try await makeLibrary(["A.ARW"])
+            let first = try await original("A.ARW", service, library)
+            let middle = try await service.createVirtualCopy(of: first)
+            let nested = try await service.createVirtualCopy(of: middle)
+            try write("A.ARW", 7)
+            try await scan(service, library)
+            let before = try XCTUnwrap(repository.loadManifest())
+            try await service.deleteVirtualCopy(middle)
+            let atOnce = try await photo(nested.id, service, library)
+            XCTAssertEqual(atOnce.variantOf, first.id)
+            XCTAssertEqual(try repository.loadManifest()?.record(for: nested.id)?.variantOf, first.id)
+            if manifestKeepsDeletedCopy { try repository.write(manifest: before) }
+            try await service.resetRebuildableLocalData()
+            try await scan(service, library)
+            let rebuilt = try await photo(nested.id, service, library)
+            XCTAssertEqual(rebuilt.variantOf, first.id)
+            XCTAssertEqual(rebuilt.fingerprint, nested.fingerprint)
+            try tearDownWithError()
+            try setUpWithError()
         }
     }
 

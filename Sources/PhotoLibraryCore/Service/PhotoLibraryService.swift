@@ -2509,11 +2509,14 @@ public actor PhotoLibraryService {
         }
         guard !orphans.isEmpty else { return result }
         let byContent = Dictionary(grouping: originals, by: \.fingerprint)
+        let byPath = Dictionary(originals.map { ($0.relativePath, $0) }, uniquingKeysWith: { first, _ in first })
         for orphan in orphans {
             let matches = byContent[orphan.fingerprint] ?? []
             // Duplicates of a file are told apart by their path only.
+            // If the file of the original was replaced, only the path is left.
             guard let original = matches.first(where: { $0.relativePath == orphan.relativePath })
-                    ?? (matches.count == 1 ? matches[0] : nil) else { continue }
+                    ?? (matches.count == 1 ? matches[0] : nil)
+                    ?? (matches.isEmpty ? byPath[orphan.relativePath] : nil) else { continue }
             result[original.photoID, default: []].append(orphan)
         }
         return result
@@ -3173,6 +3176,9 @@ public actor PhotoLibraryService {
         }
 
         copyChangesDuringScan[copy.libraryID]?.delete(copy.id)
+        // Copies made from this one move to the original. If a running scan
+        // or a failed write keeps the old parent, the next scan repairs it.
+        let original = original(of: copy)
         Self.labelSidecar(for: copy, in: folder).removeVirtualCopyPacket()
 
         // Best-effort, same reasoning as createVirtualCopy's own manifest
@@ -3181,10 +3187,33 @@ public actor PhotoLibraryService {
         // self-heals on the next successful write.
         if var manifest = try? repository.loadManifest() {
             manifest.remove(photoID: copy.id)
+            if let original {
+                for var child in manifest.photos where child.variantOf == copy.id {
+                    child.variantOf = original
+                    manifest.upsert(child)
+                }
+            }
             try? repository.write(manifest: manifest)
         }
         if activeScanCount == 0 { dropStoredCopyChanges(of: copy.libraryID, in: repository) }
 
         try index.removePhotos(ids: [copy.id])
+        if let original {
+            var children = ((try? index.photos(inLibrary: copy.libraryID)) ?? []).filter { $0.variantOf == copy.id }
+            for position in children.indices { children[position].variantOf = original }
+            try? index.upsert(photos: children)
+        }
+    }
+
+    /// The photo at the top of the copies `copy` was made from.
+    private func original(of copy: PhotoAsset) -> PhotoID? {
+        var visited: Set<PhotoID> = [copy.id]
+        var parent = copy.variantOf
+        while let id = parent, visited.insert(id).inserted {
+            guard let photo = try? index.photo(id: id) else { return nil }
+            guard let next = photo.variantOf else { return id }
+            parent = next
+        }
+        return nil
     }
 }
