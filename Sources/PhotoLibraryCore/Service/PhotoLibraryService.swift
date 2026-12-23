@@ -1663,16 +1663,6 @@ public actor PhotoLibraryService {
         _ = manifest.migrateRawRenderingCompatibilityIfNeeded()
         copyChangesDuringScan[libraryID]?.apply(to: &manifest, stored: nil)
 
-        // Phase 3 Task 3.5: a snapshot, taken once, of every virtual copy
-        // record this manifest already knows about, keyed by whatever it
-        // was duplicated from -- see `virtualCopyAssets(for:...)`'s own doc
-        // comment for why the scan loop below needs this to reconcile a
-        // copy's index row back in whenever its original is rescanned.
-        let variantRecordsByOriginal: [PhotoID: [PhotoRecord]] = Dictionary(
-            grouping: manifest.photos.filter { $0.variantOf != nil },
-            by: { $0.variantOf! }
-        )
-
         // Curation sidecar v3 migration (professional editing completion
         // spec §6.1, plan gap G1): one bulk read per scan, not one query per
         // file, of "what SQLite currently thinks" every photo's rating/flag/
@@ -1708,6 +1698,14 @@ public actor PhotoLibraryService {
         }
         let decoderDescriptor = DecoderDescriptor(decoder.identifier)
         let scanManifest = ScanManifest(manifest, recovered: recovered)
+
+        // Phase 3 Task 3.5: a snapshot, taken once, of every virtual copy
+        // record this manifest already knows about -- see
+        // `reconciledCopies(of:...)` for why the scan loop below needs it.
+        let copyRecordsByParent = Self.copyRecordsByParent(
+            manifest.photos.filter { $0.variantOf != nil },
+            originals: manifest.photos.filter { $0.variantOf == nil } + recovered
+        )
 
         var indexed = 0
         var failed = 0
@@ -1751,6 +1749,7 @@ public actor PhotoLibraryService {
                     let outcome = await self.inspectWithTimeout(
                         file: file,
                         manifest: scanManifest,
+                        root: folder.rootURL,
                         decoder: decoder,
                         libraryID: libraryID
                     )
@@ -1776,16 +1775,14 @@ public actor PhotoLibraryService {
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
                         // discovered by the walk above (see
-                        // `virtualCopyAssets(for:...)`'s own doc comment).
-                        let copies = Self.virtualCopyAssets(
-                            for: asset.id,
-                            metadata: asset.metadata,
-                            status: asset.status,
-                            libraryID: libraryID,
-                            recordsByOriginal: variantRecordsByOriginal,
-                            repository: repository
+                        // `reconciledCopies(of:...)`'s own doc comment).
+                        let copies = Self.reconciledCopies(
+                            of: asset, recordsByParent: copyRecordsByParent, repository: repository
                         )
-                        batch.append(contentsOf: copies)
+                        for copy in copies {
+                            if copy.needsRecord { scanManifest.upsert(copy.record) }
+                            batch.append(copy.asset)
+                        }
                     }
 
                     if cancelled { break }
@@ -2218,6 +2215,7 @@ public actor PhotoLibraryService {
     private func inspectWithTimeout(
         file: ScannedFile,
         manifest: ScanManifest,
+        root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) async -> InspectionOutcome {
@@ -2229,7 +2227,7 @@ public actor PhotoLibraryService {
                     continuation: continuation,
                     inspect: {
                         await Self.inspect(
-                            file: file, manifest: manifest, decoder: decoder, libraryID: libraryID
+                            file: file, manifest: manifest, root: root, decoder: decoder, libraryID: libraryID
                         )
                     },
                     timeout: {
@@ -2261,6 +2259,7 @@ public actor PhotoLibraryService {
     private static func inspect(
         file: ScannedFile,
         manifest: ScanManifest,
+        root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) async -> InspectionOutcome {
@@ -2271,7 +2270,7 @@ public actor PhotoLibraryService {
             outcome = try await runOffActor(priority: .utility) { () -> InspectionOutcome in
                 try Task.checkCancellation()
                 return Self.inspectSynchronously(
-                    file: file, url: url, manifest: manifest,
+                    file: file, url: url, manifest: manifest, root: root,
                     decoder: decoder, libraryID: libraryID
                 )
             }
@@ -2289,6 +2288,7 @@ public actor PhotoLibraryService {
         file: ScannedFile,
         url: URL,
         manifest: ScanManifest,
+        root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) -> InspectionOutcome {
@@ -2305,8 +2305,9 @@ public actor PhotoLibraryService {
                 )
             }
 
-            let decision = manifest.resolve(
-                relativePath: file.relativePath, fingerprint: fingerprint
+            let decision = DuplicateFileCheck.confirm(
+                manifest.resolve(relativePath: file.relativePath, fingerprint: fingerprint),
+                for: file, fingerprint: fingerprint, manifest: manifest, root: root
             )
 
             let photoID: PhotoID
@@ -2493,12 +2494,44 @@ public actor PhotoLibraryService {
         }
     }
 
+    /// Copy records by the photo they are shown under: normally the one they
+    /// were made from. When that photo no longer exists, because it was itself
+    /// a copy and was deleted, the original of the same file takes its place.
+    private static func copyRecordsByParent(
+        _ copies: [PhotoRecord], originals: [PhotoRecord]
+    ) -> [PhotoID: [PhotoRecord]] {
+        let known = Set(copies.map(\.photoID)).union(originals.map(\.photoID))
+        var result: [PhotoID: [PhotoRecord]] = [:]
+        var orphans: [PhotoRecord] = []
+        for copy in copies {
+            guard let parent = copy.variantOf else { continue }
+            if known.contains(parent) { result[parent, default: []].append(copy) } else { orphans.append(copy) }
+        }
+        guard !orphans.isEmpty else { return result }
+        let byContent = Dictionary(grouping: originals, by: \.fingerprint)
+        for orphan in orphans {
+            let matches = byContent[orphan.fingerprint] ?? []
+            // Duplicates of a file are told apart by their path only.
+            guard let original = matches.first(where: { $0.relativePath == orphan.relativePath })
+                    ?? (matches.count == 1 ? matches[0] : nil) else { continue }
+            result[original.photoID, default: []].append(orphan)
+        }
+        return result
+    }
+
+    private struct ReconciledCopy {
+        var asset: PhotoAsset
+        var record: PhotoRecord
+        /// The manifest does not say this yet.
+        var needsRecord: Bool
+    }
+
     /// Phase 3 Task 3.5: a virtual copy is never independently discovered
     /// by the scanner's own file walk (it shares its original's
     /// `relativePath`, so no second file ever triggers `inspectWithTimeout`
     /// for it) -- its own index row must instead be reconciled back in
-    /// from `library.json`'s own persisted `variantOf` record whenever the
-    /// photo it was duplicated from is itself successfully scanned. This is
+    /// from `library.json`'s own persisted record whenever the photo it was
+    /// duplicated from is itself successfully scanned. This is
     /// what makes `resetRebuildableLocalData()` + rescan (spec §13.9,
     /// "identities come from library.json, so edits survive the rebuild")
     /// actually true for a copy too, not just an original -- without this,
@@ -2506,63 +2539,67 @@ public actor PhotoLibraryService {
     /// from the app (though its sidecar and manifest record stay behind,
     /// orphaned, on disk).
     ///
-    /// `originalID` is walked recursively, not just one level, since
-    /// `createVirtualCopy(of:)` allows a copy of a copy (`variantOf`
-    /// pointing directly at whatever was duplicated, never chased to some
-    /// "root" original) -- a rebuild must bring every generation back, not
-    /// only the ones directly off the true original.
+    /// Every generation is walked, since `createVirtualCopy(of:)` allows a
+    /// copy of a copy. When one in the middle was deleted, the copies made
+    /// from it move to the original.
     ///
-    /// `relativePath`/`fingerprint` come from the copy's own frozen
-    /// `PhotoRecord`, never from the just-rescanned original's current
-    /// values: a copy's own record is never touched by scanning (matching
-    /// `LibraryViewModel.orderedForDisplay`'s own documented reasoning), so
-    /// reconciling it must preserve that same frozen state, not
-    /// "unfreeze" it into the original's possibly-since-moved path.
+    /// A copy follows its original to a new path as long as the content is
+    /// the same. If the file was replaced, the copy keeps its own frozen
+    /// `relativePath`/`fingerprint`: its edits belong to the earlier content.
     /// `metadata`/`status` have no equivalent in `library.json` at all
     /// (only `PhotoIndexStore` ever carried them), so the freshly
     /// rescanned original's own values are reused -- correct because both
     /// describe the same underlying RAW file's bytes.
-    private static func virtualCopyAssets(
-        for originalID: PhotoID,
-        metadata: RawMetadata,
-        status: PhotoStatus,
-        libraryID: LibraryID,
-        recordsByOriginal: [PhotoID: [PhotoRecord]],
-        repository: FileSidecarRepository
-    ) -> [PhotoAsset] {
-        guard let records = recordsByOriginal[originalID] else { return [] }
-        var result: [PhotoAsset] = []
-        for record in records {
-            // A copy's own sidecar (never its manifest record) is what
-            // makes it real (spec §8.1). `deleteVirtualCopy(_:)` removes
-            // the sidecar as its correctness gate but only best-effort
-            // cleans up the matching manifest record afterward -- the same
-            // tolerance `createVirtualCopy`'s own manifest write already
-            // has. Skipping a record with no loadable sidecar here is what
-            // stops a copy that failed exactly that manifest cleanup from
-            // being silently resurrected into the index by a later rescan.
-            guard (try? repository.loadSidecar(for: record.photoID)) != nil else { continue }
-            let copyAsset = PhotoAsset(
-                id: record.photoID,
-                libraryID: libraryID,
-                relativePath: record.relativePath,
-                fingerprint: record.fingerprint,
-                metadata: metadata,
-                status: status,
-                lastSeenAt: Date(),
-                variantOf: record.variantOf,
-                variantName: record.variantName
-            )
-            result.append(copyAsset)
-            result.append(contentsOf: Self.virtualCopyAssets(
-                for: record.photoID,
-                metadata: metadata,
-                status: status,
-                libraryID: libraryID,
-                recordsByOriginal: recordsByOriginal,
-                repository: repository
-            ))
+    private static func reconciledCopies(
+        of original: PhotoAsset, recordsByParent: [PhotoID: [PhotoRecord]], repository: FileSidecarRepository
+    ) -> [ReconciledCopy] {
+        guard recordsByParent[original.id] != nil else { return [] }
+        var result: [ReconciledCopy] = []
+        // A damaged manifest can repeat an ID.
+        var visited: Set<PhotoID> = [original.id]
+
+        func visit(_ parent: PhotoID, parentIsDeleted: Bool) {
+            for stored in recordsByParent[parent] ?? [] where visited.insert(stored.photoID).inserted {
+                // A copy's own sidecar (never its manifest record) is what
+                // makes it real (spec §8.1). `deleteVirtualCopy(_:)` removes
+                // the sidecar as its correctness gate but only best-effort
+                // cleans up the matching manifest record afterward -- the same
+                // tolerance `createVirtualCopy`'s own manifest write already
+                // has. Skipping a record with no loadable sidecar here is what
+                // stops a copy that failed exactly that manifest cleanup from
+                // being silently resurrected into the index by a later rescan.
+                // One that cannot be read now still exists, so the copies made
+                // from it stay its own.
+                var isDeleted = false
+                var isReadable = false
+                do {
+                    isReadable = try repository.loadSidecar(for: stored.photoID) != nil
+                    isDeleted = !isReadable
+                } catch {}
+                if isReadable {
+                    var record = stored
+                    if parentIsDeleted || stored.variantOf != parent { record.variantOf = original.id }
+                    if stored.fingerprint == original.fingerprint { record.relativePath = original.relativePath }
+                    result.append(ReconciledCopy(
+                        asset: PhotoAsset(
+                            id: record.photoID,
+                            libraryID: original.libraryID,
+                            relativePath: record.relativePath,
+                            fingerprint: record.fingerprint,
+                            metadata: original.metadata,
+                            status: original.status,
+                            lastSeenAt: Date(),
+                            variantOf: record.variantOf,
+                            variantName: record.variantName
+                        ),
+                        record: record,
+                        needsRecord: record != stored
+                    ))
+                }
+                visit(stored.photoID, parentIsDeleted: isDeleted)
+            }
         }
+        visit(original.id, parentIsDeleted: false)
         return result
     }
 

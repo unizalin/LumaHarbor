@@ -276,7 +276,7 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
     }
 
     /// Two files with the same content and different edits, then one is renamed.
-    /// Nothing says which photo the renamed file is, so it must not take over one.
+    /// The other one is still in place, so the renamed file keeps its own edits.
     func testARenamedDuplicateNeverTakesTheEditsOfTheOther() async throws {
         for isInManifest in [false, true] {
             for name in ["3.ARW", "0.ARW"] {
@@ -307,12 +307,13 @@ final class InterruptedScanIdentityTests: TemporaryDirectoryTestCase {
                     try await assertEdited("1.ARW", is: first.id, service, id, label)
                     let other = try await photo(name, service, id)
                     let renamed = try XCTUnwrap(other, label)
-                    XCTAssertFalse([first.id, second.id].contains(renamed.id), label)
-                    XCTAssertEqual(renamed.rating, 0, label)
-                    XCTAssertFalse(renamed.hasEdits, label)
+                    XCTAssertEqual(renamed.id, second.id, label)
+                    XCTAssertEqual(renamed.rating, 1, label)
+                    let exposure = try await service.adjustments(for: renamed).exposure
+                    XCTAssertEqual(exposure, -1, label)
                 }
 
-                // Under its old name the file is itself again.
+                // Also when it gets its old name back.
                 try FileManager.default.moveItem(
                     at: root.appendingPathComponent(name), to: root.appendingPathComponent("2.ARW")
                 )
