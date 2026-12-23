@@ -220,6 +220,11 @@ final class LibrarySourceRecoveryTests: TemporaryDirectoryTestCase {
             cannedByToken[token] = canned
         }
 
+        func removeCanned(forToken token: String) {
+            lock.lock(); defer { lock.unlock() }
+            cannedByToken[token] = nil
+        }
+
         func setShouldFailResolve(forToken token: String) {
             lock.lock(); defer { lock.unlock() }
             failTokens.insert(token)
@@ -1085,6 +1090,69 @@ final class LibrarySourceRecoveryTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(resolver.grantedHandles[1].stopCallCount, 0, "A failed focus must not stop the still-active handle")
 
         _ = first
+    }
+
+    // MARK: - A drive that comes back after launch
+
+    func testAFolderThatWasOfflineAtLaunchReconnectsWithoutARestart() async throws {
+        for failsToResolve in [false, true] {
+            let fixture = try makeRestoreScopeFixture(name: "Returned\(failsToResolve)", withManifest: true)
+            if !failsToResolve { fixture.resolver.setCanned(.init(url: fixture.root, isReachable: false), forToken: fixture.token) }
+            else { fixture.resolver.removeCanned(forToken: fixture.token) }
+            let launched = try await fixture.service.restoreLibraries()
+            XCTAssertEqual(launched.first?.isOnline, false)
+
+            // Still gone: nothing changes, and the bookmark stays.
+            let early = try await fixture.service.reconnectReturnedLibraries()
+            XCTAssertTrue(early.isEmpty)
+            fixture.resolver.setCanned(.init(url: fixture.root), forToken: fixture.token)
+            let returned = try await fixture.service.reconnectReturnedLibraries()
+            XCTAssertEqual(returned.map(\.id), [fixture.libraryID])
+            XCTAssertEqual(returned.first?.connectionState, .ready)
+            let known = await fixture.service.knownLibraries()
+            XCTAssertEqual(known.first?.connectionState, .ready)
+            let diagnostic = await fixture.service.restoreDiagnostic(for: fixture.libraryID)
+            XCTAssertNil(diagnostic)
+            let refreshed = try await fixture.service.refreshAvailability(libraryID: fixture.libraryID)
+            XCTAssertEqual(refreshed.connectionState, .ready)
+
+            // A connected folder is left alone.
+            let handles = fixture.resolver.createdHandles
+            let again = try await fixture.service.reconnectReturnedLibraries()
+            XCTAssertTrue(again.isEmpty)
+            XCTAssertEqual(fixture.resolver.createdHandles.count, handles.count)
+            XCTAssertEqual(handles.last?.stopCallCount, 0)
+            XCTAssertTrue(handles.dropLast().allSatisfy { $0.stopCallCount == 1 })
+        }
+    }
+
+    #if os(macOS)
+    func testAFolderThatIsStillMissingIsNotEvenResolved() async throws {
+        let fixture = try makeRestoreScopeFixture(name: "Missing")
+        fixture.resolver.setCanned(.init(url: fixture.root, isReachable: false), forToken: fixture.token)
+        _ = try await fixture.service.restoreLibraries()
+        try FileManager.default.removeItem(at: fixture.root)
+        let count = fixture.resolver.createdHandles.count
+        let returned = try await fixture.service.reconnectReturnedLibraries()
+        XCTAssertTrue(returned.isEmpty)
+        XCTAssertEqual(fixture.resolver.createdHandles.count, count)
+    }
+    #endif
+
+    func testAnotherLibraryAtTheOldPathIsNotOpened() async throws {
+        let fixture = try makeRestoreScopeFixture(name: "Other", withManifest: true)
+        fixture.resolver.setCanned(.init(url: fixture.root, isReachable: false), forToken: fixture.token)
+        _ = try await fixture.service.restoreLibraries()
+        try FileSidecarRepository(libraryRootURL: fixture.root).write(manifest: LibraryManifest(libraryID: LibraryID()))
+        fixture.resolver.setCanned(.init(url: fixture.root), forToken: fixture.token)
+        let returned = try await fixture.service.reconnectReturnedLibraries()
+        XCTAssertTrue(returned.isEmpty)
+        let diagnostic = await fixture.service.restoreDiagnostic(for: fixture.libraryID)
+        XCTAssertEqual(diagnostic, .manifestConflict)
+        // Only the user can decide about it now.
+        let count = fixture.resolver.createdHandles.count
+        _ = try await fixture.service.reconnectReturnedLibraries()
+        XCTAssertEqual(fixture.resolver.createdHandles.count, count)
     }
 
     func testRepeatedRestorePairsEveryStagedAndReplacedScopeExactlyOnce() async throws {

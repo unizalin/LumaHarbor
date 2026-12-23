@@ -891,7 +891,6 @@ public actor PhotoLibraryService {
     public func restoreLibraries() throws -> [LibraryFolder] {
         try recoverPendingRegistryTransaction()
         let stored = try bookmarkStore.loadAll()
-        var restored: [LibraryFolder] = []
 
         let storedIDs = Set(stored.map(\.libraryID))
         for libraryID in Array(libraries.keys) where !storedIDs.contains(libraryID) {
@@ -899,8 +898,40 @@ public actor PhotoLibraryService {
             libraries.removeValue(forKey: libraryID)
             restoreDiagnostics.removeValue(forKey: libraryID)
         }
+        return try restore(stored)
+    }
 
-        for bookmark in stored {
+    /// Tries the folders that could not be opened at launch again, and returns
+    /// the ones that are back. Called whenever the user returns to the app.
+    ///
+    /// Folders that are connected are left alone, and so are those that were
+    /// refused because their identity did not match: only the user can decide
+    /// about these.
+    @discardableResult
+    public func reconnectReturnedLibraries() throws -> [LibraryFolder] {
+        let candidates = Set(libraries.values.filter { folder in
+            guard access[folder.id] == nil else { return false }
+            switch restoreDiagnostics[folder.id] {
+            case nil, .authorizationFailure?: break
+            default: return false
+            }
+            #if os(macOS)
+            // Resolving a bookmark can try to mount a network drive. That is
+            // fine at launch, but not each time the app comes to the front.
+            return FileManager.default.fileExists(atPath: folder.lastKnownPath)
+            #else
+            return true
+            #endif
+        }.map(\.id))
+        guard !candidates.isEmpty else { return [] }
+        try recoverPendingRegistryTransaction()
+        return try restore(bookmarkStore.loadAll().filter { candidates.contains($0.libraryID) })
+            .filter(\.isOnline)
+    }
+
+    private func restore(_ bookmarks: [StoredBookmark]) throws -> [LibraryFolder] {
+        var restored: [LibraryFolder] = []
+        for bookmark in bookmarks {
             var folder = LibraryFolder(
                 id: bookmark.libraryID,
                 displayName: bookmark.displayName,

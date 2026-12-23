@@ -1074,8 +1074,21 @@ public final class LibraryViewModel: ObservableObject {
 
     /// Re-checks whether the drive is still mounted. Called on window focus and
     /// after a failed operation, which is how "SSD unplugged" surfaces.
+    /// A drive that was connected after launch is opened here, too.
     func refreshAvailability() async {
-        guard let services, let selectedLibraryID else { return }
+        guard let services else { return }
+        let returned = (try? await services.libraryService.reconnectReturnedLibraries()) ?? []
+        if !returned.isEmpty {
+            libraries = await services.libraryService.knownLibraries()
+            if let folder = returned.first(where: { $0.id == selectedLibraryID }) {
+                presetLibrary.updateLibraryRepository(
+                    FilePresetRepository(scope: .libraryPresets(libraryRootURL: folder.rootURL))
+                )
+                await reloadPhotos()
+                if folder.id == selectedLibraryID, folder.lastScanAt == nil { startScan(libraryID: folder.id) }
+            }
+        }
+        guard let selectedLibraryID else { return }
         guard let updated = try? await services.libraryService
             .refreshAvailability(libraryID: selectedLibraryID) else { return }
         if let index = libraries.firstIndex(where: { $0.id == updated.id }) {

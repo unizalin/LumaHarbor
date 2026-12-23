@@ -364,6 +364,27 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         XCTAssertNil(session.folder(for: .appStorage), "the synthetic App Copies library never appears in sources")
     }
 
+    func testASourceThatComesBackIsShownAsConnected() async throws {
+        let environment = GridFlowFakeEnvironment()
+        let sourceID = LibraryID()
+        var folder = makeGridFlowFolder(id: sourceID, name: "Trip")
+        folder.connectionState = .offline
+        await environment.setSourcesResult(.success([folder]))
+        await environment.setPages(for: LibraryQuery(scope: .all, sort: .captureDateDescending), pages: [[]])
+        folder.connectionState = .ready
+        let returned = [folder, makeGridFlowFolder(id: LibraryID(), name: "Removed meanwhile")]
+        var dependencies = makeGridFlowDependencies(environment)
+        dependencies.reconnectReturnedSources = { returned }
+
+        let session = LibraryBrowserSession(dependencies: dependencies)
+        session.start()
+        try await waitUntilGridFlow { session.loadState == .loaded }
+        XCTAssertEqual(session.sources.map(\.connectionState), [.offline])
+        await session.reconnectReturnedSources()
+        XCTAssertEqual(session.sources.map(\.id), [sourceID])
+        XCTAssertEqual(session.sources.map(\.connectionState), [.ready])
+    }
+
     // MARK: 2. isSortFixedByScope (new, Task 7)
 
     func testIsSortFixedByScopeIsTrueOnlyForRecentlyEdited() async throws {
