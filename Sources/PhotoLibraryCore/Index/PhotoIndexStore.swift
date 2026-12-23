@@ -690,6 +690,16 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    /// Virtual copies made from `parent` belong to `newParent` from now on.
+    func moveVirtualCopies(of parent: PhotoID, to newParent: PhotoID, in libraryID: LibraryID) throws {
+        try withLock {
+            try database.run(
+                "UPDATE photo SET variant_of = ? WHERE library_id = ? AND variant_of = ?;",
+                [.text(newParent.description), .text(libraryID.description), .text(parent.description)]
+            )
+        }
+    }
+
     /// Drops photos not seen by the latest scan, so deletions on the SSD show up.
     ///
     /// Phase 3 Task 3.5: a virtual copy (`variant_of IS NOT NULL`) is never

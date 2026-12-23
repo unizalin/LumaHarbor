@@ -1277,15 +1277,10 @@ public final class LibraryViewModel: ObservableObject {
     /// A copy shares its original's `relativePath`/`captureDate` at the
     /// moment it's created, so in the common case `displayOrder` alone
     /// already ties them together and this function changes nothing
-    /// visible. It stops being a no-op the moment the *original* is later
-    /// relinked to a new path (the user renamed or moved the file) --
-    /// `RelinkResolver` never touches a virtual copy's own record (it's
-    /// invisible to scanning entirely, see that type's own doc comment), so
-    /// the copy's `relativePath` stays frozen at whatever it was when
-    /// duplicated. Without this grouping pass, that drift would silently
-    /// separate a copy from an original that has since moved; grouping by
-    /// `variantOf`'s `PhotoID` instead of by relativePath keeps them
-    /// together regardless. A copy whose original isn't present in this
+    /// visible. It stops being a no-op when the original's file was replaced
+    /// and then renamed: the copy keeps the path and content it was made
+    /// from. Grouping by `variantOf`'s `PhotoID` instead of by relativePath
+    /// keeps them together regardless. A copy whose original isn't present in this
     /// same list (shouldn't happen in practice -- originals are never
     /// deleted through this app -- but never silently dropped if it does)
     /// falls back to its own natural sort position among the originals

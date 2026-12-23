@@ -134,6 +134,14 @@ final class ScanManifest: @unchecked Sendable {
         lock.withLock { index(of: photoID).map { storage.photos[$0] } }
     }
 
+    /// Where a photo was last seen, also when only the index knows it.
+    func relativePath(of photoID: PhotoID) -> String? {
+        lock.withLock {
+            index(of: photoID).map { storage.photos[$0].relativePath }
+                ?? recovered.values.joined().first { $0.photoID == photoID }?.relativePath
+        }
+    }
+
     func upsert(_ record: PhotoRecord) {
         lock.withLock {
             // Recorded with the content it was matched by.

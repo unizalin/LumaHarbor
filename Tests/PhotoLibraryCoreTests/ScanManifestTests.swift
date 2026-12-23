@@ -115,8 +115,8 @@ final class ScanManifestTests: XCTestCase {
     }
 
     func testCopiedFileTakesOverTheIdentityUntilItsOriginalIsSeenAgain() {
-        // Current behavior, kept on purpose: the copy is scanned first and gets
-        // the known identity, so the file at the old path becomes the new one.
+        // By the records alone, the file at the new path has moved. During a
+        // scan, `DuplicateFileCheck` looks at the disk before it believes that.
         let id = PhotoID()
         let records = [PhotoRecord.stub(photoID: id, relativePath: "b.arw", fingerprint: .stub("same"))]
         var reference = Reference(photos: records)
