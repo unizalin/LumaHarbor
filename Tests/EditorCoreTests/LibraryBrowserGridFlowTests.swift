@@ -385,6 +385,27 @@ final class LibraryBrowserGridFlowTests: XCTestCase {
         XCTAssertEqual(session.sources.map(\.connectionState), [.ready])
     }
 
+    func testASourceThatComesBackDuringTheStartIsShownAsConnected() async throws {
+        let environment = GridFlowFakeEnvironment()
+        var folder = makeGridFlowFolder(id: LibraryID(), name: "Trip")
+        folder.connectionState = .offline
+        let offline = folder
+        folder.connectionState = .ready
+        let returned = folder
+        await environment.setPages(for: LibraryQuery(scope: .all, sort: .captureDateDescending), pages: [[]])
+        var dependencies = makeGridFlowDependencies(environment)
+        dependencies.restoreSources = {
+            try await Task.sleep(for: .milliseconds(100))
+            return [offline]
+        }
+        dependencies.reconnectReturnedSources = { [returned] }
+
+        let session = LibraryBrowserSession(dependencies: dependencies)
+        session.start()
+        await session.reconnectReturnedSources()
+        XCTAssertEqual(session.sources.map(\.connectionState), [.ready])
+    }
+
     // MARK: 2. isSortFixedByScope (new, Task 7)
 
     func testIsSortFixedByScopeIsTrueOnlyForRecentlyEdited() async throws {

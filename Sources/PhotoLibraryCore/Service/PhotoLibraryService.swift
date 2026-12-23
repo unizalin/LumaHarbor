@@ -910,7 +910,7 @@ public actor PhotoLibraryService {
     @discardableResult
     public func reconnectReturnedLibraries() throws -> [LibraryFolder] {
         let candidates = Set(libraries.values.filter { folder in
-            guard access[folder.id] == nil else { return false }
+            guard folder.sourceKind != .appStorage, access[folder.id] == nil else { return false }
             switch restoreDiagnostics[folder.id] {
             case nil, .authorizationFailure?: break
             default: return false
@@ -925,7 +925,10 @@ public actor PhotoLibraryService {
         }.map(\.id))
         guard !candidates.isEmpty else { return [] }
         try recoverPendingRegistryTransaction()
-        return try restore(bookmarkStore.loadAll().filter { candidates.contains($0.libraryID) })
+        // One that fails must not hide the others: they are connected now and
+        // would not be returned again.
+        return try bookmarkStore.loadAll().filter { candidates.contains($0.libraryID) }
+            .flatMap { (try? restore([$0])) ?? [] }
             .filter(\.isOnline)
     }
 

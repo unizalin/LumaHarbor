@@ -207,6 +207,9 @@ public final class LibraryBrowserSession: ObservableObject {
 
     /// Call when the user returns to the app.
     public func reconnectReturnedSources() async {
+        // The start opens every source itself. Its result must not replace a newer one.
+        guard let startupTask else { return }
+        await startupTask.value
         guard let returned = try? await dependencies.reconnectReturnedSources() else { return }
         for folder in returned {
             guard let index = sources.firstIndex(where: { $0.id == folder.id }) else { continue }
