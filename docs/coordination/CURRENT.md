@@ -10,15 +10,16 @@
 
 <!-- night-2026-12-23 -->
 - 2026-12-24 依 [D-056](DECISIONS.md) 用新照片驗測一鍵初修。撰寫者 Claude，分支 `claude/friendly-murdock-ddc5bd`，產品程式碼 `2115fbe`。[結果見規格 9.4 至 9.7](../superpowers/specs/2026-12-23-one-tap-clouds-and-crop.md)。
-  - [PR #148](https://github.com/unizalin/LumaHarbor/pull/148) **沒有合併**，Mac 正式版沒有更新。原因：雲層自評沒有達到 90%。
+  - [PR #148](https://github.com/unizalin/LumaHarbor/pull/148) **沒有合併**，Mac 正式版沒有更新。自評門檻現在都已達到，等使用者決定。
   - Claude 自評，B 批 19 張新照片：雲 1/2 `FAIL`，裁切可用 18/19 `PASS`，第一個最好 14/19 `PASS`。
-  - 看過 B 批後加入「直向紋理不是雲」的規則，未驗證。
+  - Claude 自評，C 批 25 張新照片，版本 `2115fbe`，驗證後沒有改規則：雲 10/11 `PASS`（剛好過門檻），裁切可用 25/25 `PASS`，第一個最好 20/25 `PASS`。場景和調整規則用的照片相近。
+  - 看過 B 批後加入「直向紋理不是雲」的規則。新照片只有一張確認過這條規則。
   - Gemini 第三次至第五次審查為 `FAIL`，擋住合併的發現都已修正。第六次審查最後版本 `2115fbe` 為 `PASS`，三項小問題沒有修改，見規格 9.6。
   - `2115fbe` 完整測試 3,721 項通過、43 項略過、0 項失敗。Mac 與 iPad 模擬器 Release 建置 `PASS`。
   - Mac 隔離測試版：完整操作與速度 `PASS`（`d3a2506`），主要操作與裁切後的雲層處理在 `2115fbe` 重測 `PASS`。
   - 第二段試做（色溫、明暗、主角）：舊的 30 張有 20 張變好看，67%，`FAIL`，也沒有新照片可驗證。只交報告，沒有寫進 App。
   - `NOT RUN`：使用者判斷、旁白、iPad 實機、用滑鼠拖曳強度滑桿。Codex 未參與審查。
-  - 下一步：使用者決定是否再用新照片驗證雲層，或先以預設關閉的狀態合併。
+  - 下一步：使用者決定是否以預設關閉的狀態合併 PR #148，並更新 Mac 正式版。
 - 2026-12-23 依 [D-055](DECISIONS.md) 完成一鍵初修第一版（拉出雲層、點主角後的裁切建議）的開發與自我驗收，Mac 與 iPad 都有。撰寫者 Claude，分支 `claude/friendly-murdock-ddc5bd`，基準 `19b0bd8`。使用者已核准提交並開 PR，合併與安裝尚未核准。[規格與驗收結果](../superpowers/specs/2026-12-23-one-tap-clouds-and-crop.md)。
   - 入口預設關閉，要在設定打開「一鍵初修（試用）」。先預覽，按「套用」才寫入，一次復原即可回到原狀。
   - 完整測試 3,678 通過、43 跳過、0 失敗。最後修正強度的加減按鈕後，重跑 `AdjustmentUI`、`EditorCore`、`LumaHarborApp`、`LumaHarborIntegration` 四組：1,686 通過、30 跳過、0 失敗。Mac 與 iPad 模擬器 Release 建置 `PASS`。
