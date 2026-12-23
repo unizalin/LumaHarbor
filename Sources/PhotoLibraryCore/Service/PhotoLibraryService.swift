@@ -1858,7 +1858,8 @@ public actor PhotoLibraryService {
                             lastIndexed: try? index.photo(id: asset.id),
                             repository: repository,
                             decoder: decoderDescriptor,
-                            indexedFallback: resolved
+                            indexedFallback: resolved,
+                            locks: indexedEditStore?.sidecarLocks
                         )
                     }
                     // Bounded-pipeline spec §3.4: a batch that wasn't inspected
@@ -2481,7 +2482,8 @@ public actor PhotoLibraryService {
         lastIndexed: @autoclosure () -> PhotoAsset?,
         repository: FileSidecarRepository,
         decoder: DecoderDescriptor,
-        indexedFallback: Result<PhotoSidecar?, Error>
+        indexedFallback: Result<PhotoSidecar?, Error>,
+        locks: SidecarLocks?
     ) {
         let existingSidecar: PhotoSidecar?
         let editSidecar: PhotoSidecar?
@@ -2520,14 +2522,25 @@ public actor PhotoLibraryService {
             decoder: decoder,
             now: Date()
         )
+        let (id, fingerprint) = (asset.id, asset.fingerprint)
         switch decision {
         case .sidecarAuthoritative(let curation), .unchanged(let curation):
             asset.rating = curation.rating
             asset.flag = curation.flag
             asset.keywords = curation.keywords
             asset.curationMigrationPending = false
-        case .migrate(let sidecar, let curation):
-            if (try? repository.write(sidecar: sidecar)) != nil {
+        case .migrate(var sidecar, let curation):
+            func write() throws {
+                // Only an edit can have been saved since the sidecar was read
+                // above. Ratings are written by this actor.
+                if let latest = try repository.loadSidecar(for: id, matching: fingerprint) {
+                    sidecar = latest
+                    sidecar.schemaVersion = PhotoSidecar.currentSchemaVersion
+                    sidecar.curation = curation
+                }
+                try repository.write(sidecar: sidecar)
+            }
+            if (try? locks?.withLock(id, write) ?? write()) != nil {
                 asset.rating = curation.rating
                 asset.flag = curation.flag
                 asset.keywords = curation.keywords
@@ -2965,6 +2978,12 @@ public actor PhotoLibraryService {
         }
     }
 
+    /// On iPad the document store writes edits to the same file.
+    private func withSidecarLock<T>(_ id: PhotoID, _ body: () throws -> T) rethrows -> T {
+        guard let indexedEditStore else { return try body() }
+        return try indexedEditStore.sidecarLocks.withLock(id, body)
+    }
+
     /// Sidecar-first curation mutation shared by `setRating`/`setFlag`/
     /// `setKeywords` (spec §6.1 rule 5): load the existing sidecar (or start
     /// from neutral), apply `transform`, write atomically, then best-effort
@@ -2987,23 +3006,26 @@ public actor PhotoLibraryService {
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
         do {
-            let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
-            var curation = existing?.curation ?? .neutral
-            transform(&curation)
-            let now = Date()
-            let sidecar = PhotoSidecar(
-                photoID: photo.id,
-                sourceRelativePath: photo.relativePath,
-                sourceFingerprint: photo.fingerprint,
-                decoder: DecoderDescriptor(decoder.identifier),
-                adjustments: existing?.adjustments ?? .neutral,
-                curation: curation,
-                snapshots: existing?.snapshots ?? [],
-                createdAt: existing?.createdAt ?? now,
-                modifiedAt: existing?.modifiedAt ?? now,
-                variantOf: photo.variantOf ?? existing?.variantOf
-            )
-            try repository.write(sidecar: sidecar)
+            let curation = try withSidecarLock(photo.id) {
+                let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+                var curation = existing?.curation ?? .neutral
+                transform(&curation)
+                let now = Date()
+                let sidecar = PhotoSidecar(
+                    photoID: photo.id,
+                    sourceRelativePath: photo.relativePath,
+                    sourceFingerprint: photo.fingerprint,
+                    decoder: DecoderDescriptor(decoder.identifier),
+                    adjustments: existing?.adjustments ?? .neutral,
+                    curation: curation,
+                    snapshots: existing?.snapshots ?? [],
+                    createdAt: existing?.createdAt ?? now,
+                    modifiedAt: existing?.modifiedAt ?? now,
+                    variantOf: photo.variantOf ?? existing?.variantOf
+                )
+                try repository.write(sidecar: sidecar)
+                return curation
+            }
             noteProjectionDuringScan(of: photo.id) { $0.curation = curation }
             try? index.setRating(curation.rating, for: photo.id)
             try? index.setFlag(curation.flag, for: photo.id)

@@ -58,16 +58,19 @@ public actor PhotoDocumentStore {
     private let copyFile: @Sendable (URL, URL) throws -> Void
     private let checkCancellation: @Sendable () throws -> Void
     private let writeRecordData: @Sendable (Data, URL, FileManager) throws -> Void
-    /// The library service deletes a copy while this store may be about to
-    /// write it. Both hold the lock, so a write is either deleted or refused.
-    private let copyDeletionLock = NSLock()
-    /// Guarded by `copyDeletionLock`. IDs are never reused.
+    /// For the sidecars in the source folders. The library service writes
+    /// ratings, flags and keywords to them, and this store writes edits.
+    nonisolated let sidecarLocks = SidecarLocks()
+    private let deletedCopiesLock = NSLock()
+    /// Guarded by `deletedCopiesLock`. IDs are never reused.
     nonisolated(unsafe) private var deletedCopies: Set<PhotoID> = []
 
+    /// The library service deletes a copy while this store may be about to
+    /// write it. Both hold the photo's lock, so a write is either deleted or refused.
     nonisolated func recordDeletion(of id: PhotoID, removing: () throws -> Void) rethrows {
-        try copyDeletionLock.withLock {
+        try sidecarLocks.withLock(id) {
             try removing()
-            deletedCopies.insert(id)
+            deletedCopiesLock.withLock { _ = deletedCopies.insert(id) }
         }
     }
 
@@ -464,11 +467,22 @@ public actor PhotoDocumentStore {
     private func writePortable(
         _ sidecar: PhotoSidecar, for source: IndexedSource, copies: IndexedSidecars, backingUp: Bool
     ) throws {
+        try sidecarLocks.withLock(source.id) {
+            try writeLockedPortable(sidecar, for: source, copies: copies, backingUp: backingUp)
+        }
+    }
+
+    private func writeLockedPortable(
+        _ sidecar: PhotoSidecar, for source: IndexedSource, copies: IndexedSidecars, backingUp: Bool
+    ) throws {
         let repository = copies.repository
-        copyDeletionLock.lock()
-        defer { copyDeletionLock.unlock() }
+        var sidecar = sidecar
+        // A rating can have been written since `copies` was read.
+        if let latest = try repository.loadSidecar(for: source.id, matching: source.fingerprint) {
+            sidecar.curation = latest.curation
+        }
         // A sidecar that is there again was restored, for example from a backup.
-        if deletedCopies.contains(source.id),
+        if deletedCopiesLock.withLock({ deletedCopies.contains(source.id) }),
            !fileManager.fileExists(atPath: repository.sidecarURL(for: source.id).path) {
             throw SidecarError.sourceMismatch
         }
