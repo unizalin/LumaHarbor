@@ -111,6 +111,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
             // Saving can end a drag and start its batch step, and the editor
             // stays usable while a batch step is running.
             repeat {
+                model.endOpenBatchDrag()
                 if editor.hasPendingWrites {
                     // An older alert must not be shown as the reason this save failed.
                     editor.alert = nil
@@ -119,7 +120,10 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
                         let failure = editor.alert
                         editor.alert = nil
                         shouldQuit = confirmQuitWithUnsavedEdits(failure)
-                        if shouldQuit { await model.finishBatchWork() }
+                        if shouldQuit {
+                            model.endOpenBatchDrag()
+                            await model.finishBatchWork()
+                        }
                         break
                     }
                 }
