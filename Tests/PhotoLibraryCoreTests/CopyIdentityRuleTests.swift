@@ -306,8 +306,9 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
 
     func testDeletingACopyMovesItsCopiesAtOnceAlsoWhenTheFileWasReplaced() async throws {
         // Other photos with the earlier content must not get the copy.
-        for (manifestKeepsDeletedCopy, others) in [
-            (false, [String]()), (true, []), (true, ["B.ARW"]), (true, ["B.ARW", "C.ARW"])
+        for (writesOldParent, keepsDeletedCopy, others) in [
+            (false, false, [String]()), (true, true, []), (true, true, ["B.ARW"]),
+            (true, false, []), (true, false, ["B.ARW"]), (true, false, ["B.ARW", "C.ARW"])
         ] {
             let (service, library) = try await makeLibrary(["A.ARW"] + others)
             let first = try await original("A.ARW", service, library)
@@ -315,12 +316,13 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
             let nested = try await service.createVirtualCopy(of: middle)
             try write("A.ARW", 7)
             try await scan(service, library)
-            let before = try XCTUnwrap(repository.loadManifest())
+            var before = try XCTUnwrap(repository.loadManifest())
+            if !keepsDeletedCopy { before.remove(photoID: middle.id) }
             try await service.deleteVirtualCopy(middle)
             let atOnce = try await photo(nested.id, service, library)
             XCTAssertEqual(atOnce.variantOf, first.id)
             XCTAssertEqual(try repository.loadManifest()?.record(for: nested.id)?.variantOf, first.id)
-            if manifestKeepsDeletedCopy { try repository.write(manifest: before) }
+            if writesOldParent { try repository.write(manifest: before) }
             try await service.resetRebuildableLocalData()
             try await scan(service, library)
             let rebuilt = try await photo(nested.id, service, library)

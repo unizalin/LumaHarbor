@@ -326,7 +326,7 @@ public actor PhotoLibraryService {
     /// For a scan that ended. Without a manifest to compare with, all is kept.
     private func dropStoredCopyChanges(of libraryID: LibraryID, in repository: FileSidecarRepository) {
         guard let changes = copyChangesDuringScan[libraryID] else { return }
-        if changes.added.isEmpty, changes.deleted.isEmpty {
+        if changes.added.isEmpty, changes.deleted.isEmpty, changes.originals.isEmpty {
             copyChangesDuringScan[libraryID] = nil
         } else if let stored = try? repository.loadManifest(quarantinesCorruption: false) {
             copyChangesDuringScan[libraryID] = changes.missing(from: stored)
