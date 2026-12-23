@@ -181,7 +181,10 @@ struct PadRootView: View {
             Task { await services.refreshAppStorageProjection() }
         }
         .onChange(of: scenePhase) { previous, phase in
-            guard phase != .active else { return }
+            guard phase != .active else {
+                Task { await library.reconnectReturnedSources() }
+                return
+            }
             // Going from inactive to background only needs a save for a new
             // edit. Retrying a failed save here would repeat its alert.
             guard previous == .active || editor.editor.saveState == .pending else { return }

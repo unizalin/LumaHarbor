@@ -280,6 +280,7 @@ public final class LibraryViewModel: ObservableObject {
     /// action that reads it is reachable before.
     private var batchExportQueue = BatchExportQueue()
     private var hasBootstrapped = false
+    private var hasRestoredLibraries = false
 
     /// Only ever holds the most recent request: clicking three thumbnails
     /// quickly should land on the third, not walk through all of them.
@@ -398,6 +399,7 @@ public final class LibraryViewModel: ObservableObject {
     /// services come from differs.
     func attachForTesting(services: AppServices) async {
         hasBootstrapped = true
+        hasRestoredLibraries = true
         install(services: services)
         libraries = await services.libraryService.knownLibraries()
     }
@@ -929,6 +931,7 @@ public final class LibraryViewModel: ObservableObject {
             install(services: services)
             // Spec §7: resolve every saved bookmark and re-take its scope.
             libraries = try await services.libraryService.restoreLibraries()
+            hasRestoredLibraries = true
             if selectedLibraryID == nil {
                 // Nothing is open yet, so there is no edit to flush.
                 commitLibrarySelection(
@@ -1074,8 +1077,26 @@ public final class LibraryViewModel: ObservableObject {
 
     /// Re-checks whether the drive is still mounted. Called on window focus and
     /// after a failed operation, which is how "SSD unplugged" surfaces.
+    /// A drive that was connected after launch is opened here, too.
     func refreshAvailability() async {
-        guard let services, let selectedLibraryID else { return }
+        guard let services else { return }
+        // The launch opens every library itself, and its result must not replace a newer one.
+        let returned = hasRestoredLibraries
+            ? (try? await services.libraryService.reconnectReturnedLibraries()) ?? [] : []
+        if !returned.isEmpty {
+            // Only these: another call may have connected others meanwhile.
+            for folder in returned {
+                if let index = libraries.firstIndex(where: { $0.id == folder.id }) { libraries[index] = folder }
+            }
+            if let folder = returned.first(where: { $0.id == selectedLibraryID }) {
+                presetLibrary.updateLibraryRepository(
+                    FilePresetRepository(scope: .libraryPresets(libraryRootURL: folder.rootURL))
+                )
+                await reloadPhotos()
+                if folder.id == selectedLibraryID, folder.lastScanAt == nil { startScan(libraryID: folder.id) }
+            }
+        }
+        guard let selectedLibraryID else { return }
         guard let updated = try? await services.libraryService
             .refreshAvailability(libraryID: selectedLibraryID) else { return }
         if let index = libraries.firstIndex(where: { $0.id == updated.id }) {

@@ -16,6 +16,8 @@ public struct LibraryBrowserDependencies: Sendable {
     /// lifecycle) — mirrors `PhotoLibraryService.restoreLibraries()`. Called
     /// once, at startup.
     public var restoreSources: @Sendable () async throws -> [LibraryFolder]
+    /// Opens sources that were offline at startup and are back now.
+    public var reconnectReturnedSources: @Sendable () async throws -> [LibraryFolder]
     /// Task 1's stable, keyset-paged cross-source query.
     public var fetchPage: @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage
     /// Task 1's lazy folder-tree expansion for the sidebar.
@@ -39,6 +41,7 @@ public struct LibraryBrowserDependencies: Sendable {
 
     public init(
         restoreSources: @escaping @Sendable () async throws -> [LibraryFolder],
+        reconnectReturnedSources: @escaping @Sendable () async throws -> [LibraryFolder] = { [] },
         fetchPage: @escaping @Sendable (LibraryQuery, PhotoPageCursor?, Int) async throws -> PhotoPage,
         childDirectories: @escaping @Sendable (LibraryID, String) async throws -> [LibraryDirectoryNode],
         addSource: @escaping @Sendable (URL, LibrarySourceKind, LibraryID?) async throws -> LibraryFolder,
@@ -48,6 +51,7 @@ public struct LibraryBrowserDependencies: Sendable {
         resolveOpenAsset: @escaping @Sendable (PhotoID) async throws -> LibraryOpenAsset
     ) {
         self.restoreSources = restoreSources
+        self.reconnectReturnedSources = reconnectReturnedSources
         self.fetchPage = fetchPage
         self.childDirectories = childDirectories
         self.addSource = addSource
@@ -76,6 +80,9 @@ extension LibraryBrowserDependencies {
         LibraryBrowserDependencies(
             restoreSources: {
                 try await service.restoreLibraries()
+            },
+            reconnectReturnedSources: {
+                try await service.reconnectReturnedLibraries()
             },
             fetchPage: { query, cursor, limit in
                 let indexStore = await service.indexStore
