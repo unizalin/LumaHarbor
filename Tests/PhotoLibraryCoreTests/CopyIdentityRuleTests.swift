@@ -202,6 +202,16 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
         try await assertAll("Trip/")
     }
 
+    func testAPhotoMovedIntoAFolderOfItsOldNameIsFound() async throws {
+        let (service, library) = try await makeLibrary(["A.ARW"])
+        let first = try await original("A.ARW", service, library)
+        try move("A.ARW", "B.ARW")
+        try move("B.ARW", "A.ARW/1.ARW")
+        try await scan(service, library)
+        let moved = try await original("A.ARW/1.ARW", service, library)
+        XCTAssertEqual(moved.id, first.id)
+    }
+
     func testAHardLinkIsANewPhoto() async throws {
         let (service, library) = try await makeLibrary(["M.ARW"])
         let first = try await original("M.ARW", service, library)
@@ -295,8 +305,11 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
     }
 
     func testDeletingACopyMovesItsCopiesAtOnceAlsoWhenTheFileWasReplaced() async throws {
-        for manifestKeepsDeletedCopy in [false, true] {
-            let (service, library) = try await makeLibrary(["A.ARW"])
+        // Other photos with the earlier content must not get the copy.
+        for (manifestKeepsDeletedCopy, others) in [
+            (false, [String]()), (true, []), (true, ["B.ARW"]), (true, ["B.ARW", "C.ARW"])
+        ] {
+            let (service, library) = try await makeLibrary(["A.ARW"] + others)
             let first = try await original("A.ARW", service, library)
             let middle = try await service.createVirtualCopy(of: first)
             let nested = try await service.createVirtualCopy(of: middle)
@@ -313,6 +326,7 @@ final class CopyIdentityRuleTests: TemporaryDirectoryTestCase {
             let rebuilt = try await photo(nested.id, service, library)
             XCTAssertEqual(rebuilt.variantOf, first.id)
             XCTAssertEqual(rebuilt.fingerprint, nested.fingerprint)
+            XCTAssertEqual(rebuilt.relativePath, "A.ARW")
             try tearDownWithError()
             try setUpWithError()
         }

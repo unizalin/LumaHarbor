@@ -38,8 +38,8 @@ enum DuplicateFileCheck {
         // Only a proven absence counts. A folder that cannot be searched may
         // still hold the file.
         guard lstat(url.path, &info) == 0 else { return errno != ENOENT && errno != ENOTDIR }
-        // A folder took the place of the file.
-        if info.st_mode & S_IFMT == S_IFDIR { return false }
+        // A folder, for example, took the place of the file.
+        guard info.st_mode & S_IFMT == S_IFREG else { return false }
         // A rename that changes case or Unicode form only: the old path still
         // opens the same file. Hard links have different names.
         if relativePath.compare(file.relativePath, options: .caseInsensitive) == .orderedSame,

@@ -239,6 +239,33 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
         }
     }
 
+    /// The scan has read the old parents already, or has a copy made meanwhile.
+    func testDeletingACopyDuringAScanMovesItsCopiesToTheOriginal() async throws {
+        for (batchSize, reads) in [(32, 0), (32, 1), (1, 1)] {
+            for madeDuringScan in [false, true] {
+                let fixture = try await makeFixture(batchSize: batchSize)
+                let a = try await original(fixture)
+                let middle = try await fixture.service.createVirtualCopy(of: a)
+                let second = try await fixture.service.createVirtualCopy(of: middle)
+                var nested: PhotoAsset?
+                if !madeDuringScan { nested = try await fixture.service.createVirtualCopy(of: second) }
+                try await duringScan(fixture, afterReads: reads) {
+                    if madeDuringScan { nested = try await fixture.service.createVirtualCopy(of: second) }
+                    // `second` still names `middle` as its parent here.
+                    try await fixture.service.deleteVirtualCopy(middle)
+                    try await fixture.service.deleteVirtualCopy(second)
+                }
+                let id = try XCTUnwrap(nested?.id)
+                let label = "\(batchSize) \(reads) \(madeDuringScan)"
+                let copies = try await rows(fixture).filter { $0.variantOf != nil }
+                XCTAssertEqual(copies.map(\.id), [id], label)
+                XCTAssertEqual(copies.first?.variantOf, a.id, label)
+                XCTAssertEqual(try recordedCopies(fixture.repository), [id], label)
+                XCTAssertEqual(try fixture.repository.loadManifest()?.record(for: id)?.variantOf, a.id, label)
+            }
+        }
+    }
+
     /// The original itself is not in `library.json` yet.
     func testACopyOfAPhotoFoundByTheRunningFirstScanSurvives() async throws {
         let fixture = try await makeFixture(batchSize: 1, scanned: false)

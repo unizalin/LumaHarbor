@@ -277,13 +277,18 @@ public actor PhotoLibraryService {
     private struct CopyChanges {
         private(set) var added: [PhotoRecord] = []
         private(set) var deleted: Set<PhotoID> = []
+        /// The original of each deleted copy. Copies made from it move there.
+        private(set) var originals: [PhotoID: PhotoID] = [:]
 
         mutating func add(_ record: PhotoRecord) { added.append(record) }
 
-        mutating func delete(_ id: PhotoID) {
+        mutating func delete(_ id: PhotoID, original: PhotoID?) {
             added.removeAll { $0.photoID == id }
             deleted.insert(id)
+            originals[id] = original
         }
+
+        func parent(_ id: PhotoID?) -> PhotoID? { id.map { originals[$0] ?? $0 } }
 
         /// Changes copy records only. For originals the scan is right.
         /// `stored` is the manifest as it is on disk now: a copy can also be
@@ -293,9 +298,14 @@ public actor PhotoLibraryService {
             manifest.photos.removeAll { replaced.contains($0.photoID) }
             let known = replaced.union(manifest.photos.map(\.photoID))
             let copies = added + (stored?.photos.filter { $0.variantOf != nil && !known.contains($0.photoID) } ?? [])
-            guard !copies.isEmpty else { return }
-            manifest.photos += copies
-            manifest.photos.sort { $0.relativePath < $1.relativePath }
+            if !copies.isEmpty {
+                manifest.photos += copies
+                manifest.photos.sort { $0.relativePath < $1.relativePath }
+            }
+            guard !originals.isEmpty else { return }
+            for position in manifest.photos.indices {
+                manifest.photos[position].variantOf = parent(manifest.photos[position].variantOf)
+            }
         }
 
         /// What `stored` does not show yet, or `nil` when it shows everything.
@@ -305,9 +315,10 @@ public actor PhotoLibraryService {
                 added: added.filter { copy in
                     stored.record(for: copy.photoID).map { $0.variantName != copy.variantName } ?? true
                 },
-                deleted: deleted.intersection(stored.photos.map(\.photoID))
+                deleted: deleted.intersection(stored.photos.map(\.photoID)),
+                originals: originals.filter { copy in stored.photos.contains { $0.variantOf == copy.key } }
             )
-            return rest.added.isEmpty && rest.deleted.isEmpty ? nil : rest
+            return rest.added.isEmpty && rest.deleted.isEmpty && rest.originals.isEmpty ? nil : rest
         }
     }
     private var copyChangesDuringScan: [LibraryID: CopyChanges] = [:]
@@ -1833,6 +1844,9 @@ public actor PhotoLibraryService {
                         break
                     }
                     batch.removeAll(where: wasDeletedDuringScan)
+                    if let changes = copyChangesDuringScan[libraryID] {
+                        for offset in batch.indices { batch[offset].variantOf = changes.parent(batch[offset].variantOf) }
+                    }
                     do {
                         // `emitter.isCancelled` suspended the actor. A
                         // registry mutation may have failed and left a journal
@@ -2513,10 +2527,11 @@ public actor PhotoLibraryService {
         for orphan in orphans {
             let matches = byContent[orphan.fingerprint] ?? []
             // Duplicates of a file are told apart by their path only.
-            // If the file of the original was replaced, only the path is left.
+            // If the file of the original was replaced, only the path is left,
+            // and another photo can have the content.
             guard let original = matches.first(where: { $0.relativePath == orphan.relativePath })
-                    ?? (matches.count == 1 ? matches[0] : nil)
-                    ?? (matches.isEmpty ? byPath[orphan.relativePath] : nil) else { continue }
+                    ?? byPath[orphan.relativePath]
+                    ?? (matches.count == 1 ? matches[0] : nil) else { continue }
             result[original.photoID, default: []].append(orphan)
         }
         return result
@@ -3175,10 +3190,10 @@ public actor PhotoLibraryService {
             throw LibraryError.sidecar(error)
         }
 
-        copyChangesDuringScan[copy.libraryID]?.delete(copy.id)
-        // Copies made from this one move to the original. If a running scan
-        // or a failed write keeps the old parent, the next scan repairs it.
+        // Copies made from this one move to the original. If a failed write
+        // keeps the old parent, the next scan repairs it.
         let original = original(of: copy)
+        copyChangesDuringScan[copy.libraryID]?.delete(copy.id, original: original)
         Self.labelSidecar(for: copy, in: folder).removeVirtualCopyPacket()
 
         // Best-effort, same reasoning as createVirtualCopy's own manifest
@@ -3199,16 +3214,15 @@ public actor PhotoLibraryService {
 
         try index.removePhotos(ids: [copy.id])
         if let original {
-            var children = ((try? index.photos(inLibrary: copy.libraryID)) ?? []).filter { $0.variantOf == copy.id }
-            for position in children.indices { children[position].variantOf = original }
-            try? index.upsert(photos: children)
+            try? index.moveVirtualCopies(of: copy.id, to: original, in: copy.libraryID)
         }
     }
 
     /// The photo at the top of the copies `copy` was made from.
     private func original(of copy: PhotoAsset) -> PhotoID? {
         var visited: Set<PhotoID> = [copy.id]
-        var parent = copy.variantOf
+        // `copy` can be older than the deletion of the copy it was made from.
+        var parent = (try? index.photo(id: copy.id))?.variantOf ?? copy.variantOf
         while let id = parent, visited.insert(id).inserted {
             guard let photo = try? index.photo(id: id) else { return nil }
             guard let next = photo.variantOf else { return id }
