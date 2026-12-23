@@ -196,6 +196,8 @@ public actor PhotoLibraryService {
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
     private let indexedEditStore: PhotoDocumentStore?
+    /// Shared with the document store, which writes edits to the same files on iPad.
+    private let sidecarLocks: SidecarLocks
     private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
     private var pendingInPlaceLabelOperation: Task<Void, Never>?
     /// Counts both the current in-place label I/O and tasks queued behind it.
@@ -388,6 +390,7 @@ public actor PhotoLibraryService {
         self.decoder = decoder
         self.scanner = scanner
         self.indexedEditStore = indexedEditStore
+        self.sidecarLocks = indexedEditStore?.sidecarLocks ?? SidecarLocks()
         self.folderAccessResolver = folderAccessResolver
         self.resourceIdentityResolver = resourceIdentityResolver
         self.bookmarkDataCreator = bookmarkDataCreator
@@ -1859,7 +1862,7 @@ public actor PhotoLibraryService {
                             repository: repository,
                             decoder: decoderDescriptor,
                             indexedFallback: resolved,
-                            locks: indexedEditStore?.sidecarLocks
+                            locks: sidecarLocks
                         )
                     }
                     // Bounded-pipeline spec §3.4: a batch that wasn't inspected
@@ -2483,7 +2486,7 @@ public actor PhotoLibraryService {
         repository: FileSidecarRepository,
         decoder: DecoderDescriptor,
         indexedFallback: Result<PhotoSidecar?, Error>,
-        locks: SidecarLocks?
+        locks: SidecarLocks
     ) {
         let existingSidecar: PhotoSidecar?
         let editSidecar: PhotoSidecar?
@@ -2532,7 +2535,8 @@ public actor PhotoLibraryService {
         case .migrate(var sidecar, let curation):
             func write() throws {
                 // Only an edit can have been saved since the sidecar was read
-                // above. Ratings are written by this actor.
+                // above: ratings are written by this actor, and nothing here
+                // suspends. If that changes, read the rating again as well.
                 if let latest = try repository.loadSidecar(for: id, matching: fingerprint) {
                     if latest.modifiedAt > (editSidecar?.modifiedAt ?? .distantPast) {
                         asset.hasEdits = !latest.adjustments.isNeutral
@@ -2544,7 +2548,7 @@ public actor PhotoLibraryService {
                 }
                 try repository.write(sidecar: sidecar)
             }
-            if (try? locks?.withLock(id, write) ?? write()) != nil {
+            if (try? locks.withLock(id, write)) != nil {
                 asset.rating = curation.rating
                 asset.flag = curation.flag
                 asset.keywords = curation.keywords
@@ -2739,6 +2743,7 @@ public actor PhotoLibraryService {
             // errors, corruption, and newer schemas must propagate so this
             // older build cannot replace edits it does not understand.
             let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+            try sidecarLocks.refuseDeleted(photo.id, existing: existing)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,
@@ -2982,12 +2987,6 @@ public actor PhotoLibraryService {
         }
     }
 
-    /// On iPad the document store writes edits to the same file.
-    private func withSidecarLock<T>(_ id: PhotoID, _ body: () throws -> T) rethrows -> T {
-        guard let indexedEditStore else { return try body() }
-        return try indexedEditStore.sidecarLocks.withLock(id, body)
-    }
-
     /// Sidecar-first curation mutation shared by `setRating`/`setFlag`/
     /// `setKeywords` (spec §6.1 rule 5): load the existing sidecar (or start
     /// from neutral), apply `transform`, write atomically, then best-effort
@@ -3010,8 +3009,9 @@ public actor PhotoLibraryService {
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
         do {
-            let curation = try withSidecarLock(photo.id) {
+            let curation = try sidecarLocks.withLock(photo.id) {
                 let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+                try sidecarLocks.refuseDeleted(photo.id, existing: existing)
                 var curation = existing?.curation ?? .neutral
                 transform(&curation)
                 let now = Date()
@@ -3086,6 +3086,7 @@ public actor PhotoLibraryService {
 
         do {
             let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+            try sidecarLocks.refuseDeleted(photo.id, existing: existing)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,
@@ -3241,11 +3242,7 @@ public actor PhotoLibraryService {
         // -- removing it is what makes the deletion real, so it's the one
         // step allowed to throw and leave everything else untouched.
         do {
-            if let indexedEditStore {
-                try indexedEditStore.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
-            } else {
-                try repository.removeSidecar(for: copy.id)
-            }
+            try sidecarLocks.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }

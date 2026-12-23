@@ -58,13 +58,14 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
     }
 
     private func makeFixture(_ files: FileManager = .default, count: Int = 1) async throws -> Fixture {
-        let root = try makeSubdirectory("Photos")
+        let name = UUID().uuidString
+        let root = try makeSubdirectory("\(name)/Photos")
         for index in 1...count {
             try writeFile(Data(repeating: UInt8(index), count: 64), at: root.appendingPathComponent("\(index).ARW"))
         }
-        let store = PhotoDocumentStore(rootURL: try makeSubdirectory("Store"), fileManager: files)
+        let store = PhotoDocumentStore(rootURL: try makeSubdirectory("\(name)/Store"), fileManager: files)
         let service = try PhotoLibraryService(
-            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("Support")),
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("\(name)/Support")),
             indexedEditStore: store
         )
         let library: LibraryFolder
@@ -162,26 +163,69 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(sidecar.curation.rating, 4)
     }
 
-    /// The first edit of a rated photo from before ratings were portable.
+    /// Ratings from before they were portable, for a photo without a sidecar
+    /// and for one whose sidecar has no rating yet.
     func testAnEditSavedWhileAScanMovesAnOldRatingIsKept() async throws {
-        let fixture = try await makeFixture()
-        let (photo, repository) = (fixture.photo, fixture.repository)
-        let index = await fixture.service.indexStore
-        try index.setRating(3, for: photo.id)
-        let edit = try await whileLocked(fixture) {
-            try repository.write(sidecar: PhotoSidecar(
-                photoID: photo.id, sourceRelativePath: photo.relativePath, sourceFingerprint: photo.fingerprint,
-                adjustments: PhotoAdjustments(exposure: 2)
-            ))
+        for hasOldSidecar in [false, true] {
+            let fixture = try await makeFixture()
+            let (photo, repository) = (fixture.photo, fixture.repository)
+            func sidecar(exposure: Double) -> PhotoSidecar {
+                PhotoSidecar(
+                    photoID: photo.id, sourceRelativePath: photo.relativePath, sourceFingerprint: photo.fingerprint,
+                    adjustments: PhotoAdjustments(exposure: exposure)
+                )
+            }
+            if hasOldSidecar {
+                let url = repository.sidecarURL(for: photo.id)
+                try repository.write(sidecar: sidecar(exposure: 1))
+                var object = try XCTUnwrap(
+                    JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+                )
+                object["schemaVersion"] = 4
+                object["curation"] = nil
+                try JSONSerialization.data(withJSONObject: object).write(to: url)
+            }
+            let index = await fixture.service.indexStore
+            try index.setRating(3, for: photo.id)
+            let edited = sidecar(exposure: 2)
+            let edit = try await whileLocked(fixture) { try repository.write(sidecar: edited) }
+            for await _ in fixture.service.scan(libraryID: fixture.library) {}
+            try await edit.value
+            let result = try fixture.sidecar(photo)
+            XCTAssertEqual(result.adjustments.exposure, 2, "\(hasOldSidecar)")
+            XCTAssertEqual(result.curation.rating, 3, "\(hasOldSidecar)")
+            let shown = try await fixture.service.photos(inLibrary: fixture.library)
+            XCTAssertEqual(shown.map(\.rating), [3])
+            XCTAssertEqual(shown.map(\.hasEdits), [true])
         }
-        for await _ in fixture.service.scan(libraryID: fixture.library) {}
-        try await edit.value
-        let sidecar = try fixture.sidecar(photo)
-        XCTAssertEqual(sidecar.adjustments.exposure, 2)
-        XCTAssertEqual(sidecar.curation.rating, 3)
-        let shown = try await fixture.service.photos(inLibrary: fixture.library)
-        XCTAssertEqual(shown.map(\.rating), [3])
-        XCTAssertEqual(shown.map(\.hasEdits), [true])
+    }
+
+    func testAFileThatWasDamagedMeanwhileIsNotReplaced() async throws {
+        for rates in [false, true] {
+            let fixture = try await makeFixture()
+            let (service, photo) = (fixture.service, fixture.photo)
+            try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
+            let url = fixture.repository.sidecarURL(for: photo.id)
+            let damaged = Data("{ damaged".utf8)
+            let writer = try await whileLocked(fixture) { try damaged.write(to: url) }
+            do {
+                if rates {
+                    try await service.setRating(2, for: photo)
+                } else {
+                    try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo)
+                }
+                XCTFail("The save must be refused, rates: \(rates)")
+            } catch {}
+            try await writer.value
+            // It stays in place or is set aside, and nothing takes its place.
+            let folder = fixture.repository.containerURL
+            let kept = try XCTUnwrap(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+                .compactMap { $0 as? URL }.contains { (try? Data(contentsOf: $0)) == damaged }
+            XCTAssertTrue(kept, "rates: \(rates)")
+            if FileManager.default.fileExists(atPath: url.path) {
+                XCTAssertEqual(try Data(contentsOf: url), damaged)
+            }
+        }
     }
 
     /// For example written by a newer app version on another device.

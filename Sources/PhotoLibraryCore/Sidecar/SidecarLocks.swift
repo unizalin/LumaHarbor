@@ -11,6 +11,8 @@ final class SidecarLocks: @unchecked Sendable {
     private let condition = NSCondition()
     private var held: Set<PhotoID> = []
     private var waiting = 0
+    /// Virtual copies deleted since the launch. IDs are never reused.
+    private var deleted: Set<PhotoID> = []
     /// For tests.
     var hasWaiters: Bool { condition.withLock { waiting > 0 } }
 
@@ -28,5 +30,20 @@ final class SidecarLocks: @unchecked Sendable {
             }
         }
         return try body()
+    }
+
+    /// A write that waits meanwhile is refused by `refuseDeleted` afterwards.
+    func recordDeletion(of id: PhotoID, removing: () throws -> Void) rethrows {
+        try withLock(id) {
+            try removing()
+            condition.withLock { _ = deleted.insert(id) }
+        }
+    }
+
+    /// Every write of an existing photo calls this with the sidecar it has just
+    /// read, or a late change brings a deleted copy back. A sidecar that is
+    /// there again was restored, for example from a backup.
+    func refuseDeleted(_ id: PhotoID, existing: PhotoSidecar?) throws {
+        if existing == nil, condition.withLock({ deleted.contains(id) }) { throw SidecarError.sourceMismatch }
     }
 }

@@ -61,18 +61,6 @@ public actor PhotoDocumentStore {
     /// For the sidecars in the source folders. The library service writes
     /// ratings, flags and keywords to them, and this store writes edits.
     nonisolated let sidecarLocks = SidecarLocks()
-    private let deletedCopiesLock = NSLock()
-    /// Guarded by `deletedCopiesLock`. IDs are never reused.
-    nonisolated(unsafe) private var deletedCopies: Set<PhotoID> = []
-
-    /// The library service deletes a copy while this store may be about to
-    /// write it. Both hold the photo's lock, so a write is either deleted or refused.
-    nonisolated func recordDeletion(of id: PhotoID, removing: () throws -> Void) rethrows {
-        try sidecarLocks.withLock(id) {
-            try removing()
-            deletedCopiesLock.withLock { _ = deletedCopies.insert(id) }
-        }
-    }
 
     /// Keeps a failed rebuild from being retried as a partial first save.
     private var pendingSidecarRecoveries: [UUID: SidecarError] = [:]
@@ -478,14 +466,9 @@ public actor PhotoDocumentStore {
         let repository = copies.repository
         var sidecar = sidecar
         // A rating can have been written since `copies` was read.
-        if let latest = try repository.loadSidecar(for: source.id, matching: source.fingerprint) {
-            sidecar.curation = latest.curation
-        }
-        // A sidecar that is there again was restored, for example from a backup.
-        if deletedCopiesLock.withLock({ deletedCopies.contains(source.id) }),
-           !fileManager.fileExists(atPath: repository.sidecarURL(for: source.id).path) {
-            throw SidecarError.sourceMismatch
-        }
+        let latest = try repository.loadSidecar(for: source.id, matching: source.fingerprint)
+        try sidecarLocks.refuseDeleted(source.id, existing: latest)
+        if let latest { sidecar.curation = latest.curation }
         if copies.portable == nil || backingUp {
             // A first scan may have been read-only. Publish its identity
             // before the edit so a fresh Mac scan can discover that edit.
