@@ -97,22 +97,39 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     private var isSavingBeforeTermination = false
 
     /// Autosave waits for a pause in editing, so quitting inside that window
-    /// has to write the last edit first.
+    /// has to write the last edit first. A batch step that is still copying
+    /// settings to other photos has to finish, too.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if isSavingBeforeTermination { return .terminateLater }
-        guard let editor = model?.editor, editor.hasPendingWrites else { return .terminateNow }
+        model?.endOpenBatchDrag()
+        guard let model, model.editor.hasPendingWrites || model.hasBatchWork else { return .terminateNow }
+        let editor = model.editor
 
         isSavingBeforeTermination = true
         Task { @MainActor in
-            // An older alert must not be shown as the reason this save failed.
-            editor.alert = nil
-            var shouldQuit = await editor.flushPendingEdits()
-            if !shouldQuit {
-                // Shown here with a way to quit, so don't show it again in the editor.
-                let failure = editor.alert
-                editor.alert = nil
-                shouldQuit = confirmQuitWithUnsavedEdits(failure)
-            }
+            var shouldQuit = true
+            // Saving can end a drag and start its batch step, and the editor
+            // stays usable while a batch step is running.
+            repeat {
+                model.endOpenBatchDrag()
+                if editor.hasPendingWrites {
+                    // An older alert must not be shown as the reason this save failed.
+                    editor.alert = nil
+                    if !(await editor.flushPendingEdits()) {
+                        // Shown here with a way to quit, so don't show it again in the editor.
+                        let failure = editor.alert
+                        editor.alert = nil
+                        shouldQuit = confirmQuitWithUnsavedEdits(failure)
+                        if shouldQuit {
+                            model.endOpenBatchDrag()
+                            repeat { await model.finishBatchWork() } while model.endOpenBatchDrag()
+                        }
+                        break
+                    }
+                }
+                await model.finishBatchWork()
+                // Saving can write the value of a drag that is still open.
+            } while model.endOpenBatchDrag() || editor.hasPendingWrites || model.hasBatchWork
             isSavingBeforeTermination = false
             replyToTermination(shouldQuit)
         }
