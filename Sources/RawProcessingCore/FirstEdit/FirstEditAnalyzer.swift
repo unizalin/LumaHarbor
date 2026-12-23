@@ -1,0 +1,199 @@
+import CoreGraphics
+import CoreImage
+import CoreML
+import CoreVideo
+import Foundation
+import os
+import Vision
+
+public enum FirstEditError: Error, Equatable, Sendable {
+    /// The model is missing or failed, or the photo could not be rendered.
+    case unavailable
+}
+
+/// The photo and the edits to analyze. Automatic cloud layers are ignored, so
+/// a second run never builds on the first one.
+public struct FirstEditRequest: Sendable {
+    public var url: URL
+    public var adjustments: PhotoAdjustments
+
+    public init(url: URL, adjustments: PhotoAdjustments) {
+        self.url = url
+        self.adjustments = adjustments
+        self.adjustments.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
+    }
+}
+
+/// The photo without its crop, and the people and vehicles in it. A tap reuses
+/// it, so only the tapped place is analyzed again.
+public struct FirstEditScene: @unchecked Sendable {
+    public let image: CGImage
+    public let things: [FirstEditThing]
+
+    public init(image: CGImage, things: [FirstEditThing]) {
+        self.image = image
+        self.things = things
+    }
+
+    public var frameSize: CGSize { CGSize(width: image.width, height: image.height) }
+
+    public func planner(for subjects: [FirstEditSubject]) -> FirstEditCropPlanner {
+        FirstEditCropPlanner(subjects: subjects, things: things, frameSize: frameSize)
+    }
+
+    public func thumbnail(of crop: NormalizedCropRect?) -> CGImage {
+        guard let crop else { return image }
+        let rect = CGRect(
+            x: crop.x * Double(image.width), y: crop.y * Double(image.height),
+            width: crop.width * Double(image.width), height: crop.height * Double(image.height)
+        )
+        return image.cropping(to: rect.integral) ?? image
+    }
+}
+
+/// Runs only after the user presses the button or taps a subject.
+public protocol FirstEditAnalyzing: Sendable {
+    func clouds(for request: FirstEditRequest) async throws -> FirstEditCloudResult
+    func scene(for request: FirstEditRequest) async throws -> FirstEditScene
+    /// Positions are shares of the photo without its crop, from the top left.
+    func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject
+}
+
+public struct FirstEditAnalyzer: FirstEditAnalyzing {
+    /// One size for every device, so a photo gets the same answer everywhere.
+    package static let pixelDimension = 1800
+
+    private let renderer: CoreImagePreviewRenderer
+    private let pixelDimension: Int
+    private let gridDimension: Int
+
+    public init(renderer: CoreImagePreviewRenderer) {
+        self.init(renderer: renderer, pixelDimension: Self.pixelDimension)
+    }
+
+    package init(renderer: CoreImagePreviewRenderer, pixelDimension: Int, gridDimension: Int? = nil) {
+        self.renderer = renderer
+        self.pixelDimension = pixelDimension
+        self.gridDimension = gridDimension ?? FirstEditCloudSolver.gridDimension
+    }
+
+    private func previewRequest(_ request: FirstEditRequest) -> PreviewRequest {
+        PreviewRequest(
+            subject: PreviewSubject(UUID()), url: request.url, adjustments: request.adjustments,
+            targetPixelDimension: pixelDimension, quality: .high,
+            cameraProfileRequest: request.adjustments.rawCameraProfile.requestedName.map {
+                RawCameraProfileRequest(sourceName: $0)
+            }
+        )
+    }
+
+    // MARK: - Clouds
+
+    public func clouds(for request: FirstEditRequest) async throws -> FirstEditCloudResult {
+        var preview = previewRequest(request)
+        preview.capturesFirstEditFrame = true
+        preview.capturesSkyMaskInput = true
+        var rendered = try await renderer.render(preview)
+        guard let input = rendered.skyMaskInput, let decoded = input.preview else { throw FirstEditError.unavailable }
+        let sky = try await renderer.skyMaskStore.resolve(input)
+        guard !sky.detectorFailed, sky.mask != nil else { throw FirstEditError.unavailable }
+        guard sky.availability == .detected else { return .leftAlone(.noSky) }
+
+        preview.capturesSkyMaskInput = false
+        if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
+            // The user's own sky layers are part of the starting picture.
+            preview.skyMask = sky
+            rendered = try await renderer.render(preview)
+        }
+        let first = try await solver(for: rendered, sky: sky, decoded: decoded, adjustments: request.adjustments)
+        guard request.adjustments.highlights == 0, first.needsHighlightRecovery else {
+            return try await Self.solve(first, highlights: nil)
+        }
+        let highlights = FirstEditCloudSolver.recoveredHighlights
+        preview.adjustments.highlights = highlights
+        let recovered = try await renderer.render(preview)
+        guard let frame = recovered.firstEditFrame else { throw FirstEditError.unavailable }
+        return try await Self.solve(FirstEditCloudSolver(frame: frame, sky: first.sky), highlights: highlights)
+    }
+
+    private static func solve(_ solver: FirstEditCloudSolver, highlights: Double?) async throws -> FirstEditCloudResult {
+        try await runOffActor(priority: .userInitiated) { try solver.solve(highlights: highlights) }
+    }
+
+    private func solver(
+        for rendered: PreviewImage, sky: SkyMaskResolution, decoded: CIImage, adjustments: PhotoAdjustments
+    ) async throws -> FirstEditCloudSolver {
+        guard let frame = rendered.firstEditFrame else { throw FirstEditError.unavailable }
+        let input = UncheckedImage(image: decoded), dimension = gridDimension
+        return try await runOffActor(priority: .userInitiated) {
+            let grid = FirstEditCloudSolver.gridSize(for: frame.sourceSize, dimension: dimension)
+            guard let mask = sky.renderMask(
+                sourceExtent: input.image.extent, geometry: adjustments.geometry,
+                lens: AdjustmentMapping.renderParameters(for: adjustments).lensCorrection, guide: input.image
+            ) else { throw FirstEditError.unavailable }
+            let bounds = GeometryRenderer.apply(adjustments.geometry, to: input.image).extent
+            let values = FirstEditPixels.sample(mask.cropped(to: bounds), width: grid.width, height: grid.height)
+            let isSky = (0..<grid.width * grid.height).map { values.values[$0 * 4] >= 0.5 }
+            return FirstEditCloudSolver(
+                frame: frame, sky: FirstEditSkyGrid(width: grid.width, height: grid.height, isSky: isSky)
+            )
+        }
+    }
+
+    private struct UncheckedImage: @unchecked Sendable { let image: CIImage }
+
+    // MARK: - Subjects
+
+    public func scene(for request: FirstEditRequest) async throws -> FirstEditScene {
+        var request = request
+        request.adjustments.geometry.crop = nil
+        var preview = previewRequest(request)
+        if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
+            preview.capturesSkyMaskInput = true
+            let input = try await renderer.render(preview).skyMaskInput
+            preview.capturesSkyMaskInput = false
+            if let input { preview.skyMask = try await renderer.skyMaskStore.resolve(input) }
+        }
+        return try await scene(of: renderer.render(preview).cgImage)
+    }
+
+    package func scene(of image: CGImage) async throws -> FirstEditScene {
+        let things = try await withFinder(for: image) { try $0.things() }
+        return FirstEditScene(image: image, things: things)
+    }
+
+    public func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject {
+        try await withFinder(for: scene.image) { try $0.subject(x: x, y: y, things: scene.things) }
+    }
+
+    private func withFinder<T: Sendable>(
+        for image: CGImage, _ body: @escaping @Sendable (FirstEditSubjectFinder) throws -> T
+    ) async throws -> T {
+        guard let model = renderer.skyMaskStore.sceneLabelModel else { throw FirstEditError.unavailable }
+        let size = model.inputSize
+        // The model queue is outside the task, so it needs its own flag.
+        let isCancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try await model.withLabelSession { read in
+                try withoutActuallyEscaping(read) { read in
+                    try body(FirstEditSubjectFinder(
+                        image: image,
+                        readLabels: { try read(Self.modelInput(from: $0, size: size)) },
+                        checkCancellation: { if isCancelled.withLock({ $0 }) { throw CancellationError() } }
+                    ))
+                }
+            }
+        } onCancel: {
+            isCancelled.withLock { $0 = true }
+        }
+    }
+
+    private static func modelInput(from image: CGImage, size: Int) throws -> SkyModelInput {
+        let value = try MLFeatureValue(
+            cgImage: image, pixelsWide: size, pixelsHigh: size, pixelFormatType: kCVPixelFormatType_32BGRA,
+            options: [.cropAndScale: VNImageCropAndScaleOption.scaleFill.rawValue]
+        )
+        guard let pixels = value.imageBufferValue else { throw FirstEditError.unavailable }
+        return SkyModelInput(pixels: pixels, content: CGRect(x: 0, y: 0, width: size, height: size))
+    }
+}

@@ -42,6 +42,24 @@ struct SkyModelScores: Sendable {
     }
 }
 
+/// The class number of every cell of one square model input. Rows run from top to bottom.
+struct SceneLabels: Sendable {
+    let size: Int
+    let values: [Int32]
+
+    static let person: Int32 = 1
+    static let vehicles: ClosedRange<Int32> = 2...8
+    static let sky: Int32 = 187
+}
+
+/// A model that can tell people and vehicles apart, not only the sky.
+protocol SceneLabelModel: Sendable {
+    var inputSize: Int { get }
+    func withLabelSession<T: Sendable>(
+        _ operation: @escaping @Sendable ((SkyModelInput) throws -> SceneLabels) throws -> T
+    ) async throws -> T
+}
+
 protocol SkySegmentationModel: Sendable {
     var version: String { get }
     var inputSize: Int { get }
@@ -144,11 +162,11 @@ struct ModelSkyMaskSource: SkyMaskSource {
 
 /// One Core ML job at a time. The serial queue owns each loaded model for
 /// both passes and can hand a concurrent prewarm load to a waiting job.
-final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
+final class DETRSkyModel: SkySegmentationModel, SceneLabelModel, @unchecked Sendable {
     static let assetName = "DETRResnet50SemanticSegmentationF16P8"
     let version = "apple-detr-f16p8-7c771f8867a479d1441ac5fb0a8de31feea76bb6"
     let inputSize = 448
-    private static let skyClass: Int32 = 187
+    private static let skyClass = SceneLabels.sky
 
     private static let prewarmDefaultsKey = "skyModelPrewarmVersion"
     private static let maximumModelRetryCount = 1
@@ -310,6 +328,21 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
     func withPredictionSession<T: Sendable>(
         _ operation: @escaping @Sendable ((SkyModelInput) throws -> SkyModelScores) throws -> T
     ) async throws -> T {
+        try await withLabelSession { read in
+            try operation { input in
+                let labels = try read(input)
+                return SkyModelScores(
+                    width: labels.size, height: labels.size,
+                    scores: labels.values.map { $0 == Self.skyClass ? 1 : 0 }, encoding: .classIDs
+                )
+            }
+        }
+    }
+
+    /// Reads every class, for callers that also need people and vehicles.
+    func withLabelSession<T: Sendable>(
+        _ operation: @escaping @Sendable ((SkyModelInput) throws -> SceneLabels) throws -> T
+    ) async throws -> T {
         try Task.checkCancellation()
         state.withLock { $0.detectionJobs += 1 }
         // Queue bookkeeping also runs for cancelled requests so a model
@@ -350,7 +383,7 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
             do {
                 let result = try operation { input in
                     try Self.checkCancellation(cancellation)
-                    let scores = try Self.retryingModelOperation(retriesRemaining: &retriesRemaining) {
+                    let labels = try Self.retryingModelOperation(retriesRemaining: &retriesRemaining) {
                         try Self.checkCancellation(cancellation)
                         guard let activeModel else { throw ModelError.noModel }
                         return try self.predict(input, using: activeModel)
@@ -368,7 +401,7 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
                     }
                     try Self.checkCancellation(cancellation)
                     didPredict.withLock { $0 = true }
-                    return scores
+                    return labels
                 }
                 #if os(macOS)
                 if didPredict.withLock({ $0 }), let activeModel {
@@ -510,7 +543,7 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         return model
     }
 
-    private func predict(_ input: SkyModelInput, using model: MLModel) throws -> SkyModelScores {
+    private func predict(_ input: SkyModelInput, using model: MLModel) throws -> SceneLabels {
         if testPredictionFailure?() == true { throw Self.transientRuntimeError }
         let features = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: input.pixels)])
         let prediction = try model.prediction(from: features)
@@ -519,21 +552,21 @@ final class DETRSkyModel: SkySegmentationModel, @unchecked Sendable {
         else { throw ModelError.invalidOutput }
 
         let size = inputSize
-        let scores = try array.withUnsafeBufferPointer(ofType: Int32.self) { labels in
+        let values = try array.withUnsafeBufferPointer(ofType: Int32.self) { labels in
             let strides = array.strides.map(\.intValue)
             guard strides.count == 2,
                   Self.labelStridesFit(size: size, row: strides[0], column: strides[1], count: labels.count)
             else { throw ModelError.invalidOutput }
-            var scores = [Float]()
-            scores.reserveCapacity(size * size)
+            var values = [Int32]()
+            values.reserveCapacity(size * size)
             for y in 0..<size {
                 for x in 0..<size {
-                    scores.append(labels[y * strides[0] + x * strides[1]] == Self.skyClass ? 1 : 0)
+                    values.append(labels[y * strides[0] + x * strides[1]])
                 }
             }
-            return scores
+            return values
         }
-        return SkyModelScores(width: size, height: size, scores: scores, encoding: .classIDs)
+        return SceneLabels(size: size, values: values)
     }
 
     static func labelStridesFit(size: Int, row: Int, column: Int, count: Int) -> Bool {

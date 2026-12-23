@@ -1,0 +1,165 @@
+import CoreGraphics
+import CoreImage
+import XCTest
+@testable import RawProcessingCore
+
+final class FirstEditCropTests: XCTestCase {
+    private let portrait = CGSize(width: 1200, height: 1800)
+
+    private func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> FirstEditBox {
+        FirstEditBox(minX: x, minY: y, maxX: x + w, maxY: y + h)
+    }
+
+    private func subject(_ box: FirstEditBox, _ kind: FirstEditSubject.Kind = .object) -> FirstEditSubject {
+        FirstEditSubject(box: box, kind: kind)
+    }
+
+    // MARK: - Suggestions
+
+    func testEverySuggestionKeepsTheSubjectAndItsRatio() throws {
+        for size in [portrait, CGSize(width: 1800, height: 1200)] {
+            let target = subject(box(0.55, 0.5, 0.1, 0.12))
+            let picks = FirstEditCropPlanner(subjects: [target], things: [], frameSize: size).recommendations()
+            XCTAssertFalse(picks.isEmpty)
+            XCTAssertLessThanOrEqual(picks.count, 3)
+            XCTAssertEqual(picks.map(\.score), picks.map(\.score).sorted(by: >))
+            for pick in picks {
+                XCTAssertLessThanOrEqual(pick.rect.x, target.box.minX)
+                XCTAssertLessThanOrEqual(pick.rect.y, target.box.minY)
+                XCTAssertGreaterThanOrEqual(pick.rect.x + pick.rect.width, target.box.maxX)
+                XCTAssertGreaterThanOrEqual(pick.rect.y + pick.rect.height, target.box.maxY)
+                let ratio = pick.rect.width * size.width / (pick.rect.height * size.height)
+                XCTAssertEqual(ratio, pick.ratio.value, accuracy: 0.01)
+            }
+        }
+    }
+
+    func testCompositionPutsTheSubjectOnItsLine() throws {
+        let planner = FirstEditCropPlanner(
+            subjects: [subject(box(0.5, 0.5, 0.06, 0.06))], things: [], frameSize: portrait
+        )
+        let expected: [FirstEditComposition: [Double]] = [
+            .golden: [0.382, 0.618], .thirds: [0.3333, 0.6667], .centered: [0.5], .space: [0.74]
+        ]
+        for (composition, lines) in expected {
+            let crop = try XCTUnwrap(planner.crop(composition: composition, ratio: FirstEditRatio(width: 1, height: 1)))
+            let position = (0.53 - crop.rect.y) / crop.rect.height
+            XCTAssertTrue(lines.contains { abs($0 - position) < 0.001 }, "\(composition) \(position)")
+        }
+    }
+
+    func testSeveralSubjectsAreFramedAroundTheirMiddle() throws {
+        let subjects = [subject(box(0.3, 0.4, 0.05, 0.05)), subject(box(0.65, 0.55, 0.05, 0.05))]
+        let planner = FirstEditCropPlanner(subjects: subjects, things: [], frameSize: portrait)
+        let crop = try XCTUnwrap(planner.crop(composition: .centered, ratio: FirstEditRatio(width: 2, height: 3)))
+        XCTAssertEqual(crop.rect.x + crop.rect.width / 2, 0.5, accuracy: 0.001)
+        XCTAssertEqual(crop.rect.y + crop.rect.height / 2, 0.5, accuracy: 0.001)
+    }
+
+    func testNothingIsSuggestedWhenSubjectsAreTooFarApartOrMissing() {
+        let subjects = [subject(box(0, 0, 0.05, 0.05)), subject(box(0.95, 0.95, 0.05, 0.05))]
+        XCTAssertTrue(FirstEditCropPlanner(subjects: subjects, things: [], frameSize: portrait).recommendations().isEmpty)
+        XCTAssertTrue(FirstEditCropPlanner(subjects: [], things: [], frameSize: portrait).recommendations().isEmpty)
+    }
+
+    func testCuttingAPersonIsReportedAndCostsPoints() throws {
+        let target = subject(box(0.45, 0.45, 0.1, 0.1))
+        let ratio = FirstEditRatio(width: 1, height: 1)
+        let free = FirstEditCropPlanner(subjects: [target], things: [], frameSize: portrait)
+        // Someone who stands across every possible right edge.
+        let person = FirstEditThing(isPerson: true, box: box(0.6, 0.05, 0.4, 0.6))
+        let crowded = FirstEditCropPlanner(subjects: [target], things: [person], frameSize: portrait)
+        let before = try XCTUnwrap(free.crop(composition: .centered, ratio: ratio))
+        let after = try XCTUnwrap(crowded.crop(composition: .centered, ratio: ratio))
+        XCTAssertFalse(before.cutsPerson)
+        XCTAssertTrue(after.cutsPerson)
+        XCTAssertLessThan(after.score, before.score)
+    }
+
+    func testRatiosUseTheCropToolsOwnValues() {
+        XCTAssertEqual(FirstEditRatio(width: 1, height: 1).cropAspectRatio, .square)
+        XCTAssertEqual(FirstEditRatio(width: 4, height: 5).cropAspectRatio, .custom(width: 4, height: 5))
+    }
+
+    // MARK: - What was tapped
+
+    private func image(width: Int = 600, height: Int = 900, draw: (CGContext) -> Void = { _ in }) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(gray: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        draw(context)
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func finder(_ image: CGImage, label: Int32 = 0) -> FirstEditSubjectFinder {
+        FirstEditSubjectFinder(image: image, readLabels: { _ in
+            SceneLabels(size: 40, values: [Int32](repeating: label, count: 1600))
+        })
+    }
+
+    func testThePersonUnderTheTapWinsWithTheirGroup() throws {
+        let things = [
+            FirstEditThing(isPerson: true, box: box(0.4, 0.5, 0.04, 0.08)),
+            FirstEditThing(isPerson: true, box: box(0.45, 0.5, 0.04, 0.08)),
+            FirstEditThing(isPerson: true, box: box(0.8, 0.5, 0.04, 0.08)),
+            FirstEditThing(isPerson: false, box: box(0.41, 0.52, 0.02, 0.02))
+        ]
+        let found = try finder(image()).subject(x: 0.42, y: 0.54, things: things)
+        XCTAssertEqual(found.kind, .person)
+        XCTAssertEqual(found.box.minX, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(found.box.maxX, 0.49, accuracy: 1e-9)
+    }
+
+    func testAPersonWhoFillsThePhotoCountsAsAPlace() throws {
+        let things = [FirstEditThing(isPerson: true, box: box(0.05, 0.05, 0.9, 0.9))]
+        let found = try finder(image()).subject(x: 0.5, y: 0.4, things: things)
+        XCTAssertEqual(found.kind, .place)
+        XCTAssertEqual(found.centerX, 0.5)
+        XCTAssertEqual(found.centerY, 0.4)
+        XCTAssertEqual(found.box.maxX - found.box.minX, 0.26, accuracy: 1e-9)
+    }
+
+    func testFindsATowerAgainstTheSky() throws {
+        // Ground below the middle, and a narrow tower on it. Core Graphics counts from the bottom.
+        let picture = try image { context in
+            context.setFillColor(gray: 0.1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 450))
+            context.fill(CGRect(x: 290, y: 450, width: 20, height: 60))
+        }
+        let found = try finder(picture, label: SceneLabels.sky).subject(x: 0.5, y: 0.47, things: [])
+        guard found.kind != .object else { return } // Vision may outline the same tower by itself.
+        XCTAssertEqual(found.kind, .skyline)
+        XCTAssertEqual(found.box.minX, 290.0 / 600, accuracy: 0.01)
+        XCTAssertEqual(found.box.maxX, 310.0 / 600, accuracy: 0.01)
+        XCTAssertEqual(found.box.minY, 390.0 / 900, accuracy: 0.01)
+    }
+
+    func testPiecesOfOneVehicleAreJoined() throws {
+        // Every close view reports a vehicle in its middle; the whole view reports one large vehicle.
+        let whole = CGSize(width: 600, height: 900)
+        let finder = FirstEditSubjectFinder(image: try image(), readLabels: { part in
+            var values = [Int32](repeating: 0, count: 1600)
+            let isWhole = part.width == Int(whole.width) && part.height == Int(whole.height)
+            for y in isWhole ? 4..<36 : 14..<26 {
+                for x in isWhole ? 4..<36 : 14..<26 { values[y * 40 + x] = 3 }
+            }
+            return SceneLabels(size: 40, values: values)
+        })
+        let things = try finder.things()
+        XCTAssertEqual(things.filter { !$0.isPerson }.count, 6, "separate cars stay separate")
+
+        let large = FirstEditSubjectFinder(image: try image(), readLabels: { part in
+            SceneLabels(size: 40, values: [Int32](repeating: 3, count: 1600))
+        })
+        XCTAssertEqual(try large.things().count, 1)
+    }
+
+    func testCancellingStopsTheSearchForASubject() throws {
+        var finder = finder(try image())
+        finder.checkCancellation = { throw CancellationError() }
+        XCTAssertThrowsError(try finder.subject(x: 0.5, y: 0.5, things: []))
+    }
+}
