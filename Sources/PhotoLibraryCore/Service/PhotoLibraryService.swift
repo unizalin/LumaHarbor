@@ -196,6 +196,8 @@ public actor PhotoLibraryService {
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
     private let indexedEditStore: PhotoDocumentStore?
+    /// Shared with the document store, which writes edits to the same files on iPad.
+    private let sidecarLocks: SidecarLocks
     private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
     private var pendingInPlaceLabelOperation: Task<Void, Never>?
     /// Counts both the current in-place label I/O and tasks queued behind it.
@@ -388,6 +390,7 @@ public actor PhotoLibraryService {
         self.decoder = decoder
         self.scanner = scanner
         self.indexedEditStore = indexedEditStore
+        self.sidecarLocks = indexedEditStore?.sidecarLocks ?? SidecarLocks()
         self.folderAccessResolver = folderAccessResolver
         self.resourceIdentityResolver = resourceIdentityResolver
         self.bookmarkDataCreator = bookmarkDataCreator
@@ -1858,7 +1861,8 @@ public actor PhotoLibraryService {
                             lastIndexed: try? index.photo(id: asset.id),
                             repository: repository,
                             decoder: decoderDescriptor,
-                            indexedFallback: resolved
+                            indexedFallback: resolved,
+                            locks: sidecarLocks
                         )
                     }
                     // Bounded-pipeline spec §3.4: a batch that wasn't inspected
@@ -2481,7 +2485,8 @@ public actor PhotoLibraryService {
         lastIndexed: @autoclosure () -> PhotoAsset?,
         repository: FileSidecarRepository,
         decoder: DecoderDescriptor,
-        indexedFallback: Result<PhotoSidecar?, Error>
+        indexedFallback: Result<PhotoSidecar?, Error>,
+        locks: SidecarLocks
     ) {
         let existingSidecar: PhotoSidecar?
         let editSidecar: PhotoSidecar?
@@ -2520,14 +2525,32 @@ public actor PhotoLibraryService {
             decoder: decoder,
             now: Date()
         )
+        let (id, fingerprint) = (asset.id, asset.fingerprint)
         switch decision {
         case .sidecarAuthoritative(let curation), .unchanged(let curation):
             asset.rating = curation.rating
             asset.flag = curation.flag
             asset.keywords = curation.keywords
             asset.curationMigrationPending = false
-        case .migrate(let sidecar, let curation):
-            if (try? repository.write(sidecar: sidecar)) != nil {
+        case .migrate(var sidecar, let curation):
+            func write() throws {
+                // Only an edit can have been saved since the sidecar was read
+                // above: ratings are written by this actor, and nothing here
+                // suspends. If that changes, read the rating again as well.
+                let latest = try repository.loadSidecar(for: id, matching: fingerprint)
+                try locks.refuseDeleted(id, existing: latest)
+                if let latest {
+                    if latest.modifiedAt > (editSidecar?.modifiedAt ?? .distantPast) {
+                        asset.hasEdits = !latest.adjustments.isNeutral
+                        asset.lastEditAt = asset.hasEdits ? latest.modifiedAt : nil
+                    }
+                    sidecar = latest
+                    sidecar.schemaVersion = PhotoSidecar.currentSchemaVersion
+                    sidecar.curation = curation
+                }
+                try repository.write(sidecar: sidecar)
+            }
+            if (try? locks.withLock(id, write)) != nil {
                 asset.rating = curation.rating
                 asset.flag = curation.flag
                 asset.keywords = curation.keywords
@@ -2722,6 +2745,7 @@ public actor PhotoLibraryService {
             // errors, corruption, and newer schemas must propagate so this
             // older build cannot replace edits it does not understand.
             let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+            try sidecarLocks.refuseDeleted(photo.id, existing: existing)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,
@@ -2987,23 +3011,27 @@ public actor PhotoLibraryService {
         let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
 
         do {
-            let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
-            var curation = existing?.curation ?? .neutral
-            transform(&curation)
-            let now = Date()
-            let sidecar = PhotoSidecar(
-                photoID: photo.id,
-                sourceRelativePath: photo.relativePath,
-                sourceFingerprint: photo.fingerprint,
-                decoder: DecoderDescriptor(decoder.identifier),
-                adjustments: existing?.adjustments ?? .neutral,
-                curation: curation,
-                snapshots: existing?.snapshots ?? [],
-                createdAt: existing?.createdAt ?? now,
-                modifiedAt: existing?.modifiedAt ?? now,
-                variantOf: photo.variantOf ?? existing?.variantOf
-            )
-            try repository.write(sidecar: sidecar)
+            let curation = try sidecarLocks.withLock(photo.id) {
+                let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+                try sidecarLocks.refuseDeleted(photo.id, existing: existing)
+                var curation = existing?.curation ?? .neutral
+                transform(&curation)
+                let now = Date()
+                let sidecar = PhotoSidecar(
+                    photoID: photo.id,
+                    sourceRelativePath: photo.relativePath,
+                    sourceFingerprint: photo.fingerprint,
+                    decoder: DecoderDescriptor(decoder.identifier),
+                    adjustments: existing?.adjustments ?? .neutral,
+                    curation: curation,
+                    snapshots: existing?.snapshots ?? [],
+                    createdAt: existing?.createdAt ?? now,
+                    modifiedAt: existing?.modifiedAt ?? now,
+                    variantOf: photo.variantOf ?? existing?.variantOf
+                )
+                try repository.write(sidecar: sidecar)
+                return curation
+            }
             noteProjectionDuringScan(of: photo.id) { $0.curation = curation }
             try? index.setRating(curation.rating, for: photo.id)
             try? index.setFlag(curation.flag, for: photo.id)
@@ -3060,6 +3088,7 @@ public actor PhotoLibraryService {
 
         do {
             let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
+            try sidecarLocks.refuseDeleted(photo.id, existing: existing)
             let now = Date()
             let sidecar = PhotoSidecar(
                 photoID: photo.id,
@@ -3215,11 +3244,7 @@ public actor PhotoLibraryService {
         // -- removing it is what makes the deletion real, so it's the one
         // step allowed to throw and leave everything else untouched.
         do {
-            if let indexedEditStore {
-                try indexedEditStore.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
-            } else {
-                try repository.removeSidecar(for: copy.id)
-            }
+            try sidecarLocks.recordDeletion(of: copy.id) { try repository.removeSidecar(for: copy.id) }
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }

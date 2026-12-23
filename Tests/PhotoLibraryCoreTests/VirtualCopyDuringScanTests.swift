@@ -611,4 +611,42 @@ final class VirtualCopyDuringScanTests: TemporaryDirectoryTestCase {
         }
         try await assertCopies(copies, fixture)
     }
+
+    /// For example the rest of a rating given to several photos.
+    func testALateChangeDoesNotBringADeletedCopyBack() async throws {
+        for withDocumentStore in [false, true] {
+            let fixture = try await makeFixture(withDocumentStore: withDocumentStore)
+            let service = fixture.service
+            let copy = try await makeCopy(of: try await original(fixture), named: "Copy", exposure: 1, fixture)
+            let photo = copy.photo
+            let file = fixture.repository.sidecarURL(for: copy.id)
+            let saved = try Data(contentsOf: file)
+            let changes: [(String, @Sendable () async throws -> Void)] = [
+                ("rating", { try await service.setRating(4, for: photo) }),
+                ("flag", { try await service.setFlag(.pick, for: photo) }),
+                ("keywords", { try await service.setKeywords(["Sea"], for: photo) }),
+                ("edit", { try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo) }),
+                ("snapshots", {
+                    try await service.saveSnapshots([EditSnapshot(name: "S", adjustments: .neutral)], for: photo)
+                }),
+            ]
+            try await service.deleteVirtualCopy(photo)
+            for (name, change) in changes {
+                do {
+                    try await change()
+                    XCTFail("\(name) of a deleted copy was accepted, store: \(withDocumentStore)")
+                } catch {}
+                XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "\(name) \(withDocumentStore)")
+                try? FileManager.default.removeItem(at: file)
+            }
+            try await assertCopies([], fixture)
+
+            // A file that is there again was restored, for example from a backup.
+            try saved.write(to: file)
+            for (_, change) in changes { try await change() }
+            let restored = try XCTUnwrap(fixture.repository.loadSidecar(for: copy.id))
+            XCTAssertEqual(restored.curation.rating, 4)
+            XCTAssertEqual(restored.adjustments.exposure, 2)
+        }
+    }
 }
