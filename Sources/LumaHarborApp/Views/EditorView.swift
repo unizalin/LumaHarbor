@@ -526,6 +526,7 @@ struct EditorView: View {
                 }
                 .pickerStyle(.menu)
                 .disabled(!model.editor.canCompareWithOriginal)
+                .disabled(model.editor.firstEdit != nil)
                 .accessibilityLabel(Text(L10n.t("Compare Mode")))
                 .help(L10n.t("Compare Mode"))
 

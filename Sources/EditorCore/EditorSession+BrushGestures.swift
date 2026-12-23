@@ -259,7 +259,8 @@ extension EditorSession {
     /// hold/pin compare control and loads a deferred original if needed.
     /// `.single` is always available.
     public func setCompareMode(_ mode: CompareMode) {
-        guard mode == .single || canCompareWithOriginal else { return }
+        // The one-tap suggestions exist only in the single view.
+        guard mode == .single || (canCompareWithOriginal && firstEdit == nil) else { return }
         guard mode != compareMode else { return }
         activeBrushMaskGesture = nil
         if mode != .single {

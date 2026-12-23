@@ -76,6 +76,17 @@ final class FirstEditCropTests: XCTestCase {
         XCTAssertLessThan(after.score, before.score)
     }
 
+    func testOnlyALongRowOfPeopleIsIgnored() throws {
+        let target = subject(box(0.45, 0.45, 0.1, 0.1))
+        func score(_ things: [FirstEditThing]) throws -> Double {
+            try XCTUnwrap(FirstEditCropPlanner(subjects: [target], things: things, frameSize: portrait)
+                .crop(composition: .centered, ratio: FirstEditRatio(width: 1, height: 1))).score
+        }
+        let row = box(0.05, 0.6, 0.9, 0.05), free = try score([])
+        XCTAssertEqual(try score([FirstEditThing(isPerson: true, box: row)]), free)
+        XCTAssertLessThan(try score([FirstEditThing(isPerson: false, box: row)]), free)
+    }
+
     func testRatiosUseTheCropToolsOwnValues() {
         XCTAssertEqual(FirstEditRatio(width: 1, height: 1).cropAspectRatio, .square)
         XCTAssertEqual(FirstEditRatio(width: 4, height: 5).cropAspectRatio, .custom(width: 4, height: 5))
@@ -129,8 +140,8 @@ final class FirstEditCropTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 450))
             context.fill(CGRect(x: 290, y: 450, width: 20, height: 60))
         }
-        let found = try finder(picture, label: SceneLabels.sky).subject(x: 0.5, y: 0.47, things: [])
-        guard found.kind != .object else { return } // Vision may outline the same tower by itself.
+        // Asks for the skyline itself: Vision may outline the same tower first.
+        let found = try XCTUnwrap(finder(picture, label: SceneLabels.sky).skylineSubject(x: 0.5, y: 0.47))
         XCTAssertEqual(found.kind, .skyline)
         XCTAssertEqual(found.box.minX, 290.0 / 600, accuracy: 0.01)
         XCTAssertEqual(found.box.maxX, 310.0 / 600, accuracy: 0.01)
@@ -155,6 +166,13 @@ final class FirstEditCropTests: XCTestCase {
             SceneLabels(size: 40, values: [Int32](repeating: 3, count: 1600))
         })
         XCTAssertEqual(try large.things().count, 1)
+    }
+
+    func testAPlaceJustOutsideTheGridFindsTheNearestCell() {
+        var mask = [Bool](repeating: false, count: 20 * 20)
+        mask[10 * 20 + 19] = true
+        XCTAssertEqual(FirstEditRegions.region(in: mask, width: 20, height: 20, nearX: 30, y: 10, reach: 5), [219])
+        XCTAssertNil(FirstEditRegions.region(in: mask, width: 20, height: 20, nearX: -9, y: 40, reach: 5))
     }
 
     func testCancellingStopsTheSearchForASubject() throws {

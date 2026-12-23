@@ -51,11 +51,17 @@ final class FirstEditGuideGeometryTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for path in [
             "Sources/LumaHarborApp/Views/InspectorView.swift", "Sources/LumaHarborApp/Views/SettingsView.swift",
-            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift",
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibrarySettingsView.swift"
         ] {
             let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
             XCTAssertTrue(source.contains("@AppStorage(FirstEditPreference.storageKey)"), path)
             XCTAssertTrue(source.contains("private var isFirstEditOn = false"), path)
+            let isSwitch = path.contains("Settings")
+            XCTAssertEqual(source.contains("FirstEditPreferenceToggle(isOn: $isFirstEditOn)"), isSwitch, path)
+            // A running analysis keeps its Cancel button when the switch goes off.
+            let entry = path.contains("Pad") ? "editor.firstEdit" : "model.editor.firstEdit"
+            XCTAssertEqual(source.contains("if isFirstEditOn || \(entry) != nil { FirstEditStartPanel("), !isSwitch, path)
         }
     }
 }

@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "사진 각도가 바뀌었습니다. 구름을 다시 살리는 것이 좋습니다.";
 "Automatic clouds were removed" = "자동 구름을 제거했습니다";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "새 자르기에 맞게 구름을 조정하지 못했습니다. 원탭 편집으로 다시 시도하세요.";
+"Automatic clouds are off" = "자동 구름이 꺼져 있습니다";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "새 자르기에서 구름을 측정하지 못했습니다. 자르기를 실행 취소하거나 원탭 편집으로 다시 시도하세요.";
 "Apply or cancel One-Tap Edit before you export." = "내보내기 전에 원탭 편집을 적용하거나 취소하세요.";
 "Photo. Select its subjects." = "사진. 피사체를 선택하세요.";

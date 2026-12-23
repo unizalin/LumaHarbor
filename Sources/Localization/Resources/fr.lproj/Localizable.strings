@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "L’angle de la photo a changé. Faites de nouveau ressortir les nuages.";
 "Automatic clouds were removed" = "Les nuages automatiques ont été retirés";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "Les nuages n’ont pas pu être adaptés au nouveau recadrage. Réessayez avec Retouche en un geste.";
+"Automatic clouds are off" = "Les nuages automatiques sont désactivés";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "Les nuages n’ont pas pu être mesurés pour le nouveau recadrage. Annulez le recadrage ou réessayez avec Retouche en un geste.";
 "Apply or cancel One-Tap Edit before you export." = "Appliquez ou annulez Retouche en un geste avant d’exporter.";
 "Photo. Select its subjects." = "Photo. Sélectionnez ses sujets.";

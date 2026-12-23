@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "写真の角度が変わりました。雲をもう一度引き出すことをおすすめします。";
 "Automatic clouds were removed" = "自動の雲補正を削除しました";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "新しい切り抜きに合わせて雲を調整できませんでした。「ワンタップ補正」でもう一度お試しください。";
+"Automatic clouds are off" = "自動の雲補正はオフになっています";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "新しい切り抜きで雲を測定できませんでした。切り抜きを取り消すか、「ワンタップ補正」でもう一度お試しください。";
 "Apply or cancel One-Tap Edit before you export." = "書き出す前に、ワンタップ補正を適用またはキャンセルしてください。";
 "Photo. Select its subjects." = "写真。被写体を選んでください。";

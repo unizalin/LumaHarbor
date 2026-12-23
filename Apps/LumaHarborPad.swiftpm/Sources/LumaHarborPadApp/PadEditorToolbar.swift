@@ -111,14 +111,14 @@ struct PadEditorToolbar: ToolbarContent {
             } label: {
                 Label(L10n.t("Side by Side"), systemImage: "rectangle.split.2x1")
             }
-            .disabled(!editor.canCompareWithOriginal)
+            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
 
             Button {
                 editor.setCompareMode(.verticalWipe)
             } label: {
                 Label(L10n.t("Wipe"), systemImage: "rectangle.split.2x1.fill")
             }
-            .disabled(!editor.canCompareWithOriginal)
+            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
 
             Divider()
 

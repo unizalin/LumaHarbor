@@ -119,7 +119,7 @@ public struct FirstEditCropPlanner: Sendable {
     public init(subjects: [FirstEditSubject], things: [FirstEditThing], frameSize: CGSize) {
         self.subjects = subjects
         self.things = things
-        frameAspect = frameSize.width > 0 ? Double(frameSize.height / frameSize.width) : 1
+        frameAspect = frameSize.width > 0 && frameSize.height > 0 ? Double(frameSize.height / frameSize.width) : 1
     }
 
     /// Several subjects count as one box and are placed by its centre (D-055).
@@ -170,7 +170,7 @@ public struct FirstEditCropPlanner: Sendable {
             maxX: min(1, box.maxX + box.width * 0.12), maxY: min(1, box.maxY + box.height * 0.12)
         )
         let others = things.filter { thing in
-            thing.box.overlap(box) < 0.5 * thing.box.area && thing.box.area < 0.6 && !isCrowd(thing.box)
+            thing.box.overlap(box) < 0.5 * thing.box.area && thing.box.area < 0.6 && !(thing.isPerson && isCrowd(thing.box))
         }
         let positions = Self.positions(for: composition)
         let shape = ratio.value * frameAspect

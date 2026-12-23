@@ -86,6 +86,14 @@ final class FirstEditCloudTests: XCTestCase {
         XCTAssertEqual(try refusal(Scene(horizon: 0.8, ground: 0.75, hill: 0.75)), .darkGround)
     }
 
+    func testSkyInThinStripesIsNotCalledDark() throws {
+        let stripes = (0..<160 * 120).map { ($0 % 160) % 8 < 4 }
+        let solver = try FirstEditCloudSolver(
+            frame: solver(Scene()).frame, sky: FirstEditSkyGrid(width: 160, height: 120, isSky: stripes)
+        )
+        XCTAssertEqual(try solver.solve(highlights: nil), .leftAlone(.noSky))
+    }
+
     /// False bands rarely survive the lighter touch, so this checks the rule itself.
     func testTheFinishedPictureIsCheckedInOrder() {
         func refusal(

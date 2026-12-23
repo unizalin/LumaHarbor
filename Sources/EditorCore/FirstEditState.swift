@@ -106,6 +106,8 @@ final class FirstEditWork {
     var clouds: [(crop: NormalizedCropRect?, result: FirstEditCloudResult)] = []
     private var tasks: [Task<Void, Never>] = []
     var cropAnalysis: Task<Void, Never>?
+    /// Taps whose subject is not found yet.
+    var waitingTaps = 0
 
     init(analyzer: any FirstEditAnalyzing, url: URL, base: PhotoAdjustments) {
         self.analyzer = analyzer
@@ -128,6 +130,7 @@ final class FirstEditWork {
     func cancel() {
         tasks.forEach { $0.cancel() }
         tasks = []
+        waitingTaps = 0
         cropAnalysis?.cancel()
         cropAnalysis = nil
     }
@@ -140,7 +143,10 @@ final class FirstEditWork {
 
     func plan(for crop: NormalizedCropRect?, frameSize: CGSize) -> Plan? {
         guard let first = clouds.first else { return nil }
-        if case .leftAlone(let reason) = first.result { return .leftAlone(reason) }
+        // A crop that shows more than the measured picture can add a sky to it.
+        if case .leftAlone(let reason) = first.result, (first.crop ?? .full).contains(crop ?? .full) {
+            return .leftAlone(reason)
+        }
         for entry in [first] + clouds.dropFirst().reversed() {
             switch entry.result {
             case .suggested(var recipe):
@@ -151,5 +157,13 @@ final class FirstEditWork {
             }
         }
         return .needsAnalysis
+    }
+}
+
+private extension NormalizedCropRect {
+    func contains(_ other: NormalizedCropRect) -> Bool {
+        let tolerance = 1e-6
+        return other.x >= x - tolerance && other.y >= y - tolerance
+            && other.x + other.width <= x + width + tolerance && other.y + other.height <= y + height + tolerance
     }
 }

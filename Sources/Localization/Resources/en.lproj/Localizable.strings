@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "The picture angle has changed. Bring out the clouds again.";
 "Automatic clouds were removed" = "Automatic clouds were removed";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again.";
+"Automatic clouds are off" = "Automatic clouds are off";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again.";
 "Apply or cancel One-Tap Edit before you export." = "Apply or cancel One-Tap Edit before you export.";
 "Photo. Select its subjects." = "Photo. Select its subjects.";

@@ -91,7 +91,11 @@ extension EditorSession {
     /// Stops running analysis on a memory warning or when the app leaves the
     /// foreground. Suggestions that are already on screen stay.
     public func interruptFirstEditAnalysis() {
-        cloudAnalysisTask?.cancel()
+        if let task = cloudAnalysisTask, !task.isCancelled {
+            task.cancel()
+            reportCloudsLeftOff()
+        }
+        cloudAnalysisTask = nil
         guard let state = firstEdit else { return }
         guard state.isReviewing else { return cancelFirstEdit() }
         firstEditWork?.cancel()
@@ -164,6 +168,7 @@ extension EditorSession {
         }) {
             return removeFirstEditSubject(marked.id)
         }
+        work.waitingTaps += 1
         firstEdit?.isFindingSubject = true
         work.enqueue { [weak self] in
             var found: FirstEditSubject?
@@ -171,7 +176,8 @@ extension EditorSession {
                 found = try? await work.analyzer.subject(x: wholeX, y: wholeY, in: scene)
             }
             guard let self, !Task.isCancelled, self.firstEditWork === work else { return }
-            self.firstEdit?.isFindingSubject = false
+            work.waitingTaps -= 1
+            self.firstEdit?.isFindingSubject = work.waitingTaps > 0
             guard let found else {
                 self.firstEdit?.notice = .subjectFailed
                 return
@@ -299,7 +305,10 @@ extension EditorSession {
         case .needsAnalysis? where state.isCloudsOn:
             firstEdit?.clouds = .analyzing
             analyzeFirstEditClouds(for: updated)
-        case .needsAnalysis?, nil: break
+        case .needsAnalysis?:
+            // Measured when the clouds are switched on again.
+            firstEdit?.clouds = .suggested
+        case nil: break
         }
         if updated.localAdjustments == base.localAdjustments {
             // Layers that the user keeps must follow the suggested crop.
@@ -367,13 +376,17 @@ extension EditorSession {
             try? await Task.sleep(for: Self.firstEditCropDelay)
             guard !Task.isCancelled else { return }
             let result = try? await analyzer.clouds(for: FirstEditRequest(url: sourceURL, adjustments: base))
-            guard let self, !Task.isCancelled, self.photo?.id == photoID,
+            guard let self, !Task.isCancelled else { return }
+            self.cloudAnalysisTask = nil
+            guard self.photo?.id == photoID,
                   self.history.currentEditID == editID, self.history.current == base else { return }
+            // A failure says nothing about the clouds, so the layers stay.
+            guard let result else { return self.reportCloudsLeftOff() }
             var updated = base
-            if case .suggested(let recipe)? = result,
+            if case .suggested(let recipe) = result,
                let earlier = base.localAdjustments.first(where: FirstEditCloudLayer.isAutomatic) {
                 updated.replaceAutomaticClouds(
-                    with: recipe, strength: earlier.opacity, isEnabled: self.cloudAnchors.isEnabled(earlier)
+                    with: recipe, strength: earlier.opacity, isEnabled: self.cloudAnchors.isEnabled(earlier, in: base)
                 )
             } else {
                 updated.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
@@ -385,6 +398,18 @@ extension EditorSession {
             guard self.history.replaceCurrent(with: updated.clamped()) else { return }
             self.didChangeAdjustments()
         }
+    }
+
+    /// The layers wait switched off for a measurement that did not happen.
+    private func reportCloudsLeftOff() {
+        let current = history.current
+        guard current.localAdjustments.contains(where: {
+            FirstEditCloudLayer.isAutomatic($0) && !$0.isEnabled && cloudAnchors.isEnabled($0, in: current)
+        }) else { return }
+        alert = EditorAlert(
+            title: L10n.t("Automatic clouds are off"),
+            message: L10n.t("The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again.")
+        )
     }
 
     /// Remembers the picture angle under which each automatic layer was first
@@ -415,6 +440,6 @@ extension PhotoAdjustments {
         var layers = recipe.layers(strength: strength)
         for position in layers.indices { layers[position].isEnabled = isEnabled }
         localAdjustments.insert(contentsOf: layers, at: min(index, localAdjustments.count))
-        if let value = recipe.highlights { highlights = value * strength / 100 }
+        if isEnabled, let value = recipe.highlights { highlights = value * strength / 100 }
     }
 }

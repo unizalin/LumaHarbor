@@ -10,19 +10,23 @@ public struct FirstEditOverlayView: View {
     private let imageFrame: CGRect
     private let viewportScale: CGFloat
     private let isPanning: () -> Bool
+    private let isDragged: () -> Bool
     /// Touch allows a tap to travel a little; a drag must not mark a subject too.
     @State private var touch = Touch()
 
     private final class Touch { var isDrag = false }
 
-    /// `isPanning` is `true` when the finger or pointer moves the zoomed photo instead.
+    /// `isPanning` is `true` while a drag moves the zoomed photo, so it moves no
+    /// crop. `isDragged` only tells that the finger travelled, so its end is no tap.
     public init(
-        editor: EditorSession, imageFrame: CGRect, viewportScale: CGFloat = 1, isPanning: @escaping () -> Bool = { false }
+        editor: EditorSession, imageFrame: CGRect, viewportScale: CGFloat = 1,
+        isPanning: @escaping () -> Bool = { false }, isDragged: @escaping () -> Bool = { false }
     ) {
         self.editor = editor
         self.imageFrame = imageFrame
         self.viewportScale = max(viewportScale, 0.01)
         self.isPanning = isPanning
+        self.isDragged = isDragged
     }
 
     public var body: some View {
@@ -34,7 +38,8 @@ public struct FirstEditOverlayView: View {
 
                 surface(movesCrop: state.crop != nil)
                     .simultaneousGesture(SpatialTapGesture().onEnded { value in
-                        guard !touch.isDrag, !isPanning(), imageFrame.width > 0, imageFrame.height > 0 else { return }
+                        guard !touch.isDrag, !isPanning(), !isDragged(),
+                              imageFrame.width > 0, imageFrame.height > 0 else { return }
                         editor.tapFirstEditSubject(
                             x: value.location.x / imageFrame.width, y: value.location.y / imageFrame.height
                         )
@@ -91,6 +96,13 @@ public struct FirstEditHintView: View {
     public init(editor: EditorSession) { self.editor = editor }
 
     public var body: some View {
+        hint.onChange(of: editor.firstEdit.flatMap(text(for:))) { _, text in
+            // The hint is not in the focus order, so VoiceOver must be told.
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    @ViewBuilder private var hint: some View {
         if let state = editor.firstEdit, !editor.isShowingOriginal, let text = text(for: state) {
             HStack(spacing: 6) {
                 if !state.isReviewing || state.isFindingSubject { ProgressView().controlSize(.small) }

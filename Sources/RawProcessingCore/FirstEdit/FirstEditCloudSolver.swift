@@ -83,7 +83,8 @@ struct FirstEditCloudSolver {
 
     func solve(highlights: Double?, isCancelled: () -> Bool = { Task.isCancelled }) throws -> FirstEditCloudResult {
         let before = pixels(start), base = FirstEditSkyMeasure(before, cells: cells)
-        if sky.share < Self.minimumSkyShare { return .leftAlone(.noSky) }
+        // Sky in pieces too thin to measure says nothing about its brightness.
+        if sky.share < Self.minimumSkyShare || cells.count <= 200 { return .leftAlone(.noSky) }
         if base.median < 0.2 { return .leftAlone(.tooDark) }
         if base.cloud < 0.007 { return .leftAlone(.noClouds) }
 

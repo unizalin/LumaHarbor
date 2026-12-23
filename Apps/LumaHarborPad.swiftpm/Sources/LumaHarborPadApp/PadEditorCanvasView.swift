@@ -136,7 +136,9 @@ struct PadEditorCanvasView: View {
         // Only watches; it must not take the drag away from the navigation above.
         .simultaneousGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named(CanvasSpace.viewport)).onChanged {
-                fingerTravel.isDrag = hypot($0.translation.width, $0.translation.height) >= 8
+                // A drag that comes back to its start is still a drag.
+                fingerTravel.isDrag = $0.translation != .zero
+                    && (fingerTravel.isDrag || hypot($0.translation.width, $0.translation.height) >= 8)
             },
             including: editor.firstEdit?.isReviewing == true ? .all : .subviews
         )
@@ -278,7 +280,7 @@ struct PadEditorCanvasView: View {
             }
             FirstEditOverlayView(
                 editor: editor, imageFrame: imageFrame, viewportScale: viewportScale,
-                isPanning: { fingerTravel.isDrag }
+                isDragged: { fingerTravel.isDrag }
             )
             if FocusPointOverlayPolicy.shouldDraw(
                 isEnabled: showFocusPoint,

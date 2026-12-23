@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "El ángulo de la foto ha cambiado. Vuelve a realzar las nubes.";
 "Automatic clouds were removed" = "Se quitaron las nubes automáticas";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "No se pudieron ajustar las nubes al nuevo recorte. Usa Edición con un toque para volver a intentarlo.";
+"Automatic clouds are off" = "Las nubes automáticas están desactivadas";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "No se pudieron medir las nubes para el nuevo recorte. Deshaz el recorte o usa Edición con un toque para volver a intentarlo.";
 "Apply or cancel One-Tap Edit before you export." = "Aplica o cancela Edición con un toque antes de exportar.";
 "Photo. Select its subjects." = "Foto. Selecciona sus sujetos.";

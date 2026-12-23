@@ -170,7 +170,7 @@ struct FirstEditSubjectFinder {
     }
 
     /// A narrow part of the skyline that sticks up above the ground next to it.
-    private func skylineSubject(x: Double, y: Double) throws -> FirstEditSubject? {
+    func skylineSubject(x: Double, y: Double) throws -> FirstEditSubject? {
         let side = 300
         for zoom in [0.3, 0.5] {
             try checkCancellation()
@@ -264,6 +264,7 @@ enum FirstEditRegions {
 
     /// The area under a point, or the nearest one within `reach` cells.
     static func region(in mask: [Bool], width: Int, height: Int, nearX x: Int, y: Int, reach: Int) -> [Int]? {
+        let x = min(max(x, 0), width - 1), y = min(max(y, 0), height - 1)
         var seed: Int?, best = Int.max
         for row in max(0, y - reach)..<max(0, min(height, y + reach + 1)) {
             for column in max(0, x - reach)..<max(0, min(width, x + reach + 1)) where mask[row * width + column] {

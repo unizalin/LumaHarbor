@@ -219,6 +219,7 @@ private struct WorkspaceMenu: View {
     @AppStorage(WorkspaceLayoutState.StorageKey.showInspector) private var showInspector = true
     @AppStorage(WorkspaceLayoutState.StorageKey.showFilmstrip) private var showFilmstrip = true
     @AppStorage(WorkspaceLayoutState.StorageKey.focusMode) private var focusMode = false
+    @EnvironmentObject private var model: LibraryViewModel
     @AppStorage(WorkspaceLayoutState.StorageKey.inspectorWidth) private var inspectorWidth = WorkspaceLayoutState.defaultInspectorWidth
 
     private var inspectorWidthBinding: Binding<Double> {
@@ -231,10 +232,13 @@ private struct WorkspaceMenu: View {
     var body: some View {
         Menu {
             Toggle(L10n.t("Show Sidebar"), isOn: $showSidebar)
+            // The suggestions and their Cancel button are in the inspector.
             Toggle(L10n.t("Show Inspector"), isOn: $showInspector)
+                .disabled(model.editor.firstEdit != nil)
             Toggle(L10n.t("Show Filmstrip"), isOn: $showFilmstrip)
             Divider()
             Toggle(L10n.t("Distraction-Free Mode"), isOn: $focusMode)
+                .disabled(model.editor.firstEdit != nil)
             Divider()
             Slider(
                 value: inspectorWidthBinding,

@@ -9,8 +9,19 @@ import XCTest
 /// Draws a 60 x 40 frame, cropped like the request, and records what it drew.
 private actor FrameRenderer: PreviewRendering {
     private(set) var recipes: [PhotoAdjustments] = []
+    private var isHolding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    var heldCount: Int { held.count }
+    func hold() { isHolding = true }
+    func release() {
+        isHolding = false
+        held.forEach { $0.resume() }
+        held = []
+    }
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        if isHolding { await withCheckedContinuation { held.append($0) } }
         if !request.usesExistingDecodeOnly { recipes.append(request.adjustments) }
         let crop = request.adjustments.geometry.crop ?? .full
         let context = CGContext(
@@ -29,6 +40,8 @@ private actor FakeAnalyzer: FirstEditAnalyzing {
     private var answers: [Result<FirstEditCloudResult, FirstEditError>]
     private var isHolding = false
     private var held: [CheckedContinuation<Void, Never>] = []
+    private var isHoldingSubjects = false
+    private(set) var heldSubjects: [CheckedContinuation<Void, Never>] = []
 
     init(_ answers: [Result<FirstEditCloudResult, FirstEditError>]) { self.answers = answers }
 
@@ -56,7 +69,12 @@ private actor FakeAnalyzer: FirstEditAnalyzing {
         return FirstEditScene(image: image, things: [])
     }
 
+    var heldSubjectCount: Int { heldSubjects.count }
+    func holdSubjects() { isHoldingSubjects = true }
+    func releaseOneSubject() { heldSubjects.removeFirst().resume() }
+
     func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject {
+        if isHoldingSubjects { await withCheckedContinuation { heldSubjects.append($0) } }
         if x < 0.05 { throw FirstEditError.unavailable }
         let kind = x < 0.5 ? FirstEditSubject.Kind.object : .place
         let centerX = x < 0.5 ? 0.3 : x
@@ -201,6 +219,19 @@ final class EditorSessionFirstEditTests: XCTestCase {
         }
     }
 
+    func testTheReviewStaysInTheSingleView() async throws {
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.setCompareMode(.sideBySide)
+        XCTAssertEqual(editor.compareMode, .sideBySide)
+        try await startAndWait(editor)
+        XCTAssertEqual(editor.compareMode, .single)
+        editor.setCompareMode(.verticalWipe)
+        XCTAssertEqual(editor.compareMode, .single)
+        editor.cancelFirstEdit()
+        editor.setCompareMode(.verticalWipe)
+        XCTAssertEqual(editor.compareMode, .verticalWipe)
+    }
+
     func testUndoDuringReviewDropsTheSuggestions() async throws {
         let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
         editor.setAdjustment(.contrast, to: 5)
@@ -270,6 +301,23 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.firstEdit?.notice, .choiceImpossible)
         XCTAssertEqual(editor.firstEdit?.choice, FirstEditState.Choice.none)
         XCTAssertNil(editor.firstEdit?.crop)
+    }
+
+    func testApplyWaitsForEveryTap() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        try await startAndWait(editor)
+        await analyzer.holdSubjects()
+        editor.tapFirstEditSubject(x: 0.3, y: 0.5)
+        editor.tapFirstEditSubject(x: 0.8, y: 0.5)
+        try await waitUntil { await analyzer.heldSubjectCount == 1 }
+        await analyzer.releaseOneSubject()
+        try await waitUntil { await analyzer.heldSubjectCount == 1 && editor.firstEdit?.subjects.count == 1 }
+        XCTAssertEqual(editor.firstEdit?.isFindingSubject, true)
+        XCTAssertFalse(editor.canApplyFirstEdit)
+        await analyzer.releaseOneSubject()
+        try await waitUntil { editor.firstEdit?.subjects.count == 2 }
+        XCTAssertEqual(editor.firstEdit?.isFindingSubject, false)
+        XCTAssertTrue(editor.canApplyFirstEdit)
     }
 
     func testDraggingMovesTheCropAndStaysInsideThePhoto() async throws {
@@ -438,6 +486,115 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.displayedAdjustments.localAdjustments, high.layers())
         let count = await analyzer.requests.count
         XCTAssertEqual(count, 2)
+    }
+
+    func testTurningCloudsOffDuringANewMeasurementEndsTheWait() async throws {
+        let high = FirstEditCloudRecipe(
+            highlights: nil, luminanceMin: 0.2, fade: .init(y: 0.05, range: 0.05), exposure: -0.4, contrast: 60, saturation: 0
+        )
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(high)), .success(.suggested(recipe))])
+        try await startAndWait(editor)
+        editor.tapFirstEditSubject(x: 0.8, y: 0.7)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        editor.setFirstEditClouds(false)
+        XCTAssertNotEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertTrue(editor.canApplyFirstEdit)
+        editor.setFirstEditClouds(true)
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 2)
+    }
+
+    func testASuggestedCropThatShowsMoreThanTheOldCropIsMeasured() async throws {
+        start.geometry.crop = .init(x: 0.5, y: 0.6, width: 0.4, height: 0.4)
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noSky)), .success(.suggested(recipe))])
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+        editor.tapFirstEditSubject(x: 0.5, y: 0.2)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        XCTAssertLessThan(try XCTUnwrap(editor.firstEdit?.crop?.y), 0.5)
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        XCTAssertTrue(FirstEditCloudLayer.contains(editor.displayedAdjustments.localAdjustments))
+        editor.chooseFirstEditCrop(.none)
+        XCTAssertEqual(editor.firstEdit?.clouds, .leftAlone(.noSky))
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 2)
+    }
+
+    func testCancelRestoresThePictureWhileAPreviewIsStillRendering() async throws {
+        let (editor, renderer, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        try await startAndWait(editor)
+        try await waitUntil { editor.displayedFrameContext?.recipe.localAdjustments.count == 1 }
+        try await waitUntil { !editor.renderState.isRendering }
+        await renderer.hold()
+        editor.setFirstEditClouds(false)
+        try await waitUntil { await renderer.heldCount == 1 }
+        editor.cancelFirstEdit()
+        await renderer.release()
+        try await waitUntil { editor.displayedFrameContext?.recipe == self.start }
+    }
+
+    func testAFailedMeasurementAfterACropKeepsTheLayersOffAndSaysSo() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.failure(.unavailable)])
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        try await waitUntil { editor.alert != nil }
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+        // A crop that fits again turns them back on.
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testAnInterruptedMeasurementAfterACropSaysSo() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        editor.interruptFirstEditAnalysis()
+        XCTAssertNotNil(editor.alert)
+        editor.alert = nil
+        editor.interruptFirstEditAnalysis()
+        XCTAssertNil(editor.alert)
+        try await Task.sleep(for: .milliseconds(450))
+        let count = await analyzer.requests.count
+        XCTAssertEqual(count, 0)
+    }
+
+    func testCloudsThatTheUserSwitchedOffDoNotChangeHighlights() async throws {
+        start.localAdjustments = recipe.layers()
+        start.localAdjustments[0].isEnabled = false
+        let next = FirstEditCloudRecipe(
+            highlights: -60, luminanceMin: 0.3, fade: .init(y: 0.5, range: 0.1), exposure: -0.2, contrast: 100, saturation: 0
+        )
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(next))])
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        try await waitUntil { editor.adjustments.localAdjustments.first?.id == next.layers()[0].id }
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+        XCTAssertEqual(editor.adjustments.highlights, 0)
+    }
+
+    func testACropAfterATurnUsesTheTurnedPhoto() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        let crop = NormalizedCropRect(x: 0, y: 0, width: 1, height: 0.5)
+        editor.updateAdjustments { $0.geometry.crop = crop }
+        let cropped = try XCTUnwrap(FirstEditCloudLayer.fade(of: editor.adjustments.localAdjustments[0]))
+        editor.updateAdjustments { $0.geometry.rotationDegrees = 90 }
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        let expected = cropped.converted(from: crop, to: nil, fullFrameSize: CGSize(width: 40, height: 60))
+        let fade = try XCTUnwrap(FirstEditCloudLayer.fade(of: editor.adjustments.localAdjustments[0]))
+        XCTAssertEqual(fade.y, expected.y, accuracy: 1e-9)
+        XCTAssertEqual(fade.range, expected.range, accuracy: 1e-9)
+        XCTAssertNotEqual(fade.range, recipe.fade.range, accuracy: 1e-3)
+        // Undoing the turn makes the first position valid again.
+        editor.undo()
+        editor.undo()
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        XCTAssertEqual(editor.adjustments, start)
     }
 
     func testTurningThePhotoGivesAHintInsteadOfAConversion() async throws {

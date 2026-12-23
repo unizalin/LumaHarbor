@@ -1053,5 +1053,7 @@
 "The picture angle has changed. Bring out the clouds again." = "画面角度改变了，建议重新拉云。";
 "Automatic clouds were removed" = "已移除自动拉云";
 "The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again." = "新的裁剪范围没办法调整云层。可以用“一键初修”再试一次。";
+"Automatic clouds are off" = "自动拉云已关闭";
+"The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again." = "新的裁剪范围没能量到云层。可以撤销裁剪，或用“一键初修”再试一次。";
 "Apply or cancel One-Tap Edit before you export." = "先应用或取消一键初修，才能导出。";
 "Photo. Select its subjects." = "照片。点选主角。";

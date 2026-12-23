@@ -15,6 +15,9 @@ public struct FirstEditCloudAnchors: Sendable {
         /// The layer as written; an edit by the user makes the anchor stale.
         var written: LocalAdjustment
         var wasEnabled: Bool
+        /// Everything but the crop. After a turn the same numbers mean another
+        /// place, so the anchor counts only while this is unchanged.
+        var angle: GeometryAdjustments
     }
 
     private var anchors: [UUID: Anchor] = [:]
@@ -23,18 +26,13 @@ public struct FirstEditCloudAnchors: Sendable {
 
     /// `true` when the anchored layer is on in the edit, even while it is
     /// switched off because its fade does not fit the frame.
-    public func isEnabled(_ layer: LocalAdjustment) -> Bool {
-        anchor(for: layer)?.wasEnabled ?? layer.isEnabled
+    public func isEnabled(_ layer: LocalAdjustment, in adjustments: PhotoAdjustments) -> Bool {
+        anchor(for: layer, angle: adjustments.geometry.withoutCrop)?.wasEnabled ?? layer.isEnabled
     }
 
-    private func anchor(for layer: LocalAdjustment) -> Anchor? {
-        guard let anchor = anchors[layer.id], anchor.written == layer else { return nil }
+    private func anchor(for layer: LocalAdjustment, angle: GeometryAdjustments) -> Anchor? {
+        guard let anchor = anchors[layer.id], anchor.written == layer, anchor.angle == angle else { return nil }
         return anchor
-    }
-
-    private func whole(_ layer: LocalAdjustment, crop: NormalizedCropRect?, frameSize: CGSize) -> FirstEditFade? {
-        anchor(for: layer)?.whole
-            ?? FirstEditCloudLayer.fade(of: layer)?.converted(from: crop, to: nil, fullFrameSize: frameSize)
     }
 
     /// Converts the layers that the edit itself left alone. An angle change
@@ -46,12 +44,15 @@ public struct FirstEditCloudAnchors: Sendable {
     ) -> (adjustments: PhotoAdjustments, needsAnalysis: Bool) {
         guard old.geometry.crop != new.geometry.crop, old.geometry.withoutCrop == new.geometry.withoutCrop,
               frameSize.width > 0, frameSize.height > 0 else { return (new, false) }
+        let angle = old.geometry.withoutCrop
         var result = new, needsAnalysis = false
         for (index, layer) in new.localAdjustments.enumerated()
         where FirstEditCloudLayer.isAutomatic(layer) && old.localAdjustments.contains(layer) {
-            guard let whole = whole(layer, crop: old.geometry.crop, frameSize: frameSize) else { continue }
-            let origin = anchor(for: layer)?.origin ?? (crop: old.geometry.crop, layer: layer)
-            let wasEnabled = isEnabled(layer)
+            let known = anchor(for: layer, angle: angle)
+            guard let whole = known?.whole ?? FirstEditCloudLayer.fade(of: layer)?
+                .converted(from: old.geometry.crop, to: nil, fullFrameSize: frameSize) else { continue }
+            let origin = known?.origin ?? (crop: old.geometry.crop, layer: layer)
+            let wasEnabled = known?.wasEnabled ?? layer.isEnabled
             let fade = whole.converted(from: nil, to: new.geometry.crop, fullFrameSize: frameSize)
             var written = FirstEditCloudLayer.setting(fade, on: layer)
             written.isEnabled = wasEnabled && fade.isRepresentable
@@ -61,7 +62,9 @@ public struct FirstEditCloudAnchors: Sendable {
                 needsAnalysis = true
             }
             result.localAdjustments[index] = written
-            anchors[layer.id] = Anchor(whole: whole, origin: origin, written: written, wasEnabled: wasEnabled)
+            anchors[layer.id] = Anchor(
+                whole: whole, origin: origin, written: written, wasEnabled: wasEnabled, angle: angle
+            )
         }
         return (result, needsAnalysis)
     }

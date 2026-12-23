@@ -641,7 +641,7 @@ struct PadInspectorHost: View {
         switch inspector.adjustSubmode {
         case .light:
             level1Section(.basic, titleKey: "Basic") {
-                if isFirstEditOn { FirstEditStartPanel(editor: editor) }
+                if isFirstEditOn || editor.firstEdit != nil { FirstEditStartPanel(editor: editor) }
                 RenderingProfilePanel(editor: editor)
                 BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.basic).adjustmentKinds)
             }

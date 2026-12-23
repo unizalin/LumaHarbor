@@ -106,6 +106,19 @@ public struct FirstEditReviewPanel: View {
         }
     }
 
+    /// Touch needs the full target height; the Mac keeps its compact button.
+    private func smallButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            #if os(iOS)
+            Text(title)
+                .frame(minWidth: AdjustmentControlMetrics.actionMinimumHeight, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .contentShape(Rectangle())
+            #else
+            Text(title)
+            #endif
+        }
+    }
+
     private func card<Content: View>(_ title: String?, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
@@ -157,7 +170,7 @@ public struct FirstEditReviewPanel: View {
             HStack {
                 Text(String(format: L10n.t("Subject %lld"), index + 1))
                 Spacer()
-                Button(L10n.t("Remove")) { editor.removeFirstEditSubject(subject.id) }
+                smallButton(L10n.t("Remove")) { editor.removeFirstEditSubject(subject.id) }
                     .controlSize(.small)
                     .accessibilityLabel(Text(L10n.t("Remove") + " " + String(format: L10n.t("Subject %lld"), index + 1)))
             }
@@ -268,7 +281,7 @@ public struct FirstEditReviewPanel: View {
                 ForEach(FirstEditGuide.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             if state.guide == .spiral {
-                Button(L10n.t("Turn")) { editor.turnFirstEditSpiral() }
+                smallButton(L10n.t("Turn")) { editor.turnFirstEditSpiral() }
             }
         }
         note(L10n.t("Guides only help you line things up. They do not change the crop and never appear in the photo."))
@@ -285,6 +298,10 @@ public struct FirstEditActionBar: View {
         VStack(spacing: 8) {
             Button {} label: { Text(L10n.t("Hold to See the Original")).frame(maxWidth: .infinity) }
                 .buttonStyle(HoldButtonStyle { editor.isShowingOriginal = $0 })
+                // VoiceOver and Switch Control cannot hold, so they switch it.
+                .accessibilityAction { editor.isShowingOriginal.toggle() }
+                .accessibilityAddTraits(editor.isShowingOriginal ? .isSelected : [])
+                .onDisappear { if editor.isShowingOriginal { editor.isShowingOriginal = false } }
             HStack(spacing: 8) {
                 Button { editor.cancelFirstEdit() } label: { Text(L10n.t("Cancel")).frame(maxWidth: .infinity) }
                     .keyboardShortcut(.cancelAction)

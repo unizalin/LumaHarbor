@@ -158,7 +158,7 @@ struct InspectorView: View {
                             HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
                         }
                         inspectorGroup(.basic, title: L10n.t("Basic")) {
-                            if isFirstEditOn { FirstEditStartPanel(editor: model.editor) }
+                            if isFirstEditOn || model.editor.firstEdit != nil { FirstEditStartPanel(editor: model.editor) }
                             RenderingProfilePanel(editor: model.editor)
                             BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
                         }
