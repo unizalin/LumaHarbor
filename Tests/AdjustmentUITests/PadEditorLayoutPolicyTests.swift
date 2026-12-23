@@ -13,6 +13,24 @@ import XCTest
 /// `EditorSessionEditingTests` suite; this class owns only layout policy.
 @MainActor
 final class PadEditorLayoutPolicyTests: XCTestCase {
+    func testOneTapEditLeavesRoomForTheWholePhotoAboveTheMovablePanel() {
+        for size in [CGSize(width: 907, height: 1222), CGSize(width: 700, height: 900), CGSize(width: 400, height: 500)] {
+            let height = PadEditorLayoutPolicy.firstEditInspectorHeight(for: size)
+            XCTAssertLessThanOrEqual(height, PadEditorLayoutPolicy.movableInspectorHeight(for: size))
+            let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: size), height: height)
+            func inset(_ y: CGFloat) -> CGFloat {
+                PadEditorLayoutPolicy.firstEditCanvasInset(
+                    for: size, panelSize: panel, panelOffset: CGSize(width: 0, height: y)
+                )
+            }
+            let top = PadEditorLayoutPolicy.movableInspectorOrigin(for: size, panelSize: panel).y
+            XCTAssertGreaterThanOrEqual(size.height - inset(0), size.height * 0.4 - 0.001)
+            if size.height - top <= size.height * 0.6 { XCTAssertEqual(size.height - inset(0), top, accuracy: 0.001) }
+            XCTAssertLessThan(inset(200), inset(0), "a panel moved down gives the photo more room")
+            XCTAssertEqual(inset(-2_000), size.height * 0.6, accuracy: 0.001)
+            XCTAssertEqual(inset(2_000), 0)
+        }
+    }
 
     // MARK: - Landscape / portrait (spec examples)
 

@@ -57,6 +57,7 @@ extension EditorSession {
             && previewedPresetAdjustments == nil
             && previewedEyedropperAdjustments == nil
             && continuousEdit == nil
+            && previewedFirstEditAdjustments == nil
     }
 
     private var skyMaskStore: SkyMaskStore {
@@ -72,6 +73,7 @@ extension EditorSession {
     /// Cancels only this editor's in-flight request. The app-scoped Mac
     /// lifecycle owns the single model-cache release operation.
     package func cancelSkyModelDetectionForMemoryPressure() {
+        interruptFirstEditAnalysis()
         let hadPendingSkyRequest = skyMaskCaptureInFlight || skyMaskTask != nil
             || skyMaskAddInFlight || skyMaskInputPending
         isPreparingSkyModel = false
@@ -98,6 +100,7 @@ extension EditorSession {
         let isTransientPreview = previewedPresetAdjustments != nil
             || previewedEyedropperAdjustments != nil
             || continuousEdit != nil
+            || previewedFirstEditAdjustments != nil
         guard LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) else {
             // A Before/After snapshot without a sky mask must not discard the
             // detected mask of the current edit.

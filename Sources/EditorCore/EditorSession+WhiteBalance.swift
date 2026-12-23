@@ -253,6 +253,7 @@ extension EditorSession {
         var updated = history.current
         transform(&updated)
         guard continuousEdit != nil || updated != history.current else { return }
+        endFirstEdit()
         settleTask?.cancel()
         // Some controls disappear or lose their gesture without an end callback.
         // Refresh the timeout even when a tick snaps to the same value.
@@ -332,6 +333,9 @@ extension EditorSession {
         notifyAdjustmentObservers: Bool = true, settlePreviewImmediately: Bool = false
     ) {
         continuousEdit = nil
+        endFirstEdit()
+        updateCloudMeasurement()
+        recordCloudAngles()
         activeBrushMaskGesture = nil
         editRevision &+= 1
         advanceAdjustmentRevision(notifyObservers: notifyAdjustmentObservers)

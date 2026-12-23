@@ -57,6 +57,7 @@ struct PadLibrarySettingsView: View {
     let services: PadAppServices
     let userDefaults: UserDefaults
 
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
     @State private var selection: PadThumbnailCacheBudget
     @State private var alert: EditorAlert?
 
@@ -68,6 +69,7 @@ struct PadLibrarySettingsView: View {
 
     var body: some View {
         Form {
+            Section { FirstEditPreferenceToggle(isOn: $isFirstEditOn) }
             Section {
                 ForEach(PadThumbnailCacheBudget.allCases) { budget in
                     Button {
@@ -89,12 +91,14 @@ struct PadLibrarySettingsView: View {
                     .frame(minHeight: 44)
                     .accessibilityAddTraits(selection == budget ? [.isSelected] : [])
                 }
+            } header: {
+                Text(L10n.t("Thumbnail Cache"))
             } footer: {
                 Text(L10n.t("A larger cache keeps more thumbnails available offline, but uses more storage."))
                     .editorSupportingText()
             }
         }
-        .navigationTitle(L10n.t("Thumbnail Cache"))
+        .navigationTitle(L10n.t("Settings"))
         .alert(item: $alert) { alert in
             Alert(
                 title: Text(alert.title),

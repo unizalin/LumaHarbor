@@ -18,6 +18,7 @@ public struct EditHistory<Value: Equatable>: Equatable {
     private var redoStack: [Entry] = []
     public var current: Value { entry.value }
     public var currentEditID: UInt64 { entry.id }
+    public var previousEditID: UInt64? { undoStack.last?.id }
     public let limit: Int
 
     public init(initial: Value, limit: Int = 100) {
@@ -62,6 +63,17 @@ public struct EditHistory<Value: Equatable>: Equatable {
             entry.value = newValue
         }
         return true
+    }
+
+    /// Changes steps where they are, by their edit ID. Nothing is added, and
+    /// undo and redo stay as they were. Returns `true` when the current step
+    /// changed.
+    public mutating func rewriteSteps(_ transform: (UInt64, inout Value) -> Void) -> Bool {
+        let before = current
+        for index in undoStack.indices { transform(undoStack[index].id, &undoStack[index].value) }
+        for index in redoStack.indices { transform(redoStack[index].id, &redoStack[index].value) }
+        transform(entry.id, &entry.value)
+        return current != before
     }
 
     @discardableResult

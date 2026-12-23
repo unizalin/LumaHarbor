@@ -21,6 +21,7 @@ struct InspectorView: View {
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
 
     init(width: Double, initialTab: InspectorTab = .adjustments) {
         self.width = width
@@ -32,11 +33,19 @@ struct InspectorView: View {
             header
             Divider()
 
-            tabBar
-            Divider()
+            if model.editor.firstEdit?.isReviewing != true {
+                tabBar
+                Divider()
+            }
 
             if model.editor.photo == nil {
                 ContentUnavailableMessage()
+            } else if model.editor.firstEdit?.isReviewing == true {
+                ScrollView {
+                    FirstEditReviewPanel(editor: model.editor).padding(14)
+                }
+                Divider()
+                FirstEditActionBar(editor: model.editor)
             } else {
                 switch selectedTab {
                 case .adjustments:
@@ -149,6 +158,7 @@ struct InspectorView: View {
                             HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
                         }
                         inspectorGroup(.basic, title: L10n.t("Basic")) {
+                            if isFirstEditOn || model.editor.firstEdit != nil { FirstEditStartPanel(editor: model.editor) }
                             RenderingProfilePanel(editor: model.editor)
                             BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
                         }

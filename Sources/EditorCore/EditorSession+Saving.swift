@@ -194,6 +194,12 @@ extension EditorSession {
     }
 
     internal func cancelPendingWork() {
+        endFirstEdit(isInterrupted: true)
+        firstEditSummary = nil
+        stopCloudMeasurement()
+        cloudAnchors = FirstEditCloudAnchors()
+        cloudAngles = [:]
+        cloudWaits = [:]
         resetSkyMask()
         settleTask?.cancel()
         autosaveTask?.cancel()

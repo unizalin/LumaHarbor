@@ -82,6 +82,8 @@ public struct PreviewRequest: Sendable {
     /// A comparison can reuse an existing base without starting a separate decode.
     package var usesExistingDecodeOnly = false
     package var capturesSkyMaskInput = false
+    /// Also returns the finished picture small and in linear light, for the one-tap edit.
+    package var capturesFirstEditFrame = false
     package var skyMask: SkyMaskResolution?
     package var skyMaskStrength: Double = 1
 
@@ -134,6 +136,7 @@ public struct PreviewImage: @unchecked Sendable {
     /// bitmap directly without geometry metadata.
     public let brushCoordinateMapping: BrushCoordinateMapping?
     package var skyMaskInput: SkyMaskSourceRequest?
+    package var firstEditFrame: FirstEditFrame?
 
     public init(
         cgImage: CGImage,

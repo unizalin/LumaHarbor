@@ -14,6 +14,7 @@ extension EditorSession {
     /// latest pending request while the running render finishes.
     public func previewPreset(_ preset: PresetDocument, mode: PresetApplicationMode) {
         guard photo != nil else { return }
+        endFirstEdit()
         invalidateEyedropperInteraction()
         previewIntentVersion += 1
         let result = applying(preset, mode: mode)
@@ -104,7 +105,9 @@ extension EditorSession {
         if let brushMasks {
             result.brushMasks = brushMasks
         }
-        guard history.record(result) else { return }
+        let clouds = convertAutomaticClouds(in: result)
+        guard history.record(clouds.0) else { return }
         didChangeAdjustments()
+        if let switchedOff = clouds.waiting { measureClouds(switchedOff: switchedOff) }
     }
 }

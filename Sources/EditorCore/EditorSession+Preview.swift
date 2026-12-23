@@ -15,6 +15,7 @@ extension EditorSession {
         let eyedropperPreview = previewedEyedropperAdjustments != nil
         let presetPreview = previewedPresetAdjustments.map { $0 != history.current } ?? false
         let isPreviewContext = presetPreview || eyedropperPreview || continuousEdit != nil
+            || previewedFirstEditAdjustments != nil
         let adjustments = displayedAdjustments
         var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
@@ -288,6 +289,10 @@ extension EditorSession {
                skyMaskTask == nil, skyMaskResolution == nil,
                LocalAdjustmentRenderer.usesSkyMask(frame.request.adjustments.localAdjustments) {
                 markSkyMaskDetectionFailed()
+            }
+            if frame.isPreview, firstEdit != nil {
+                firstEdit?.notice = .previewFailed
+                return
             }
             if frame.isPreview {
                 previewRenderFailureMessage = Self.previewFailureMessage(for: error)

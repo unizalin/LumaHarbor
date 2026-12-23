@@ -48,6 +48,8 @@ struct PadEditorInspectorContainer: View {
         inspectorPanelContent(showsDomainBar: true)
             .frame(width: PadEditorLayoutPolicy.movableInspectorWidth(for: availableSize))
             .frame(maxHeight: PadEditorLayoutPolicy.movableInspectorHeight(for: availableSize))
+            .frame(maxHeight: isReviewingFirstEdit
+                ? PadEditorLayoutPolicy.firstEditInspectorHeight(for: availableSize) : nil)
             .background {
                 RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius)
                     .fill(.thickMaterial)
@@ -59,6 +61,8 @@ struct PadEditorInspectorContainer: View {
                 y: movableInspectorOrigin.y + floatingPanelOffset.height + dragTranslation.height
             )
     }
+
+    private var isReviewingFirstEdit: Bool { editor.firstEdit?.isReviewing == true }
 
     private var movableInspectorOrigin: CGPoint {
         PadEditorLayoutPolicy.movableInspectorOrigin(
@@ -81,7 +85,7 @@ struct PadEditorInspectorContainer: View {
     @ViewBuilder
     private func inspectorPanelContent(showsDomainBar: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsDomainBar && dynamicTypeSize.isAccessibilitySize {
+            if showsDomainBar && (dynamicTypeSize.isAccessibilitySize || isReviewingFirstEdit) {
                 compactInspectorHeader
                 EditorHistoryObservedContent(historyState: editor.historyState) {
                     if case .failed = editor.saveState {

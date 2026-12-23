@@ -36,6 +36,9 @@ public struct EditorDependencies: Sendable {
     public let onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     public let loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])?
     public let saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)?
+    /// Finds the suggestions of the one-tap edit. The app's own renderer
+    /// provides it by default; `nil` turns the feature off.
+    public let firstEditAnalyzer: (any FirstEditAnalyzing)?
 
     public init(
         previewScheduler: PreviewScheduler,
@@ -52,7 +55,8 @@ public struct EditorDependencies: Sendable {
         onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
-        saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil
+        saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil,
+        firstEditAnalyzer: (any FirstEditAnalyzing)? = nil
     ) {
         self.previewScheduler = previewScheduler
         self.previewRenderer = previewRenderer
@@ -65,6 +69,8 @@ public struct EditorDependencies: Sendable {
         self.onResumeAdjustmentGesture = onResumeAdjustmentGesture
         self.loadSnapshots = loadSnapshots
         self.saveSnapshots = saveSnapshots
+        self.firstEditAnalyzer = firstEditAnalyzer
+            ?? (previewRenderer as? CoreImagePreviewRenderer).map(FirstEditAnalyzer.init(renderer:))
     }
 
     /// A copy with just the batch-gesture hooks replaced -- the seam a
@@ -88,7 +94,8 @@ public struct EditorDependencies: Sendable {
             onEndAdjustmentGesture: onEnd,
             onResumeAdjustmentGesture: onResume,
             loadSnapshots: loadSnapshots,
-            saveSnapshots: saveSnapshots
+            saveSnapshots: saveSnapshots,
+            firstEditAnalyzer: firstEditAnalyzer
         )
     }
 }

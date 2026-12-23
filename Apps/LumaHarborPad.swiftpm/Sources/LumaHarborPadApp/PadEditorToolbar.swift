@@ -51,7 +51,7 @@ struct PadEditorToolbar: ToolbarContent {
                     Label(L10n.t("Export"), systemImage: "square.and.arrow.up")
                 }
             }
-            .disabled(isExporting || model.document == nil)
+            .disabled(isExporting || model.document == nil || editor.firstEdit != nil)
             .accessibilityLabel(Text(L10n.t("Export")))
 
             if let exportedURL {
@@ -111,14 +111,14 @@ struct PadEditorToolbar: ToolbarContent {
             } label: {
                 Label(L10n.t("Side by Side"), systemImage: "rectangle.split.2x1")
             }
-            .disabled(!editor.canCompareWithOriginal)
+            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
 
             Button {
                 editor.setCompareMode(.verticalWipe)
             } label: {
                 Label(L10n.t("Wipe"), systemImage: "rectangle.split.2x1.fill")
             }
-            .disabled(!editor.canCompareWithOriginal)
+            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
 
             Divider()
 

@@ -263,6 +263,9 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 brushCoordinateMapping: brushMapping
             )
             result.skyMaskInput = skyInput
+            if request.capturesFirstEditFrame {
+                result.firstEditFrame = FirstEditFrame.make(from: withLocalAdjustments, scaleFactor: decoded.scaleFactor)
+            }
             return result
         }
     }

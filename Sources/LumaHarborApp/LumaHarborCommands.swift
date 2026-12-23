@@ -39,13 +39,13 @@ struct LumaHarborCommands: Commands {
                 model.isShowingExportSheet = true
             }
             .keyboardShortcut("e", modifiers: .command)
-            .disabled(model.selectedPhotoID == nil)
+            .disabled(model.selectedPhotoID == nil || model.editor.firstEdit != nil)
 
             Button(L10n.t("Export Selected Photos…")) {
                 model.isShowingBatchExportSheet = true
             }
             .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(model.selectedPhotoIDs.isEmpty)
+            .disabled(model.selectedPhotoIDs.isEmpty || model.editor.firstEdit != nil)
         }
 
         // Phase 2.3 (spec §6.3): a menu-bar path to the same workspace
@@ -54,11 +54,14 @@ struct LumaHarborCommands: Commands {
         // gates it, so a plain "f" keeps typing normally in any text field.
         CommandMenu(L10n.t("View")) {
             Toggle(L10n.t("Show Sidebar"), isOn: $showSidebar)
+            // The suggestions and their Cancel button are in the inspector.
             Toggle(L10n.t("Show Inspector"), isOn: $showInspector)
+                .disabled(model.editor.firstEdit != nil)
             Toggle(L10n.t("Show Filmstrip"), isOn: $showFilmstrip)
             Divider()
             Toggle(L10n.t("Distraction-Free Mode"), isOn: $focusMode)
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(model.editor.firstEdit != nil)
             Divider()
             Toggle(L10n.t("Show Focus Point"), isOn: $showFocusPoint)
                 .keyboardShortcut("f", modifiers: [.command, .option])

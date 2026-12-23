@@ -271,6 +271,11 @@ public final class SkyMaskStore: @unchecked Sendable {
             .first?.isWarmed == true
     }
 
+    /// The installed model, when it can also find people and vehicles.
+    var sceneLabelModel: (any SceneLabelModel)? {
+        sources.lazy.compactMap { ($0 as? ModelSkyMaskSource)?.model as? any SceneLabelModel }.first
+    }
+
     public static let shared: SkyMaskStore = {
         var sources: [any SkyMaskSource] = [EmbeddedSkyMatteSource()]
         if let model = DETRSkyModel.installed() {

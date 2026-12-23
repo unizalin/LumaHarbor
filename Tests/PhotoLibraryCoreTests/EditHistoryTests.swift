@@ -198,6 +198,19 @@ final class EditHistoryTests: XCTestCase {
         XCTAssertEqual(history.undo(), 0)
     }
 
+    func testRewritingStepsKeepsUndoAndRedo() {
+        var history = EditHistory(initial: 0)
+        for value in 1...3 { history.record(value) }
+        history.undo()
+        XCTAssertTrue(history.rewriteSteps { id, value in if id > 0 { value += 10 } })
+        XCTAssertEqual(history.current, 12)
+        XCTAssertEqual(history.redo(), 13)
+        XCTAssertEqual(history.undo(), 12)
+        XCTAssertEqual(history.undo(), 11)
+        XCTAssertFalse(history.rewriteSteps { _, value in if value == 12 { value = 5 } })
+        XCTAssertEqual(history.undo(), 0)
+    }
+
     func testReplacingTheCurrentStepClearsRedoAndRemovesAStepWithoutAChange() {
         var history = EditHistory(initial: 0)
         history.record(1)
