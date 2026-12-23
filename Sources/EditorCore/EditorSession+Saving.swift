@@ -200,6 +200,7 @@ extension EditorSession {
         cloudAnalysisTask = nil
         cloudAnchors = FirstEditCloudAnchors()
         cloudAngles = [:]
+        pendingClouds = []
         resetSkyMask()
         settleTask?.cancel()
         autosaveTask?.cancel()

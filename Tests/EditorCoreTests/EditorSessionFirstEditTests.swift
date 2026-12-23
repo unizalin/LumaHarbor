@@ -595,6 +595,53 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.adjustments.exposure, 1)
     }
 
+    func testTheCloudsOfEveryWaitingStepAreMeasuredAtOnce() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))])
+        await analyzer.hold()
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        editor.setAdjustment(.exposure, to: 1)
+        editor.setAdjustment(.contrast, to: 20)
+        editor.undo()
+        try await waitUntil { await analyzer.heldCount == 1 }
+        await analyzer.release()
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        XCTAssertEqual(editor.adjustments.exposure, 1)
+        // The steps around it wait no longer, and redo is still there.
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [true])
+        editor.redo()
+        editor.redo()
+        XCTAssertEqual(editor.adjustments.contrast, 20)
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [true])
+        for _ in 1...3 { editor.undo() }
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testRedoingTheCropMeasuresTheCloudsThatStillWait() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        editor.undo()
+        XCTAssertNil(editor.cloudAnalysisTask, "Nothing waits in the step before the crop")
+        editor.redo()
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+        XCTAssertNil(editor.alert)
+    }
+
+    func testCancellingOneTapEditMeasuresTheCloudsThatStillWait() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.updateAdjustments { $0.geometry.crop = .init(x: 0, y: 0.6, width: 0.4, height: 0.4) }
+        editor.startFirstEdit()
+        XCTAssertNil(editor.cloudAnalysisTask)
+        try await Task.sleep(for: .milliseconds(450))
+        XCTAssertNotNil(editor.firstEdit, "The measurement of the crop must not close the suggestions")
+        editor.cancelFirstEdit()
+        try await waitUntil { editor.adjustments.localAdjustments.first?.isEnabled == true }
+    }
+
     func testUndoingTheCropDuringTheMeasurementDropsTheAnswer() async throws {
         start.localAdjustments = recipe.layers()
         let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noSky))])

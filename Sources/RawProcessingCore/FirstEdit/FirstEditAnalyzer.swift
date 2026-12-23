@@ -163,7 +163,11 @@ public struct FirstEditAnalyzer: FirstEditAnalyzing {
     }
 
     package func scene(of image: CGImage) async throws -> FirstEditScene {
-        let found = try await withFinder(for: image) { (things: try $0.things(), heads: $0.heads()) }
+        let found = try await withFinder(for: image) { finder in
+            let things = try finder.things()
+            try finder.checkCancellation()
+            return (things: things, heads: finder.heads())
+        }
         return FirstEditScene(image: image, things: found.things, heads: found.heads)
     }
 

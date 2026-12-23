@@ -129,6 +129,32 @@ final class FirstEditCropTests: XCTestCase {
         XCTAssertNotNil(planner.crop(composition: .space, ratio: FirstEditRatio(width: 4, height: 5)))
     }
 
+    func testAWideCloseUpGetsNoFlatOrEmptyCropFromTheFallback() {
+        let heads = box(0.04, 0.25, 0.92, 0.4)
+        let planner = FirstEditCropPlanner(
+            subjects: [person(heads, head: heads)], things: [], frameSize: CGSize(width: 900, height: 600)
+        )
+        XCTAssertTrue(planner.recommendations().allSatisfy { $0.composition != .space && $0.ratio.value < 1.6 })
+    }
+
+    /// Hair and a hat reach above the found body.
+    func testACropKeepsTheWholeHeadOfItsOwnPerson() throws {
+        let body = box(0.25, 0.45, 0.5, 0.55), head = box(0.35, 0.393, 0.3, 0.2338)
+        let planner = FirstEditCropPlanner(
+            subjects: [person(body, head: head)], things: [], heads: [head], frameSize: portrait
+        )
+        var count = 0
+        for composition in FirstEditComposition.allCases {
+            for ratio in FirstEditRatio.all {
+                guard let crop = planner.crop(composition: composition, ratio: ratio) else { continue }
+                count += 1
+                XCTAssertLessThanOrEqual(crop.rect.y, head.minY + 1e-6, "\(composition) \(ratio.title)")
+                XCTAssertFalse(crop.cutsPerson)
+            }
+        }
+        XCTAssertGreaterThan(count, 0)
+    }
+
     func testHalfAFaceCostsMoreThanAnyLine() throws {
         let target = subject(box(0.45, 0.45, 0.1, 0.1)), face = box(0.62, 0.1, 0.36, 0.5)
         let ratio = FirstEditRatio(width: 1, height: 1)
@@ -200,6 +226,12 @@ final class FirstEditCropTests: XCTestCase {
         XCTAssertEqual(found.kind, .person)
         XCTAssertEqual(found.head, heads[0].union(heads[1]))
         XCTAssertEqual(found.box, found.head)
+    }
+
+    func testAFaceInTheBackgroundIsNotThePersonInFront() throws {
+        let things = [FirstEditThing(isPerson: true, box: box(0.05, 0.1, 0.9, 0.9))]
+        let found = try finder(image()).subject(x: 0.6, y: 0.6, things: things, heads: [box(0.01, 0.01, 0.04, 0.04)])
+        XCTAssertEqual(found.kind, .place)
     }
 
     func testAPersonWhoFillsThePhotoCountsAsAPlace() throws {

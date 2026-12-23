@@ -149,8 +149,10 @@ struct FirstEditSubjectFinder {
     private func closeUp(
         x: Double, y: Double, things: [FirstEditThing], heads: [FirstEditBox]
     ) -> FirstEditSubject? {
-        guard things.contains(where: { $0.isPerson && $0.box.area >= 0.6 && $0.box.contains(x, y) }),
-              let tapped = heads.min(by: { $0.distance(toX: x, y: y) < $1.distance(toX: x, y: y) }) else { return nil }
+        // A face in the background does not belong to the person in front.
+        let large = things.filter { $0.isPerson && $0.box.area >= 0.6 && $0.box.contains(x, y) }.map(\.box)
+        let heads = heads.filter { head in large.contains { $0.overlap(head) > 0.5 * head.area } }
+        guard let tapped = heads.min(by: { $0.distance(toX: x, y: y) < $1.distance(toX: x, y: y) }) else { return nil }
         let together = heads.filter {
             abs($0.midX - tapped.midX) < 1.3 * max($0.width, tapped.width)
                 && abs($0.midY - tapped.midY) < 1.3 * max($0.height, tapped.height)

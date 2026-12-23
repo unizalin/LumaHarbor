@@ -409,6 +409,7 @@ public final class EditorSession: ObservableObject {
     internal var cloudAnchors = FirstEditCloudAnchors()
     internal var cloudAngles: [UUID: GeometryAdjustments] = [:]
     internal var cloudAnalysisTask: Task<Void, Never>?
+    internal var pendingClouds: [PendingClouds] = []
 
     internal var services: EditorDependencies?
     internal var eventTask: Task<Void, Never>?

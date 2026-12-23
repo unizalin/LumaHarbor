@@ -23,7 +23,7 @@ extension EditorSession {
         setToolMode(.adjust)
         setCompareMode(.single)
         firstEditSummary = nil
-        cloudAnalysisTask?.cancel()
+        stopCloudMeasurement()
 
         let base = history.current
         let hasEarlierClouds = FirstEditCloudLayer.contains(base.localAdjustments)
@@ -68,10 +68,13 @@ extension EditorSession {
         return scene
     }
 
-    public func cancelFirstEdit() {
+    public func cancelFirstEdit() { closeFirstEdit(isInterrupted: false) }
+
+    private func closeFirstEdit(isInterrupted: Bool) {
         let wasPreviewing = previewedFirstEditAdjustments != nil
         guard endFirstEdit() else { return }
         if wasPreviewing { restoreAuthoritativePreview(rerenderOnlyDisplayedPreview: true) }
+        if !isInterrupted { updateCloudMeasurement() }
     }
 
     /// Drops the suggestions without a new preview. Callers replace the
@@ -97,7 +100,7 @@ extension EditorSession {
         }
         cloudAnalysisTask = nil
         guard let state = firstEdit else { return }
-        guard state.isReviewing else { return cancelFirstEdit() }
+        guard state.isReviewing else { return closeFirstEdit(isInterrupted: true) }
         firstEditWork?.cancel()
         if state.clouds == .analyzing { firstEdit?.clouds = .failed }
         if state.isFindingSubject {
@@ -365,15 +368,43 @@ extension EditorSession {
         return cloudAnchors.convert(from: history.current, to: updated, frameSize: uncroppedFrameSize)
     }
 
-    /// Measures the clouds again after a crop that their fade does not fit.
-    /// The result joins the latest undo step. An edit that keeps the crop and
-    /// the layers, such as a slider, only starts the measurement again.
-    internal func reanalyzeAutomaticClouds() {
+    internal var pendingCloudsOfCurrentStep: PendingClouds? { pendingClouds.last { $0.matches(history.current) } }
+
+    internal func stopCloudMeasurement() {
         cloudAnalysisTask?.cancel()
         cloudAnalysisTask = nil
+    }
+
+    /// Undo, redo and closing One-Tap Edit can lead to a step whose clouds
+    /// still wait for their measurement, or away from it.
+    internal func updateCloudMeasurement() {
+        if pendingCloudsOfCurrentStep == nil {
+            stopCloudMeasurement()
+        } else if cloudAnalysisTask == nil {
+            reanalyzeAutomaticClouds()
+        }
+    }
+
+    /// Measures the clouds again after a crop that their fade does not fit.
+    /// The result joins every undo step that waits for it. An edit that keeps
+    /// the crop and the layers, such as a slider, only starts the measurement
+    /// again.
+    internal func reanalyzeAutomaticClouds() {
+        stopCloudMeasurement()
+        let pending: PendingClouds
+        if let known = pendingCloudsOfCurrentStep {
+            pending = known
+        } else {
+            let current = history.current
+            let layers = current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic)
+            guard let first = layers.first else { return }
+            pending = PendingClouds(
+                geometry: current.geometry, layers: layers, isEnabled: cloudAnchors.isEnabled(first, in: current)
+            )
+            pendingClouds.append(pending)
+        }
         guard let sourceURL, let analyzer = services?.firstEditAnalyzer else { return reportCloudsLeftOff() }
-        let geometry = history.current.geometry, photoID = photo?.id
-        let layers = history.current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic)
+        let photoID = photo?.id
         cloudAnalysisTask = Task { [weak self] in
             var base: PhotoAdjustments, result: FirstEditCloudResult?
             repeat {
@@ -383,8 +414,7 @@ extension EditorSession {
                     guard !Task.isCancelled, self != nil else { return }
                 } while self?.continuousEdit != nil
                 guard let current = self?.history.current else { return }
-                guard self?.photo?.id == photoID, current.geometry == geometry,
-                      current.localAdjustments.filter(FirstEditCloudLayer.isAutomatic) == layers else {
+                guard self?.photo?.id == photoID, pending.matches(current) else {
                     self?.cloudAnalysisTask = nil
                     return
                 }
@@ -397,30 +427,33 @@ extension EditorSession {
             guard self.photo?.id == photoID else { return }
             // A failure says nothing about the clouds, so the layers stay.
             guard let result else { return self.reportCloudsLeftOff() }
-            var updated = base
-            if case .suggested(let recipe) = result,
-               let earlier = base.localAdjustments.first(where: FirstEditCloudLayer.isAutomatic) {
-                updated.replaceAutomaticClouds(
-                    with: recipe, strength: earlier.opacity, isEnabled: self.cloudAnchors.isEnabled(earlier, in: base)
-                )
-            } else {
-                updated.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
+            if case .suggested = result {} else {
                 self.alert = EditorAlert(
                     title: L10n.t("Automatic clouds were removed"),
                     message: L10n.t("The clouds could not be adjusted for the new crop. Use One-Tap Edit to try again.")
                 )
             }
-            guard self.history.replaceCurrent(with: updated.clamped()) else { return }
-            self.didChangeAdjustments()
+            let hasChanged = self.history.rewriteSteps { step in
+                guard pending.matches(step) else { return }
+                if case .suggested(let recipe) = result {
+                    step.replaceAutomaticClouds(
+                        with: recipe, strength: pending.layers[0].opacity, isEnabled: pending.isEnabled
+                    )
+                    step = step.clamped()
+                } else {
+                    step.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
+                }
+            }
+            self.pendingClouds.removeAll { $0 == pending }
+            if hasChanged { self.didChangeAdjustments() }
         }
     }
 
     /// The layers wait switched off for a measurement that did not happen.
     private func reportCloudsLeftOff() {
-        let current = history.current
-        guard current.localAdjustments.contains(where: {
-            FirstEditCloudLayer.isAutomatic($0) && !$0.isEnabled && cloudAnchors.isEnabled($0, in: current)
-        }) else { return }
+        guard let pending = pendingCloudsOfCurrentStep else { return }
+        pendingClouds.removeAll { $0 == pending }
+        guard pending.isEnabled else { return }
         alert = EditorAlert(
             title: L10n.t("Automatic clouds are off"),
             message: L10n.t("The clouds could not be measured for the new crop. Undo the crop, or use One-Tap Edit to try again.")
@@ -443,6 +476,19 @@ extension EditorSession {
         return history.current.localAdjustments.contains {
             FirstEditCloudLayer.isAutomatic($0) && cloudAngles[$0.id].map { $0 != geometry } == true
         }
+    }
+}
+
+/// Automatic layers that are switched off until they are measured in a crop.
+struct PendingClouds: Equatable {
+    var geometry: GeometryAdjustments
+    var layers: [LocalAdjustment]
+    /// The user had them on before the crop.
+    var isEnabled: Bool
+
+    func matches(_ adjustments: PhotoAdjustments) -> Bool {
+        adjustments.geometry == geometry
+            && adjustments.localAdjustments.filter(FirstEditCloudLayer.isAutomatic) == layers
     }
 }
 

@@ -64,6 +64,16 @@ public struct EditHistory<Value: Equatable>: Equatable {
         return true
     }
 
+    /// Changes the matching steps where they are. Nothing is added, and undo
+    /// and redo stay as they were. Returns `true` when the current step changed.
+    public mutating func rewriteSteps(_ transform: (inout Value) -> Void) -> Bool {
+        let before = current
+        for index in undoStack.indices { transform(&undoStack[index].value) }
+        for index in redoStack.indices { transform(&redoStack[index].value) }
+        transform(&entry.value)
+        return current != before
+    }
+
     @discardableResult
     public mutating func undo() -> Value? {
         guard let previous = undoStack.popLast() else { return nil }

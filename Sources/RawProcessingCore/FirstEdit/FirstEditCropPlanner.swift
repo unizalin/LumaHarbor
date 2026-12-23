@@ -170,8 +170,9 @@ public struct FirstEditCropPlanner: Sendable {
         // 16:9 cuts their hands. The user can still choose both.
         let isCloseUp = isCloseUp
         var all = crops { isCloseUp && ($0 == .space || $1.value > 1.6) ? nil : crop(composition: $0, ratio: $1) }
-        // A subject at the frame edge cannot reach a line exactly.
-        if all.isEmpty, subjects.count == 1 { all = crops { nearestCrop(composition: $0, ratio: $1) } }
+        // A subject at the frame edge cannot reach a line exactly. Subjects with
+        // a head already have the nearest crops.
+        if all.isEmpty, subjects.count == 1, target?.head == nil { all = crops { nearestCrop(composition: $0, ratio: $1) } }
         // A stable order keeps equal scores in the listed ratio order.
         let sorted = all.enumerated().sorted {
             $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset
@@ -242,7 +243,8 @@ public struct FirstEditCropPlanner: Sendable {
         if let head = subject.head {
             x = head.midX
             y = head.midY
-            if box.maxY > 0.985 { keep.maxY = max(head.maxY, box.minY + 0.62 * box.height) }
+            if box.maxY > 0.985 { keep.maxY = box.minY + 0.62 * box.height }
+            keep = keep.union(head)
             switch composition {
             case .golden: positions.y = [0.382]
             case .thirds: positions.y = [0.3333]
