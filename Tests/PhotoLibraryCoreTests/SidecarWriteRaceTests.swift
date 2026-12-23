@@ -82,7 +82,8 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
         )
     }
 
-    /// Stands for another writer that has read the sidecar and not yet written it.
+    /// Stands for another writer that has read the sidecar. It writes when the
+    /// code under test waits for the lock.
     private func whileLocked(
         _ fixture: Fixture, _ change: @escaping @Sendable () throws -> Void
     ) async throws -> Task<Void, Error> {
@@ -91,7 +92,9 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
         let writer = Task.detached {
             try locks.withLock(id) {
                 entered.fulfill()
-                Thread.sleep(forTimeInterval: 0.3)
+                let deadline = Date().addingTimeInterval(10)
+                while !locks.hasWaiters, Date() < deadline { Thread.sleep(forTimeInterval: 0.002) }
+                XCTAssertTrue(locks.hasWaiters)
                 try change()
             }
         }
@@ -178,6 +181,32 @@ final class SidecarWriteRaceTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(sidecar.curation.rating, 3)
         let shown = try await fixture.service.photos(inLibrary: fixture.library)
         XCTAssertEqual(shown.map(\.rating), [3])
+        XCTAssertEqual(shown.map(\.hasEdits), [true])
+    }
+
+    /// For example written by a newer app version on another device.
+    func testAFileThatBecameUnreadableMeanwhileIsNotOverwritten() async throws {
+        let fixture = try await makeFixture()
+        let (service, photo) = (fixture.service, fixture.photo)
+        try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
+        let url = fixture.repository.sidecarURL(for: photo.id)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        object["schemaVersion"] = PhotoSidecar.currentSchemaVersion + 1
+        let newer = try JSONSerialization.data(withJSONObject: object)
+        for save in [
+            { try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo) },
+            { try await service.setRating(2, for: photo) },
+        ] as [@Sendable () async throws -> Void] {
+            object["schemaVersion"] = PhotoSidecar.currentSchemaVersion
+            try JSONSerialization.data(withJSONObject: object).write(to: url)
+            let writer = try await whileLocked(fixture) { try newer.write(to: url) }
+            do {
+                try await save()
+                XCTFail("The save must be refused")
+            } catch {}
+            try await writer.value
+            XCTAssertEqual(try Data(contentsOf: url), newer)
+        }
     }
 
     /// For example because its drive does not answer.

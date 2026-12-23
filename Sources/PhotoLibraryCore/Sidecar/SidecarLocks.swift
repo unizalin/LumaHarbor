@@ -10,10 +10,15 @@ import Foundation
 final class SidecarLocks: @unchecked Sendable {
     private let condition = NSCondition()
     private var held: Set<PhotoID> = []
+    private var waiting = 0
+    /// For tests.
+    var hasWaiters: Bool { condition.withLock { waiting > 0 } }
 
     func withLock<T>(_ id: PhotoID, _ body: () throws -> T) rethrows -> T {
         condition.withLock {
+            waiting += 1
             while held.contains(id) { condition.wait() }
+            waiting -= 1
             held.insert(id)
         }
         defer {

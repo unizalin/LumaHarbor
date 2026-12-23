@@ -2534,6 +2534,10 @@ public actor PhotoLibraryService {
                 // Only an edit can have been saved since the sidecar was read
                 // above. Ratings are written by this actor.
                 if let latest = try repository.loadSidecar(for: id, matching: fingerprint) {
+                    if latest.modifiedAt > (editSidecar?.modifiedAt ?? .distantPast) {
+                        asset.hasEdits = !latest.adjustments.isNeutral
+                        asset.lastEditAt = asset.hasEdits ? latest.modifiedAt : nil
+                    }
                     sidecar = latest
                     sidecar.schemaVersion = PhotoSidecar.currentSchemaVersion
                     sidecar.curation = curation
