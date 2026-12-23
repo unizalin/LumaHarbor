@@ -78,6 +78,7 @@ extension EditorSession {
     /// Purely session state; never mutates adjustments or saves to sidecar.
     public func setComparisonSnapshot(_ snapshot: EditSnapshot?) {
         activeBrushMaskGesture = nil
+        if snapshot != nil { endFirstEdit() }
         skyMaskCaptureInFlight = false
         skyMaskCaptureID = nil
         skyMaskInputPending = false

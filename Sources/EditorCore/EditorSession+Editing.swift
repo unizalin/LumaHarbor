@@ -116,9 +116,11 @@ extension EditorSession {
             updated.temperature = resolution?.effectiveStoredOffset ?? history.current.temperature
         }
         if !updated.tint.isFinite { updated.tint = history.current.tint }
-        updated = updated.clamped()
+        let clouds = convertAutomaticClouds(in: updated.clamped())
+        updated = clouds.0
         guard replacingCurrentStep ? history.replaceCurrent(with: updated) : history.record(updated) else { return }
         didChangeAdjustments()
+        if clouds.needsAnalysis { reanalyzeAutomaticClouds() }
         if let resolution {
             committedWhiteBalanceDiagnostic = resolution.diagnostic
             refreshWhiteBalanceDiagnostic()
@@ -230,6 +232,7 @@ extension EditorSession {
             resetBrushMaskPreviewState()
         }
         let previouslyDisplayed = displayedAdjustments
+        if mode != toolMode { endFirstEdit() }
         toolMode = mode
         // The crop tool shows the frame without its crop.
         guard photo != nil, displayedAdjustments != previouslyDisplayed else { return }

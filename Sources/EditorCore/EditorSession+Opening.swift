@@ -69,6 +69,7 @@ extension EditorSession {
         refreshUndoState()
         self.focusLocation = nil
 
+        recordCloudAngles()
         requestInteractivePreview()
         loadFocusLocation(photoID: photo.id, url: sourceURL)
     }

@@ -399,6 +399,17 @@ public final class EditorSession: ObservableObject {
     internal var skyMaskAddInFlight = false
     internal var skyMaskInputPending = false
 
+    /// The one-tap edit that the user is looking at; `nil` when there is none.
+    @Published public internal(set) var firstEdit: FirstEditState?
+    @Published internal var firstEditSummary: FirstEditSummary?
+    internal var firstEditWork: FirstEditWork?
+    /// Suggestions on top of the committed edit. Same non-committing contract
+    /// as `previewedPresetAdjustments`.
+    internal var previewedFirstEditAdjustments: PhotoAdjustments?
+    internal var cloudAnchors = FirstEditCloudAnchors()
+    internal var cloudAngles: [UUID: GeometryAdjustments] = [:]
+    internal var cloudAnalysisTask: Task<Void, Never>?
+
     internal var services: EditorDependencies?
     internal var eventTask: Task<Void, Never>?
     internal var settleTask: Task<Void, Never>?
@@ -569,7 +580,8 @@ public final class EditorSession: ObservableObject {
     /// this, re-editing an existing crop had no correct frame to reference
     /// at all.
     public var displayedAdjustments: PhotoAdjustments {
-        displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments ?? history.current)
+        displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments
+            ?? previewedFirstEditAdjustments ?? history.current)
     }
 
     /// What the preview shows when no live preview is active.
@@ -581,6 +593,10 @@ public final class EditorSession: ObservableObject {
         }
         var adjustments = adjustments
         if toolMode == .crop {
+            if FirstEditCloudLayer.contains(adjustments.localAdjustments) {
+                // Their fade is stored in the cropped frame.
+                adjustments = cloudAnchors.uncropped(adjustments, frameSize: uncroppedFrameSize)
+            }
             adjustments.geometry.crop = nil
         }
         return adjustments
@@ -643,6 +659,7 @@ public final class EditorSession: ObservableObject {
         originalRenderTask?.cancel()
         previewSubmissionTask?.cancel()
         eyedropperRefinementTask?.cancel()
+        cloudAnalysisTask?.cancel()
     }
 
     public func attach(dependencies: EditorDependencies) {
