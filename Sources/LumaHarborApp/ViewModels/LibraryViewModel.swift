@@ -602,6 +602,32 @@ public final class LibraryViewModel: ObservableObject {
     private var batchGestureOrigin: (source: PhotoID, selection: Set<PhotoID>)?
     private(set) var pendingBatchOperation: Task<Void, Never>?
 
+    /// Batch steps that are still writing to other photos.
+    private var batchWorkCount = 0 {
+        didSet {
+            guard batchWorkCount == 0 else { return }
+            let waiting = batchWorkWaiters
+            batchWorkWaiters = []
+            waiting.forEach { $0.resume() }
+        }
+    }
+    private var batchWorkWaiters: [CheckedContinuation<Void, Never>] = []
+    var hasBatchWork: Bool { batchWorkCount > 0 }
+
+    /// Quitting while a slider is held counts as releasing it.
+    func endOpenBatchDrag() {
+        guard batchGesture != nil else { return }
+        editor.commitContinuousEdit()
+        editor.endAdjustmentGesture()
+    }
+
+    /// Quitting before this returns would leave some photos without the change.
+    func finishBatchWork() async {
+        while hasBatchWork {
+            await withCheckedContinuation { batchWorkWaiters.append($0) }
+        }
+    }
+
     private func beginBatchGesture(baseline: PhotoAdjustments) {
         batchGesture = nil
         batchGestureOrigin = nil
@@ -640,11 +666,17 @@ public final class LibraryViewModel: ObservableObject {
             await refreshBatchEditBadges(for: transaction)
             return transaction
         }
-        pendingBatchOperation = Task { _ = await commit.value }
+        batchWorkCount += 1
+        pendingBatchOperation = Task {
+            _ = await commit.value
+            batchWorkCount -= 1
+        }
         editor.registerBatchUndo(id: id) { [weak self] in
             guard let self else { return }
             let previous = pendingBatchOperation
+            batchWorkCount += 1
             pendingBatchOperation = Task { [weak self] in
+                defer { self?.batchWorkCount -= 1 }
                 await previous?.value
                 guard let self, let transaction = await commit.value else { return }
                 let summary = await revertBatch(transaction)
@@ -695,7 +727,11 @@ public final class LibraryViewModel: ObservableObject {
     func undoLastBatchTransaction() async -> BatchAdjustmentSyncService.BatchUndoSummary? {
         guard !isSyncingSettings, !isUndoingLastBatchTransaction, let transaction = lastBatchTransaction else { return nil }
         isUndoingLastBatchTransaction = true
-        defer { isUndoingLastBatchTransaction = false }
+        batchWorkCount += 1
+        defer {
+            isUndoingLastBatchTransaction = false
+            batchWorkCount -= 1
+        }
 
         let openTarget = (editor.photo?.id).flatMap { id in
             transaction.results[id] == .success ? id : nil
@@ -777,7 +813,11 @@ public final class LibraryViewModel: ObservableObject {
         let targets = targetIDs.subtracting([sourceID])
         guard !groups.isEmpty, !targets.isEmpty, !isSyncingSettings else { return nil }
         isSyncingSettings = true
-        defer { isSyncingSettings = false }
+        batchWorkCount += 1
+        defer {
+            isSyncingSettings = false
+            batchWorkCount -= 1
+        }
         let editorValues = editor.photo?.id == sourceID ? editor.adjustments : nil
         await pendingBatchOperation?.value
 
