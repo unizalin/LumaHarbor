@@ -85,6 +85,16 @@ public final class PhotoComparisonModel: ObservableObject {
         if viewport != .fit { viewport = .fit }
     }
 
+    /// Zooms in so that `point` stays under the finger, or back out.
+    public func toggleZoom(at point: CGPoint, fittedImage: CGSize, pane: CGSize) {
+        guard viewport == .fit else { return resetZoom() }
+        let scale: CGFloat = 2.5
+        let translation = CGSize(
+            width: (pane.width / 2 - point.x) * (scale - 1), height: (pane.height / 2 - point.y) * (scale - 1)
+        )
+        applyGesture(from: .fit, magnification: scale, translation: translation, fittedImage: fittedImage, pane: pane)
+    }
+
     public func applyGesture(
         from baseline: PhotoComparisonViewport,
         magnification: CGFloat,

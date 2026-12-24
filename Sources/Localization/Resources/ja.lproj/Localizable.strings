@@ -1112,3 +1112,20 @@
 "The picture angle has changed. Emphasize the subject again." = "写真の角度が変わりました。被写体の強調をやり直してください。";
 "Remove Earlier Clouds" = "以前の自動の雲補正を削除";
 "Remove Earlier Emphasis" = "以前の被写体の強調を削除";
+
+/* Bursts */
+"Group Bursts" = "連写をまとめる";
+"Bursts" = "連写";
+"Show similar photos taken right after each other as one group" = "続けて撮った似ている写真を1つにまとめて表示します";
+"%d photos" = "%d枚";
+"Show all photos of this burst" = "この連写の写真をすべて表示";
+"Close this burst" = "この連写をまとめる";
+"Choose from This Burst" = "この連写から選ぶ";
+"Pick This, Reject Others" = "これを採用、ほかは却下";
+"Next Burst" = "次の連写";
+"Edit This Photo" = "この写真を編集";
+"Reject only marks a photo. It does not delete it." = "「却下」は印を付けるだけで、写真は削除しません。";
+"Click or tap the photo to zoom. The position stays when you change photos." = "写真をクリックまたはタップすると拡大します。写真を切り替えても位置は変わりません。";
+"Close Group" = "折りたたむ";
+"Burst %d of %d" = "%d / %d 組目";
+"%d photos shown as %d tiles" = "写真%d枚を%dコマで表示";

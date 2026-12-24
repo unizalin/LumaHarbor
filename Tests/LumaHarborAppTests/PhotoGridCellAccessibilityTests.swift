@@ -13,7 +13,7 @@ final class PhotoGridCellAccessibilityTests: XCTestCase {
             .appendingPathComponent("Sources/LumaHarborApp/Views/ThumbnailView.swift")
         let source = try String(contentsOf: thumbnailURL, encoding: .utf8)
         XCTAssertTrue(source.contains("let fileHelp = photo.statusMessage ?? photo.relativePath"))
-        let filename = try XCTUnwrap(source.range(of: "Text(photo.variantName ?? photo.filename)"))
+        let filename = try XCTUnwrap(source.range(of: "Text(closedBurst?.nameRange ?? photo.variantName ?? photo.filename)"))
         let subtitle = try XCTUnwrap(source.range(of: "Text(subtitle)", range: filename.upperBound..<source.endIndex))
         let statusColor = try XCTUnwrap(source.range(of: "private var subtitle", range: subtitle.upperBound..<source.endIndex))
         XCTAssertTrue(source[filename.upperBound..<subtitle.lowerBound].contains(".help(fileHelp)"))

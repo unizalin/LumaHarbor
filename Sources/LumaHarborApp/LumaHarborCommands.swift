@@ -92,7 +92,7 @@ struct LumaHarborCommands: Commands {
             Divider()
 
             Button(L10n.t("Compare Photos"), action: model.compareSelectedPhotos)
-                .disabled(model.selectedPhotoID != nil || model.selectedPhotoIDs.count != 2 || model.comparisonSelection != nil)
+                .disabled(model.selectedPhotoID != nil || model.selectedPhotoIDs.count != 2 || model.isReviewingPhotos)
 
             Button(L10n.t("Show Original")) {
                 model.editor.isShowingOriginal.toggle()
@@ -115,7 +115,7 @@ struct LumaHarborCommands: Commands {
                     }
                 }
             }
-            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
+            .disabled(model.curationTargets.isEmpty || model.isReviewingPhotos)
 
             Menu(L10n.t("Color Label")) {
                 Button(L10n.t("No Color Label")) {
@@ -127,7 +127,7 @@ struct LumaHarborCommands: Commands {
                     }
                 }
             }
-            .disabled(model.curationTargets.isEmpty || model.comparisonSelection != nil)
+            .disabled(model.curationTargets.isEmpty || model.isReviewingPhotos)
 
             Menu(L10n.t("Flag")) {
                 Button(L10n.t("Pick")) {
@@ -146,6 +146,7 @@ struct LumaHarborCommands: Commands {
                 }
                 .keyboardShortcut("u", modifiers: [])
             }
+            .disabled(model.isReviewingPhotos)
 
             Button(L10n.t("Undo Batch Sync")) {
                 Task {

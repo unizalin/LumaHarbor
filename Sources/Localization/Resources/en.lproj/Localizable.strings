@@ -1112,3 +1112,20 @@
 "The picture angle has changed. Emphasize the subject again." = "The picture angle has changed. Emphasize the subject again.";
 "Remove Earlier Clouds" = "Remove Earlier Clouds";
 "Remove Earlier Emphasis" = "Remove Earlier Emphasis";
+
+/* Bursts */
+"Group Bursts" = "Group Bursts";
+"Bursts" = "Bursts";
+"Show similar photos taken right after each other as one group" = "Show similar photos taken right after each other as one group";
+"%d photos" = "%d photos";
+"Show all photos of this burst" = "Show all photos of this burst";
+"Close this burst" = "Close this burst";
+"Choose from This Burst" = "Choose from This Burst";
+"Pick This, Reject Others" = "Pick This, Reject Others";
+"Next Burst" = "Next Burst";
+"Edit This Photo" = "Edit This Photo";
+"Reject only marks a photo. It does not delete it." = "Reject only marks a photo. It does not delete it.";
+"Click or tap the photo to zoom. The position stays when you change photos." = "Click or tap the photo to zoom. The position stays when you change photos.";
+"Close Group" = "Close Group";
+"Burst %d of %d" = "Burst %d of %d";
+"%d photos shown as %d tiles" = "%d photos shown as %d tiles";

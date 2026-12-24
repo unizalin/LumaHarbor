@@ -1787,6 +1787,52 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.selectedPhotoIDs, [photo.id])
     }
 
+    func testFlaggedPhotosLeaveTheFlagFilterAndTheNextPageFollows() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photos = (0..<3).map { makePhoto(libraryID: LibraryID(), name: "\($0).ARW") }
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, flag: PhotoFlag.none)
+        await environment.setPages(for: query, pages: [Array(photos[0...1]), [photos[2]]])
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.setFlagFilter(PhotoFlag.none)
+        try await waitUntil { session.photos.count == 2 }
+
+        session.updatePhotoCuration(photoID: photos[0].id, flag: .reject)
+        XCTAssertEqual(session.photos.count, 2, "undo still finds the photo")
+        session.removePhotosHiddenByFlagFilter()
+        XCTAssertEqual(session.photos.map(\.id), [photos[1].id])
+        try await waitUntil { session.photos.map(\.id) == [photos[1].id, photos[2].id] }
+        session.removePhotosHiddenByFlagFilter()
+        XCTAssertEqual(session.photos.count, 2)
+    }
+
+    func testAWindowThatDroppedRowsNeverCountsAsTheWholeResult() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photos = (0..<350).map { makePhoto(libraryID: LibraryID(), name: "\($0).ARW") }
+        let pages = stride(from: 0, to: 350, by: 100).map { Array(photos[$0..<min($0 + 100, 350)]) }
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, flag: PhotoFlag.none)
+        await environment.setPages(for: query, pages: pages)
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.setFlagFilter(PhotoFlag.none)
+        for count in [100, 200, 300] {
+            try await waitUntil { session.loadState == .loaded && session.photos.count == count }
+            XCTAssertFalse(session.holdsWholeResult)
+            session.loadNextPage()
+        }
+        try await waitUntil { session.loadState == .loaded && session.photos.last?.id == photos[349].id }
+        XCTAssertEqual(session.photos.count, 300)
+        XCTAssertFalse(session.holdsWholeResult)
+
+        session.updatePhotoCuration(photoID: photos[349].id, flag: .pick)
+        session.removePhotosHiddenByFlagFilter()
+        XCTAssertEqual(session.photos.count, 299)
+        XCTAssertFalse(session.holdsWholeResult, "the first 50 photos are still missing")
+
+        await environment.setPages(for: query, pages: [pages[0]])
+        session.refresh()
+        try await waitUntil { session.loadState == .loaded && session.photos.count == 100 }
+        XCTAssertTrue(session.holdsWholeResult)
+    }
+
     func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
         let libraryID = LibraryID()

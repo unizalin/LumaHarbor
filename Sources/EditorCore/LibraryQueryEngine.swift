@@ -23,6 +23,8 @@ public final class LibraryQueryEngine: ObservableObject {
 
     static let windowPageSize = 100
     private static let windowPageCount = 3
+    /// Whether the window has let go of its first rows to stay small.
+    private var hasDroppedRows = false
     private static let maximumRestorationPages = 20
 
     @Published public private(set) var parameters = LibraryQuery(scope: .all, sort: .captureDateDescending)
@@ -315,6 +317,13 @@ public final class LibraryQueryEngine: ObservableObject {
         schedule(.nextPage(nextCursor))
     }
 
+    func removePhotos(where isHidden: (PhotoAsset) -> Bool) {
+        guard photos.contains(where: isHidden) else { return }
+        photos.removeAll(where: isHidden)
+        // Few or no rows are left to ask for the next page while scrolling.
+        if photos.count < Self.windowPageSize { loadNextPage() }
+    }
+
     func restoreGridPosition(_ state: GridRestorationState) {
         invalidate()
         // The next-page cursor must be used with this same saved query.
@@ -326,6 +335,7 @@ public final class LibraryQueryEngine: ObservableObject {
         do {
             let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
             guard isCurrent(generation) else { return }
+            if cursor == nil { hasDroppedRows = false }
             let window = cursor == nil ? [] : photos
             publishWindow(window, appending: page)
         } catch {
@@ -336,6 +346,7 @@ public final class LibraryQueryEngine: ObservableObject {
     private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, using fetchPage: FetchPage, generation: UInt64) async {
         var cursor: PhotoPageCursor?
         var window: [PhotoAsset] = []
+        hasDroppedRows = false
 
         do {
             for _ in 0..<Self.maximumRestorationPages {
@@ -346,7 +357,7 @@ public final class LibraryQueryEngine: ObservableObject {
                     pendingScrollAnchor = anchor
                     return
                 }
-                Self.appendToWindow(page.photos, in: &window)
+                appendToWindow(page.photos, in: &window)
                 cursor = page.nextCursor
                 if cursor == nil { break }
             }
@@ -361,16 +372,23 @@ public final class LibraryQueryEngine: ObservableObject {
 
     private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {
         var window = window
-        Self.appendToWindow(page.photos, in: &window)
+        appendToWindow(page.photos, in: &window)
         photos = window
         nextCursor = page.nextCursor
         loadState = .loaded
     }
 
-    private static func appendToWindow(_ page: [PhotoAsset], in window: inout [PhotoAsset]) {
+    private func appendToWindow(_ page: [PhotoAsset], in window: inout [PhotoAsset]) {
         window.append(contentsOf: page)
-        let overflow = window.count - windowPageSize * windowPageCount
-        if overflow > 0 { window.removeFirst(overflow) }
+        let overflow = window.count - Self.windowPageSize * Self.windowPageCount
+        guard overflow > 0 else { return }
+        window.removeFirst(overflow)
+        hasDroppedRows = true
+    }
+
+    /// Whether `photos` is every match and not a window of them.
+    var holdsWholeResult: Bool {
+        paging == .progressive || nextCursor == nil && !hasDroppedRows
     }
 
     private func handleWindowError(_ error: Error, generation: UInt64) {

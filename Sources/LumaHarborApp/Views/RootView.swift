@@ -99,6 +99,18 @@ struct RootView: View {
             )
             .frame(minWidth: 720, idealWidth: 960, minHeight: 480, idealHeight: 660)
         }
+        .sheet(item: $model.burstPicker) { picker in
+            // As large as the window allows, to see faces and focus.
+            let size = NSApp.mainWindow?.contentLayoutRect.size ?? CGSize(width: 1_000, height: 700)
+            PhotoBurstPickView(
+                picker: picker, grouping: model.burstGrouping,
+                load: model.loadComparisonPreview(for:targetPixelDimension:),
+                loadThumbnail: model.loadThumbnailData(for:),
+                edit: { model.requestSelectPhoto($0.id) }
+            )
+            .frame(minWidth: 720, idealWidth: max(720, size.width - 40),
+                   minHeight: 520, idealHeight: max(520, size.height - 20))
+        }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet()
                 .environmentObject(model)

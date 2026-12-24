@@ -99,7 +99,9 @@ enum MacGridDensity: String, CaseIterable, Identifiable {
 /// which photo is open.
 @MainActor
 public final class LibraryViewModel: ObservableObject {
-    @Published private(set) var libraries: [LibraryFolder] = []
+    @Published private(set) var libraries: [LibraryFolder] = [] {
+        didSet { updateBurstGrouping(photos: visiblePhotos) }
+    }
     @Published private(set) var photos: [PhotoAsset] = [] {
         didSet { libraryQuery.refreshSource(loadedPhotosLibraryID, keepingCurrentRun: isMergingScanPhotos) }
     }
@@ -216,6 +218,9 @@ public final class LibraryViewModel: ObservableObject {
     @Published var alert: UserAlert?
     @Published var sourceAddConfirmation: LibrarySourceAddConfirmation?
     @Published var comparisonSelection: PhotoComparisonSelection?
+    @Published var burstPicker: PhotoBurstPicker?
+    /// A sheet that has its own keys for rating and flags is open.
+    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil }
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -240,6 +245,13 @@ public final class LibraryViewModel: ObservableObject {
     /// Same reasoning as `editorForwarding`, for `presetLibrary`.
     private var presetLibraryForwarding: AnyCancellable?
     private var libraryQueryForwarding: AnyCancellable?
+    private var burstGroupingUpdates: AnyCancellable?
+    /// Off until the grid applies the user's setting. The grid observes it
+    /// directly, because it changes often while photos are compared.
+    private(set) lazy var burstGrouping = PhotoBurstGrouping(isEnabled: false) { [weak self] photo in
+        guard let source = await self?.thumbnailSource(for: photo) else { return nil }
+        return await PhotoBurstGrouping.loadPrint(of: photo, url: source.url, thumbnails: source.thumbnails)
+    }
     private(set) lazy var libraryQuery = LibraryQueryEngine(prepareFetchPage: { [weak self, fetchVisiblePage] in
         guard let self, loadedPhotosLibraryID != nil, let service = services?.libraryService else {
             return { _, _, _ in throw CancellationError() }
@@ -369,6 +381,9 @@ public final class LibraryViewModel: ObservableObject {
         libraryQueryForwarding = libraryQuery.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
         }
+        burstGroupingUpdates = libraryQuery.$photos.sink { [weak self] photos in
+            self?.updateBurstGrouping(photos: photos)
+        }
     }
 
     private func install(services: AppServices) {
@@ -463,6 +478,61 @@ public final class LibraryViewModel: ObservableObject {
         ) ?? PhotoComparisonSelection(selectedIDs: selectedPhotoIDs, photos: sourcePhotos(withIDs: selectedPhotoIDs))
     }
 
+    // MARK: - Bursts
+
+    private struct BurstContext: Hashable {
+        let libraryID: LibraryID?
+        let isOnline: Bool
+    }
+
+    private func updateBurstGrouping(photos: [PhotoAsset]) {
+        burstGrouping.update(photos: photos, context: BurstContext(
+            libraryID: selectedLibraryID, isOnline: selectedLibrary?.isOnline ?? false
+        ))
+    }
+
+    private func thumbnailSource(for photo: PhotoAsset) -> (url: URL?, thumbnails: ThumbnailProvider?) {
+        let folder = libraries.first { $0.id == photo.libraryID }
+        return (folder.flatMap { $0.isOnline ? photo.url(inLibraryRootedAt: $0.rootURL) : nil }, thumbnailProvider)
+    }
+
+    func loadThumbnailData(for photo: PhotoAsset) async -> Data? {
+        let source = thumbnailSource(for: photo)
+        if let data = await source.thumbnails?.cachedThumbnailData(for: photo.id) { return data }
+        guard let url = source.url else { return nil }
+        return try? await source.thumbnails?.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
+    }
+
+    func toggleMultiSelect(_ burst: PhotoBurst) {
+        let ids = burst.photos.map(\.id)
+        let selectsAll = !selectedPhotoIDs.isSuperset(of: ids)
+        for id in ids where selectedPhotoIDs.contains(id) != selectsAll { toggleMultiSelect(id) }
+    }
+
+    func selectRange(to burst: PhotoBurst) {
+        for photo in burst.photos { selectRange(to: photo.id) }
+    }
+
+    func pickFromBurst(_ burst: PhotoBurst, startingAt photoID: PhotoID? = nil) {
+        burstPicker = PhotoBurstPicker(burst: burst, startingAt: photoID, bursts: burstGrouping.bursts) { [weak self] in
+            await self?.saveBurstFlags($0) ?? []
+        }
+    }
+
+    private func saveBurstFlags(_ changes: [PhotoBurstPicker.Change]) async -> Set<PhotoID> {
+        guard let services else { return Set(changes.map(\.photo.id)) }
+        var failed: Set<PhotoID> = []
+        for change in changes {
+            do {
+                try await services.libraryService.setFlag(change.flag, for: change.photo)
+            } catch {
+                failed.insert(change.photo.id)
+            }
+        }
+        await reloadPhotos(afterChanging: changes.map(\.photo.id))
+        return failed
+    }
+
     func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
         guard let services,
               let folder = await services.libraryService.library(id: photo.libraryID),
@@ -537,7 +607,7 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     var canApplyPhotoDigitShortcut: Bool {
-        comparisonSelection == nil && !digitShortcutTargets.isEmpty
+        !isReviewingPhotos && !digitShortcutTargets.isEmpty
     }
 
     func applyPhotoDigitShortcut(_ action: PhotoDigitShortcut) {

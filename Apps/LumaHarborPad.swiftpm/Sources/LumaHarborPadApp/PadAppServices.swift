@@ -1,3 +1,4 @@
+import Combine
 import EditorCore
 import Foundation
 import PhotoLibraryCore
@@ -30,6 +31,15 @@ final class PadAppServices {
     let library: PadLibraryModel
     let editor: PadEditorModel
     let batchCoordinator: PadBatchAdjustmentCoordinator
+    /// Lives here so that groups are still known when the editor closes. Off
+    /// until the grid applies the user's setting.
+    private(set) lazy var burstGrouping = PhotoBurstGrouping(isEnabled: false) { [weak self] photo in
+        guard let self else { return nil }
+        return await PhotoBurstGrouping.loadPrint(
+            of: photo, url: await onlineURL(for: photo), thumbnails: thumbnailProvider
+        )
+    }
+    private var burstGroupingUpdates: AnyCancellable?
     /// The single "My Presets" file-backed repository for this device.
     /// Shared by PadPresetLibrary; never re-created per view.
     let myPresetsRepository: FilePresetRepository
@@ -135,6 +145,23 @@ final class PadAppServices {
         self.myPresetsRepository = myPresetsRepository
         self.presetLibrary = presetLibrary
         self.userDefaults = userDefaults
+        // The connection state decides whether unreadable photos are tried again.
+        burstGroupingUpdates = libraryModel.photosPublisher
+            .combineLatest(libraryModel.$sources.map { $0.filter(\.isOnline).map(\.id) }.removeDuplicates())
+            .sink { [weak self] photos, online in
+                self?.burstGrouping.update(photos: photos, context: online)
+            }
+    }
+
+    func loadThumbnailData(for photo: PhotoAsset) async -> Data? {
+        if let data = await thumbnailProvider.cachedThumbnailData(for: photo.id) { return data }
+        guard let url = await onlineURL(for: photo) else { return nil }
+        return try? await thumbnailProvider.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
+    }
+
+    private func onlineURL(for photo: PhotoAsset) async -> URL? {
+        if let folder = library.folder(for: photo.libraryID), !folder.isOnline { return nil }
+        return await thumbnailSourceURL(for: photo)
     }
 
     /// Resolves the file URL a thumbnail should be decoded from for `photo`

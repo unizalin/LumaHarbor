@@ -1112,3 +1112,20 @@
 "The picture angle has changed. Emphasize the subject again." = "사진 각도가 바뀌었습니다. 피사체 강조를 다시 적용하세요.";
 "Remove Earlier Clouds" = "이전 구름 조정 제거";
 "Remove Earlier Emphasis" = "이전 피사체 강조 제거";
+
+/* Bursts */
+"Group Bursts" = "연사 묶기";
+"Bursts" = "연사";
+"Show similar photos taken right after each other as one group" = "연속으로 찍은 비슷한 사진을 한 묶음으로 표시합니다";
+"%d photos" = "%d장";
+"Show all photos of this burst" = "이 연사의 사진 모두 보기";
+"Close this burst" = "이 연사 접기";
+"Choose from This Burst" = "이 연사에서 고르기";
+"Pick This, Reject Others" = "이 사진만 선택, 나머지 거부";
+"Next Burst" = "다음 연사";
+"Edit This Photo" = "이 사진 편집";
+"Reject only marks a photo. It does not delete it." = "‘거부’는 표시만 하며 사진을 삭제하지 않습니다.";
+"Click or tap the photo to zoom. The position stays when you change photos." = "사진을 클릭하거나 탭하면 확대됩니다. 사진을 바꿔도 위치는 그대로입니다.";
+"Close Group" = "접기";
+"Burst %d of %d" = "%d / %d 묶음";
+"%d photos shown as %d tiles" = "사진 %d장을 %d칸으로 표시";

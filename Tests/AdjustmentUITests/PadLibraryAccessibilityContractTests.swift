@@ -779,6 +779,15 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
     }
 
+    func testGridShowsBurstsAndLoadsMoreWhenAPageOnlyExtendsTheLastOne() throws {
+        let source = try Self.loadSource("PadLibraryGrid.swift")
+
+        XCTAssertTrue(source.contains("PadLibraryTiles(grouping: services.burstGrouping"))
+        XCTAssertTrue(source.contains(".onChange(of: tile.photos.count) { loadMoreIfNeeded(for: tile) }"))
+        XCTAssertTrue(source.contains("services.burstGrouping.tileID(showing: anchor)"))
+        XCTAssertTrue(source.contains(".fullScreenCover(item: $burstPicker)"))
+    }
+
     func testGridUsesSharedCatalogFiltersAndAnAdvancedFilterSheet() throws {
         let source = try Self.loadSource("PadLibraryGrid.swift")
         let sheet = try Self.loadSource("PadLibraryFilterSheet.swift")
