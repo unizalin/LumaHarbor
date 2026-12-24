@@ -127,6 +127,56 @@ final class FirstEditLevelTests: XCTestCase {
         XCTAssertEqual(turn.moved(start, to: near).x, near.x, accuracy: 1e-9)
     }
 
+    /// The edge is slanted. A crop that touches it must still slide along it.
+    func testACropAtTheSlantedEdgeStillSlidesAlongIt() {
+        for size in [wide, tall] {
+            for degrees in [-10.0, -3.1, 2.1, 10] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size)
+                func drag(_ crop: NormalizedCropRect, _ x: Double, _ y: Double) -> NormalizedCropRect {
+                    turn.moved(crop, to: NormalizedCropRect(x: crop.x + x, y: crop.y + y, width: 0.5, height: 0.4))
+                }
+                let middle = NormalizedCropRect(x: 0.25, y: 0.3, width: 0.5, height: 0.4)
+                for side in [-1.0, 1] {
+                    let edge = drag(middle, side, 0)
+                    for way in [-1.0, 1] {
+                        let slid = drag(edge, side * 0.6, way * 0.2)
+                        XCTAssertTrue(turn.holds(slid))
+                        XCTAssertGreaterThan(abs(slid.y - edge.y), 0.08, "\(size) \(degrees) \(side) \(way)")
+                    }
+                    let top = drag(middle, 0, side)
+                    for way in [-1.0, 1] {
+                        let slid = drag(top, way * 0.2, side * 0.6)
+                        XCTAssertTrue(turn.holds(slid))
+                        XCTAssertGreaterThan(abs(slid.x - top.x), 0.08, "\(size) \(degrees) \(side) \(way)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// No allowed place may be closer to the target, and the way there must not matter.
+    func testAMovedCropIsTheClosestAllowedPlace() {
+        for size in [wide, tall] {
+            let aspect = Double(size.height / size.width)
+            for degrees in [-3.1, 2.1, 10] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size)
+                func rect(_ x: Double, _ y: Double) -> NormalizedCropRect { .init(x: x, y: y, width: 0.5, height: 0.4) }
+                for (x, y) in [(-0.3, -0.2), (0.2, -0.4), (0.9, 0.1), (0.8, 0.9), (-0.1, 0.3), (0.3, 0.8)] {
+                    let target = rect(x, y), moved = turn.moved(rect(0.25, 0.3), to: target)
+                    func distance(_ place: NormalizedCropRect) -> Double { hypot(place.x - target.x, (place.y - target.y) * aspect) }
+                    XCTAssertTrue(turn.holds(moved))
+                    XCTAssertEqual(turn.moved(moved, to: target).y, moved.y, accuracy: 1e-12)
+                    for column in 0...50 {
+                        for row in 0...60 {
+                            let other = rect(Double(column) / 100, Double(row) / 100)
+                            if turn.holds(other) { XCTAssertGreaterThanOrEqual(distance(other), distance(moved) - 1e-9) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Crops of a levelled photo
 
     func testCropsOfATurnedPhotoKeepTheSubjectAndAvoidTheCorners() throws {

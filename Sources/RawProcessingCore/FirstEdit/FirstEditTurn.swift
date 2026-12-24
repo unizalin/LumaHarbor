@@ -67,20 +67,23 @@ public struct FirstEditTurn: Hashable, Sendable {
         return NormalizedCropRect(x: 0.5 - share / 2, y: 0.5 - share / 2, width: share, height: share)
     }
 
-    /// Moves a crop towards a target of the same size, first across and then
-    /// down, until it meets an empty corner.
+    /// The place closest to a dragged target that has no empty corner. A crop
+    /// that touches the slanted edge slides along it.
     public func moved(_ crop: NormalizedCropRect, to target: NormalizedCropRect) -> NormalizedCropRect {
-        guard !isNone else { return target }
-        func step(_ start: NormalizedCropRect, _ across: Double, _ down: Double) -> NormalizedCropRect {
-            func place(_ share: Double) -> NormalizedCropRect {
-                NormalizedCropRect(
-                    x: start.x + across * share, y: start.y + down * share, width: start.width, height: start.height
-                )
-            }
-            return place(Self.largestShare { holds(place($0)) })
-        }
-        let across = step(crop, target.x - crop.x, 0)
-        return step(across, 0, target.y - crop.y)
+        guard !holds(target) else { return target }
+        // In the unturned photo the middle of a crop of this size may stand
+        // anywhere in an upright rectangle.
+        let angle = degrees * .pi / 180
+        let halfWidth = target.width / 2, halfHeight = target.height / 2 * frameAspect
+        let across = halfWidth * abs(cos(angle)) + halfHeight * abs(sin(angle)) + Self.margin
+        let down = (halfWidth * abs(sin(angle)) + halfHeight * abs(cos(angle))) / frameAspect + Self.margin
+        guard across <= 0.5, down <= 0.5 else { return crop }
+        let wanted = unturned(x: target.x + target.width / 2, y: target.y + target.height / 2)
+        let middle = turned(x: min(max(wanted.x, across), 1 - across), y: min(max(wanted.y, down), 1 - down))
+        return NormalizedCropRect(
+            x: middle.x - target.width / 2, y: middle.y - target.height / 2,
+            width: target.width, height: target.height
+        )
     }
 
     /// The box around a turned box. What the turn pushes out of the levelled
