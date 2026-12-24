@@ -13,12 +13,15 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
 
     // MARK: - Version field
 
-    func testNewAdjustmentsUseLinearBlendVersion() {
+    func testNewAdjustmentsBlendLinearly() {
         XCTAssertEqual(LocalAdjustment.legacyBlendVersion, 1)
         XCTAssertEqual(LocalAdjustment.linearBlendVersion, 2)
-        XCTAssertEqual(LocalAdjustment.currentBlendVersion, LocalAdjustment.linearBlendVersion)
-        XCTAssertEqual(LocalAdjustment(kind: .radialGradient).blendVersion, 2)
-        XCTAssertEqual(LocalAdjustment(kind: .brush, geometry: nil, adjustments: .init()).blendVersion, 2)
+        XCTAssertGreaterThanOrEqual(LocalAdjustment.currentBlendVersion, LocalAdjustment.linearBlendVersion)
+        XCTAssertEqual(LocalAdjustment(kind: .radialGradient).blendVersion, LocalAdjustment.currentBlendVersion)
+        XCTAssertEqual(
+            LocalAdjustment(kind: .brush, geometry: nil, adjustments: .init()).blendVersion,
+            LocalAdjustment.currentBlendVersion
+        )
     }
 
     func testSidecarWithoutBlendVersionDecodesAsLegacyAndKeepsItsBytes() throws {
@@ -46,7 +49,7 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
         encoder.outputFormatting = [.sortedKeys]
         let decoded = try JSONDecoder().decode(PhotoAdjustments.self, from: encoder.encode(adjustments))
 
-        XCTAssertEqual(decoded.localAdjustments.map(\.blendVersion), [1, 2])
+        XCTAssertEqual(decoded.localAdjustments.map(\.blendVersion), [1, LocalAdjustment.currentBlendVersion])
         XCTAssertEqual(decoded, adjustments)
     }
 
@@ -71,7 +74,7 @@ final class LocalAdjustmentOpacityVersionTests: XCTestCase {
         let context = CIContext(options: [.workingColorSpace: linearSRGB])
         let source = try solid(0.3)
         var full = LocalAdjustment(kind: .luminanceRange, adjustments: .init(exposure: 1))
-        XCTAssertEqual(full.blendVersion, LocalAdjustment.linearBlendVersion)
+        XCTAssertEqual(full.blendVersion, LocalAdjustment.currentBlendVersion)
         let fullPixel = pixel(LocalAdjustmentRenderer.apply([full], to: source), context: context)
         full.opacity = 50
         let halfPixel = pixel(LocalAdjustmentRenderer.apply([full], to: source), context: context)

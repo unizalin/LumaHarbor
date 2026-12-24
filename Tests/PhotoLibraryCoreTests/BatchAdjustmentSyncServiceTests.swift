@@ -707,7 +707,7 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         let synced = await store.current(target)
         XCTAssertEqual(
             synced.localAdjustments.map(\.blendVersion),
-            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion]
+            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.currentBlendVersion]
         )
     }
 

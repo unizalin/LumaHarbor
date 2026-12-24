@@ -22,7 +22,7 @@ final class SkyMaskModelTests: XCTestCase {
 
     func testSingleSkyMaskRoundTripsAndUsesLinearBlend() throws {
         let sky = LocalAdjustment(kind: .sky, opacity: 50, adjustments: .init(exposure: -0.5))
-        XCTAssertEqual(sky.blendVersion, LocalAdjustment.linearBlendVersion)
+        XCTAssertEqual(sky.blendVersion, LocalAdjustment.currentBlendVersion)
         let adjustments = PhotoAdjustments(localAdjustments: [sky])
 
         let data = try encoder.encode(adjustments)
@@ -30,7 +30,7 @@ final class SkyMaskModelTests: XCTestCase {
 
         XCTAssertEqual(decoded, adjustments)
         XCTAssertEqual(decoded.localAdjustments.first?.kind, .sky)
-        XCTAssertEqual(decoded.localAdjustments.first?.blendVersion, LocalAdjustment.linearBlendVersion)
+        XCTAssertEqual(decoded.localAdjustments.first?.blendVersion, LocalAdjustment.currentBlendVersion)
         XCTAssertTrue(decoded.unrecognizedLocalAdjustments.isEmpty)
     }
 

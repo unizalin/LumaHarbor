@@ -41,7 +41,10 @@ public enum LocalAdjustmentRenderer {
                     ) else { continue }
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor, isCombined: true)
                 } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
-                    var mask = makeMask(kind, geometry: adjustment.geometry, in: original, skyMask: skyMask)
+                    var mask = makeMask(
+                        kind, geometry: adjustment.geometry, in: original, skyMask: skyMask,
+                        exactOval: usesExactOval(adjustment)
+                    )
                     if kind == .sky { mask = fadeSkyCoverage(mask, strength: strength, baseline: 0) }
                     working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor)
                 }
@@ -166,7 +169,10 @@ public enum LocalAdjustmentRenderer {
                 foreground = subject
                 mask = subject
             default:
-                mask = makeMask(component.kind, geometry: component.geometry, in: image, skyMask: skyMask)
+                mask = makeMask(
+                    component.kind, geometry: component.geometry, in: image, skyMask: skyMask,
+                    exactOval: usesExactOval(adjustment)
+                )
             }
             let inverted = component.isInverted != (component.kind == .background)
             let weight = maskWeightKernel?.apply(extent: extent, arguments: [mask, Float(inverted ? 1 : 0)])
@@ -209,14 +215,20 @@ public enum LocalAdjustmentRenderer {
         return combineKernel?.apply(extent: extent, arguments: [a, b, mode])
     }
 
+    /// Edits saved before D-057 keep their larger tall ovals.
+    private static func usesExactOval(_ adjustment: LocalAdjustment) -> Bool {
+        adjustment.blendVersion >= LocalAdjustment.exactOvalBlendVersion
+    }
+
     static func makeMask(
-        _ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage, skyMask: CIImage? = nil
+        _ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage, skyMask: CIImage? = nil,
+        exactOval: Bool = true
     ) -> CIImage {
         let extent = image.extent
         switch kind {
         case .sky: return Self.skyMask(skyMask, extent: extent)
         case .linearGradient: return linearGradientMask(geometry, extent: extent)
-        case .radialGradient: return radialGradientMask(geometry, extent: extent)
+        case .radialGradient: return radialGradientMask(geometry, extent: extent, exactOval: exactOval)
         case .brush: return brushMask(geometry, extent: extent)
         case .luminanceRange: return luminanceRangeMask(geometry, extent: extent, sourceImage: image)
         case .colorRange: return colorRangeMask(geometry, extent: extent, sourceImage: image)
@@ -299,7 +311,12 @@ public enum LocalAdjustmentRenderer {
         )
     }
 
-    private static func radialGradientMask(_ geometry: LocalAdjustmentGeometry, extent: CGRect) -> CIImage {
+    /// Squeezes a circle with the longer radius into the oval. `exactOval` is
+    /// `false` for old edits: they squeeze the height only, so a mask taller
+    /// than wide comes out larger than its outline on both axes.
+    private static func radialGradientMask(
+        _ geometry: LocalAdjustmentGeometry, extent: CGRect, exactOval: Bool
+    ) -> CIImage {
         let center = imagePoint(x: geometry.x, y: geometry.y, extent: extent)
         let minDim = min(extent.width, extent.height)
         let radiusX = max(CGFloat(geometry.radius), 0.001) * minDim
@@ -321,9 +338,10 @@ public enum LocalAdjustmentRenderer {
         var mask = filter.outputImage ?? CIImage(color: .clear)
 
         if radiusY > 0 && radiusX > 0 && abs(radiusX - radiusY) > 0.001 {
-            let scaleY = radiusY / radiusX
+            let scaleX = exactOval ? radiusX / maxRadius : 1
+            let scaleY = radiusY / (exactOval ? maxRadius : radiusX)
             var t = CGAffineTransform(translationX: -center.x, y: -center.y)
-            t = t.concatenating(CGAffineTransform(scaleX: 1.0, y: scaleY))
+            t = t.concatenating(CGAffineTransform(scaleX: scaleX, y: scaleY))
             t = t.concatenating(CGAffineTransform(translationX: center.x, y: center.y))
             mask = mask.transformed(by: t)
         }

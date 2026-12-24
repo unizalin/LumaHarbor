@@ -86,7 +86,7 @@ final class PadAdjustmentClipboardTests: XCTestCase {
         let clipboard = PadAdjustmentClipboard.copying(from: adjustments, groups: [.localAdjustments])
         let pasted = try XCTUnwrap(clipboard.restricted(to: AdjustmentSyncGroup.all).localAdjustments)
 
-        XCTAssertEqual(pasted.map(\.blendVersion), [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion])
+        XCTAssertEqual(pasted.map(\.blendVersion), [LocalAdjustment.legacyBlendVersion, LocalAdjustment.currentBlendVersion])
     }
 
     func testCopyAndPasteCarrySkyMasksAsParameters() throws {
