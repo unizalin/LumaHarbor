@@ -193,7 +193,8 @@ public struct FirstEditReviewPanel: View {
 
     private enum Correction { case level, clouds, emphasis }
 
-    /// What this photo can use gets a switch. The rest is listed with a reason.
+    /// What this photo can use gets a switch. The rest is listed with a reason,
+    /// except clouds for a photo without a sky.
     @ViewBuilder private func corrections(_ state: FirstEditState) -> some View {
         let showsLevel = state.level != .keptOwn && (state.level == .suggested || state.levelDegrees != 0 || setsAngle)
         let shown = [
@@ -208,7 +209,8 @@ public struct FirstEditReviewPanel: View {
             case .emphasis: emphasis(state)
             }
         }
-        if shown.count < 3 {
+        let cloudReason = state.hasNoSky ? nil : state.cloudRefusal
+        if !showsLevel || cloudReason != nil || state.emphasisRefusal != nil {
             if !shown.isEmpty { Divider() }
             Text(L10n.t("Not Needed for This Photo")).font(.subheadline.weight(.semibold))
             if !showsLevel {
@@ -217,7 +219,7 @@ public struct FirstEditReviewPanel: View {
                     smallButton(L10n.t("Set the Angle Yourself")) { setsAngle = true }.controlSize(.small)
                 }
             }
-            if let reason = state.cloudRefusal { skipped("Bring Out Clouds", reason.explanation) }
+            if let cloudReason { skipped("Bring Out Clouds", cloudReason.explanation) }
             if let reason = state.emphasisRefusal { skipped("Subject Emphasis", reason.explanation) }
         }
     }
