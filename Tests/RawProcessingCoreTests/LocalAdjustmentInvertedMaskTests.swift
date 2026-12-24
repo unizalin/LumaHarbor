@@ -50,8 +50,32 @@ final class LocalAdjustmentInvertedMaskTests: XCTestCase {
         assertAmount(inverted(mask), at: corner, is: 1)
     }
 
+    /// Background is the opposite of the subject, so it had the same fault
+    /// without Invert when no subject is found.
+    func testBackgroundMaskChangesTheOutsideOnly() {
+        let mask = adjustment(.background, .neutral)
+        assertAmount(mask, at: middle, is: 0)
+        assertAmount(mask, at: corner, is: 1)
+        assertAmount(inverted(mask), at: middle, is: 1)
+        assertAmount(inverted(mask), at: corner, is: 0)
+    }
+
+    func testBackgroundMatchesTheInvertedSubjectAndTheCombinedMask() {
+        let subject = adjustment(.subject, .neutral), background = adjustment(.background, .neutral)
+        XCTAssertEqual(pixels(background), pixels(inverted(subject)))
+        XCTAssertEqual(pixels(inverted(background)), pixels(subject))
+        for mask in [background, inverted(background)] {
+            var combined = mask
+            combined.components = [LocalMaskComponent(
+                kind: .background, geometry: mask.geometry, isInverted: mask.isInverted
+            )]
+            let largest = zip(amounts(mask), amounts(combined)).map { abs($0 - $1) }.max() ?? 1
+            XCTAssertLessThan(largest, 0.002)
+        }
+    }
+
     func testInvertedMaskIsTheComplementAtEveryPixel() {
-        for mask in softMasks {
+        for mask in softMasks + [adjustment(.background, .neutral)] {
             let sum = zip(amounts(mask), amounts(inverted(mask))).map { $0 + $1 }
             XCTAssertEqual(sum.min() ?? 0, 1, accuracy: 0.002, "\(mask.kind)")
             XCTAssertEqual(sum.max() ?? 0, 1, accuracy: 0.002, "\(mask.kind)")
@@ -102,6 +126,18 @@ final class LocalAdjustmentInvertedMaskTests: XCTestCase {
         }
     }
 
+    func testSavedBackgroundMaskKeepsItsOldLook() {
+        for version in oldVersions {
+            var saved = adjustment(.background, .neutral)
+            saved.blendVersion = version
+            XCTAssertEqual(pixels(saved), red(gray), "version \(version)")
+            // Inverted, it already covered the subject.
+            var savedInverted = inverted(saved)
+            savedInverted.blendVersion = version
+            XCTAssertEqual(pixels(savedInverted), pixels(adjustment(.subject, .neutral)), "version \(version)")
+        }
+    }
+
     func testNormalMasksAreUnchangedPixelForPixel() {
         // Version 3 runs the drawing from before D-059.
         for mask in softMasks + otherMasks + [adjustment(.subject, .neutral)] {
@@ -111,8 +147,7 @@ final class LocalAdjustmentInvertedMaskTests: XCTestCase {
         }
     }
 
-    /// These already inverted correctly, with an opaque mask or, for
-    /// `.background`, by inverting twice.
+    /// These already inverted correctly because their masks are opaque.
     func testOtherInvertedMasksAreUnchangedPixelForPixel() {
         for mask in otherMasks {
             for opacity in [37.0, 100] {
@@ -133,7 +168,6 @@ final class LocalAdjustmentInvertedMaskTests: XCTestCase {
             adjustment(.luminanceRange, .init(feather: 10, luminanceMin: 0.8, luminanceMax: 1)),
             adjustment(.colorRange, .init(feather: 50, colorTargetHue: 200, colorHueTolerance: 60)),
             adjustment(.sky, .neutral),
-            adjustment(.background, .neutral),
         ]
     }
 

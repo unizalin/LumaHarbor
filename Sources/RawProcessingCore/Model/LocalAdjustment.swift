@@ -55,7 +55,8 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     /// outline. Older versions draw it too large on both axes (D-057).
     public static let exactOvalBlendVersion = 3
     /// Also inverts a single mask with transparent edges: a gradient, a brush,
-    /// or the subject fallback. Older versions ignore Invert there (D-059).
+    /// or the subject fallback, which background inverts. In older versions
+    /// those masks do nothing (D-059).
     public static let singleMaskInvertBlendVersion = 4
     /// The version a newly created entry uses.
     public static let currentBlendVersion = singleMaskInvertBlendVersion
