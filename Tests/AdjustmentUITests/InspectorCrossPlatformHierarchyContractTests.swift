@@ -88,8 +88,8 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             "catalog navigation belongs to editable adjustment domains"
         )
         XCTAssertTrue(
-            source.contains("case .preset, .info:"),
-            "Preset and Info must keep their own page-specific controls"
+            source.contains("case .firstEdit, .preset, .info:"),
+            "One-Tap Edit, Preset and Info must keep their own page-specific controls"
         )
         let editableContent = try XCTUnwrap(source.range(of: "if !displaysTools, !displaysAdjusted"))
         let searchGate = try XCTUnwrap(source.range(of: "if showsCatalogNavigation,", range: editableContent.upperBound..<source.endIndex))

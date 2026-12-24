@@ -13,22 +13,45 @@ final class PadInspectorCoordinatorTests: XCTestCase {
 
     // MARK: - Domain contract
 
-    func testAllFiveDomainCasesExist() {
+    func testAllSixDomainCasesExist() {
         let all = PadInspectorDomain.allCases
+        XCTAssertTrue(all.contains(.firstEdit))
         XCTAssertTrue(all.contains(.adjust))
         XCTAssertTrue(all.contains(.preset))
         XCTAssertTrue(all.contains(.geometry))
         XCTAssertTrue(all.contains(.local))
         XCTAssertTrue(all.contains(.info))
-        XCTAssertEqual(all.count, 5, "exactly five domains must exist — adding or removing one is a breaking contract change")
+        XCTAssertEqual(all.count, 6, "exactly six domains must exist — adding or removing one is a breaking contract change")
     }
 
     func testDomainRawValuesMatchExpectedStrings() {
+        XCTAssertEqual(PadInspectorDomain.firstEdit.rawValue, "firstEdit")
         XCTAssertEqual(PadInspectorDomain.adjust.rawValue, "adjust")
         XCTAssertEqual(PadInspectorDomain.preset.rawValue, "preset")
         XCTAssertEqual(PadInspectorDomain.geometry.rawValue, "geometry")
         XCTAssertEqual(PadInspectorDomain.local.rawValue, "local")
         XCTAssertEqual(PadInspectorDomain.info.rawValue, "info")
+    }
+
+    func testHiddenOneTapEditFallsBackToAdjust() {
+        XCTAssertEqual(PadInspectorDomain.firstEdit.displayed(showsFirstEdit: false), .adjust)
+        for domain in PadInspectorDomain.allCases {
+            XCTAssertEqual(domain.displayed(showsFirstEdit: true), domain)
+            if domain != .firstEdit { XCTAssertEqual(domain.displayed(showsFirstEdit: false), domain) }
+        }
+    }
+
+    /// Every page and the rail must use the fallback, not the raw selection.
+    func testPadPagesUseTheFallback() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp")
+        let host = try String(contentsOf: app.appendingPathComponent("PadInspectorHost.swift"), encoding: .utf8)
+        XCTAssertFalse(host.contains("switch inspector.activeDomain"))
+        XCTAssertTrue(host.contains("inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit)"))
+        XCTAssertTrue(host.contains("selectedEntry == .domain(.firstEdit) && !showsFirstEdit ? .tools : selectedEntry"))
+        let editor = try String(contentsOf: app.appendingPathComponent("PadEditorView.swift"), encoding: .utf8)
+        XCTAssertTrue(editor.contains("get: { inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit) }"))
     }
 
     func testDomainEquality() {

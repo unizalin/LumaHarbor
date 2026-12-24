@@ -32,7 +32,7 @@ struct PadInspectorHost: View {
         let labelKey: String
     }
 
-    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
     @State private var selectedEntry: CompactEntry = .tools
     @State private var lastConsumedSelectionRequestID: UUID?
     @State private var maskSummarySelectionID: UUID?
@@ -87,6 +87,9 @@ struct PadInspectorHost: View {
             maskSummarySelectionID = nil
             adjustedSummaryFocusRequestID = nil
         }
+        .onChange(of: showsFirstEdit) { _, isShown in
+            if !isShown, selectedEntry == .domain(.firstEdit) { selectedEntry = .tools }
+        }
         .onChange(of: inspector.activeDomain) { _, domain in
             if domain != .local {
                 maskSummarySelectionID = nil
@@ -99,8 +102,17 @@ struct PadInspectorHost: View {
         }
     }
 
+    private var showsFirstEdit: Bool {
+        FirstEditPreference.showsTab(isOn: isFirstEditOn, isRunning: editor.firstEdit != nil)
+    }
+
     private var displayedEntry: CompactEntry {
-        showsDomainBar ? selectedEntry : .domain(inspector.activeDomain)
+        guard showsDomainBar else { return .domain(activeDomain) }
+        return selectedEntry == .domain(.firstEdit) && !showsFirstEdit ? .tools : selectedEntry
+    }
+
+    private var activeDomain: PadInspectorDomain {
+        inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit)
     }
 
     private var displaysTools: Bool { displayedEntry == .tools }
@@ -108,7 +120,13 @@ struct PadInspectorHost: View {
 
     @ViewBuilder
     private var activeDomainContent: some View {
-        switch inspector.activeDomain {
+        switch activeDomain {
+        case .firstEdit:
+            ScrollView {
+                FirstEditStartPanel(editor: editor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
         case .adjust:
             adjustPanel
         case .preset:
@@ -144,10 +162,10 @@ struct PadInspectorHost: View {
     /// and Info have their own page-specific controls and must not inherit a
     /// misleading "Search Adjustments" field or catalog result list.
     private var showsCatalogNavigation: Bool {
-        switch inspector.activeDomain {
+        switch activeDomain {
         case .adjust, .geometry, .local:
             return true
-        case .preset, .info:
+        case .firstEdit, .preset, .info:
             return false
         }
     }
@@ -271,6 +289,9 @@ struct PadInspectorHost: View {
             VStack(alignment: .leading, spacing: 12) {
                 catalogSearchField
                 if navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if showsFirstEdit {
+                        compactToolEntry("One-Tap Edit", symbol: FirstEditPreference.symbol, entry: .domain(.firstEdit))
+                    }
                     let favorites = InspectorCatalog.allSections.filter { navigation.isFavorite($0.id) }
                     if !favorites.isEmpty {
                         toolCategory(L10n.t("Favorites"), sections: favorites)
@@ -470,7 +491,7 @@ struct PadInspectorHost: View {
     /// domain, not one section). `nil` for Preset/Info, which the shared
     /// catalog does not cover.
     private var currentSectionID: InspectorSectionID? {
-        switch inspector.activeDomain {
+        switch activeDomain {
         case .adjust:
             let submode = inspector.adjustSubmode
             let active = InspectorCatalog.section(navigation.activeSectionID)
@@ -478,16 +499,16 @@ struct PadInspectorHost: View {
                 ? active.id
                 : InspectorCatalog.sections(in: submode).first?.id
         case .geometry, .local:
-            return InspectorCatalog.sections(in: inspector.activeDomain).first?.id
-        case .preset, .info:
+            return InspectorCatalog.sections(in: activeDomain).first?.id
+        case .firstEdit, .preset, .info:
             return nil
         }
     }
 
     private var currentResetDomain: PadInspectorDomain? {
-        switch inspector.activeDomain {
-        case .adjust, .geometry, .local: return inspector.activeDomain
-        case .preset, .info: return nil
+        switch activeDomain {
+        case .adjust, .geometry, .local: return activeDomain
+        case .firstEdit, .preset, .info: return nil
         }
     }
 
@@ -641,7 +662,7 @@ struct PadInspectorHost: View {
         switch inspector.adjustSubmode {
         case .light:
             level1Section(.basic, titleKey: "Basic") {
-                if isFirstEditOn || editor.firstEdit != nil { FirstEditStartPanel(editor: editor) }
+                if showsFirstEdit { FirstEditAngleNotice(editor: editor) }
                 RenderingProfilePanel(editor: editor)
                 BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.basic).adjustmentKinds)
             }

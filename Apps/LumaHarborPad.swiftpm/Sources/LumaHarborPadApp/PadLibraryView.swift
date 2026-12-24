@@ -107,7 +107,7 @@ struct PadLibraryView: View {
                         isSidebarPresented = true
                     }
                 } label: {
-                    Label(L10n.t("Sources"), systemImage: "sidebar.left")
+                    CaptionedToolbarLabel(L10n.t("Sources"), systemImage: "sidebar.left")
                 }
                 .frame(minWidth: 44, minHeight: 44)
             }

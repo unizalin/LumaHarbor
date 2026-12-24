@@ -14,18 +14,22 @@ private struct EditorHistoryControls: View {
             Button {
                 editor.undo()
             } label: {
-                Label(L10n.t("Undo"), systemImage: "arrow.uturn.backward")
+                CaptionedToolbarLabel(L10n.t("Undo"), systemImage: "arrow.uturn.backward")
             }
+            .captionedToolbarControl()
             .disabled(!historyState.canUndo)
             .accessibilityLabel(Text(L10n.t("Undo")))
+            .help(L10n.t("Go back one step"))
 
             Button {
                 editor.redo()
             } label: {
-                Label(L10n.t("Redo"), systemImage: "arrow.uturn.forward")
+                CaptionedToolbarLabel(L10n.t("Redo"), systemImage: "arrow.uturn.forward")
             }
+            .captionedToolbarControl()
             .disabled(!historyState.canRedo)
             .accessibilityLabel(Text(L10n.t("Redo")))
+            .help(L10n.t("Bring back the step you undid"))
         }
     }
 }
@@ -507,28 +511,36 @@ struct EditorView: View {
             Button {
                 model.requestSelectPhoto(nil)
             } label: {
-                Label(L10n.t("Back to Library"), systemImage: "square.grid.2x2")
+                CaptionedToolbarLabel(L10n.t("Back to Library"), caption: L10n.t("Library"), systemImage: "square.grid.2x2")
             }
+            .captionedToolbarControl()
             .help(L10n.t("Back to the library grid"))
         }
 
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 CompareButton()
 
-                Picker(L10n.t("Compare Mode"), selection: Binding(
-                    get: { model.editor.compareMode },
-                    set: { model.editor.setCompareMode($0) }
-                )) {
-                    Text(L10n.t("Single View")).tag(EditorSession.CompareMode.single)
-                    Text(L10n.t("Side by Side")).tag(EditorSession.CompareMode.sideBySide)
-                    Text(L10n.t("Wipe")).tag(EditorSession.CompareMode.verticalWipe)
+                Menu {
+                    Picker(L10n.t("Compare Mode"), selection: Binding(
+                        get: { model.editor.compareMode },
+                        set: { model.editor.setCompareMode($0) }
+                    )) {
+                        Text(L10n.t("Single View")).tag(EditorSession.CompareMode.single)
+                        Text(L10n.t("Side by Side")).tag(EditorSession.CompareMode.sideBySide)
+                        Text(L10n.t("Wipe")).tag(EditorSession.CompareMode.verticalWipe)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    CaptionedToolbarLabel(L10n.t("Compare Mode"), caption: L10n.t("Compare"), systemImage: "rectangle.split.2x1")
                 }
-                .pickerStyle(.menu)
+                .captionedToolbarControl()
                 .disabled(!model.editor.canCompareWithOriginal)
                 .disabled(model.editor.firstEdit != nil)
                 .accessibilityLabel(Text(L10n.t("Compare Mode")))
-                .help(L10n.t("Compare Mode"))
+                .accessibilityValue(Text(model.editor.compareMode.localizedName))
+                .help(L10n.t("Choose how to compare before and after"))
 
                 EditorHistoryControls(
                     historyState: model.editor.historyState,
@@ -539,12 +551,13 @@ struct EditorView: View {
         }
 
         ToolbarItem(placement: .automatic) {
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
                 Button {
                     resetViewportToFit()
                 } label: {
-                    Label(L10n.t("Fit"), systemImage: "arrow.up.left.and.arrow.down.right")
+                    CaptionedToolbarLabel(L10n.t("Fit"), caption: L10n.t("Fit View"), systemImage: "arrow.up.left.and.arrow.down.right")
                 }
+                .captionedToolbarControl()
                 .keyboardShortcut("0", modifiers: .command)
                 .accessibilityLabel(Text(L10n.t("Fit")))
                 .help(L10n.t("Fit the photo to the canvas"))
@@ -552,9 +565,9 @@ struct EditorView: View {
                 Button {
                     setViewportScale(1)
                 } label: {
-                    Text("100%")
-                        .monospacedDigit()
+                    CaptionedToolbarLabel(L10n.t("View at 100 percent"), caption: "100%", systemImage: "1.magnifyingglass")
                 }
+                .captionedToolbarControl()
                 .keyboardShortcut("1", modifiers: .command)
                 .accessibilityLabel(Text("100%"))
                 .help(L10n.t("View at 100 percent"))
@@ -562,21 +575,23 @@ struct EditorView: View {
                 Button {
                     zoomViewportStepped(direction: -1)
                 } label: {
-                    Label(L10n.t("Zoom out"), systemImage: "minus.magnifyingglass")
+                    CaptionedToolbarLabel(L10n.t("Zoom out"), systemImage: "minus.magnifyingglass")
                 }
+                .captionedToolbarControl()
                 .keyboardShortcut("-", modifiers: .command)
                 .accessibilityLabel(Text(L10n.t("Zoom out")))
                 .help(L10n.t("Zoom out"))
 
                 Text("\(Int((viewport.scale * 100).rounded()))%")
                     .monospacedDigit()
-                    .frame(minWidth: 44)
+                    .frame(minWidth: 40)
 
                 Button {
                     zoomViewportStepped(direction: 1)
                 } label: {
-                    Label(L10n.t("Zoom in"), systemImage: "plus.magnifyingglass")
+                    CaptionedToolbarLabel(L10n.t("Zoom in"), systemImage: "plus.magnifyingglass")
                 }
+                .captionedToolbarControl()
                 .keyboardShortcut("+", modifiers: .command)
                 .accessibilityLabel(Text(L10n.t("Zoom in")))
                 .help(L10n.t("Zoom in"))
@@ -588,13 +603,14 @@ struct EditorView: View {
             Button {
                 showFocusPoint.toggle()
             } label: {
-                Label(
-                    L10n.t("Show Focus Point"),
+                CaptionedToolbarLabel(
+                    L10n.t("Show Focus Point"), caption: L10n.t("Focus Point"),
                     systemImage: showFocusPoint && FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation)
                         ? "viewfinder.circle.fill"
                         : "viewfinder"
                 )
             }
+            .captionedToolbarControl()
             .disabled(!FocusPointOverlayPolicy.isToggleAvailable(focusLocation: model.editor.focusLocation))
             .help(FocusPointOverlayPolicy.toggleHelp(focusLocation: model.editor.focusLocation))
         }
@@ -603,8 +619,9 @@ struct EditorView: View {
             Button {
                 zoomToFocusPoint()
             } label: {
-                Label(L10n.t("Zoom to Focus Point"), systemImage: "scope")
+                CaptionedToolbarLabel(L10n.t("Zoom to Focus Point"), caption: L10n.t("Zoom to Focus"), systemImage: "scope")
             }
+            .captionedToolbarControl()
             .disabled(!canZoomToFocusPoint)
             .help(FocusPointOverlayPolicy.zoomHelp(
                 focusLocation: model.editor.focusLocation,
@@ -623,8 +640,9 @@ struct EditorView: View {
             Button {
                 model.isShowingExportSheet = true
             } label: {
-                Label(L10n.t("Export"), systemImage: "square.and.arrow.up")
+                CaptionedToolbarLabel(L10n.t("Export"), systemImage: "square.and.arrow.up")
             }
+            .captionedToolbarControl()
             .disabled(model.selectedPhoto == nil || model.editor.firstEdit != nil)
             .help(model.editor.firstEdit == nil
                 ? L10n.t("Export a full-resolution photo")
@@ -748,8 +766,9 @@ private struct CompareButton: View {
             // there is nothing left to race and nothing waiting on a timer
             // that a live drag can starve.
         } label: {
-            Label(L10n.t("Original"), systemImage: "rectangle.righthalf.inset.filled.arrow.right")
+            CaptionedToolbarLabel(L10n.t("Original"), systemImage: "rectangle.righthalf.inset.filled.arrow.right")
         }
+        .captionedToolbarControl()
         .disabled(!model.editor.canCompareWithOriginal || model.editor.compareMode != .single)
         .accessibilityLabel(Text(L10n.t("Original")))
         .help(L10n.t("Hold to compare with the original, or click to pin it"))

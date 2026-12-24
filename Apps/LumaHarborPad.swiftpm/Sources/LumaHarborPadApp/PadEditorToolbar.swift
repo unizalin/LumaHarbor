@@ -35,7 +35,7 @@ struct PadEditorToolbar: ToolbarContent {
         }
         ToolbarItem(placement: .primaryAction) {
             Button(action: onPresentInspector) {
-                Label(L10n.t("Adjustments"), systemImage: "slider.horizontal.3")
+                CaptionedToolbarLabel(L10n.t("Adjustments"), systemImage: "slider.horizontal.3")
             }
             .accessibilityLabel(Text(L10n.t("Adjustments")))
             .accessibilityHint(Text(L10n.t("Show Inspector")))
@@ -48,7 +48,7 @@ struct PadEditorToolbar: ToolbarContent {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Label(L10n.t("Export"), systemImage: "square.and.arrow.up")
+                    CaptionedToolbarLabel(L10n.t("Export"), systemImage: "square.and.arrow.up")
                 }
             }
             .disabled(isExporting || model.document == nil || editor.firstEdit != nil)
@@ -56,7 +56,7 @@ struct PadEditorToolbar: ToolbarContent {
 
             if let exportedURL {
                 ShareLink(item: exportedURL) {
-                    Label(L10n.t("Share"), systemImage: "square.and.arrow.up.on.square")
+                    CaptionedToolbarLabel(L10n.t("Share"), systemImage: "square.and.arrow.up.on.square")
                 }
                 .accessibilityLabel(Text(L10n.t("Share exported photo")))
 
@@ -67,7 +67,7 @@ struct PadEditorToolbar: ToolbarContent {
                         ProgressView()
                             .controlSize(.small)
                     } else {
-                        Label(L10n.t("Save to Photos"), systemImage: "photo.badge.plus")
+                        CaptionedToolbarLabel(L10n.t("Save to Photos"), systemImage: "photo.badge.plus")
                     }
                 }
                 .disabled(isSavingToPhotos)
@@ -75,7 +75,7 @@ struct PadEditorToolbar: ToolbarContent {
                 Button {
                     isPresentingFileExporter = true
                 } label: {
-                    Label(L10n.t("Save to Files"), systemImage: "folder")
+                    CaptionedToolbarLabel(L10n.t("Save to Files"), systemImage: "folder")
                 }
                 .accessibilityLabel(Text(L10n.t("Save to Files")))
             }
@@ -179,9 +179,10 @@ struct PadEditorToolbar: ToolbarContent {
                 }
             }
         } label: {
-            Label(L10n.t("Compare Mode"), systemImage: "rectangle.on.rectangle")
+            CaptionedToolbarLabel(L10n.t("Compare Mode"), caption: L10n.t("Compare"), systemImage: "rectangle.on.rectangle")
         }
         .accessibilityLabel(Text(L10n.t("Compare")))
+        .accessibilityValue(Text(editor.compareMode.localizedName))
     }
 
     private var canZoomToFocusPoint: Bool {
@@ -231,7 +232,7 @@ struct PadEditorToolbar: ToolbarContent {
             }
             .disabled(batchCoordinator.lastTransaction == nil)
         } label: {
-            Label(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
+            CaptionedToolbarLabel(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
         }
     }
 }
@@ -248,7 +249,7 @@ private struct PadDocumentColorLabelAction: View {
     @State private var isSaving = false
 
     var body: some View {
-        PhotoColorLabelMenu(current: label) { value in
+        PhotoColorLabelMenu(current: label, showsCaption: true) { value in
             guard !isLoading, !isSaving else { return }
             isSaving = true
             Task {

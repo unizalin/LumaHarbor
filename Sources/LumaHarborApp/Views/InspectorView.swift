@@ -21,7 +21,7 @@ struct InspectorView: View {
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
-    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
 
     init(width: Double, initialTab: InspectorTab = .adjustments) {
         self.width = width
@@ -47,7 +47,13 @@ struct InspectorView: View {
                 Divider()
                 FirstEditActionBar(editor: model.editor)
             } else {
-                switch selectedTab {
+                switch displayedTab {
+                case .firstEdit:
+                    ScrollView {
+                        FirstEditStartPanel(editor: model.editor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                    }
                 case .adjustments:
                     adjustmentContent
                 case .presets:
@@ -75,6 +81,10 @@ struct InspectorView: View {
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor))
+        .onChange(of: showsFirstEdit) { _, isShown in
+            // Without this, showing the tab again would switch back to it.
+            if !isShown, selectedTab == .firstEdit { selectedTab = .adjustments }
+        }
         .onChange(of: model.editor.toolMode) { _, newValue in
             navigation.follow(toolMode: newValue)
         }
@@ -84,11 +94,20 @@ struct InspectorView: View {
         }
     }
 
-    /// The five domains share the width equally, so every tab stays visible
+    private var showsFirstEdit: Bool {
+        FirstEditPreference.showsTab(isOn: isFirstEditOn, isRunning: model.editor.firstEdit != nil)
+    }
+
+    /// Settings can hide the tab while it is open.
+    private var displayedTab: InspectorTab {
+        selectedTab == .firstEdit && !showsFirstEdit ? .adjustments : selectedTab
+    }
+
+    /// The tabs share the width equally, so every tab stays visible
     /// and keeps its shape while the pane is resized.
     private var tabBar: some View {
         HStack(spacing: 2) {
-            ForEach(InspectorTab.allCases) { tab in
+            ForEach(InspectorTab.visible(showsFirstEdit: showsFirstEdit)) { tab in
                 tabButton(tab)
             }
         }
@@ -107,7 +126,7 @@ struct InspectorView: View {
                     .imageScale(.small)
                     .frame(height: 16)
                 Text(tab.title)
-                    .font(.system(size: 11, weight: selectedTab == tab ? .semibold : .regular))
+                    .font(.system(size: 11, weight: displayedTab == tab ? .semibold : .regular))
                     // Two lines are for two words. A single long word
                     // shrinks instead of breaking in the middle.
                     .lineLimit(tab.title.contains(" ") ? 2 : 1)
@@ -120,17 +139,17 @@ struct InspectorView: View {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .background(
-            selectedTab == tab ? Color.accentColor.opacity(0.12) : Color.clear,
+            displayedTab == tab ? Color.accentColor.opacity(0.12) : Color.clear,
             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
         )
         .overlay {
-            if selectedTab == tab {
+            if displayedTab == tab {
                 RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor)
             }
         }
         .help(tab.title)
         .accessibilityLabel(Text(tab.title))
-        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
+        .accessibilityAddTraits(displayedTab == tab ? .isSelected : [])
     }
 
     /// Search hits on `.whiteBalance` or `.hsl` land in the single Mac
@@ -158,7 +177,7 @@ struct InspectorView: View {
                             HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
                         }
                         inspectorGroup(.basic, title: L10n.t("Basic")) {
-                            if isFirstEditOn || model.editor.firstEdit != nil { FirstEditStartPanel(editor: model.editor) }
+                            if showsFirstEdit { FirstEditAngleNotice(editor: model.editor) }
                             RenderingProfilePanel(editor: model.editor)
                             BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.toneKinds)
                         }
@@ -368,6 +387,7 @@ struct InspectorView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(Text(String(format: L10n.t("%@ Actions"), title)))
+        .help(String(format: L10n.t("%@ Actions"), title))
     }
 
     private var header: some View {
@@ -380,7 +400,7 @@ struct InspectorView: View {
 
     private func header(showsActionsTitle: Bool) -> some View {
         HStack(spacing: 6) {
-            Text(selectedTab.title)
+            Text(displayedTab.title)
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -391,7 +411,7 @@ struct InspectorView: View {
                 model.editor.resetAll()
             }
             .controlSize(.small)
-            .disabled(selectedTab != .adjustments || model.editor.photo == nil || !model.editor.hasEdits)
+            .disabled(displayedTab != .adjustments || model.editor.photo == nil || !model.editor.hasEdits)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -400,7 +420,7 @@ struct InspectorView: View {
     private var pinButton: some View {
         InspectorPinButton(navigation: navigation, metrics: .pointer)
             .controlSize(.small)
-            .disabled(selectedTab != .adjustments)
+            .disabled(displayedTab != .adjustments)
     }
 
     private func adjustmentActionsMenu(showsTitle: Bool) -> some View {
@@ -429,7 +449,7 @@ struct InspectorView: View {
         .help(L10n.t("Adjustments Actions"))
         .accessibilityLabel(Text(L10n.t("Adjustments Actions")))
         // Geometry and Local have no group menu of their own to reset them.
-        .disabled(selectedTab == .presets || selectedTab == .info)
+        .disabled([.firstEdit, .presets, .info].contains(displayedTab))
     }
 
     /// P2: domain-wide reset (design spec §7.1 "domain reset"), distinct from
@@ -445,6 +465,7 @@ struct InspectorView: View {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
+    case firstEdit
     case adjustments
     case presets
     case geometry
@@ -453,8 +474,13 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    static func visible(showsFirstEdit: Bool) -> [InspectorTab] {
+        allCases.filter { $0 != .firstEdit || showsFirstEdit }
+    }
+
     var title: String {
         switch self {
+        case .firstEdit: return L10n.t("One-Tap Edit")
         case .adjustments: return L10n.t("Adjustments")
         case .presets: return L10n.t("Presets")
         case .geometry: return L10n.t("Geometry")
@@ -465,6 +491,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .firstEdit: return FirstEditPreference.symbol
         case .adjustments: return "slider.horizontal.3"
         case .presets: return "sparkles"
         case .geometry: return "crop.rotate"

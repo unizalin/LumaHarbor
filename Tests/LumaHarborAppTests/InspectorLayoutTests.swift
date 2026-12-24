@@ -65,6 +65,28 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         model.editor.close()
     }
 
+    func testOneTapEditHasItsOwnFirstTabUntilSettingsHidesIt() async throws {
+        XCTAssertEqual(InspectorTab.visible(showsFirstEdit: true).first, .firstEdit)
+        XCTAssertEqual(InspectorTab.visible(showsFirstEdit: false), InspectorTab.allCases.filter { $0 != .firstEdit })
+
+        let key = FirstEditPreference.storageKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        let model = try await makeModelWithOpenPhoto()
+        for isOn in [true, false] {
+            UserDefaults.standard.set(isOn, forKey: key)
+            // Hidden while it is the open tab: the adjustments take its place.
+            let window = host(InspectorView(width: 300, initialTab: .firstEdit), width: 300, height: 700, model: model)
+            defer { window.close() }
+            try await settle(window)
+            let elements = accessibleElements(in: try XCTUnwrap(window.contentView))
+            XCTAssertEqual(elements.contains { $0.label == L10n.t("One-Tap Edit") && $0.frame.height >= 44 }, isOn)
+            XCTAssertEqual(elements.contains { $0.label == L10n.t("Start Analysis") }, isOn)
+            XCTAssertEqual(elements.contains { $0.label == L10n.t("Basic") }, !isOn)
+        }
+        model.editor.close()
+    }
+
     /// The numeric fields of the Basic group sit at the same distance from each
     /// other at every width, also when one inspector is resized in place.
     func testSliderRowsKeepTheirHeightWhileThePanelIsResized() async throws {

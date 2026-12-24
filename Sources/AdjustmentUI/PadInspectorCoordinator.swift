@@ -1,14 +1,20 @@
 import Foundation
 
-/// The five mutually-exclusive editor domains that the Studio Rails tool rail
+/// The six mutually-exclusive editor domains that the Studio Rails tool rail
 /// exposes. Switching domain is pure presentation state — it never creates an
 /// undo entry, triggers autosave, or re-decodes RAW.
 public enum PadInspectorDomain: String, CaseIterable, Equatable, Sendable {
+    case firstEdit
     case adjust
     case preset
     case geometry
     case local
     case info
+
+    /// Settings can hide One-Tap Edit while its page is open.
+    public func displayed(showsFirstEdit: Bool) -> PadInspectorDomain {
+        self == .firstEdit && !showsFirstEdit ? .adjust : self
+    }
 }
 
 /// Which sub-panel the Adjust inspector currently shows. Only meaningful when

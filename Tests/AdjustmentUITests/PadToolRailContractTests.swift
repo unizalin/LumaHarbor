@@ -9,17 +9,18 @@ import XCTest
 /// contracts that `PadToolRail` depends on at compile time.
 final class PadToolRailContractTests: XCTestCase {
 
-    // MARK: - Domain contract (five items)
+    // MARK: - Domain contract (six items)
 
-    func testExactlyFiveDomainsExist() {
+    func testExactlySixDomainsExist() {
         XCTAssertEqual(
-            PadInspectorDomain.allCases.count, 5,
-            "PadToolRail must expose exactly five domains — adding or removing one is a breaking change"
+            PadInspectorDomain.allCases.count, 6,
+            "PadToolRail must expose exactly six domains — adding or removing one is a breaking change"
         )
     }
 
-    func testAllFiveDomainCasesArePresent() {
+    func testAllSixDomainCasesArePresent() {
         let all = Set(PadInspectorDomain.allCases)
+        XCTAssertTrue(all.contains(.firstEdit))
         XCTAssertTrue(all.contains(.adjust))
         XCTAssertTrue(all.contains(.preset))
         XCTAssertTrue(all.contains(.geometry))

@@ -1,3 +1,4 @@
+import AdjustmentUI
 import EditorCore
 import Localization
 import PhotoLibraryCore
@@ -91,7 +92,7 @@ struct PadLibrarySidebar: View {
                 Button {
                     onAddSource()
                 } label: {
-                    Label(L10n.t("Add Source"), systemImage: "plus")
+                    CaptionedToolbarLabel(L10n.t("Add Source"), caption: L10n.t("Add"), systemImage: "plus")
                 }
                 .frame(minWidth: 44, minHeight: 44)
             }

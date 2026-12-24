@@ -57,7 +57,7 @@ struct PadLibrarySettingsView: View {
     let services: PadAppServices
     let userDefaults: UserDefaults
 
-    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
     @State private var selection: PadThumbnailCacheBudget
     @State private var alert: EditorAlert?
 

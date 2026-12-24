@@ -246,8 +246,9 @@ private struct WorkspaceMenu: View {
             ) { Text(L10n.t("Inspector Width")) }
             .disabled(!showInspector)
         } label: {
-            Label(L10n.t("Workspace"), systemImage: "sidebar.squares.left")
+            CaptionedToolbarLabel(L10n.t("Workspace"), caption: L10n.t("Layout"), systemImage: "sidebar.squares.left")
         }
+        .captionedToolbarControl()
         .help(L10n.t("Show, hide, or resize workspace panels"))
     }
 }
