@@ -270,6 +270,154 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(files.first)), damaged)
     }
 
+    /// Answers with one capture date, and can hold its first read.
+    private final class DatedDecoder: RawDecoding, @unchecked Sendable {
+        let identifier = DecoderIdentifier(kind: "dated", version: "test")
+        static let captureDate = Date(timeIntervalSince1970: 1_700_000_000)
+        private let lock = NSLock()
+        private var reads = 0
+        private var isFailing = false
+        let firstReadStarted = DispatchSemaphore(value: 0)
+        let firstReadMayEnd: DispatchSemaphore?
+
+        init(holdsFirstRead: Bool = false) { firstReadMayEnd = holdsFirstRead ? DispatchSemaphore(value: 0) : nil }
+
+        var readCount: Int { lock.withLock { reads } }
+        func setFailing(_ failing: Bool) { lock.withLock { isFailing = failing } }
+        func supportsFile(at url: URL) -> Bool { true }
+
+        func readMetadata(at url: URL) throws -> RawMetadata {
+            let (isFirst, fails) = lock.withLock { reads += 1; return (reads == 1, isFailing) }
+            if isFirst, let firstReadMayEnd {
+                firstReadStarted.signal()
+                firstReadMayEnd.wait()
+            }
+            if fails { throw RawDecodingError.unsupportedFormat(path: url.path) }
+            return RawMetadata(pixelWidth: 60, pixelHeight: 40, captureDate: Self.captureDate, cameraModel: "Test Camera")
+        }
+
+        func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
+            throw RawDecodingError.unsupportedFormat(path: request.url.path)
+        }
+    }
+
+    private func waitForFirstRead(of decoder: DatedDecoder) async -> DispatchTimeoutResult {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: decoder.firstReadStarted.wait(timeout: .now() + 5))
+            }
+        }
+    }
+
+    private func importAppCopy(named name: String, into store: PhotoDocumentStore) async throws -> PhotoDocument {
+        let creation = try await store.importCopy(of: try makeSourceFile(named: name), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        return creation.document
+    }
+
+    func testAppCopyGetsItsPhotoDetailsFromTheFileOnce() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "dated.ARW", into: store)
+        let id = PhotoID(document.id)
+        let decoder = DatedDecoder()
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DatedIndex")),
+            decoder: decoder, indexedEditStore: store
+        )
+        let index = await service.indexStore
+
+        // A file whose details cannot be read is still listed, and tried again.
+        decoder.setFailing(true)
+        let added = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertTrue(added)
+        XCTAssertEqual(try index.photo(id: id)?.status, .ready)
+        XCTAssertNil(try index.photo(id: id)?.metadata.captureDate)
+        decoder.setFailing(false)
+
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let dated = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertTrue(dated)
+        let photo = try XCTUnwrap(index.photo(id: id))
+        XCTAssertEqual(photo.metadata.captureDate, DatedDecoder.captureDate)
+        XCTAssertEqual(photo.metadata.cameraModel, "Test Camera")
+        XCTAssertTrue(photo.hasEdits)
+        XCTAssertEqual(decoder.readCount, 2)
+
+        let unchanged = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertFalse(unchanged)
+        XCTAssertEqual(try index.photo(id: id)?.metadata, photo.metadata)
+        XCTAssertEqual(decoder.readCount, 2)
+    }
+
+    func testAnOlderAppCopyRefreshNeverRemovesAPhotoOfANewerOne() async throws {
+        let (store, _) = makeStore()
+        let first = try await importAppCopy(named: "first.ARW", into: store)
+        let second = try await importAppCopy(named: "second.ARW", into: store)
+        let decoder = DatedDecoder(holdsFirstRead: true)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("OverlapIndex")),
+            decoder: decoder, indexedEditStore: store
+        )
+        let older = Task { try await service.refreshAppStorageProjection(from: [first]) }
+        let started = await waitForFirstRead(of: decoder)
+        defer { decoder.firstReadMayEnd?.signal() }
+        XCTAssertEqual(started, .success)
+        try await service.refreshAppStorageProjection(from: [first, second])
+        decoder.firstReadMayEnd?.signal()
+        _ = try await older.value
+
+        let photos = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(Set(photos.map(\.id)), [PhotoID(first.id), PhotoID(second.id)])
+        XCTAssertEqual(photos.map(\.metadata.captureDate), [DatedDecoder.captureDate, DatedDecoder.captureDate])
+    }
+
+    func testAppCopyFlagAndKeywordsAreSavedAndSurviveLibraryRebuild() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "flagged.ARW", into: store)
+        let id = PhotoID(document.id)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("FlagIndex")), indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let photo = try XCTUnwrap(index.photo(id: id))
+
+        try await service.setRating(4, for: photo)
+        try await service.setFlag(.pick, for: photo)
+        try await service.setKeywords(["Harbor"], for: photo)
+        let saved = try XCTUnwrap(index.photo(id: id))
+        XCTAssertEqual(saved.rating, 4)
+        XCTAssertEqual(saved.flag, .pick)
+        XCTAssertEqual(saved.keywords.map(\.displayValue), ["Harbor"])
+        XCTAssertEqual(saved.lastEditAt, photo.lastEditAt)
+        let kept = try await store.loadAdjustments(documentID: document.id)
+        XCTAssertEqual(kept.exposure, 1)
+
+        let rebuilt = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("RebuiltFlagIndex")), indexedEditStore: store
+        )
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        let rebuiltIndex = await rebuilt.indexStore
+        let after = try XCTUnwrap(rebuiltIndex.photo(id: id))
+        XCTAssertEqual(after.rating, 4)
+        XCTAssertEqual(after.flag, .pick)
+        XCTAssertEqual(after.keywords, saved.keywords)
+
+        // The last answer wins when flags change quickly.
+        await withTaskGroup(of: Void.self) { group in
+            for flag in [PhotoFlag.reject, .none, .pick, .reject] {
+                group.addTask { try? await service.setFlag(flag, for: photo) }
+            }
+        }
+        let onDisk = try store.appCopySidecar(documentID: document.id)?.curation.flag
+        XCTAssertEqual(try index.photo(id: id)?.flag, onDisk)
+    }
+
     func testUnindexedInPlaceEditorWritesBesideItsWorkingRAW() async throws {
         let (store, _) = makeStore()
         let source = try makeSourceFile(named: "in-place-label.DNG")

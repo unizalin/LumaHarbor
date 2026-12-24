@@ -303,6 +303,15 @@ public final class LibraryBrowserSession: ObservableObject {
         query.reload()
     }
 
+    /// Call when photos stored in the app were added, removed or changed.
+    public func appCopiesDidChange() {
+        switch selection {
+        case .source(let id), .folder(let id, _): guard id == .appStorage else { return }
+        case .smart: break
+        }
+        query.reload()
+    }
+
     /// Updates badges in place so a metadata write preserves the page window.
     public func markPhotoHasEdits(_ photoID: PhotoID, hasEdits: Bool) {
         query.updatePhoto(photoID) { photo in

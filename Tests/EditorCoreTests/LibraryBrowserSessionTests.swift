@@ -1833,6 +1833,30 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertTrue(session.holdsWholeResult)
     }
 
+    func testAppCopyChangesReloadOnlyListsThatShowThem() async throws {
+        let environment = FakeLibraryEnvironment()
+        let folderID = LibraryID()
+        let photo = makePhoto(libraryID: folderID, name: "Folder.ARW")
+        let copy = makePhoto(libraryID: .appStorage, name: "Copy.ARW")
+        let all = LibraryQuery(scope: .all, sort: .captureDateDescending)
+        let folder = LibraryQuery(scope: .source(folderID), sort: .captureDateDescending)
+        await environment.setPages(for: folder, pages: [[photo]])
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.select(.source(folderID))
+        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id] }
+        session.togglePhotoSelection(photo.id)
+        session.appCopiesDidChange()
+        XCTAssertEqual(session.loadState, .loaded)
+
+        await environment.setPages(for: all, pages: [[photo]])
+        session.select(.smart(.all))
+        try await waitUntil { session.loadState == .loaded }
+        await environment.setPages(for: all, pages: [[photo, copy]])
+        session.appCopiesDidChange()
+        try await waitUntil { session.loadState == .loaded && session.photos.map(\.id) == [photo.id, copy.id] }
+        XCTAssertEqual(session.selectedPhotoIDs, [photo.id], "new photos do not end a selection")
+    }
+
     func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
         let libraryID = LibraryID()

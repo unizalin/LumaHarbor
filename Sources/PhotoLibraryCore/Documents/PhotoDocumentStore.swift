@@ -1114,14 +1114,16 @@ public actor PhotoDocumentStore {
         return try repository.loadSidecar(for: PhotoID(documentID))
     }
 
-    func setAppCopyRating(_ rating: Int, photo: PhotoAsset) throws {
+    func updateAppCopyCuration(
+        of photo: PhotoAsset, _ transform: @Sendable (inout PhotoCuration) -> Void
+    ) throws {
         let document = try loadDocument(id: photo.id.rawValue)
         guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
             throw SidecarError.sourceMismatch
         }
         try saveEditState(documentID: document.id, adjustments: nil, snapshots: nil) { existing in
             var curation = existing.curation
-            curation.rating = rating
+            transform(&curation)
             return existing.updating(curation: curation)
         }
     }

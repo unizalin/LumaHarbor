@@ -225,7 +225,9 @@ final class PadAppServices {
     func refreshAppStorageProjection() async {
         do {
             let listing = try await documentStore.committedDocuments()
-            try await libraryService.refreshAppStorageProjection(from: listing.documents)
+            if try await libraryService.refreshAppStorageProjection(from: listing.documents) {
+                library.appCopiesDidChange()
+            }
         } catch {
             // Best-effort by design -- see the doc comment above.
         }
