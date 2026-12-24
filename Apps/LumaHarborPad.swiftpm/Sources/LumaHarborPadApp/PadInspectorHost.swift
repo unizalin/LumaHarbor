@@ -87,6 +87,9 @@ struct PadInspectorHost: View {
             maskSummarySelectionID = nil
             adjustedSummaryFocusRequestID = nil
         }
+        .onChange(of: showsFirstEdit) { _, isShown in
+            if !isShown, selectedEntry == .domain(.firstEdit) { selectedEntry = .tools }
+        }
         .onChange(of: inspector.activeDomain) { _, domain in
             if domain != .local {
                 maskSummarySelectionID = nil
@@ -104,7 +107,12 @@ struct PadInspectorHost: View {
     }
 
     private var displayedEntry: CompactEntry {
-        showsDomainBar ? selectedEntry : .domain(inspector.activeDomain)
+        guard showsDomainBar else { return .domain(activeDomain) }
+        return selectedEntry == .domain(.firstEdit) && !showsFirstEdit ? .tools : selectedEntry
+    }
+
+    private var activeDomain: PadInspectorDomain {
+        inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit)
     }
 
     private var displaysTools: Bool { displayedEntry == .tools }
@@ -112,7 +120,7 @@ struct PadInspectorHost: View {
 
     @ViewBuilder
     private var activeDomainContent: some View {
-        switch inspector.activeDomain {
+        switch activeDomain {
         case .firstEdit:
             ScrollView {
                 FirstEditStartPanel(editor: editor)
@@ -154,7 +162,7 @@ struct PadInspectorHost: View {
     /// and Info have their own page-specific controls and must not inherit a
     /// misleading "Search Adjustments" field or catalog result list.
     private var showsCatalogNavigation: Bool {
-        switch inspector.activeDomain {
+        switch activeDomain {
         case .adjust, .geometry, .local:
             return true
         case .firstEdit, .preset, .info:
@@ -483,7 +491,7 @@ struct PadInspectorHost: View {
     /// domain, not one section). `nil` for Preset/Info, which the shared
     /// catalog does not cover.
     private var currentSectionID: InspectorSectionID? {
-        switch inspector.activeDomain {
+        switch activeDomain {
         case .adjust:
             let submode = inspector.adjustSubmode
             let active = InspectorCatalog.section(navigation.activeSectionID)
@@ -491,15 +499,15 @@ struct PadInspectorHost: View {
                 ? active.id
                 : InspectorCatalog.sections(in: submode).first?.id
         case .geometry, .local:
-            return InspectorCatalog.sections(in: inspector.activeDomain).first?.id
+            return InspectorCatalog.sections(in: activeDomain).first?.id
         case .firstEdit, .preset, .info:
             return nil
         }
     }
 
     private var currentResetDomain: PadInspectorDomain? {
-        switch inspector.activeDomain {
-        case .adjust, .geometry, .local: return inspector.activeDomain
+        switch activeDomain {
+        case .adjust, .geometry, .local: return activeDomain
         case .firstEdit, .preset, .info: return nil
         }
     }

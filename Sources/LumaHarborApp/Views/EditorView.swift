@@ -539,6 +539,7 @@ struct EditorView: View {
                 .disabled(!model.editor.canCompareWithOriginal)
                 .disabled(model.editor.firstEdit != nil)
                 .accessibilityLabel(Text(L10n.t("Compare Mode")))
+                .accessibilityValue(Text(model.editor.compareMode.localizedName))
                 .help(L10n.t("Choose how to compare before and after"))
 
                 EditorHistoryControls(

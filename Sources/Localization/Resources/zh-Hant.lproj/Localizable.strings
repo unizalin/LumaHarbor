@@ -1067,7 +1067,7 @@
 "Choose a crop." = "挑一個裁切。";
 "Apply, or cancel." = "套用，或取消。";
 "Go back one step" = "回到上一步";
-"Bring back the step you undid" = "恢復剛才復原的步驟";
+"Bring back the step you undid" = "重做剛才復原的步驟";
 "Select several photos at once" = "一次選取多張照片";
 "Open a selected photo for editing" = "打開選取的照片來編輯";
 "Clear the selection" = "取消選取所有照片";

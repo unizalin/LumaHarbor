@@ -10,6 +10,11 @@ public enum PadInspectorDomain: String, CaseIterable, Equatable, Sendable {
     case geometry
     case local
     case info
+
+    /// Settings can hide One-Tap Edit while its page is open.
+    public func displayed(showsFirstEdit: Bool) -> PadInspectorDomain {
+        self == .firstEdit && !showsFirstEdit ? .adjust : self
+    }
 }
 
 /// Which sub-panel the Adjust inspector currently shows. Only meaningful when

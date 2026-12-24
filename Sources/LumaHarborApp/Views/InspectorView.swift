@@ -81,6 +81,10 @@ struct InspectorView: View {
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor))
+        .onChange(of: showsFirstEdit) { _, isShown in
+            // Without this, showing the tab again would switch back to it.
+            if !isShown, selectedTab == .firstEdit { selectedTab = .adjustments }
+        }
         .onChange(of: model.editor.toolMode) { _, newValue in
             navigation.follow(toolMode: newValue)
         }

@@ -182,6 +182,7 @@ struct PadEditorToolbar: ToolbarContent {
             CaptionedToolbarLabel(L10n.t("Compare Mode"), caption: L10n.t("Compare"), systemImage: "rectangle.on.rectangle")
         }
         .accessibilityLabel(Text(L10n.t("Compare")))
+        .accessibilityValue(Text(editor.compareMode.localizedName))
     }
 
     private var canZoomToFocusPoint: Bool {

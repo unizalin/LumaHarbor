@@ -268,6 +268,9 @@ struct PadEditorView: View {
             }
             #endif
         }
+        .onChange(of: showsFirstEdit) { _, isShown in
+            if !isShown, inspector.activeDomain == .firstEdit { inspector.selectDomain(.adjust) }
+        }
         .onChange(of: editor.toolMode) { _, newValue in
             inspectorNavigation.follow(toolMode: newValue)
         }
@@ -363,6 +366,10 @@ struct PadEditorView: View {
         )
     }
 
+    private var showsFirstEdit: Bool {
+        FirstEditPreference.showsTab(isOn: isFirstEditOn, isRunning: editor.firstEdit != nil)
+    }
+
     // MARK: - Layout selection
 
     private func workspaceContent(for size: CGSize) -> some View {
@@ -378,12 +385,10 @@ struct PadEditorView: View {
                 HStack(spacing: 0) {
                     PadToolRail(
                         selection: Binding(
-                            get: { inspector.activeDomain },
+                            get: { inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit) },
                             set: { inspector.selectDomain($0) }
                         ),
-                        showsFirstEdit: FirstEditPreference.showsTab(
-                            isOn: isFirstEditOn, isRunning: editor.firstEdit != nil
-                        )
+                        showsFirstEdit: showsFirstEdit
                     )
                     .disabled(editor.firstEdit?.isReviewing == true)
                     Divider()

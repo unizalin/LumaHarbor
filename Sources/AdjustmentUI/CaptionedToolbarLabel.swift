@@ -1,3 +1,5 @@
+import EditorCore
+import Localization
 import SwiftUI
 
 /// A toolbar button that shows its name under the symbol, because a symbol
@@ -40,6 +42,10 @@ public struct CaptionedToolbarLabel: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
+        #if os(iOS)
+        // The caption does not grow with the text size setting.
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+        #endif
     }
 
     @ViewBuilder private var symbol: some View {
@@ -51,10 +57,25 @@ public struct CaptionedToolbarLabel: View {
     }
 }
 
+public extension EditorSession.CompareMode {
+    /// VoiceOver reads it as the current choice of the compare menu.
+    var localizedName: String {
+        switch self {
+        case .single: return L10n.t("Single View")
+        case .sideBySide: return L10n.t("Side by Side")
+        case .verticalWipe: return L10n.t("Wipe")
+        }
+    }
+}
+
 public extension View {
     /// For the buttons and menus that carry a `CaptionedToolbarLabel`. The
     /// standard Mac toolbar button is too low for two lines, and the standard
     /// menu puts them side by side.
+    ///
+    /// Known limit: a menu that has never been on screen, because the window
+    /// opened too narrow for it, is dead in the Mac overflow menu until the
+    /// window has been wide enough once. Buttons are not affected.
     @ViewBuilder func captionedToolbarControl() -> some View {
         #if os(macOS)
         menuStyle(.button).menuIndicator(.hidden).buttonStyle(CaptionedToolbarButtonStyle())
