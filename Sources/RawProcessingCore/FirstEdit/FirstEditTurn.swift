@@ -81,23 +81,44 @@ public struct FirstEditTurn: Hashable, Sendable {
     /// The place closest to a dragged target that stays in the canvas and has
     /// no empty corner. A crop that touches the slanted edge slides along it.
     public func moved(_ crop: NormalizedCropRect, to target: NormalizedCropRect) -> NormalizedCropRect {
-        guard !holds(target) else { return target }
+        isNone || holds(target) ? target : closestPlace(to: target) ?? crop
+    }
+
+    /// The place closest to `target` for a crop of its size, without an empty
+    /// corner and with all of `kept`. `nil` when there is none.
+    func closestPlace(to target: NormalizedCropRect, keeping kept: FirstEditBox? = nil) -> NormalizedCropRect? {
         typealias Point = (x: Double, y: Double)
         // Four strips limit where the middle of the crop may stand: two for the
-        // canvas and two for the turned photo. Lengths are shares of the frame width.
-        let angle = degrees * .pi / 180, sine = sin(angle), cosine = cos(angle)
-        let halfWidth = target.width / 2, halfHeight = target.height / 2 * frameAspect, edge = 0.5 - Self.margin
-        let strips: [(across: Point, limit: Double)] = [
-            ((1, 0), 0.5 - halfWidth),
-            ((0, 1), 0.5 * frameAspect - halfHeight),
-            ((cosine, sine), edge - halfWidth * abs(cosine) - halfHeight * abs(sine)),
-            ((-sine, cosine), edge * frameAspect - halfWidth * abs(sine) - halfHeight * abs(cosine)),
+        // canvas and `kept`, two for the turned photo. Lengths are shares of the
+        // frame width, from the middle of the frame.
+        func strip(_ across: Point, _ low: Double, _ high: Double) -> (across: Point, low: Double, high: Double) {
+            // Rounding must not close a strip that just fits.
+            guard low > high, low - high < 1e-6 else { return (across, low, high) }
+            let middle = (low + high) / 2
+            return (across, middle, middle)
+        }
+        let angle = degrees * .pi / 180, sine = sin(angle), cosine = cos(angle), edge = 0.5 - Self.margin
+        let halfWidth = target.width / 2, halfHeight = target.height / 2 * frameAspect
+        var left = halfWidth - 0.5, right = 0.5 - halfWidth
+        var top = halfHeight - 0.5 * frameAspect, bottom = 0.5 * frameAspect - halfHeight
+        if let kept {
+            left = max(left, kept.maxX - 0.5 - halfWidth)
+            right = min(right, kept.minX - 0.5 + halfWidth)
+            top = max(top, (kept.maxY - 0.5) * frameAspect - halfHeight)
+            bottom = min(bottom, (kept.minY - 0.5) * frameAspect + halfHeight)
+        }
+        let along = edge - halfWidth * abs(cosine) - halfHeight * abs(sine)
+        let down = edge * frameAspect - halfWidth * abs(sine) - halfHeight * abs(cosine)
+        guard along > -1e-8, down > -1e-8 else { return nil }
+        let strips = [
+            strip((1, 0), left, right), strip((0, 1), top, bottom),
+            strip((cosine, sine), -along, along), strip((-sine, cosine), -down, down),
         ]
         func dot(_ a: Point, _ b: Point) -> Double { a.x * b.x + a.y * b.y }
         let wanted: Point = (target.x + halfWidth - 0.5, (target.y + target.height / 2 - 0.5) * frameAspect)
-        // The closest place is on one edge of the allowed area or on a corner of it.
-        let lines = strips.flatMap { [($0.across, $0.limit), ($0.across, -$0.limit)] }
-        var places: [Point] = []
+        // The closest place is the target, on one edge of the allowed area or on a corner of it.
+        let lines: [(Point, Double)] = strips.flatMap { [($0.across, $0.low), ($0.across, $0.high)] }
+        var places: [Point] = [wanted]
         for (index, (across, limit)) in lines.enumerated() {
             let step = limit - dot(across, wanted)
             places.append((wanted.x + across.x * step, wanted.y + across.y * step))
@@ -107,10 +128,14 @@ public struct FirstEditTurn: Hashable, Sendable {
                 places.append(((limit * other.y - otherLimit * across.y) / area, (otherLimit * across.x - limit * other.x) / area))
             }
         }
-        let closest = places
-            .filter { place in strips.allSatisfy { abs(dot($0.across, place)) <= $0.limit + 1e-10 } }
-            .min { hypot($0.x - wanted.x, $0.y - wanted.y) < hypot($1.x - wanted.x, $1.y - wanted.y) }
-        guard let closest else { return crop }
+        func isAllowed(_ place: Point) -> Bool {
+            strips.allSatisfy { strip in
+                let position = dot(strip.across, place)
+                return position >= strip.low - 1e-10 && position <= strip.high + 1e-10
+            }
+        }
+        func distance(_ place: Point) -> Double { hypot(place.x - wanted.x, place.y - wanted.y) }
+        guard let closest = places.filter(isAllowed).min(by: { distance($0) < distance($1) }) else { return nil }
         return NormalizedCropRect(
             x: closest.x + 0.5 - halfWidth, y: closest.y / frameAspect + 0.5 - target.height / 2,
             width: target.width, height: target.height

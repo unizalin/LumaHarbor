@@ -622,6 +622,41 @@ final class EditorSessionFirstEditTests: XCTestCase {
         try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
     }
 
+    /// A failure is no sign of clouds: the switch must not jump on for a retry.
+    func testRefusedCloudsStayRefusedAfterAFailure() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.success(.leftAlone(.noSky)), .failure(.unavailable), .success(.leftAlone(.noSky))], horizon: tilted
+        )
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+        editor.setFirstEditAngle(4)
+        try await waitUntil { editor.firstEdit?.clouds == .failed }
+        await analyzer.hold()
+        editor.retryFirstEditClouds()
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        await analyzer.release()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+    }
+
+    func testARetryInATightCropMeasuresTheWholeLevelledPhoto() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.failure(.unavailable), .success(.suggested(recipe))], horizon: tilted
+        )
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .failed }
+        editor.tapFirstEditSubject(x: 0.5, y: 0.5)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        XCTAssertNotNil(editor.firstEdit?.crop)
+        editor.retryFirstEditClouds()
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.last?.adjustments.geometry.crop, editor.firstEdit?.turn.wholeCrop)
+        XCTAssertNotNil(editor.firstEdit?.crop)
+    }
+
     func testCancellingWhileANewAngleIsMeasuredWritesNothing() async throws {
         let (editor, _, _, _) = try await makeEditor(
             [.success(.suggested(recipe)), .success(.suggested(recipe))], horizon: tilted

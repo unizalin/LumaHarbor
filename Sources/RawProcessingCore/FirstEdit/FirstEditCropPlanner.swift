@@ -293,21 +293,11 @@ public struct FirstEditCropPlanner: Sendable {
                     var left = min(max(x - width * lineX, 0, keep.maxX - width), 1 - width, keep.minX)
                     var top = min(max(y - height * lineY, 0, keep.maxY - height), 1 - height, keep.minY)
                     if !turn.isNone {
-                        // Towards the middle of the photo until no empty corner shows.
-                        func place(_ share: Double) -> (left: Double, top: Double) {
-                            let midLeft = (1 - width) / 2, midTop = (1 - height) / 2
-                            return (midLeft + (left - midLeft) * share, midTop + (top - midTop) * share)
-                        }
-                        (left, top) = place(FirstEditTurn.largestShare {
-                            let corner = place($0)
-                            return turn.holds(
-                                minX: corner.left, minY: corner.top, maxX: corner.left + width, maxY: corner.top + height,
-                                slack: 0
-                            )
-                        })
-                        guard turn.holds(minX: left, minY: top, maxX: left + width, maxY: top + height),
-                              left <= keep.minX + 1e-6, left + width >= keep.maxX - 1e-6,
-                              top <= keep.minY + 1e-6, top + height >= keep.maxY - 1e-6 else { continue }
+                        guard let place = turn.closestPlace(
+                            to: NormalizedCropRect(x: left, y: top, width: width, height: height), keeping: keep
+                        ) else { continue }
+                        left = place.x
+                        top = place.y
                     }
                     let candidate = FirstEditBox(minX: left, minY: top, maxX: left + width, maxY: top + height)
                     let miss = hypot((x - left) / width - lineX, (y - top) / height - lineY)

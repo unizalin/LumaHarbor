@@ -62,12 +62,15 @@ public struct FirstEditState {
     public internal(set) var isReviewing = false
     public internal(set) var clouds = Clouds.analyzing {
         didSet {
-            guard clouds != .analyzing else { return }
-            if case .leftAlone = clouds { areCloudsRefused = true } else { areCloudsRefused = false }
+            switch clouds {
+            case .suggested, .notMeasured: hasCloudsToSwitch = true
+            case .leftAlone: hasCloudsToSwitch = false
+            case .analyzing, .failed: break
+            }
         }
     }
-    /// The last answer was that the photo gets no clouds.
-    private var areCloudsRefused = false
+    /// The last answer had clouds. A new measurement or a failure tells nothing.
+    private var hasCloudsToSwitch = false
     public internal(set) var isCloudsOn: Bool
     /// The photo already has automatic layers: the user chooses to replace or
     /// keep them.
@@ -114,7 +117,7 @@ public struct FirstEditState {
 
     /// Whether the clouds can be switched on or off.
     public var canUseClouds: Bool {
-        [.suggested, .notMeasured].contains(clouds) || (clouds == .analyzing && isCloudsOn && !areCloudsRefused)
+        [.suggested, .notMeasured].contains(clouds) || (clouds == .analyzing && isCloudsOn && hasCloudsToSwitch)
     }
 
     public var canReturnToSuggestedAngle: Bool { level == .suggested && turn.degrees != suggestedDegrees }

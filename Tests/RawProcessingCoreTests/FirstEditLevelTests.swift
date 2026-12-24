@@ -244,6 +244,21 @@ final class FirstEditLevelTests: XCTestCase {
                     if let crop = planner.crop(composition: .centered, ratio: ratio) { crops.append(crop.rect) }
                 }
                 XCTAssertGreaterThan(crops.count, 3)
+                // People take another way, with sizes in fixed steps.
+                let person = FirstEditCropPlanner(
+                    subjects: [FirstEditSubject(box: box, kind: .person, head: FirstEditBox(
+                        minX: 0.48, minY: 0.45, maxX: 0.52, maxY: 0.48
+                    ))],
+                    things: [], frameSize: size, degrees: degrees
+                )
+                let people = FirstEditRatio.all.compactMap { person.crop(composition: .centered, ratio: $0)?.rect }
+                XCTAssertGreaterThan(people.count, 3)
+                for crop in people {
+                    let moves = [(0.03, 0.0), (-0.03, 0), (0, 0.03), (0, -0.03)].map { turn.moved(crop, to: NormalizedCropRect(
+                        x: crop.x + $0.0, y: crop.y + $0.1, width: crop.width, height: crop.height
+                    )) }
+                    XCTAssertTrue(moves.contains { $0 != crop }, "\(size) \(degrees) \(crop)")
+                }
                 for crop in crops {
                     var furthest = 0.0
                     for (x, y) in [(0.03, 0.0), (-0.03, 0), (0, 0.03), (0, -0.03)] {
@@ -271,6 +286,24 @@ final class FirstEditLevelTests: XCTestCase {
             things: [], frameSize: wide, degrees: 10
         )
         XCTAssertNotNil(planner.crop(composition: .centered, ratio: .init(width: 3, height: 2)))
+    }
+
+    /// The same for a person at the side: the crop slides along the slanted edge.
+    func testATallPersonAtTheSideOfALevelledPhotoStillGetsACrop() throws {
+        let turn = FirstEditTurn(degrees: 6.5, frameSize: wide), ratio = FirstEditRatio(width: 5, height: 4)
+        for x in [0.845, 0.155] {
+            // A thin person who nearly fills the height of the levelled photo.
+            let top = turn.unturned(x: x, y: 0.12), bottom = turn.unturned(x: x, y: 0.88)
+            let person = FirstEditBox(
+                minX: min(top.x, bottom.x), minY: top.y, maxX: max(top.x, bottom.x), maxY: bottom.y
+            )
+            let head = FirstEditBox(minX: top.x - 0.01, minY: top.y, maxX: top.x + 0.01, maxY: top.y + 0.05)
+            let planner = FirstEditCropPlanner(
+                subjects: [FirstEditSubject(box: person, kind: .person, head: head)], things: [], frameSize: wide, degrees: 6.5
+            )
+            let crop = try XCTUnwrap(planner.crop(composition: .golden, ratio: ratio), "\(x)").rect
+            XCTAssertTrue(turn.holds(crop))
+        }
     }
 
     // MARK: - Crops of a levelled photo

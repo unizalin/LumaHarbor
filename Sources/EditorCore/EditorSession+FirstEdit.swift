@@ -78,9 +78,13 @@ extension EditorSession {
     private func analyzeFirstEditClouds() {
         guard let work = firstEditWork else { return }
         work.enqueue { [weak self] in
-            guard let state = self?.firstEdit, let adjustments = self?.firstEditFrame(for: state, in: work) else { return }
+            guard let self, var state = self.firstEdit else { return }
+            // A retry can come after a crop was chosen. The first answer is
+            // for the plain crop, so it fits every other crop too.
+            state.crop = nil
+            let adjustments = self.firstEditFrame(for: state, in: work)
             let result = try? await work.analyzer.clouds(for: FirstEditRequest(url: work.url, adjustments: adjustments))
-            guard let self, !Task.isCancelled, self.firstEditWork === work else { return }
+            guard !Task.isCancelled, self.firstEditWork === work else { return }
             self.firstEdit?.isReviewing = true
             guard let result else { return self.failFirstEditClouds() }
             work.clouds = [(state.turn.degrees, adjustments.geometry.crop, result)]
@@ -236,7 +240,9 @@ extension EditorSession {
         let earlier = state.turn
         state.levelDegrees = degrees
         state.isLevelOn = isOn
-        state.turn = FirstEditTurn(degrees: isOn ? degrees : 0, frameSize: uncroppedFrameSize)
+        if earlier.degrees != (isOn ? degrees : 0) {
+            state.turn = FirstEditTurn(degrees: isOn ? degrees : 0, frameSize: uncroppedFrameSize)
+        }
         firstEdit = state
         guard state.turn != earlier else { return }
         // The subjects stand elsewhere now, so their crops change too.
