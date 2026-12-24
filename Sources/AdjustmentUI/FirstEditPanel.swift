@@ -72,9 +72,11 @@ public struct FirstEditStartPanel: View {
             if summary.hasClouds {
                 Text(L10n.t("Bring Out Clouds") + "  \(Int(summary.strength.rounded()))")
             }
+            if summary.removesClouds { Text(L10n.t("Remove Earlier Clouds")) }
             if let strength = summary.emphasisStrength {
                 Text(L10n.t("Subject Emphasis") + "  \(Int(strength.rounded()))")
             }
+            if summary.removesEmphasis { Text(L10n.t("Remove Earlier Emphasis")) }
             if let composition = summary.composition, let ratio = summary.ratio {
                 Text(composition.title + "  " + ratio.title + (summary.isCropMoved ? "  " + L10n.t("(fine-tuned)") : ""))
             }
@@ -586,7 +588,9 @@ extension FirstEditState {
         if isCloudsOn, canUseClouds, strength > 0 {
             parts.append(L10n.t("Bring Out Clouds") + " \(Int(strength.rounded()))")
         }
+        if removesClouds { parts.append(L10n.t("Remove Earlier Clouds")) }
         if addsEmphasis { parts.append(L10n.t("Subject Emphasis") + " \(Int(emphasisStrength.rounded()))") }
+        if removesEmphasis { parts.append(L10n.t("Remove Earlier Emphasis")) }
         if let selection { parts.append(selection.composition.title + " " + selection.ratio.title) }
         guard !parts.isEmpty else { return L10n.t("Nothing is selected yet.") }
         return String(format: L10n.t("Will apply: %@"), parts.joined(separator: L10n.t(", ")))

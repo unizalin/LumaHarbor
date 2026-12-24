@@ -143,9 +143,12 @@ public struct FirstEditState {
         if case .suggested = emphasis { true } else { false }
     }
 
-    /// What applying would change now. A strength of 0 changes nothing.
+    /// What applying would add now. A strength of 0 adds nothing.
     public var addsClouds: Bool { isCloudsOn && clouds == .suggested && strength > 0 }
     public var addsEmphasis: Bool { isEmphasisOn && canUseEmphasis && emphasisStrength > 0 }
+    /// Replacing the earlier layers with a strength of 0 only takes them away.
+    public var removesClouds: Bool { hasEarlierClouds && isCloudsOn && clouds == .suggested && strength == 0 }
+    public var removesEmphasis: Bool { hasEarlierEmphasis && isEmphasisOn && canUseEmphasis && emphasisStrength == 0 }
 
     public var canReturnToSuggestedAngle: Bool { level == .suggested && turn.degrees != suggestedDegrees }
 
@@ -180,6 +183,9 @@ public struct FirstEditSummary: Equatable, Sendable {
     public var strength: Double
     /// `nil` without an emphasis.
     public var emphasisStrength: Double?
+    /// The earlier layers went away without new ones.
+    public var removesClouds: Bool
+    public var removesEmphasis: Bool
     public var composition: FirstEditComposition?
     public var ratio: FirstEditRatio?
     public var isCropMoved: Bool

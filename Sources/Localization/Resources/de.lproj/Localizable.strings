@@ -1105,8 +1105,10 @@
 "Orange gets lighter, blue gets darker" = "Orange wird heller, Blau wird dunkler";
 "Blue gets darker" = "Blau wird dunkler";
 "Original Framing" = "Originalausschnitt";
-"Choose Composition and Ratio Yourself" = "Bildaufbau und Format selbst wählen";
+"Choose Composition and Ratio Yourself" = "Bildaufbau und Verhältnis selbst wählen";
 "Will apply: %@" = "Wird angewendet: %@";
 ", " = ", ";
 "Nothing is selected yet." = "Noch nichts ausgewählt.";
 "The picture angle has changed. Emphasize the subject again." = "Der Bildwinkel hat sich geändert. Betone das Motiv erneut.";
+"Remove Earlier Clouds" = "Bisherige Wolken entfernen";
+"Remove Earlier Emphasis" = "Bisherige Motivbetonung entfernen";

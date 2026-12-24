@@ -1110,3 +1110,5 @@
 ", " = "、";
 "Nothing is selected yet." = "還沒有選任何調整。";
 "The picture angle has changed. Emphasize the subject again." = "畫面角度改變了，建議重新做主角強調。";
+"Remove Earlier Clouds" = "移除原本的自動拉雲";
+"Remove Earlier Emphasis" = "移除原本的主角強調";

@@ -115,8 +115,23 @@ private actor FakeAnalyzer: FirstEditAnalyzing {
         return try answer.get()
     }
 
+    private var isHoldingScenes = false
+    private var heldScenes: [CheckedContinuation<Void, Never>] = []
+    private var sceneFailures = 0
+    func holdScenes(failures: Int = 0) { (isHoldingScenes, sceneFailures) = (true, failures) }
+    func releaseScenes() {
+        isHoldingScenes = false
+        heldScenes.forEach { $0.resume() }
+        heldScenes = []
+    }
+
     func scene(for request: FirstEditRequest) async throws -> FirstEditScene {
         sceneCount += 1
+        if isHoldingScenes { await withCheckedContinuation { heldScenes.append($0) } }
+        if sceneFailures > 0 {
+            sceneFailures -= 1
+            throw FirstEditError.unavailable
+        }
         let image = CGContext(
             data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -1366,6 +1381,63 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.displayedAdjustments, result)
     }
 
+    func testTheRangeEndsWithTheEmphasisAndNeverPaintsAKeptOne() async throws {
+        let (first, _, _) = try await startWithSubject()
+        first.setFirstEditEmphasis(true)
+        first.applyFirstEdit()
+        start = first.adjustments
+        let (editor, _, _) = try await startWithSubject()
+        editor.chooseOwnFirstEditCrop(composition: .centered)
+        let end: [(String, () -> Void)] = [
+            ("off", { editor.setFirstEditEmphasis(false) }),
+            ("strength 0", { editor.setFirstEditEmphasisStrength(0) }),
+            ("no subject", { editor.removeFirstEditSubject(editor.firstEdit!.subjects[0].id) })
+        ]
+        for (name, action) in end {
+            editor.setFirstEditEmphasis(true)
+            editor.setFirstEditEmphasisStrength(60)
+            editor.showFirstEditEmphasisRange(true)
+            XCTAssertEqual(editor.firstEdit?.isShowingEmphasisRange, true, name)
+            action()
+            XCTAssertEqual(editor.firstEdit?.isShowingEmphasisRange, false, name)
+            XCTAssertTrue(editor.displayedAdjustments.localAdjustments.allSatisfy { $0.adjustments.colorOverlay == nil }, name)
+        }
+    }
+
+    func testReplacingWithAStrengthOfZeroSaysThatItRemovesTheEarlierLayers() async throws {
+        let (first, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        first.startFirstEdit()
+        try await waitUntil { first.firstEdit?.isReviewing == true }
+        first.tapFirstEditSubject(x: 0.3, y: 0.5)
+        try await waitUntil { first.firstEdit?.canUseEmphasis == true }
+        first.setFirstEditEmphasis(true)
+        first.setFirstEditStrength(0)
+        XCTAssertEqual(first.firstEdit?.removesClouds, false, "There is nothing to remove")
+        first.setFirstEditStrength(100)
+        first.applyFirstEdit()
+        start = first.adjustments
+        XCTAssertEqual(start.localAdjustments.count, 3)
+
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))])
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.tapFirstEditSubject(x: 0.3, y: 0.5)
+        try await waitUntil { editor.firstEdit?.canUseEmphasis == true }
+        editor.setFirstEditStrength(0)
+        editor.setFirstEditEmphasisStrength(0)
+        XCTAssertEqual(editor.firstEdit?.removesClouds, false, "They are kept")
+        XCTAssertEqual(editor.firstEdit?.removesEmphasis, false, "It is kept")
+        XCTAssertFalse(editor.canApplyFirstEdit)
+        editor.setFirstEditClouds(true)
+        editor.setFirstEditEmphasis(true)
+        XCTAssertEqual(editor.firstEdit?.removesClouds, true)
+        XCTAssertEqual(editor.firstEdit?.removesEmphasis, true)
+        editor.applyFirstEdit()
+        XCTAssertEqual(editor.adjustments.localAdjustments, [])
+        XCTAssertEqual(editor.appliedFirstEdit?.removesClouds, true)
+        XCTAssertEqual(editor.appliedFirstEdit?.removesEmphasis, true)
+    }
+
     func testTheEmphasisFollowsTheSuggestedCropAndTheCropTool() async throws {
         let (editor, _, _) = try await startWithSubject()
         editor.setFirstEditEmphasis(true)
@@ -1467,6 +1539,28 @@ final class EditorSessionFirstEditTests: XCTestCase {
         try await waitUntil { editor.firstEdit?.emphasis == .suggested(hasOutline: true) }
         editor.interruptFirstEditAnalysis()
         XCTAssertEqual(editor.firstEdit?.emphasis, .suggested(hasOutline: true))
+    }
+
+    func testRepeatingTheEmphasisKeepsThePictureForTheCrops() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noClouds))])
+        await analyzer.setEmphasis(failures: 2)
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.tapFirstEditSubject(x: 0.3, y: 0.5)
+        try await waitUntil { editor.firstEdit?.emphasis == .failed }
+        await analyzer.holdScenes(failures: 1)
+        editor.retryFirstEditEmphasis()
+        try await waitUntil { await analyzer.sceneCount == 2 }
+        XCTAssertNotNil(editor.firstEditThumbnail(of: nil), "While it repeats")
+        editor.chooseOwnFirstEditCrop(composition: .centered)
+        XCTAssertNotNil(editor.firstEdit?.crop)
+        await analyzer.releaseScenes()
+        try await waitUntil { editor.firstEdit?.emphasis == .failed }
+        XCTAssertNotNil(editor.firstEditThumbnail(of: nil), "After it failed again")
+        editor.chooseOwnFirstEditCrop(composition: .golden)
+        XCTAssertNil(editor.firstEdit?.notice)
+        let count = await analyzer.sceneCount
+        XCTAssertEqual(count, 2, "One attempt for each retry")
     }
 
     func testAnInterruptionEndsTheWaitForTheEmphasis() async throws {

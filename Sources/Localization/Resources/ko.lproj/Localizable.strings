@@ -1110,3 +1110,5 @@
 ", " = ", ";
 "Nothing is selected yet." = "아직 선택한 항목이 없습니다.";
 "The picture angle has changed. Emphasize the subject again." = "사진 각도가 바뀌었습니다. 피사체 강조를 다시 적용하세요.";
+"Remove Earlier Clouds" = "이전 구름 조정 제거";
+"Remove Earlier Emphasis" = "이전 피사체 강조 제거";

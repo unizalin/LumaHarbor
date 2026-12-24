@@ -1110,3 +1110,5 @@
 ", " = ", ";
 "Nothing is selected yet." = "Aún no hay nada seleccionado.";
 "The picture angle has changed. Emphasize the subject again." = "El ángulo de la imagen ha cambiado. Vuelve a realzar el sujeto.";
+"Remove Earlier Clouds" = "Quitar las nubes anteriores";
+"Remove Earlier Emphasis" = "Quitar el realce anterior";

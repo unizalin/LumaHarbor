@@ -1057,7 +1057,7 @@
 "Edit" = "編集";
 "Start Analysis" = "分析を開始";
 "Select the main subject in the photo." = "写真の主な被写体を選びます。";
-"Turn on what you want and choose a crop." = "使いたい調整をオンにして、切り抜きを選ぶ。";
+"Turn on what you want and choose a crop." = "使いたい調整をオンにして、切り抜きを選びます。";
 "Apply, or cancel." = "適用するか、キャンセルします。";
 "Go back one step" = "1つ前に戻します";
 "Bring back the step you undid" = "取り消した操作をやり直します";
@@ -1110,3 +1110,5 @@
 ", " = "、";
 "Nothing is selected yet." = "まだ何も選択されていません。";
 "The picture angle has changed. Emphasize the subject again." = "写真の角度が変わりました。被写体の強調をやり直してください。";
+"Remove Earlier Clouds" = "以前の自動の雲補正を削除";
+"Remove Earlier Emphasis" = "以前の被写体の強調を削除";

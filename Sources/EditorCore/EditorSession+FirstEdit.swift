@@ -191,6 +191,7 @@ extension EditorSession {
         firstEditSummary = FirstEditSummary(
             degrees: state.turn.degrees, hasClouds: state.addsClouds, strength: state.strength,
             emphasisStrength: state.addsEmphasis ? state.emphasisStrength : nil,
+            removesClouds: state.removesClouds, removesEmphasis: state.removesEmphasis,
             composition: selection?.composition, ratio: selection?.ratio, isCropMoved: state.isCropMoved,
             editID: history.currentEditID
         )
@@ -235,7 +236,7 @@ extension EditorSession {
     /// suggestions themselves stay as they are.
     public func showFirstEditEmphasisRange(_ isShown: Bool) {
         guard let state = firstEdit, state.isShowingEmphasisRange != isShown,
-              !isShown || (state.isEmphasisOn && state.canUseEmphasis) else { return }
+              !isShown || state.addsEmphasis else { return }
         firstEdit?.isShowingEmphasisRange = isShown
         firstEditDidChange()
     }
@@ -255,8 +256,12 @@ extension EditorSession {
         work.enqueue { [weak self] in
             // Another tap has asked for its own answer.
             guard self?.isMarked(subjects, in: work) == true else { return }
-            // The scene has no sky after a failure.
-            if isRetry, work.scene?.sky == nil { work.scene = nil }
+            // The scene has no sky after a failure. The crops still use it, so
+            // it stays until a new one is there.
+            if isRetry, let scene = work.scene, scene.sky == nil {
+                let request = FirstEditRequest(url: work.url, adjustments: work.base)
+                if let new = try? await work.analyzer.scene(for: request), !Task.isCancelled { work.scene = new }
+            }
             var result: FirstEditEmphasis?
             if let scene = try? await Self.firstEditScene(work) {
                 result = try? await work.analyzer.emphasis(for: subjects.map(\.subject), in: scene)
@@ -545,6 +550,10 @@ extension EditorSession {
             isLevelling: true
         ).adjustments.clamped()
         let preview = updated == base ? nil : updated
+        // The button that ends it can go away together with the emphasis.
+        if let state = firstEdit, state.isShowingEmphasisRange, !state.addsEmphasis {
+            firstEdit?.isShowingEmphasisRange = false
+        }
         var marked: PhotoAdjustments?
         if firstEdit?.isShowingEmphasisRange == true, var range = preview {
             range.localAdjustments = range.localAdjustments.map {

@@ -143,15 +143,18 @@ final class FirstEditEmphasisTests: XCTestCase {
     }
 
     func testACropShowsTheSamePartOfTheMask() {
-        let crop = NormalizedCropRect(x: 0.2, y: 0.1, width: 0.7, height: 0.8)
+        // Neither the subject nor the crop is in the middle, so a mix-up of
+        // up and down shows.
+        let crop = NormalizedCropRect(x: 0.2, y: 0.05, width: 0.7, height: 0.7)
         let bounds = CGRect(origin: .zero, size: size)
-        let whole = emphasis().layers(strength: 100, degrees: 0, crop: nil)
-        let part = emphasis().layers(strength: 100, degrees: 0, crop: crop)
+        let high = FirstEditSubject(box: .init(minX: 0.35, minY: 0.15, maxX: 0.55, maxY: 0.4), kind: .object)
+        let whole = emphasis([high]).layers(strength: 100, degrees: 0, crop: nil)
+        let part = emphasis([high]).layers(strength: 100, degrees: 0, crop: crop)
         // Rows run upwards in Core Image.
-        let frame = CGRect(x: 60, y: 20, width: 210, height: 160)
+        let frame = CGRect(x: 60, y: 50, width: 210, height: 140)
         for index in 0..<2 {
             let full = mask(whole[index], extent: bounds), cut = mask(part[index], extent: frame)
-            for (x, y) in [(70.0, 30.0), (135, 100), (160, 130), (200, 60), (110, 160)] {
+            for (x, y) in [(70.0, 60.0), (135, 145), (160, 120), (200, 70), (110, 180)] {
                 XCTAssertEqual(value(of: full, x: x, y: y), value(of: cut, x: x, y: y), accuracy: 0.004, "\(index) \(x) \(y)")
             }
         }
