@@ -237,17 +237,13 @@ public final class PhotoBurstGrouping: ObservableObject {
     }
 
     private func startComparing() {
-        guard comparing == nil else { return }
-        let first = nextPairs()
-        guard !first.isEmpty else { return }
+        guard comparing == nil, !nextPairs().isEmpty else { return }
         comparing = Task { [weak self, compare] in
-            var pairs = first
-            while !pairs.isEmpty, !Task.isCancelled {
-                guard let attempt = self?.readAttempt else { return }
+            // The rows can change before the task starts, so it asks again.
+            while !Task.isCancelled, let pairs = self?.nextPairs(), !pairs.isEmpty, let attempt = self?.readAttempt {
                 let distances = await compare(pairs)
                 guard let self else { return }
                 record(distances, for: pairs, attempt: attempt)
-                pairs = nextPairs()
             }
             self?.comparing = nil
         }

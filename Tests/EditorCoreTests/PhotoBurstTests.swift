@@ -119,6 +119,22 @@ final class PhotoBurstGroupingTests: XCTestCase {
         XCTAssertEqual(grouping.bursts.count, 1)
     }
 
+    func testTurningOffAtOnceReadsNothing() async {
+        let counter = Counter()
+        let grouping = PhotoBurstGrouping(isEnabled: true) { pairs in
+            await counter.add(pairs.count)
+            return pairs.map { _ in 0 }
+        }
+        grouping.update(photos: [photo("1", at: 0), photo("2", at: 1)])
+        grouping.isEnabled = false
+        await grouping.waitUntilCompared()
+        let compared = await counter.value
+        XCTAssertEqual(compared, 0)
+        grouping.isEnabled = true
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(names(grouping), ["1+2"])
+    }
+
     func testReadsEachPhotoOnceAndTwoAtATime() async throws {
         let reads = Reads()
         let grouping = PhotoBurstGrouping(isEnabled: true, loadPrint: { photo in

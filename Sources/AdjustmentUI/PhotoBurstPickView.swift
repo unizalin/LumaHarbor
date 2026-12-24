@@ -88,7 +88,11 @@ public struct PhotoBurstPickView: View {
 
     private var header: some View {
         HStack {
-            Button { dismiss() } label: { buttonFace(L10n.t("Back to Library")) }
+            Button {
+                // Now, because the screen disappears only after its animation.
+                openingEditor?.cancel()
+                dismiss()
+            } label: { buttonFace(L10n.t("Back to Library")) }
                 .keyboardShortcut(.cancelAction)
             Spacer()
             VStack(spacing: 2) {

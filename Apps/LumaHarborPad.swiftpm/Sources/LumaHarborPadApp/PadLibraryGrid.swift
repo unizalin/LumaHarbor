@@ -212,10 +212,14 @@ struct PadLibraryGrid: View {
                 Text(alertBody(alert))
             }
         case .loaded, .loadingNextPage:
-            if library.photos.isEmpty {
+            if !library.photos.isEmpty {
+                gridScrollView
+            } else if library.loadState == .loaded {
                 emptyState
             } else {
-                gridScrollView
+                // The flag filter hid every loaded photo; more are on their way.
+                ProgressView(L10n.t("Loading more photos…"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
