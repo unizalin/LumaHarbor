@@ -30,11 +30,23 @@ public struct FirstEditOverlayView: View {
     }
 
     public var body: some View {
-        if let state = editor.firstEdit, state.isReviewing, !editor.isShowingOriginal {
-            let guide = FirstEditGuideGeometry.path(for: state.guide, in: imageFrame, spiralTurn: state.spiralTurn)
+        if let state = editor.firstEdit, state.isReviewing, editor.isShowingOriginal {
+            // The line stays, so the tilt of the original shows against it. The
+            // original is drawn without any turn or crop of the photo.
+            if state.guide == .horizon, let horizon = state.horizon, editor.adjustments.geometry.isIdentity {
+                lines(FirstEditGuideGeometry.path(
+                    for: .horizon, in: imageFrame, spiralTurn: 0, horizonHeight: horizon.y
+                ))
+            }
+        } else if let state = editor.firstEdit, state.isReviewing {
             ZStack {
-                guide.stroke(.black.opacity(0.45), lineWidth: 3 / viewportScale)
-                guide.stroke(.white.opacity(0.9), lineWidth: 1.2 / viewportScale)
+                if state.isTurning {
+                    FirstEditGuideGeometry.path(of: FirstEditGuideGeometry.levelLines(12), in: imageFrame)
+                        .stroke(.white.opacity(0.4), lineWidth: 1 / viewportScale)
+                }
+                lines(FirstEditGuideGeometry.path(
+                    for: state.guide, in: imageFrame, spiralTurn: state.spiralTurn, horizonHeight: state.horizonHeight
+                ))
 
                 surface(movesCrop: state.crop != nil)
                     .simultaneousGesture(SpatialTapGesture().onEnded { value in
@@ -48,8 +60,7 @@ public struct FirstEditOverlayView: View {
                     .accessibilityLabel(Text(L10n.t("Photo. Select its subjects.")))
 
                 ForEach(Array(state.subjects.enumerated()), id: \.element.id) { index, subject in
-                    let crop = state.shownCrop ?? .full
-                    let x = (subject.x - crop.x) / crop.width, y = (subject.y - crop.y) / crop.height
+                    let (x, y) = state.shownPlace(x: subject.x, y: subject.y)
                     if (0...1).contains(x), (0...1).contains(y) {
                         Text("\(index + 1)")
                             .font(.system(size: 13, weight: .semibold))
@@ -65,6 +76,14 @@ public struct FirstEditOverlayView: View {
                 }
             }
         }
+    }
+
+    private func lines(_ path: Path) -> some View {
+        ZStack {
+            path.stroke(.black.opacity(0.45), lineWidth: 3 / viewportScale)
+            path.stroke(.white.opacity(0.9), lineWidth: 1.2 / viewportScale)
+        }
+        .allowsHitTesting(false)
     }
 
     /// Without a suggested crop a drag stays free, so it can move the zoomed photo.

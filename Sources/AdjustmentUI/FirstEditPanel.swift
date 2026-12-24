@@ -22,7 +22,7 @@ public struct FirstEditPreferenceToggle: View {
     public var body: some View {
         Toggle(isOn: $isOn) {
             Text(L10n.t("One-Tap Edit (Trial)"))
-            Text(L10n.t("Suggests clouds and crops for one photo at a time. Everything runs on this device."))
+            Text(L10n.t("Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -68,6 +68,7 @@ public struct FirstEditStartPanel: View {
     private func applied(_ summary: FirstEditSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(L10n.t("Applied"), systemImage: "checkmark.circle.fill").font(.headline)
+            if summary.degrees != 0 { Text(L10n.t("Level Horizon") + "  " + signed(summary.degrees)) }
             if summary.hasClouds {
                 Text(L10n.t("Bring Out Clouds") + "  \(Int(summary.strength.rounded()))")
             }
@@ -98,6 +99,10 @@ public struct FirstEditAngleNotice: View {
     }
 }
 
+private func number(_ degrees: Double) -> String { abs(degrees).formatted(.number.precision(.fractionLength(1))) }
+
+private func signed(_ degrees: Double) -> String { (degrees < 0 ? "−" : "+") + number(degrees) + "°" }
+
 private func note(_ text: String) -> some View {
     Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 }
@@ -112,7 +117,11 @@ public struct FirstEditReviewPanel: View {
     public var body: some View {
         if let state = editor.firstEdit {
             VStack(alignment: .leading, spacing: 12) {
-                card(L10n.t("Suggestions for This Photo")) { clouds(state) }
+                card(L10n.t("Suggestions for This Photo")) {
+                    level(state)
+                    Divider()
+                    clouds(state)
+                }
                 card(L10n.t("Composition")) { composition(state) }
                 card(nil) { guides(state) }
                 card(nil) {
@@ -148,6 +157,26 @@ public struct FirstEditReviewPanel: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    // MARK: - Level
+
+    @ViewBuilder private func level(_ state: FirstEditState) -> some View {
+        let canTurn = state.level != .keptOwn && (state.levelDegrees != 0 || state.suggestedDegrees != 0)
+        Toggle(L10n.t("Level Horizon"), isOn: Binding(
+            get: { state.isLevelOn }, set: { editor.setFirstEditLevel($0) }
+        ))
+        .disabled(!canTurn)
+        note(state.levelExplanation)
+        if state.level != .keptOwn {
+            AdjustmentSliderRow(
+                label: L10n.t("Angle"), value: state.turn.degrees, range: EditorSession.firstEditLevelRange,
+                fractionDigits: 1, onChange: { editor.setFirstEditAngle($0) }, onReset: { editor.resetFirstEditAngle() }
+            )
+            if state.turn.degrees != state.suggestedDegrees {
+                smallButton(L10n.t("Use Suggested Angle")) { editor.resetFirstEditAngle() }.controlSize(.small)
+            }
+        }
     }
 
     // MARK: - Clouds
@@ -208,7 +237,7 @@ public struct FirstEditReviewPanel: View {
             }
             if !state.subjects.isEmpty {
                 thumbnail(
-                    state.earlierCrop, title: L10n.t(state.earlierCrop == nil ? "No Crop" : "Keep Current Crop"), detail: "",
+                    state.plainCrop, title: state.plainTitle, detail: "",
                     warning: nil, isBest: false, isSelected: state.choice == .none
                 ) { editor.chooseFirstEditCrop(.none) }
             }
@@ -371,10 +400,44 @@ extension FirstEditComposition {
     }
 }
 
+extension FirstEditState {
+    /// Why the photo is turned or not, and what the turn costs.
+    var levelExplanation: String {
+        guard !turn.isNone else {
+            switch level {
+            case .keptOwn:
+                return L10n.t("This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it.")
+            case .unclear:
+                return L10n.t("No clear horizon was found, so the photo is not turned. You can set the angle yourself.")
+            case .alreadyLevel: return L10n.t("The horizon is already level.")
+            case .suggested: return L10n.t("The photo keeps its angle.")
+            }
+        }
+        let reason: String
+        if level == .suggested, turn.degrees == suggestedDegrees {
+            reason = turn.degrees > 0
+                ? L10n.t("The horizon was %@° too high on the right. It is level now.")
+                : L10n.t("The horizon was %@° too high on the left. It is level now.")
+        } else {
+            reason = turn.degrees > 0
+                ? L10n.t("You turned the photo %@° clockwise.") : L10n.t("You turned the photo %@° counterclockwise.")
+        }
+        let cost = crop == nil
+            ? String(format: L10n.t("Width and height lose about %lld%% each, so no empty corners show."), Int((lostShare * 100).rounded()))
+            : L10n.t("The crop leaves out the empty corners.")
+        return String(format: reason, number(turn.degrees)) + " " + cost
+    }
+
+    fileprivate var plainTitle: String {
+        L10n.t(!turn.isNone ? "Level Only" : earlierCrop == nil ? "No Crop" : "Keep Current Crop")
+    }
+}
+
 extension FirstEditGuide {
     var title: String {
         switch self {
         case .off: L10n.t("Off")
+        case .horizon: L10n.t("Horizon")
         case .golden: L10n.t("Golden Ratio")
         case .spiral: L10n.t("Golden Spiral")
         case .thirds: L10n.t("Rule of Thirds")

@@ -6,6 +6,9 @@ import RawProcessingCore
 
 extension EditorSession {
     static let firstEditCropDelay = Duration.milliseconds(350)
+    static let firstEditTurningTime = Duration.milliseconds(900)
+    /// The one-tap angle slider. Larger turns belong to Straighten.
+    public static let firstEditLevelRange = -10.0...10.0
 
     // MARK: - One-tap edit: start and end
 
@@ -31,11 +34,39 @@ extension EditorSession {
         firstEditWork = FirstEditWork(analyzer: analyzer, url: sourceURL, base: base)
         firstEdit = FirstEditState(
             isCloudsOn: !hasEarlierClouds, hasEarlierClouds: hasEarlierClouds,
+            turn: FirstEditTurn(degrees: 0, frameSize: size),
             ratio: size.width >= size.height ? .init(width: 5, height: 4) : .init(width: 4, height: 5),
             earlierCrop: base.geometry.crop
         )
         previewIntentVersion &+= 1
+        if Self.canLevel(base) { findFirstEditHorizon() } else { firstEdit?.level = .keptOwn }
         analyzeFirstEditClouds()
+    }
+
+    /// A turn would move the picture under a crop, a mask or an angle that the
+    /// user already set.
+    private static func canLevel(_ adjustments: PhotoAdjustments) -> Bool {
+        let geometry = adjustments.geometry
+        return geometry.crop?.isFull != false && geometry.straightenDegrees == 0
+            && geometry.perspectiveHorizontal == 0 && geometry.perspectiveVertical == 0
+            && geometry.cornerPins?.isIdentity != false && adjustments.brushMasks.isEmpty
+            && adjustments.localAdjustments.allSatisfy(FirstEditCloudLayer.isAutomatic)
+    }
+
+    /// Runs before the clouds, which are measured in the levelled picture.
+    private func findFirstEditHorizon() {
+        guard let work = firstEditWork else { return }
+        work.enqueue { [weak self] in
+            let horizon = try? await work.analyzer.horizon(for: FirstEditRequest(url: work.url, adjustments: work.base))
+            guard let self, !Task.isCancelled, self.firstEditWork === work, let horizon, var state = self.firstEdit else { return }
+            state.horizon = horizon
+            state.level = horizon.isLevel ? .alreadyLevel : .suggested
+            state.levelDegrees = state.suggestedDegrees
+            state.isLevelOn = !horizon.isLevel
+            state.turn = FirstEditTurn(degrees: state.levelDegrees, frameSize: self.uncroppedFrameSize)
+            if state.isLevelOn { state.guide = .horizon }
+            self.firstEdit = state
+        }
     }
 
     public func retryFirstEditClouds() {
@@ -47,14 +78,12 @@ extension EditorSession {
     private func analyzeFirstEditClouds() {
         guard let work = firstEditWork else { return }
         work.enqueue { [weak self] in
-            let result = try? await work.analyzer.clouds(for: FirstEditRequest(url: work.url, adjustments: work.base))
+            guard let state = self?.firstEdit, let adjustments = self?.firstEditFrame(for: state, in: work) else { return }
+            let result = try? await work.analyzer.clouds(for: FirstEditRequest(url: work.url, adjustments: adjustments))
             guard let self, !Task.isCancelled, self.firstEditWork === work else { return }
             self.firstEdit?.isReviewing = true
-            guard let result else {
-                self.firstEdit?.clouds = .failed
-                return
-            }
-            work.clouds = [(work.base.geometry.crop, result)]
+            guard let result else { return self.failFirstEditClouds() }
+            work.clouds = [(state.turn.degrees, adjustments.geometry.crop, result)]
             self.firstEditDidChange()
             // Prepares the first tap. A tap repeats it after a failure.
             work.enqueue { _ = try? await Self.firstEditScene(work) }
@@ -100,7 +129,7 @@ extension EditorSession {
         guard let state = firstEdit else { return }
         guard state.isReviewing else { return closeFirstEdit(isInterrupted: true) }
         firstEditWork?.cancel()
-        if state.clouds == .analyzing { firstEdit?.clouds = .failed }
+        if state.clouds == .analyzing { failFirstEditClouds() }
         if state.isFindingSubject {
             firstEdit?.isFindingSubject = false
             firstEdit?.notice = .subjectFailed
@@ -119,16 +148,27 @@ extension EditorSession {
     public func applyFirstEdit() {
         guard canApplyFirstEdit, let state = firstEdit, var result = previewedFirstEditAdjustments else { return }
         let selection = state.selection
+        var waiting: Set<UUID>?
         if !(state.isCloudsOn && state.clouds == .suggested) {
             // The edit below moves kept layers with the crop, or measures them again.
             result.localAdjustments = history.current.localAdjustments
+            if !state.turn.isNone, FirstEditCloudLayer.contains(result.localAdjustments) {
+                // That edit never converts after a turn, except for this one.
+                let kept = cloudAnchors.convert(
+                    from: history.current, to: result, frameSize: uncroppedFrameSize,
+                    switchedOff: cloudWait?.switchedOff ?? [], isLevelling: true
+                )
+                result = kept.adjustments
+                if kept.needsAnalysis { waiting = kept.switchedOff }
+            }
         }
         endFirstEdit()
         let previousID = history.currentEditID
         updateAdjustments { $0 = result }
         guard history.currentEditID != previousID else { return }
+        if let waiting { measureClouds(switchedOff: waiting) }
         firstEditSummary = FirstEditSummary(
-            hasClouds: state.isCloudsOn && state.clouds == .suggested, strength: state.strength,
+            degrees: state.turn.degrees, hasClouds: state.isCloudsOn && state.clouds == .suggested, strength: state.strength,
             composition: selection?.composition, ratio: selection?.ratio, isCropMoved: state.isCropMoved,
             editID: history.currentEditID
         )
@@ -154,6 +194,46 @@ extension EditorSession {
         firstEditDidChange()
     }
 
+    // MARK: - One-tap edit: level
+
+    public func setFirstEditLevel(_ isOn: Bool) {
+        guard let state = firstEdit, state.level != .keptOwn, state.isLevelOn != isOn else { return }
+        let degrees = state.levelDegrees == 0 ? state.suggestedDegrees : state.levelDegrees
+        guard !isOn || degrees != 0 else { return }
+        turnFirstEdit(to: degrees, isOn: isOn)
+    }
+
+    /// Clockwise degrees. 0 switches the turn off.
+    public func setFirstEditAngle(_ degrees: Double) {
+        guard let work = firstEditWork, let state = firstEdit, state.level != .keptOwn, degrees.isFinite else { return }
+        let range = Self.firstEditLevelRange
+        let degrees = (min(max(degrees, range.lowerBound), range.upperBound) * 10).rounded() / 10
+        guard degrees != state.turn.degrees else { return }
+        firstEdit?.isTurning = true
+        work.turningEnd?.cancel()
+        work.turningEnd = Task { [weak self] in
+            try? await Task.sleep(for: Self.firstEditTurningTime)
+            guard !Task.isCancelled, let self, self.firstEditWork === work else { return }
+            self.firstEdit?.isTurning = false
+        }
+        turnFirstEdit(to: degrees, isOn: degrees != 0)
+    }
+
+    public func resetFirstEditAngle() {
+        guard let state = firstEdit, state.level != .keptOwn else { return }
+        turnFirstEdit(to: state.suggestedDegrees, isOn: state.suggestedDegrees != 0)
+    }
+
+    private func turnFirstEdit(to degrees: Double, isOn: Bool) {
+        guard var state = firstEdit else { return }
+        state.levelDegrees = degrees
+        state.isLevelOn = isOn
+        state.turn = FirstEditTurn(degrees: isOn ? degrees : 0, frameSize: uncroppedFrameSize)
+        firstEdit = state
+        // The subjects stand elsewhere now, so their crops change too.
+        firstEditSubjectsDidChange()
+    }
+
     // MARK: - One-tap edit: subjects
 
     /// Adds the subject at a place in the shown picture, or removes the one
@@ -163,12 +243,15 @@ extension EditorSession {
               (0...1).contains(x), (0...1).contains(y) else { return }
         firstEdit?.notice = nil
         let shown = state.shownCrop ?? .full
-        let wholeX = shown.x + x * shown.width, wholeY = shown.y + y * shown.height
         if let marked = state.subjects.first(where: {
-            hypot(($0.x - wholeX) / shown.width, ($0.y - wholeY) / shown.height) < 0.035
+            let place = state.shownPlace(x: $0.x, y: $0.y)
+            return hypot(place.x - x, place.y - y) < 0.035
         }) {
             return removeFirstEditSubject(marked.id)
         }
+        // Subjects are found in the photo before the turn, so a new angle keeps them.
+        let (wholeX, wholeY) = state.turn.unturned(x: shown.x + x * shown.width, y: shown.y + y * shown.height)
+        guard (0...1).contains(wholeX), (0...1).contains(wholeY) else { return }
         work.waitingTaps += 1
         firstEdit?.isFindingSubject = true
         work.enqueue { [weak self] in
@@ -201,7 +284,7 @@ extension EditorSession {
 
     private var firstEditPlanner: FirstEditCropPlanner? {
         guard let state = firstEdit, !state.subjects.isEmpty else { return nil }
-        return firstEditWork?.scene?.planner(for: state.subjects.map(\.subject))
+        return firstEditWork?.scene?.planner(for: state.subjects.map(\.subject), degrees: state.turn.degrees)
     }
 
     private func firstEditSubjectsDidChange() {
@@ -224,11 +307,13 @@ extension EditorSession {
         guard var state = firstEdit else { return }
         state.notice = nil
         state.isCropMoved = false
+        let hadComposition = state.choice != .none
         state.choice = choice
         switch choice {
         case .none:
             state.crop = nil
             state.ownComposition = nil
+            if hadComposition, !state.turn.isNone, state.horizon != nil, state.guide != .off { state.guide = .horizon }
         case .recommended(let composition):
             guard let crop = state.recommendations.first(where: { $0.composition == composition }) else { return }
             state.crop = crop.rect
@@ -266,11 +351,11 @@ extension EditorSession {
     /// Moves the suggested crop with the picture under the pointer. The
     /// distances are shares of the shown picture, measured from `start`.
     public func moveFirstEditCrop(from start: NormalizedCropRect, x: Double, y: Double) {
-        guard firstEdit?.crop != nil, x.isFinite, y.isFinite else { return }
-        let moved = NormalizedCropRect(
+        guard let state = firstEdit, let crop = state.crop, x.isFinite, y.isFinite else { return }
+        let moved = state.turn.moved(crop, to: NormalizedCropRect(
             x: start.x - x * start.width, y: start.y - y * start.height, width: start.width, height: start.height
-        )
-        guard firstEdit?.crop != moved else { return }
+        ))
+        guard crop != moved else { return }
         firstEdit?.crop = moved
         firstEdit?.isCropMoved = true
         firstEditDidChange()
@@ -278,7 +363,12 @@ extension EditorSession {
 
     /// `nil` before the first tap has prepared the picture.
     public func firstEditThumbnail(of crop: NormalizedCropRect?) -> CGImage? {
-        firstEditWork?.scene?.thumbnail(of: crop)
+        guard let work = firstEditWork, let scene = work.scene, let turn = firstEdit?.turn else { return nil }
+        if turn.isNone { return scene.thumbnail(of: crop) }
+        if work.thumbnailSource?.degrees != turn.degrees {
+            work.thumbnailSource = (turn.degrees, turn.image(of: scene.image))
+        }
+        return work.thumbnailSource.map { FirstEditScene.thumbnail(of: crop, in: $0.image) }
     }
 
     public func setFirstEditGuide(_ guide: FirstEditGuide) { firstEdit?.guide = guide }
@@ -287,17 +377,28 @@ extension EditorSession {
 
     // MARK: - One-tap edit: preview
 
-    private func firstEditDidChange() {
-        guard let work = firstEditWork, let state = firstEdit else { return }
-        let base = work.base, crop = state.shownCrop, size = uncroppedFrameSize
-        var updated = base
-        if state.crop != nil, let selection = state.selection {
-            updated.geometry.crop = crop?.isFull == true ? nil : crop
+    /// The edit with the suggested turn and crop, without new clouds.
+    private func firstEditFrame(for state: FirstEditState, in work: FirstEditWork) -> PhotoAdjustments {
+        var updated = work.base
+        if !state.turn.isNone {
+            updated.geometry.straightenDegrees = state.turn.degrees
+            updated.geometry.crop = state.turn.wholeCrop
+            updated.geometry.cropAspectRatio = .original
+        }
+        if let crop = state.crop, let selection = state.selection {
+            updated.geometry.crop = crop.isFull ? nil : crop
             updated.geometry.cropAspectRatio = selection.ratio.cropAspectRatio
         }
+        return updated
+    }
+
+    private func firstEditDidChange() {
+        guard let work = firstEditWork, let state = firstEdit else { return }
+        let crop = state.shownCrop, size = uncroppedFrameSize
+        var updated = firstEditFrame(for: state, in: work)
         work.cropAnalysis?.cancel()
         work.cropAnalysis = nil
-        switch work.plan(for: crop, frameSize: size) {
+        switch work.plan(for: crop, degrees: state.turn.degrees, frameSize: size) {
         case .recipe(let recipe)?:
             firstEdit?.clouds = .suggested
             if state.isCloudsOn { updated.replaceAutomaticClouds(with: recipe, strength: state.strength) }
@@ -305,16 +406,33 @@ extension EditorSession {
             firstEdit?.clouds = .leftAlone(reason)
         case .needsAnalysis? where state.isCloudsOn:
             firstEdit?.clouds = .analyzing
-            analyzeFirstEditClouds(for: updated)
+            analyzeFirstEditClouds(for: updated, degrees: state.turn.degrees)
+            if let recipe = work.standIn(for: crop, degrees: state.turn.degrees, frameSize: size) {
+                updated.replaceAutomaticClouds(with: recipe, strength: state.strength)
+            }
         case .needsAnalysis?:
             firstEdit?.clouds = .notMeasured
         case nil: break
         }
+        previewFirstEdit(updated, in: work)
+    }
+
+    /// Takes clouds that only stood in for the failed measurement back too.
+    private func failFirstEditClouds() {
+        guard let work = firstEditWork, let state = firstEdit else { return }
+        firstEdit?.clouds = .failed
+        previewFirstEdit(firstEditFrame(for: state, in: work), in: work)
+    }
+
+    private func previewFirstEdit(_ adjustments: PhotoAdjustments, in work: FirstEditWork) {
+        let base = work.base, size = uncroppedFrameSize
+        var updated = adjustments
         if updated.localAdjustments == base.localAdjustments {
             // Layers that the user keeps must follow the suggested crop.
             var anchors = cloudAnchors
             updated = anchors.convert(
-                from: base, to: updated, frameSize: size, switchedOff: cloudWait?.switchedOff ?? []
+                from: base, to: updated, frameSize: size, switchedOff: cloudWait?.switchedOff ?? [],
+                isLevelling: true
             ).adjustments
         }
         updated = updated.clamped()
@@ -326,7 +444,7 @@ extension EditorSession {
 
     /// The fade does not fit the suggested crop, so the clouds are measured
     /// again in that crop. The found sky is reused.
-    private func analyzeFirstEditClouds(for adjustments: PhotoAdjustments) {
+    private func analyzeFirstEditClouds(for adjustments: PhotoAdjustments, degrees: Double) {
         guard let work = firstEditWork else { return }
         let request = FirstEditRequest(url: work.url, adjustments: adjustments)
         work.cropAnalysis = Task { [weak self] in
@@ -334,11 +452,8 @@ extension EditorSession {
             guard !Task.isCancelled else { return }
             let result = try? await work.analyzer.clouds(for: request)
             guard let self, !Task.isCancelled, self.firstEditWork === work else { return }
-            guard let result else {
-                self.firstEdit?.clouds = .failed
-                return
-            }
-            work.clouds.append((adjustments.geometry.crop, result))
+            guard let result else { return self.failFirstEditClouds() }
+            work.clouds.append((degrees, adjustments.geometry.crop, result))
             self.firstEditDidChange()
         }
     }

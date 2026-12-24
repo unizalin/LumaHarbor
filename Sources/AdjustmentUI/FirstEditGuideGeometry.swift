@@ -6,7 +6,7 @@ import SwiftUI
 public enum FirstEditGuideGeometry {
     static let golden = 0.381966011250105
 
-    public static func lines(for guide: FirstEditGuide, isTall: Bool, spiralTurn: Int) -> [[CGPoint]] {
+    public static func lines(for guide: FirstEditGuide, isTall: Bool, spiralTurn: Int, horizonHeight: Double? = nil) -> [[CGPoint]] {
         func grid(_ positions: [Double]) -> [[CGPoint]] {
             positions.flatMap { position in [
                 [CGPoint(x: position, y: 0), CGPoint(x: position, y: 1)],
@@ -15,11 +15,19 @@ public enum FirstEditGuideGeometry {
         }
         switch guide {
         case .off: return []
+        case .horizon:
+            guard let height = horizonHeight else { return levelLines(6) }
+            return (0...1).contains(height) ? [[CGPoint(x: 0, y: height), CGPoint(x: 1, y: height)]] : []
         case .golden: return grid([golden, 1 - golden])
         case .thirds: return grid([1.0 / 3, 2.0 / 3])
         case .centered: return grid([0.5])
         case .spiral: return [spiral(isTall: isTall, turn: spiralTurn)]
         }
+    }
+
+    /// Level lines at equal distances, to compare the picture with.
+    static func levelLines(_ parts: Int) -> [[CGPoint]] {
+        (1..<parts).map { [CGPoint(x: 0, y: Double($0) / Double(parts)), CGPoint(x: 1, y: Double($0) / Double(parts))] }
     }
 
     /// Quarter circles in ever smaller squares of a golden rectangle, stretched
@@ -63,9 +71,17 @@ public enum FirstEditGuideGeometry {
         }
     }
 
-    static func path(for guide: FirstEditGuide, in frame: CGRect, spiralTurn: Int) -> Path {
+    static func path(
+        for guide: FirstEditGuide, in frame: CGRect, spiralTurn: Int, horizonHeight: Double? = nil
+    ) -> Path {
+        path(of: lines(
+            for: guide, isTall: frame.height > frame.width, spiralTurn: spiralTurn, horizonHeight: horizonHeight
+        ), in: frame)
+    }
+
+    static func path(of lines: [[CGPoint]], in frame: CGRect) -> Path {
         Path { path in
-            for line in lines(for: guide, isTall: frame.height > frame.width, spiralTurn: spiralTurn) {
+            for line in lines {
                 path.addLines(line.map {
                     CGPoint(x: frame.minX + $0.x * frame.width, y: frame.minY + $0.y * frame.height)
                 })

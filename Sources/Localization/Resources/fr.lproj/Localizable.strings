@@ -990,7 +990,7 @@
 "Quit Anyway" = "Quitter quand même";
 "One-Tap Edit" = "Retouche en un geste";
 "One-Tap Edit (Trial)" = "Retouche en un geste (essai)";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "Propose des nuages et des recadrages pour une photo à la fois. Tout est traité sur cet appareil.";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "Suggère un horizon droit, des nuages et des recadrages, une photo à la fois. Tout s’exécute sur cet appareil.";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "Analyse cette photo et montre d’abord des suggestions. Rien ne change avant que vous les appliquiez.";
 "Analyzing…" = "Analyse en cours…";
 "Suggestions for This Photo" = "Suggestions pour cette photo";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "Garder cette section ouverte lorsque vous changez d’outil";
 "Fit View" = "Ajuster";
 "Choose how to compare before and after" = "Choisir comment comparer l’avant et l’après";
+"Level Horizon" = "Redresser l’horizon";
+"Use Suggested Angle" = "Angle suggéré";
+"Level Only" = "Redresser seulement";
+"Horizon" = "Ligne d’horizon";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "Cette photo a déjà un recadrage, un angle ou des masques : son angle ne change pas. Utilisez « Redresser » pour le modifier.";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "Aucun horizon net n’a été trouvé : la photo n’est pas tournée. Vous pouvez régler l’angle vous-même.";
+"The horizon is already level." = "L’horizon est déjà droit.";
+"The photo keeps its angle." = "La photo garde son angle.";
+"The horizon was %@° too high on the right. It is level now." = "L’horizon était trop haut de %@° à droite. Il est maintenant droit.";
+"The horizon was %@° too high on the left. It is level now." = "L’horizon était trop haut de %@° à gauche. Il est maintenant droit.";
+"You turned the photo %@° clockwise." = "Vous avez tourné la photo de %@° vers la droite.";
+"You turned the photo %@° counterclockwise." = "Vous avez tourné la photo de %@° vers la gauche.";
+"Width and height lose about %lld%% each, so no empty corners show." = "La largeur et la hauteur perdent chacune environ %lld%% pour éviter les coins vides.";
+"The crop leaves out the empty corners." = "Le recadrage évite les coins vides.";

@@ -1,0 +1,190 @@
+import CoreGraphics
+import CoreImage
+import XCTest
+@testable import RawProcessingCore
+
+/// The horizon, the turn that levels it, and the crops that avoid the empty corners.
+final class FirstEditLevelTests: XCTestCase {
+    private let wide = CGSize(width: 900, height: 600), tall = CGSize(width: 600, height: 900)
+
+    /// A bright sky above dark ground. `degrees` lowers the right end of the edge.
+    private func landscape(_ size: CGSize, degrees: Double, height: Double = 0.55, contrast: Double = 1) -> CGImage {
+        let context = CGContext(
+            data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.setFillColor(CGColor(srgbRed: 0.8, green: 0.8, blue: 0.8, alpha: 1))
+        context.fill(CGRect(origin: .zero, size: size))
+        let ground = 0.8 - 0.6 * contrast
+        context.setFillColor(CGColor(srgbRed: ground, green: ground, blue: ground, alpha: 1))
+        context.translateBy(x: size.width / 2, y: size.height * (1 - height))
+        context.rotate(by: -degrees * .pi / 180)
+        context.fill(CGRect(x: -2_000, y: -2_000, width: 4_000, height: 2_000))
+        return context.makeImage()!
+    }
+
+    // MARK: - Horizon
+
+    func testAClearHorizonGivesItsTiltAndHeight() throws {
+        for (size, degrees) in [(wide, -4.0), (tall, -1.2), (wide, 0), (tall, 2.2)] {
+            let horizon = try XCTUnwrap(FirstEditHorizonFinder.horizon(in: landscape(size, degrees: degrees)))
+            XCTAssertEqual(horizon.degrees, degrees, accuracy: 0.25)
+            XCTAssertEqual(horizon.y, 0.55, accuracy: 0.02)
+            XCTAssertEqual(horizon.isLevel, degrees == 0)
+        }
+    }
+
+    func testAPictureWithoutALongLevelEdgeGivesNoAnswer() throws {
+        XCTAssertNil(try FirstEditHorizonFinder.horizon(in: landscape(wide, degrees: 0, contrast: 0)))
+        XCTAssertNil(try FirstEditHorizonFinder.horizon(in: landscape(wide, degrees: 40)))
+        let context = CGContext(
+            data: nil, width: 600, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fillEllipse(in: CGRect(x: 150, y: 150, width: 300, height: 300))
+        XCTAssertNil(try FirstEditHorizonFinder.horizon(in: context.makeImage()!))
+    }
+
+    func testTheFinderStopsWhenItIsCancelled() {
+        XCTAssertThrowsError(try FirstEditHorizonFinder.horizon(in: landscape(wide, degrees: 2), isCancelled: { true }))
+    }
+
+    /// The real renderer turns the photo, so a wrong sign or a wrong centre shows here.
+    func testTheRendererLevelsThePhotoAndTheCropShowsNoEmptyCorner() async throws {
+        for (size, degrees) in [(wide, -3.0), (tall, 3)] {
+            let photo = CIImage(cgImage: landscape(size, degrees: degrees))
+            let horizon = try XCTUnwrap(FirstEditHorizonFinder.horizon(in: landscape(size, degrees: degrees)))
+            let turn = FirstEditTurn(degrees: -horizon.degrees, frameSize: size)
+            var geometry = GeometryAdjustments.neutral
+            geometry.straightenDegrees = turn.degrees
+            geometry.crop = turn.wholeCrop
+            let output = GeometryRenderer.apply(geometry, to: photo)
+            let picture = try XCTUnwrap(CIContext().createCGImage(output, from: output.extent.integral.insetBy(dx: 1, dy: 1)))
+            let after = try XCTUnwrap(FirstEditHorizonFinder.horizon(in: picture))
+            XCTAssertTrue(after.isLevel, "\(size) \(degrees) \(after.degrees)")
+
+            let crop = turn.wholeCrop
+            let place = turn.turned(x: 0.5, y: horizon.y)
+            XCTAssertEqual(after.y, (place.y - crop.y) / crop.height, accuracy: 0.02)
+
+            // Empty corners are clear, so they would be dark or see-through.
+            let small = CGContext(
+                data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8,
+                bytesPerRow: picture.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            small.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+            let bytes = small.data!.assumingMemoryBound(to: UInt8.self)
+            for x in [0, picture.width - 1] {
+                for y in [0, picture.height - 1] {
+                    XCTAssertGreaterThan(bytes[(y * picture.width + x) * 4 + 3], 250)
+                }
+            }
+        }
+    }
+
+    // MARK: - Turn
+
+    func testTurnedPlacesReturnAndNoTurnChangesNothing() {
+        let turn = FirstEditTurn(degrees: 7, frameSize: tall), place = turn.turned(x: 0.2, y: 0.9)
+        let back = turn.unturned(x: place.x, y: place.y)
+        XCTAssertEqual(back.x, 0.2, accuracy: 1e-12)
+        XCTAssertEqual(back.y, 0.9, accuracy: 1e-12)
+        XCTAssertGreaterThan(turn.turned(x: 1, y: 0.5).y, 0.5, "clockwise lowers the right side")
+
+        let none = FirstEditTurn(degrees: 0, frameSize: tall)
+        XCTAssertEqual(none.wholeCrop, NormalizedCropRect.full)
+        XCTAssertTrue(none.holds(NormalizedCropRect.full))
+        let target = NormalizedCropRect(x: 0.7, y: 0, width: 0.3, height: 0.4)
+        XCTAssertEqual(none.moved(.full, to: target), target)
+    }
+
+    func testTheWholeCropIsCentredKeepsTheRatioAndTouchesTheEdge() {
+        for size in [wide, tall] {
+            for degrees in [-10.0, -0.6, 2.2, 10] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size), crop = turn.wholeCrop
+                XCTAssertEqual(crop.width, crop.height, accuracy: 1e-12)
+                XCTAssertEqual(crop.x + crop.width / 2, 0.5, accuracy: 1e-9)
+                XCTAssertTrue(turn.holds(crop))
+                XCTAssertFalse(turn.holds(NormalizedCropRect(
+                    x: crop.x - 0.003, y: crop.y - 0.003, width: crop.width + 0.006, height: crop.height + 0.006
+                )))
+            }
+        }
+    }
+
+    func testAMovedCropStopsAtTheEmptyCorners() {
+        let turn = FirstEditTurn(degrees: 5, frameSize: wide)
+        let start = NormalizedCropRect(x: 0.35, y: 0.35, width: 0.3, height: 0.3)
+        for (x, y) in [(0.0, 0.0), (0.7, 0.0), (0.0, 0.7), (0.7, 0.7), (0.35, 0.0)] {
+            let moved = turn.moved(start, to: NormalizedCropRect(x: x, y: y, width: 0.3, height: 0.3))
+            XCTAssertTrue(turn.holds(moved))
+            XCTAssertEqual(moved.width, 0.3, accuracy: 1e-12)
+            XCTAssertGreaterThan(hypot(moved.x - start.x, moved.y - start.y), 0.2, "it must still follow the drag")
+        }
+        let near = NormalizedCropRect(x: 0.4, y: 0.3, width: 0.3, height: 0.3)
+        XCTAssertEqual(turn.moved(start, to: near).x, near.x, accuracy: 1e-9)
+    }
+
+    // MARK: - Crops of a levelled photo
+
+    func testCropsOfATurnedPhotoKeepTheSubjectAndAvoidTheCorners() throws {
+        var found = 0
+        for size in [wide, tall] {
+            for degrees in [-10.0, -3, 0.6, 2.2, 10] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size)
+                for (x, y) in [(0.3, 0.6), (0.55, 0.5), (0.8, 0.75), (0.15, 0.2), (0.9, 0.9)] {
+                    let box = FirstEditBox(minX: x - 0.05, minY: y - 0.06, maxX: x + 0.05, maxY: y + 0.06)
+                    let planner = FirstEditCropPlanner(
+                        subjects: [FirstEditSubject(box: box, kind: .object)], things: [], frameSize: size, degrees: degrees
+                    )
+                    var picks = planner.recommendations()
+                    for composition in FirstEditComposition.allCases {
+                        for ratio in [FirstEditRatio(width: 1, height: 1), .init(width: 4, height: 5), .init(width: 3, height: 2)] {
+                            if let pick = planner.crop(composition: composition, ratio: ratio) { picks.append(pick) }
+                        }
+                    }
+                    found += picks.count
+                    let kept = turn.turned(box)
+                    for pick in picks {
+                        XCTAssertTrue(turn.holds(pick.rect), "\(size) \(degrees) \(x) \(pick.rect)")
+                        XCTAssertLessThanOrEqual(pick.rect.x, kept.minX + 1e-6)
+                        XCTAssertLessThanOrEqual(pick.rect.y, kept.minY + 1e-6)
+                        XCTAssertGreaterThanOrEqual(pick.rect.x + pick.rect.width, kept.maxX - 1e-6)
+                        XCTAssertGreaterThanOrEqual(pick.rect.y + pick.rect.height, kept.maxY - 1e-6)
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(found, 300)
+    }
+
+    func testAPhotoWithoutATurnGetsTheSameCropsAsBefore() throws {
+        let subject = FirstEditSubject(
+            box: FirstEditBox(minX: 0.55, minY: 0.5, maxX: 0.65, maxY: 0.62), kind: .object
+        )
+        let picks = FirstEditCropPlanner(subjects: [subject], things: [], frameSize: tall).recommendations()
+        // Written down from the version before levelling.
+        let before: [(FirstEditComposition, [Double], Double)] = [
+            (.space, [0, 0.0050277486, 0.8999550022, 0.7499625019], 0.3992937751),
+            (.golden, [0, 0.3127508091, 0.9708737864, 0.6472491909], 0.3089681301),
+            (.centered, [0.2, 0.2266666667, 0.8, 0.6666666667], 0.1630669937)
+        ]
+        XCTAssertEqual(picks.map(\.composition), before.map(\.0))
+        for (pick, old) in zip(picks, before) {
+            for (new, old) in zip([pick.rect.x, pick.rect.y, pick.rect.width, pick.rect.height], old.1) {
+                XCTAssertEqual(new, old, accuracy: 1e-9)
+            }
+            XCTAssertEqual(pick.score, old.2, accuracy: 1e-9)
+        }
+    }
+
+    func testTheSmallPictureIsTurnedLikeThePhoto() throws {
+        let photo = landscape(wide, degrees: 3)
+        let turned = FirstEditTurn(degrees: -3, frameSize: wide).image(of: photo)
+        XCTAssertEqual([turned.width, turned.height], [900, 600])
+        let part = FirstEditScene.thumbnail(of: FirstEditTurn(degrees: -3, frameSize: wide).wholeCrop, in: turned)
+        XCTAssertEqual(try XCTUnwrap(FirstEditHorizonFinder.horizon(in: part)).degrees, 0, accuracy: 0.3)
+    }
+}

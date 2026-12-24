@@ -990,7 +990,7 @@
 "Quit Anyway" = "Salir de todos modos";
 "One-Tap Edit" = "Edición con un toque";
 "One-Tap Edit (Trial)" = "Edición con un toque (prueba)";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "Sugiere nubes y recortes para una foto cada vez. Todo se procesa en este dispositivo.";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "Sugiere un horizonte nivelado, nubes y recortes para una foto a la vez. Todo se ejecuta en este dispositivo.";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "Analiza esta foto y muestra primero las sugerencias. Nada cambia hasta que las apliques.";
 "Analyzing…" = "Analizando…";
 "Suggestions for This Photo" = "Sugerencias para esta foto";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "Mantener esta sección abierta al cambiar de herramienta";
 "Fit View" = "Ajustar";
 "Choose how to compare before and after" = "Elegir cómo comparar el antes y el después";
+"Level Horizon" = "Nivelar horizonte";
+"Use Suggested Angle" = "Usar ángulo sugerido";
+"Level Only" = "Solo nivelar";
+"Horizon" = "Horizonte";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "Esta foto ya tiene un recorte, un ángulo o máscaras, así que su ángulo no cambia. Usa «Enderezar» para cambiarlo.";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "No se encontró un horizonte claro, así que la foto no se gira. Puedes ajustar el ángulo tú mismo.";
+"The horizon is already level." = "El horizonte ya está nivelado.";
+"The photo keeps its angle." = "La foto conserva su ángulo.";
+"The horizon was %@° too high on the right. It is level now." = "El horizonte estaba %@° más alto a la derecha. Ahora está nivelado.";
+"The horizon was %@° too high on the left. It is level now." = "El horizonte estaba %@° más alto a la izquierda. Ahora está nivelado.";
+"You turned the photo %@° clockwise." = "Giraste la foto %@° a la derecha.";
+"You turned the photo %@° counterclockwise." = "Giraste la foto %@° a la izquierda.";
+"Width and height lose about %lld%% each, so no empty corners show." = "El ancho y el alto pierden cerca de un %lld%% cada uno para que no se vean esquinas vacías.";
+"The crop leaves out the empty corners." = "El recorte evita las esquinas vacías.";

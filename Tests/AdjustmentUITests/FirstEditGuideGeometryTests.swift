@@ -18,6 +18,18 @@ final class FirstEditGuideGeometryTests: XCTestCase {
         XCTAssertEqual(shares(.golden)[1], 0.618, accuracy: 0.001)
     }
 
+    func testTheHorizonLineStandsAtItsHeightOrGivesLevelLines() {
+        func heights(_ height: Double?) -> [Double] {
+            FirstEditGuideGeometry.lines(for: .horizon, isTall: false, spiralTurn: 0, horizonHeight: height).map {
+                XCTAssertEqual($0[0].y, $0[1].y)
+                return $0[0].y
+            }
+        }
+        XCTAssertEqual(heights(0.4), [0.4])
+        XCTAssertEqual(heights(1.2), [], "the crop may leave the horizon out")
+        XCTAssertEqual(heights(nil).count, 5)
+    }
+
     func testTheSpiralIsOneCurveInsideTheFrameForEveryTurn() throws {
         for isTall in [false, true] {
             var ends: Set<[Int]> = []

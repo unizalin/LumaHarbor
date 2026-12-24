@@ -5,7 +5,7 @@ import RawProcessingCore
 /// Lines drawn over the photo to judge a composition. They never change the
 /// crop and never reach an export.
 public enum FirstEditGuide: String, CaseIterable, Sendable {
-    case off, golden, spiral, thirds, centered
+    case off, horizon, golden, spiral, thirds, centered
 
     init(for composition: FirstEditComposition) {
         switch composition {
@@ -29,6 +29,16 @@ public struct FirstEditState {
         case failed
     }
 
+    public enum Level: Equatable, Sendable {
+        /// The photo has a crop, an angle or masks of its own. A turn would
+        /// move the picture under them, so nothing is offered.
+        case keptOwn
+        /// No clear horizon. The user can still set the angle.
+        case unclear
+        case alreadyLevel
+        case suggested
+    }
+
     public enum Choice: Equatable, Sendable {
         /// Keeps the crop that the photo already has.
         case none
@@ -43,7 +53,7 @@ public struct FirstEditState {
     public struct Subject: Identifiable, Sendable {
         public let id: UUID
         public let subject: FirstEditSubject
-        /// The tapped place, in shares of the photo without its crop.
+        /// The tapped place, in shares of the photo without its crop and turn.
         public let x: Double
         public let y: Double
     }
@@ -56,6 +66,16 @@ public struct FirstEditState {
     /// keep them.
     public let hasEarlierClouds: Bool
     public internal(set) var strength = 100.0
+
+    public internal(set) var level = Level.unclear
+    public internal(set) var horizon: FirstEditHorizon?
+    public internal(set) var isLevelOn = false
+    /// Clockwise degrees, kept while the turn is switched off.
+    public internal(set) var levelDegrees = 0.0
+    /// The turn that is shown, with the shape of the photo.
+    public internal(set) var turn: FirstEditTurn
+    /// The user is moving the angle, so level lines help.
+    public internal(set) var isTurning = false
 
     public internal(set) var subjects: [Subject] = []
     public internal(set) var isFindingSubject = false
@@ -74,7 +94,28 @@ public struct FirstEditState {
     public internal(set) var spiralTurn = 0
     public internal(set) var notice: Notice?
 
-    public var shownCrop: NormalizedCropRect? { crop ?? earlierCrop }
+    /// What stays when no composition is chosen: the crop that the photo had,
+    /// or the largest picture without the empty corners of the turn.
+    public var plainCrop: NormalizedCropRect? { turn.isNone ? earlierCrop : turn.wholeCrop }
+    public var shownCrop: NormalizedCropRect? { crop ?? plainCrop }
+
+    /// The turn that levels the horizon, in steps of the slider.
+    public var suggestedDegrees: Double {
+        guard level == .suggested, let horizon else { return 0 }
+        return (-horizon.degrees * 10).rounded() / 10
+    }
+
+    /// The share of width and height that the turn costs.
+    public var lostShare: Double { 1 - turn.wholeCrop.width }
+
+    /// A place of the photo in shares of the shown picture.
+    public func shownPlace(x: Double, y: Double) -> (x: Double, y: Double) {
+        let crop = shownCrop ?? .full, place = turn.turned(x: x, y: y)
+        return ((place.x - crop.x) / crop.width, (place.y - crop.y) / crop.height)
+    }
+
+    /// The height of the horizon in the shown picture.
+    public var horizonHeight: Double? { horizon.map { shownPlace(x: 0.5, y: $0.y).y } }
 
     /// The chosen composition and ratio.
     public var selection: (composition: FirstEditComposition, ratio: FirstEditRatio)? {
@@ -89,6 +130,8 @@ public struct FirstEditState {
 
 /// What the last one-tap edit changed, for the short confirmation.
 public struct FirstEditSummary: Equatable, Sendable {
+    /// Clockwise; 0 when the photo was not turned.
+    public var degrees: Double
     public var hasClouds: Bool
     public var strength: Double
     public var composition: FirstEditComposition?
@@ -104,9 +147,12 @@ final class FirstEditWork {
     let url: URL
     let base: PhotoAdjustments
     var scene: FirstEditScene?
-    /// Cloud answers with the crop they belong to. The first one is for the
-    /// crop of the photo; later ones are for crops its fade does not fit.
-    var clouds: [(crop: NormalizedCropRect?, result: FirstEditCloudResult)] = []
+    /// Cloud answers with the turn and the crop they belong to. The first one of
+    /// a turn is for its plain crop; later ones are for crops its fade does not fit.
+    var clouds: [(degrees: Double, crop: NormalizedCropRect?, result: FirstEditCloudResult)] = []
+    /// The turned picture for the small pictures.
+    var thumbnailSource: (degrees: Double, image: CGImage)?
+    var turningEnd: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
     var cropAnalysis: Task<Void, Never>?
     /// Taps whose subject is not found yet.
@@ -136,6 +182,8 @@ final class FirstEditWork {
         waitingTaps = 0
         cropAnalysis?.cancel()
         cropAnalysis = nil
+        turningEnd?.cancel()
+        turningEnd = nil
     }
 
     enum Plan {
@@ -144,8 +192,10 @@ final class FirstEditWork {
         case needsAnalysis
     }
 
-    func plan(for crop: NormalizedCropRect?, frameSize: CGSize) -> Plan? {
-        guard let first = clouds.first else { return nil }
+    func plan(for crop: NormalizedCropRect?, degrees: Double, frameSize: CGSize) -> Plan? {
+        guard !clouds.isEmpty else { return nil }
+        let clouds = clouds.filter { $0.degrees == degrees }
+        guard let first = clouds.first else { return .needsAnalysis }
         // A crop that shows more than the measured picture can add a sky to it.
         if case .leftAlone(let reason) = first.result, (first.crop ?? .full).contains(crop ?? .full) {
             return .leftAlone(reason)
@@ -160,6 +210,14 @@ final class FirstEditWork {
             }
         }
         return .needsAnalysis
+    }
+
+    /// The clouds of another turn. A small turn hardly moves them, so they stand
+    /// in until the new measurement is there and the picture does not flicker.
+    func standIn(for crop: NormalizedCropRect?, degrees: Double, frameSize: CGSize) -> FirstEditCloudRecipe? {
+        guard let last = clouds.last, last.degrees != degrees, case .suggested(var recipe) = last.result else { return nil }
+        recipe.fade = recipe.fade.converted(from: last.crop, to: crop, fullFrameSize: frameSize)
+        return recipe.fade.isRepresentable ? recipe : nil
     }
 }
 

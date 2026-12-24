@@ -990,7 +990,7 @@
 "Quit Anyway" = "Trotzdem beenden";
 "One-Tap Edit" = "Ein-Klick-Bearbeitung";
 "One-Tap Edit (Trial)" = "Ein-Klick-Bearbeitung (Test)";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "Schlägt für jeweils ein Foto Wolken und Zuschnitte vor. Alles läuft auf diesem Gerät.";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "Schlägt für jeweils ein Foto einen geraden Horizont, Wolken und Zuschnitte vor. Alles läuft auf diesem Gerät.";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "Analysiert dieses Foto und zeigt zuerst Vorschläge. Bis zum Anwenden ändert sich nichts.";
 "Analyzing…" = "Wird analysiert …";
 "Suggestions for This Photo" = "Vorschläge für dieses Foto";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "Diesen Bereich beim Werkzeugwechsel geöffnet lassen";
 "Fit View" = "Einpassen";
 "Choose how to compare before and after" = "Vergleich von Vorher und Nachher wählen";
+"Level Horizon" = "Horizont begradigen";
+"Use Suggested Angle" = "Vorgeschlagener Winkel";
+"Level Only" = "Nur begradigen";
+"Horizon" = "Horizont";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "Dieses Foto hat bereits einen Zuschnitt, einen Winkel oder Masken, daher bleibt sein Winkel. Ändern Sie ihn mit „Begradigen“.";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "Es wurde kein klarer Horizont gefunden, daher wird das Foto nicht gedreht. Sie können den Winkel selbst einstellen.";
+"The horizon is already level." = "Der Horizont ist bereits gerade.";
+"The photo keeps its angle." = "Das Foto behält seinen Winkel.";
+"The horizon was %@° too high on the right. It is level now." = "Der Horizont war rechts um %@° zu hoch. Jetzt ist er gerade.";
+"The horizon was %@° too high on the left. It is level now." = "Der Horizont war links um %@° zu hoch. Jetzt ist er gerade.";
+"You turned the photo %@° clockwise." = "Sie haben das Foto um %@° im Uhrzeigersinn gedreht.";
+"You turned the photo %@° counterclockwise." = "Sie haben das Foto um %@° gegen den Uhrzeigersinn gedreht.";
+"Width and height lose about %lld%% each, so no empty corners show." = "Breite und Höhe verlieren je etwa %lld%%, damit keine leeren Ecken entstehen.";
+"The crop leaves out the empty corners." = "Der Zuschnitt spart die leeren Ecken aus.";
