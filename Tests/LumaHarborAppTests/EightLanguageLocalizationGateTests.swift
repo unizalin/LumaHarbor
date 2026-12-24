@@ -52,19 +52,19 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     static let intentionalEnglishMatchAllowlist: [String: Set<String>] = [
         "zh-Hant": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "ja": ["1 GB", "10 GB", "16-bit", "2 GB", "5 GB", "512 MB", "8-bit", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "OK", "PNG", "RGB", "TIFF", "sRGB"],
-        "ko": ["Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
+        "ko": [", ", "%@: %@", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "zh-Hans": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "de": [
-            "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "Detail", "EXIF", "Format", "HEIC", "Horizontal", "ISO", "JPEG",
+            ", ", "%@: %@", "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "Detail", "EXIF", "Format", "HEIC", "Horizontal", "ISO", "JPEG",
             "Magenta", "Name", "OK", "Offline", "Orange", "Original", "PNG", "Radius", "RGB", "Standard", "System",
             "TIFF", "Vignette", "sRGB",
         ],
         "fr": [
-            "1 photo", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Luminance", "Magenta",
+            ", ", "1 photo", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Luminance", "Magenta",
             "Mode", "OK", "Orange", "Orientation", "Original", "Perspective", "PNG", "Photo", "Portrait", "Saturation", "Sources",
             "Standard", "Texture", "TIFF", "Vectorscope", "Vertical", "Vibrance", "photos", "sRGB",
         ],
-        "es": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Color", "Display P3", "EXIF", "HEIC", "Horizontal", "ISO", "JPEG", "Magenta", "Manual", "Original", "PNG", "RGB", "TIFF", "Vertical", "sRGB"],
+        "es": [", ", "%@: %@", "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Color", "Display P3", "EXIF", "HEIC", "Horizontal", "ISO", "JPEG", "Magenta", "Manual", "Original", "PNG", "RGB", "TIFF", "Vertical", "sRGB"],
     ]
 
     /// SwiftPM's resource processor lowercases `.lproj` directory names

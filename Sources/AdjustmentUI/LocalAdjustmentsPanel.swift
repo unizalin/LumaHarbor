@@ -260,6 +260,8 @@ public struct LocalAdjustmentsPanel: View {
     private func maskRow(for mask: LocalAdjustment) -> some View {
         let isSelected = editor.selectedLocalAdjustmentID == mask.id
         let title = FirstEditCloudLayer.isAutomatic(mask) ? L10n.t("Automatic Clouds")
+            : FirstEditEmphasisLayer.isAutomatic(mask)
+            ? L10n.t(FirstEditEmphasisLayer.isSurroundings(mask) ? "Emphasis: Surroundings" : "Emphasis: Subject")
             : mask.name.isEmpty ? maskKindTitle(mask.kind) : mask.name
         #if os(macOS)
         let isPendingSkyControls = mask.kind == .sky

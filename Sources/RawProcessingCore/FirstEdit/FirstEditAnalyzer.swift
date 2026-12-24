@@ -11,8 +11,8 @@ public enum FirstEditError: Error, Equatable, Sendable {
     case unavailable
 }
 
-/// The photo and the edits to analyze. Automatic cloud layers are ignored, so
-/// a second run never builds on the first one.
+/// The photo and the edits to analyze. Automatic layers are ignored, so a
+/// second run never builds on the first one.
 public struct FirstEditRequest: Sendable {
     public var url: URL
     public var adjustments: PhotoAdjustments
@@ -20,7 +20,7 @@ public struct FirstEditRequest: Sendable {
     public init(url: URL, adjustments: PhotoAdjustments) {
         self.url = url
         self.adjustments = adjustments
-        self.adjustments.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
+        self.adjustments.localAdjustments.removeAll(where: FirstEditLayer.isAutomatic)
     }
 }
 
@@ -31,11 +31,14 @@ public struct FirstEditScene: @unchecked Sendable {
     public let things: [FirstEditThing]
     /// Whole heads, with hair or hat.
     public let heads: [FirstEditBox]
+    /// `nil` when the sky could not be analyzed.
+    public let sky: FirstEditSky?
 
-    public init(image: CGImage, things: [FirstEditThing], heads: [FirstEditBox] = []) {
+    public init(image: CGImage, things: [FirstEditThing], heads: [FirstEditBox] = [], sky: FirstEditSky? = nil) {
         self.image = image
         self.things = things
         self.heads = heads
+        self.sky = sky
     }
 
     public var frameSize: CGSize { CGSize(width: image.width, height: image.height) }
@@ -71,6 +74,8 @@ public protocol FirstEditAnalyzing: Sendable {
     func scene(for request: FirstEditRequest) async throws -> FirstEditScene
     /// Positions are shares of the photo without its crop, from the top left.
     func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject
+    /// Fails without a sky, because the surroundings must leave it out.
+    func emphasis(for subjects: [FirstEditSubject], in scene: FirstEditScene) async throws -> FirstEditEmphasis
 }
 
 public struct FirstEditAnalyzer: FirstEditAnalyzing {
@@ -176,26 +181,41 @@ public struct FirstEditAnalyzer: FirstEditAnalyzing {
         var request = request
         request.adjustments.geometry.crop = nil
         var preview = previewRequest(request)
-        if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
-            preview.capturesSkyMaskInput = true
-            let input = try await renderer.render(preview).skyMaskInput
-            preview.capturesSkyMaskInput = false
-            if let input { preview.skyMask = try await renderer.skyMaskStore.resolve(input) }
+        preview.capturesSkyMaskInput = true
+        var rendered = try await renderer.render(preview)
+        var sky: FirstEditSky?
+        if let input = rendered.skyMaskInput {
+            // The crops work without a sky, so a failure must not stop them.
+            let resolution = try? await renderer.skyMaskStore.resolve(input)
+            try Task.checkCancellation()
+            if let resolution, !resolution.detectorFailed, resolution.mask != nil {
+                sky = FirstEditSky(resolution: resolution, decodeVersion: input.decodeVersion)
+            }
+            if LocalAdjustmentRenderer.usesSkyMask(request.adjustments.localAdjustments) {
+                preview.capturesSkyMaskInput = false
+                preview.skyMask = resolution
+                rendered = try await renderer.render(preview)
+            }
         }
-        return try await scene(of: renderer.render(preview).cgImage)
+        return try await scene(of: rendered.cgImage, sky: sky)
     }
 
-    package func scene(of image: CGImage) async throws -> FirstEditScene {
+    package func scene(of image: CGImage, sky: FirstEditSky? = nil) async throws -> FirstEditScene {
         let found = try await withFinder(for: image) { finder in
             let things = try finder.things()
             try finder.checkCancellation()
             return (things: things, heads: finder.heads())
         }
-        return FirstEditScene(image: image, things: found.things, heads: found.heads)
+        return FirstEditScene(image: image, things: found.things, heads: found.heads, sky: sky)
     }
 
     public func subject(x: Double, y: Double, in scene: FirstEditScene) async throws -> FirstEditSubject {
         try await withFinder(for: scene.image) { try $0.subject(x: x, y: y, things: scene.things, heads: scene.heads) }
+    }
+
+    public func emphasis(for subjects: [FirstEditSubject], in scene: FirstEditScene) async throws -> FirstEditEmphasis {
+        guard scene.sky != nil else { throw FirstEditError.unavailable }
+        return try await runOffActor(priority: .userInitiated) { FirstEditEmphasis.measure(subjects, in: scene.image) }
     }
 
     private func withFinder<T: Sendable>(

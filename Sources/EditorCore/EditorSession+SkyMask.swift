@@ -90,7 +90,28 @@ extension EditorSession {
         }
     }
 
+    /// Hands over the sky that One-Tap Edit found, so the applied layers need
+    /// no second detection. A frame with another decode version drops it again.
+    internal func adoptSkyMask(_ sky: FirstEditSky, for adjustments: PhotoAdjustments) {
+        guard skyMaskResolution == nil, skyMaskTask == nil else { return }
+        clearSkyMaskResult()
+        skyMaskRestoreCandidate = nil
+        skyMaskRetryBlocked = false
+        skyMaskDecodeOptions = SkyMaskDecodeOptions(adjustments)
+        skyMaskDecodeVersion = sky.decodeVersion
+        skyMaskResolution = sky.resolution
+        skyMaskAvailability = sky.resolution.availability
+        skyMaskStrength = 1
+    }
+
     internal func configureSkyMask(for request: inout PreviewRequest) {
+        // One-Tap Edit has already found the sky for its own preview.
+        if previewedFirstEditAdjustments != nil, let sky = firstEditWork?.scene?.sky {
+            request.capturesSkyMaskInput = false
+            request.skyMask = sky.resolution
+            request.skyMaskStrength = 1
+            return
+        }
         // Preset, eyedropper, and continuous-edit renders are transient views
         // of the document. They may change decoder options while the committed
         // edit is still the same. A/B comparison renders are separate inputs.

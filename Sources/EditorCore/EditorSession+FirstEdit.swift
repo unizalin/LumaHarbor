@@ -34,6 +34,7 @@ extension EditorSession {
         firstEditWork = FirstEditWork(analyzer: analyzer, url: sourceURL, base: base)
         firstEdit = FirstEditState(
             isCloudsOn: !hasEarlierClouds, hasEarlierClouds: hasEarlierClouds,
+            hasEarlierEmphasis: FirstEditEmphasisLayer.contains(base.localAdjustments),
             turn: FirstEditTurn(degrees: 0, frameSize: size),
             ratio: size.width >= size.height ? .init(width: 5, height: 4) : .init(width: 4, height: 5),
             earlierCrop: base.geometry.crop
@@ -50,7 +51,7 @@ extension EditorSession {
         return geometry.crop?.isFull != false && geometry.straightenDegrees == 0
             && geometry.perspectiveHorizontal == 0 && geometry.perspectiveVertical == 0
             && geometry.cornerPins?.isIdentity != false && adjustments.brushMasks.isEmpty
-            && adjustments.localAdjustments.allSatisfy(FirstEditCloudLayer.isAutomatic)
+            && adjustments.localAdjustments.allSatisfy(FirstEditLayer.isAutomatic)
     }
 
     /// Runs before the clouds, which are measured in the levelled picture.
@@ -118,6 +119,7 @@ extension EditorSession {
         firstEditWork = nil
         firstEdit = nil
         previewedFirstEditAdjustments = nil
+        markedFirstEditAdjustments = nil
         previewIntentVersion &+= 1
         if isShowingOriginal { isShowingOriginal = false }
         // Opening the suggestions stopped a measurement that a crop waits for.
@@ -135,6 +137,7 @@ extension EditorSession {
         firstEditWork?.cancel()
         firstEdit?.isTurning = false
         if state.clouds == .analyzing { failFirstEditClouds() }
+        if state.emphasis == .analyzing { firstEdit?.emphasis = .failed }
         if state.isFindingSubject {
             firstEdit?.isFindingSubject = false
             firstEdit?.notice = .subjectFailed
@@ -145,7 +148,8 @@ extension EditorSession {
 
     public var canApplyFirstEdit: Bool {
         guard let state = firstEdit, state.isReviewing, !state.isFindingSubject,
-              !(state.isCloudsOn && state.clouds == .analyzing) else { return false }
+              !(state.isCloudsOn && state.clouds == .analyzing),
+              !(state.isEmphasisOn && state.emphasis == .analyzing) else { return false }
         return previewedFirstEditAdjustments != nil
     }
 
@@ -154,32 +158,40 @@ extension EditorSession {
         guard canApplyFirstEdit, let state = firstEdit, var result = previewedFirstEditAdjustments else { return }
         let selection = state.selection
         var waiting: Set<UUID>?
-        if !(state.isCloudsOn && state.clouds == .suggested) {
-            // The edit below moves kept layers with the crop, or measures them again.
-            result.localAdjustments = history.current.localAdjustments
-            if !state.turn.isNone, FirstEditCloudLayer.contains(result.localAdjustments) {
-                // That edit never converts after a turn, except for this one.
-                let kept = cloudAnchors.convert(
-                    from: history.current, to: result, frameSize: uncroppedFrameSize,
-                    switchedOff: cloudWait?.switchedOff ?? [], isLevelling: true
-                )
-                result = kept.adjustments
-                if kept.needsAnalysis { waiting = kept.switchedOff }
-            }
+        // The edit below moves kept layers with the crop, or measures them again.
+        let replacesClouds = state.isCloudsOn && state.clouds == .suggested
+        let replacesEmphasis = state.isEmphasisOn && state.canUseEmphasis
+        let earlier = history.current.localAdjustments
+        result.localAdjustments = result.localAdjustments.map { layer in
+            let isKept = FirstEditCloudLayer.isAutomatic(layer) && !replacesClouds
+                || FirstEditEmphasisLayer.isAutomatic(layer) && !replacesEmphasis
+            return isKept ? earlier.first { $0.id == layer.id } ?? layer : layer
         }
+        if !state.turn.isNone, FirstEditLayer.contains(result.localAdjustments) {
+            // That edit never converts after a turn, except for this one.
+            let kept = cloudAnchors.convert(
+                from: history.current, to: result, frameSize: uncroppedFrameSize,
+                switchedOff: cloudWait?.switchedOff ?? [], isLevelling: true
+            )
+            result = kept.adjustments
+            if kept.needsAnalysis { waiting = kept.switchedOff }
+        }
+        if state.addsEmphasis, let sky = firstEditWork?.scene?.sky { adoptSkyMask(sky, for: result) }
         endFirstEdit()
         let previousID = history.currentEditID
         updateAdjustments { $0 = result }
         guard history.currentEditID != previousID else { return }
         if let waiting { measureClouds(switchedOff: waiting) }
         if !state.turn.isNone {
-            // The user just chose to keep these clouds in the levelled picture.
-            for layer in result.localAdjustments where FirstEditCloudLayer.isAutomatic(layer) {
+            // The user just chose to keep these layers in the levelled picture.
+            for layer in result.localAdjustments where FirstEditLayer.isAutomatic(layer) {
                 cloudAngles[layer.id, default: []].insert(result.geometry.withoutCrop)
             }
         }
         firstEditSummary = FirstEditSummary(
-            degrees: state.turn.degrees, hasClouds: state.isCloudsOn && state.clouds == .suggested, strength: state.strength,
+            degrees: state.turn.degrees, hasClouds: state.addsClouds, strength: state.strength,
+            emphasisStrength: state.addsEmphasis ? state.emphasisStrength : nil,
+            removesClouds: state.removesClouds, removesEmphasis: state.removesEmphasis,
             composition: selection?.composition, ratio: selection?.ratio, isCropMoved: state.isCropMoved,
             editID: history.currentEditID
         )
@@ -203,6 +215,67 @@ extension EditorSession {
         guard firstEdit != nil, strength.isFinite else { return }
         firstEdit?.strength = min(max(strength, 0), 100)
         firstEditDidChange()
+    }
+
+    // MARK: - One-tap edit: emphasis
+
+    /// With earlier automatic layers, `true` replaces them and `false` keeps them.
+    public func setFirstEditEmphasis(_ isOn: Bool) {
+        guard let state = firstEdit, state.isEmphasisOn != isOn, !isOn || state.canUseEmphasis else { return }
+        firstEdit?.isEmphasisOn = isOn
+        firstEditDidChange()
+    }
+
+    public func setFirstEditEmphasisStrength(_ strength: Double) {
+        guard firstEdit != nil, strength.isFinite else { return }
+        firstEdit?.emphasisStrength = min(max(strength, 0), 100)
+        firstEditDidChange()
+    }
+
+    /// Paints the parts that get lighter orange and the darker ones blue. The
+    /// suggestions themselves stay as they are.
+    public func showFirstEditEmphasisRange(_ isShown: Bool) {
+        guard let state = firstEdit, state.isShowingEmphasisRange != isShown,
+              !isShown || state.addsEmphasis else { return }
+        firstEdit?.isShowingEmphasisRange = isShown
+        firstEditDidChange()
+    }
+
+    public func retryFirstEditEmphasis() {
+        guard firstEdit?.emphasis == .failed else { return }
+        analyzeFirstEditEmphasis(isRetry: true)
+    }
+
+    /// Call after every change of the subjects.
+    private func analyzeFirstEditEmphasis(isRetry: Bool = false) {
+        guard let work = firstEditWork, let state = firstEdit else { return }
+        work.emphasis = nil
+        let subjects = state.subjects
+        firstEdit?.emphasis = subjects.isEmpty ? .needsSubject : .analyzing
+        guard !subjects.isEmpty else { return }
+        work.enqueue { [weak self] in
+            // Another tap has asked for its own answer.
+            guard self?.isMarked(subjects, in: work) == true else { return }
+            // The scene has no sky after a failure. The crops still use it, so
+            // it stays until a new one is there.
+            if isRetry, let scene = work.scene, scene.sky == nil {
+                let request = FirstEditRequest(url: work.url, adjustments: work.base)
+                if let new = try? await work.analyzer.scene(for: request), !Task.isCancelled { work.scene = new }
+                guard !Task.isCancelled, self?.isMarked(subjects, in: work) == true else { return }
+            }
+            var result: FirstEditEmphasis?
+            if let scene = try? await Self.firstEditScene(work) {
+                result = try? await work.analyzer.emphasis(for: subjects.map(\.subject), in: scene)
+            }
+            guard let self, !Task.isCancelled, self.isMarked(subjects, in: work) else { return }
+            work.emphasis = result
+            if result == nil { self.firstEdit?.emphasis = .failed }
+            self.firstEditDidChange()
+        }
+    }
+
+    private func isMarked(_ subjects: [FirstEditState.Subject], in work: FirstEditWork) -> Bool {
+        firstEditWork === work && firstEdit?.subjects.map(\.id) == subjects.map(\.id)
     }
 
     // MARK: - One-tap edit: level
@@ -287,6 +360,7 @@ extension EditorSession {
                 return self.removeFirstEditSubject(same.id)
             }
             self.firstEdit?.subjects.append(.init(id: UUID(), subject: found, x: wholeX, y: wholeY))
+            self.analyzeFirstEditEmphasis()
             self.firstEditSubjectsDidChange()
         }
     }
@@ -294,6 +368,7 @@ extension EditorSession {
     public func removeFirstEditSubject(_ id: UUID) {
         guard let index = firstEdit?.subjects.firstIndex(where: { $0.id == id }) else { return }
         firstEdit?.subjects.remove(at: index)
+        analyzeFirstEditEmphasis()
         firstEditSubjectsDidChange()
     }
 
@@ -416,7 +491,13 @@ extension EditorSession {
         switch plan {
         case .recipe(let recipe)?:
             firstEdit?.clouds = .suggested
-            if state.isCloudsOn { updated.replaceAutomaticClouds(with: recipe, strength: state.strength) }
+            if state.isCloudsOn {
+                if state.strength > 0 {
+                    updated.replaceAutomaticClouds(with: recipe, strength: state.strength)
+                } else {
+                    updated.localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
+                }
+            }
         case .leftAlone(let reason)?:
             firstEdit?.clouds = .leftAlone(reason)
         case .needsAnalysis? where state.isCloudsOn:
@@ -436,31 +517,54 @@ extension EditorSession {
             firstEdit?.clouds = .notMeasured
         case nil: break
         }
+        addFirstEditEmphasis(to: &updated, in: work)
         previewFirstEdit(updated, in: work)
+    }
+
+    /// Depends on the crop: a tighter one can make a small subject large enough.
+    private func addFirstEditEmphasis(to adjustments: inout PhotoAdjustments, in work: FirstEditWork) {
+        guard let state = firstEdit, let emphasis = work.emphasis else { return }
+        let refusal = emphasis.refusal(in: state.shownCrop)
+        firstEdit?.emphasis = refusal.map { .leftAlone($0) } ?? .suggested(hasOutline: emphasis.hasOutline)
+        guard state.isEmphasisOn, refusal == nil else { return }
+        adjustments.replaceAutomaticEmphasis(with: state.emphasisStrength == 0 ? [] : emphasis.layers(
+            strength: state.emphasisStrength, degrees: state.turn.degrees, crop: state.shownCrop
+        ))
     }
 
     /// Takes clouds that only stood in for the failed measurement back too.
     private func failFirstEditClouds() {
         guard let work = firstEditWork, let state = firstEdit else { return }
         firstEdit?.clouds = .failed
-        previewFirstEdit(firstEditFrame(for: state, in: work), in: work)
+        var updated = firstEditFrame(for: state, in: work)
+        addFirstEditEmphasis(to: &updated, in: work)
+        previewFirstEdit(updated, in: work)
     }
 
     private func previewFirstEdit(_ adjustments: PhotoAdjustments, in work: FirstEditWork) {
         let base = work.base, size = uncroppedFrameSize
-        var updated = adjustments
-        if updated.localAdjustments == base.localAdjustments {
-            // Layers that the user keeps must follow the suggested crop.
-            var anchors = cloudAnchors
-            updated = anchors.convert(
-                from: base, to: updated, frameSize: size, switchedOff: cloudWait?.switchedOff ?? [],
-                isLevelling: true
-            ).adjustments
-        }
-        updated = updated.clamped()
+        // Layers that the user keeps must follow the suggested crop. New ones
+        // already belong to it.
+        var anchors = cloudAnchors
+        let updated = anchors.convert(
+            from: base, to: adjustments, frameSize: size, switchedOff: cloudWait?.switchedOff ?? [],
+            isLevelling: true
+        ).adjustments.clamped()
         let preview = updated == base ? nil : updated
-        guard preview != previewedFirstEditAdjustments else { return }
+        // The button that ends it can go away together with the emphasis.
+        if let state = firstEdit, state.isShowingEmphasisRange, !state.addsEmphasis {
+            firstEdit?.isShowingEmphasisRange = false
+        }
+        var marked: PhotoAdjustments?
+        if firstEdit?.isShowingEmphasisRange == true, var range = preview {
+            range.localAdjustments = range.localAdjustments.map {
+                FirstEditEmphasisLayer.isAutomatic($0) ? FirstEditEmphasisLayer.marked($0) : $0
+            }
+            marked = range
+        }
+        guard preview != previewedFirstEditAdjustments || marked != markedFirstEditAdjustments else { return }
         previewedFirstEditAdjustments = preview
+        markedFirstEditAdjustments = marked
         refreshPreview(settleImmediately: false)
     }
 
@@ -485,7 +589,7 @@ extension EditorSession {
         }
     }
 
-    // MARK: - Automatic cloud layers after a crop change
+    // MARK: - Automatic layers after a crop change
 
     /// Width and height of the photo without its crop. Only the ratio matters.
     internal var uncroppedFrameSize: CGSize {
@@ -510,7 +614,7 @@ extension EditorSession {
     internal func convertAutomaticClouds(
         in updated: PhotoAdjustments, isReplacing: Bool = false
     ) -> (PhotoAdjustments, waiting: Set<UUID>?) {
-        guard FirstEditCloudLayer.contains(updated.localAdjustments) else { return (updated, nil) }
+        guard FirstEditLayer.contains(updated.localAdjustments) else { return (updated, nil) }
         let result = cloudAnchors.convert(
             from: history.current, to: updated, frameSize: uncroppedFrameSize,
             switchedOff: cloudWait?.switchedOff ?? [], isReplacing: isReplacing
@@ -625,16 +729,19 @@ extension EditorSession {
     internal func recordCloudAngles() {
         let geometry = history.current.geometry.withoutCrop
         for layer in history.current.localAdjustments
-        where FirstEditCloudLayer.isAutomatic(layer) && cloudAngles[layer.id] == nil {
+        where FirstEditLayer.isAutomatic(layer) && cloudAngles[layer.id] == nil {
             cloudAngles[layer.id] = [geometry]
         }
     }
 
     /// The picture was turned, flipped or straightened under the clouds.
-    public var needsNewCloudsForAngle: Bool {
+    public var needsNewCloudsForAngle: Bool { hasOldAngle(FirstEditCloudLayer.isAutomatic) }
+    public var needsNewEmphasisForAngle: Bool { hasOldAngle(FirstEditEmphasisLayer.isAutomatic) }
+
+    private func hasOldAngle(_ isIncluded: (LocalAdjustment) -> Bool) -> Bool {
         let geometry = history.current.geometry.withoutCrop
         return history.current.localAdjustments.contains {
-            FirstEditCloudLayer.isAutomatic($0) && cloudAngles[$0.id]?.contains(geometry) == false
+            isIncluded($0) && cloudAngles[$0.id]?.contains(geometry) == false
         }
     }
 }
@@ -662,11 +769,17 @@ extension PhotoAdjustments {
     mutating func replaceAutomaticClouds(
         with recipe: FirstEditCloudRecipe, strength: Double, isEnabled: Bool = true
     ) {
-        let index = localAdjustments.firstIndex(where: FirstEditCloudLayer.isAutomatic) ?? localAdjustments.count
+        // The emphasis works on the finished sky.
+        let index = localAdjustments.firstIndex(where: FirstEditLayer.isAutomatic) ?? localAdjustments.count
         localAdjustments.removeAll(where: FirstEditCloudLayer.isAutomatic)
         var layers = recipe.layers(strength: strength)
         for position in layers.indices { layers[position].isEnabled = isEnabled }
         localAdjustments.insert(contentsOf: layers, at: min(index, localAdjustments.count))
         if isEnabled, let value = recipe.highlights { highlights = value * strength / 100 }
+    }
+    mutating func replaceAutomaticEmphasis(with layers: [LocalAdjustment]) {
+        let index = localAdjustments.firstIndex(where: FirstEditEmphasisLayer.isAutomatic) ?? localAdjustments.count
+        localAdjustments.removeAll(where: FirstEditEmphasisLayer.isAutomatic)
+        localAdjustments.insert(contentsOf: layers, at: min(index, localAdjustments.count))
     }
 }
