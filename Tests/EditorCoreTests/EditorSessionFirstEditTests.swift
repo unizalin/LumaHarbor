@@ -887,6 +887,21 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.undoCountForTesting, 1)
     }
 
+    func testOnlyAPhotoWithoutASkySaysNothingAboutClouds() async throws {
+        let earlier = start
+        for (reason, hasEarlierClouds, expected) in [
+            (FirstEditCloudRefusal.noSky, false, true), (.noSky, true, false), (.noClouds, false, false)
+        ] {
+            start = earlier
+            if hasEarlierClouds { start.localAdjustments = recipe.layers() }
+            let (editor, _, _, _) = try await makeEditor([.success(.leftAlone(reason))])
+            editor.startFirstEdit()
+            XCTAssertEqual(editor.firstEdit?.hasNoSky, false, "Not known yet")
+            try await waitUntil { editor.firstEdit?.clouds == .leftAlone(reason) }
+            XCTAssertEqual(editor.firstEdit?.hasNoSky, expected, "\(reason) \(hasEarlierClouds)")
+        }
+    }
+
     func testASuggestedCropBeyondTheFadeUsesANewMeasurement() async throws {
         let high = FirstEditCloudRecipe(
             highlights: nil, luminanceMin: 0.2, fade: .init(y: 0.05, range: 0.05), exposure: -0.4, contrast: 60, saturation: 0
@@ -900,6 +915,7 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
         XCTAssertFalse(editor.canApplyFirstEdit)
         try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+        XCTAssertEqual(editor.firstEdit?.hasNoSky, false, "The crop cut the sky off, so the reason stays")
         XCTAssertEqual(editor.displayedAdjustments.localAdjustments, [])
         // Back to the whole photo: the first answer is still valid.
         editor.chooseFirstEditCrop(.none)

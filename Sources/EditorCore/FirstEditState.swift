@@ -77,8 +77,14 @@ public struct FirstEditState {
             case .leftAlone: hasCloudsToSwitch = false
             case .analyzing, .failed: break
             }
+            switch clouds {
+            case .suggested: hasFoundSky = true
+            case .leftAlone(let reason): hasFoundSky = hasFoundSky || reason != .noSky
+            case .analyzing, .notMeasured, .failed: break
+            }
         }
     }
+    private var hasFoundSky = false
     /// The last answer had clouds. A new measurement or a failure tells nothing.
     private var hasCloudsToSwitch = false
     public internal(set) var isCloudsOn: Bool
@@ -133,6 +139,10 @@ public struct FirstEditState {
         guard level == .suggested, let horizon else { return 0 }
         return (-horizon.degrees * 10).rounded() / 10
     }
+
+    /// A photo without a sky needs no word about clouds. A sky that only the
+    /// chosen crop cuts off, or earlier clouds, still need the reason.
+    public var hasNoSky: Bool { clouds == .leftAlone(.noSky) && !hasFoundSky && !hasEarlierClouds }
 
     /// Whether the clouds can be switched on or off.
     public var canUseClouds: Bool {
