@@ -54,6 +54,9 @@ final class AdvancedMasksRenderTests: XCTestCase {
 
         // When inverted, the center is masked out (remains ~0.5)
         XCTAssertEqual(center.r, 0.5, accuracy: 0.1)
+        // A mask that does nothing also passes the check above.
+        let corner = sampleCenterPixel(from: rendered.cropped(to: CGRect(x: 2, y: 2, width: 2, height: 2)))
+        XCTAssertGreaterThan(corner.r, 0.6)
     }
 
     func testMaskOpacityScalesAdjustmentStrength() {

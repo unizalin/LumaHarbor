@@ -83,6 +83,12 @@ public enum LocalAdjustmentRenderer {
 
         // Handle inversion
         if !isCombined && adjustment.isInverted {
+            // Inversion keeps alpha, so a transparent edge would stay empty.
+            // Make the mask opaque first. Edits saved before D-059 keep their
+            // look. `.background` is already an inversion and needs its alpha.
+            if adjustment.blendVersion >= LocalAdjustment.singleMaskInvertBlendVersion, adjustment.kind != .background {
+                finalMask = finalMask.composited(over: CIImage(color: .black).cropped(to: extent))
+            }
             let invert = CIFilter.colorInvert()
             invert.inputImage = finalMask
             finalMask = invert.outputImage?.cropped(to: extent) ?? finalMask

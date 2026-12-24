@@ -65,6 +65,49 @@ final class PreviewExportRecipeParityTests: XCTestCase {
         }
     }
 
+    /// D-059: an inverted single mask must reach the preview and the export.
+    func testInvertedSingleMaskPreviewMatchesLosslessExport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("S1.ARW")
+        try Data(repeating: 0x44, count: 64).write(to: source)
+
+        let size = CGSize(width: 512, height: 256)
+        let gray = CIImage(color: CIColor(red: 0.6, green: 0.6, blue: 0.6)).cropped(to: CGRect(origin: .zero, size: size))
+        let decoder = SyntheticRawDecoder(pixelSize: size, contentImage: gray)
+        let points = [(8, 128), (150, 128), (256, 128), (362, 128), (504, 128)]
+        let masks: [(kind: LocalAdjustmentKind, geometry: LocalAdjustmentGeometry, changed: Int, kept: Int)] = [
+            (.radialGradient, .init(x: 0.5, y: 0.5, radius: 0.6, feather: 60), 0, 2),
+            (.linearGradient, .init(x: 0.5, y: 0.5, angleDegrees: 0, range: 0.4, feather: 20), 0, 4),
+            (.brush, .init(x: 0.5, y: 0.5, radius: 0.6, feather: 60), 0, 2),
+        ]
+        for mask in masks {
+            var adjustments = PhotoAdjustments.neutral
+            adjustments.localAdjustments = [LocalAdjustment(
+                kind: mask.kind, isInverted: true, geometry: mask.geometry, adjustments: .init(exposure: -2)
+            )]
+            let preview = try await CoreImagePreviewRenderer(decoder: decoder).render(
+                PreviewRequest(subject: PreviewSubject(UUID()), url: source, adjustments: adjustments,
+                               targetPixelDimension: Int(size.width), quality: .full)
+            )
+            let outcome = try await PhotoExporter(decoder: decoder).export(
+                ExportRequest(sourceURL: source, adjustments: adjustments,
+                              destinationDirectory: root, baseFilename: mask.kind.rawValue, format: .png)
+            )
+            let exported = try ImageRenderService().makeCGImage(XCTUnwrap(CIImage(contentsOf: outcome.url)))
+            XCTAssertEqual(preview.pixelSize, outcome.pixelSize)
+            for (x, y) in points {
+                let difference = zip(pixel(preview.cgImage, x: x, y: y), pixel(exported, x: x, y: y))
+                    .map { abs(Int($0) - Int($1)) }.max()!
+                XCTAssertLessThanOrEqual(difference, 1, "\(mask.kind) at \(x)")
+            }
+            let changed = points[mask.changed], kept = points[mask.kept]
+            XCTAssertGreaterThan(Int(pixel(exported, x: kept.0, y: kept.1)[0]),
+                                 Int(pixel(exported, x: changed.0, y: changed.1)[0]) + 20, "\(mask.kind)")
+        }
+    }
+
     func testPreviewAndExportReceiveTheSameFullQualityRecipe() async throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
             .appendingPathComponent("RecipeParity-\(UUID().uuidString)", isDirectory: true)
