@@ -20,6 +20,8 @@ public struct PhotoBurstPickView: View {
     @State private var previews: [PhotoID: Preview] = [:]
     @State private var thumbnails: [PhotoID: CGImage] = [:]
     @State private var unavailable: Set<PhotoID> = []
+    /// Waits for the last flags before the editor opens.
+    @State private var openingEditor: Task<Void, Never>?
     @State private var gesture = PhotoComparisonGesture()
     @GestureState private var isGesturing = false
 
@@ -74,10 +76,12 @@ public struct PhotoBurstPickView: View {
             // Looks for the bursts that follow.
             grouping.rowAppeared(id)
         }
-        .onChange(of: picker.burst.id) {
+        .onChange(of: picker.visit) {
             zoom.resetZoom()
             previews = [:]
+            thumbnails = thumbnails.filter { picker.burst.contains($0.key) }
         }
+        .onDisappear { openingEditor?.cancel() }
     }
 
     // MARK: - Parts
@@ -99,12 +103,14 @@ public struct PhotoBurstPickView: View {
             Spacer()
             Button {
                 let photo = picker.photo
-                Task {
+                openingEditor = Task {
                     await picker.finishSaving()
+                    guard !Task.isCancelled else { return }
                     dismiss()
                     edit(photo)
                 }
             } label: { buttonFace(L10n.t("Edit This Photo")) }
+                .disabled(openingEditor != nil)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -189,7 +195,7 @@ public struct PhotoBurstPickView: View {
             }
         }
         .frame(height: 96)
-        .task(id: picker.burst.id) {
+        .task(id: picker.burst.photos.map(\.id)) {
             for photo in picker.burst.photos where thumbnails[photo.id] == nil && !Task.isCancelled {
                 thumbnails[photo.id] = await loadThumbnail(photo).flatMap(Self.image(from:))
             }

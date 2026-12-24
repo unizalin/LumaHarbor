@@ -23,7 +23,7 @@ public final class PhotoBurstGrouping: ObservableObject {
         didSet {
             guard isEnabled != oldValue else { return }
             expanded = []
-            unreadable = []
+            forgetUnreadable()
             rebuildNeighbours()
             rebuildTiles()
             startComparing()
@@ -47,6 +47,9 @@ public final class PhotoBurstGrouping: ObservableObject {
     private var belongsTogether: [PhotoBurstRule.Pair: Bool] = [:]
     /// Pairs that could not be read. Tried again when the source changes.
     private var unreadable: Set<PhotoBurstRule.Pair> = []
+    /// Goes up when `unreadable` is emptied. A failed read that began earlier
+    /// says nothing about the source as it is now.
+    private var readAttempt = 0
     /// Members of open bursts. Any member keeps its burst open when it grows.
     private var expanded: Set<PhotoID> = []
     /// Pairs of the current rows that have no answer yet.
@@ -56,7 +59,7 @@ public final class PhotoBurstGrouping: ObservableObject {
             if self.isComplete != isComplete { self.isComplete = isComplete }
         }
     }
-    private var focusRow = 0
+    private var focusedPhoto: PhotoID?
     private var comparing: Task<Void, Never>?
 
     public convenience init(isEnabled: Bool, loadPrint: @escaping PrintLoader) {
@@ -75,7 +78,7 @@ public final class PhotoBurstGrouping: ObservableObject {
     public func update(photos: [PhotoAsset], context: AnyHashable? = nil) {
         if self.context != context {
             self.context = context
-            unreadable = []
+            forgetUnreadable()
         } else if self.photos == photos {
             return
         }
@@ -87,9 +90,14 @@ public final class PhotoBurstGrouping: ObservableObject {
 
     /// The grid reports each row that comes into view.
     public func rowAppeared(_ id: PhotoID) {
-        guard isEnabled, let row = rows[id], row != focusRow else { return }
-        focusRow = row
+        guard rows[id] != nil, id != focusedPhoto else { return }
+        focusedPhoto = id
         startComparing()
+    }
+
+    private func forgetUnreadable() {
+        unreadable = []
+        readAttempt += 1
     }
 
     public func burst(containing id: PhotoID) -> PhotoBurst? {
@@ -184,13 +192,17 @@ public final class PhotoBurstGrouping: ObservableObject {
 
     // MARK: - Comparing
 
-    /// Prefers the preview inside the RAW file. The cached thumbnail still
-    /// answers while the drive is not connected.
+    /// Prefers the preview inside the RAW file. A file without one gets its grid
+    /// thumbnail now; while the drive is not connected only a cached one answers.
     nonisolated public static func loadPrint(
         of photo: PhotoAsset, url: URL?, thumbnails: ThumbnailProvider?
     ) async -> ImagePrint? {
-        if let url, let print = ImagePrint(rawAt: url) { return print }
-        return await thumbnails?.cachedThumbnailData(for: photo.id).flatMap(ImagePrint.init(imageData:))
+        guard let url else {
+            return await thumbnails?.cachedThumbnailData(for: photo.id).flatMap(ImagePrint.init(imageData:))
+        }
+        if let print = ImagePrint(rawAt: url) { return print }
+        guard let data = try? await thumbnails?.thumbnailData(for: photo.id, sourceURL: url) else { return nil }
+        return ImagePrint(imageData: data)
     }
 
     private func pair(_ first: PhotoAsset, _ second: PhotoAsset) -> PhotoBurstRule.Pair {
@@ -203,6 +215,8 @@ public final class PhotoBurstGrouping: ObservableObject {
 
     private func nextPairs() -> [(PhotoAsset, PhotoAsset)] {
         guard isEnabled, !following.isEmpty else { return [] }
+        // Another list starts at its top until one of its rows appears.
+        let focusRow = focusedPhoto.flatMap { rows[$0] } ?? 0
         let start = min(photos.count, max(0, focusRow - Self.rowsBefore))
         let end = min(photos.count, focusRow + Self.rowsAfter)
         let nearby = uncomparedPairs(in: photos[start..<max(start, end)], limit: Self.pairsPerStep)
@@ -229,19 +243,20 @@ public final class PhotoBurstGrouping: ObservableObject {
         comparing = Task { [weak self, compare] in
             var pairs = first
             while !pairs.isEmpty, !Task.isCancelled {
+                guard let attempt = self?.readAttempt else { return }
                 let distances = await compare(pairs)
                 guard let self else { return }
-                record(distances, for: pairs)
+                record(distances, for: pairs, attempt: attempt)
                 pairs = nextPairs()
             }
             self?.comparing = nil
         }
     }
 
-    private func record(_ distances: [Float?], for pairs: [(PhotoAsset, PhotoAsset)]) {
+    private func record(_ distances: [Float?], for pairs: [(PhotoAsset, PhotoAsset)], attempt: Int) {
         var foundBurst = false
         var answered = 0
-        for ((first, second), distance) in zip(pairs, distances) {
+        for ((first, second), distance) in zip(pairs, distances) where distance != nil || attempt == readAttempt {
             // The rows can have changed while the photos were read.
             if following[first.id]?.id == second.id, isOpen(pair(first, second)) { answered += 1 }
             if let distance {

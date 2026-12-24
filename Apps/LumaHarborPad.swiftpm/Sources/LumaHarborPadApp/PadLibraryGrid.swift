@@ -134,6 +134,10 @@ struct PadLibraryGrid: View {
                 )
                 .interactiveDismissDisabled()
             }
+            // Not earlier, so that a photo is still there when its flag is undone.
+            .onChange(of: burstPicker == nil) { _, isClosed in
+                if isClosed { library.removePhotosHiddenByFlagFilter() }
+            }
             .onChange(of: groupsBursts, initial: true) { _, isOn in services.burstGrouping.isEnabled = isOn }
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
@@ -420,6 +424,7 @@ struct PadLibraryGrid: View {
                 failed.insert(change.photo.id)
             }
         }
+        if burstPicker == nil { library.removePhotosHiddenByFlagFilter() }
         return failed
     }
 

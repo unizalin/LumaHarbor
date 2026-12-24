@@ -12,7 +12,7 @@ public struct ImagePrint: @unchecked Sendable {
     static let maximumPixelSize = 512
 
     /// Reads the preview the camera stored in the RAW file, which is much
-    /// faster than decoding the RAW. `nil` when the file has none.
+    /// faster than decoding the RAW. `nil` when ImageIO finds no picture in it.
     public init?(rawAt url: URL) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         self.init(source: source, allowsFullDecode: false)

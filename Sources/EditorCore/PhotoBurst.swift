@@ -62,18 +62,25 @@ enum PhotoBurstRule {
             && photo.status != .unsupported && photo.status != .failed
     }
 
-    /// Candidates of each source, oldest first.
+    /// Candidates of each camera in each source, oldest first. Two cameras can
+    /// take turns, so their photos must not come between each other.
     static func chronological(_ photos: [PhotoAsset]) -> [PhotoAsset] {
         photos.filter(isCandidate).sorted { lhs, rhs in
             if lhs.libraryID != rhs.libraryID { return lhs.libraryID.rawValue.uuidString < rhs.libraryID.rawValue.uuidString }
-            let (left, right) = (lhs.metadata.captureDate!, rhs.metadata.captureDate!)
-            return left == right ? lhs.relativePath < rhs.relativePath : left < right
+            let (left, right) = (lhs.metadata.cameraModel ?? "", rhs.metadata.cameraModel ?? "")
+            return left == right ? isTaken(lhs, before: rhs) : left < right
         }
+    }
+
+    static func isTaken(_ lhs: PhotoAsset, before rhs: PhotoAsset) -> Bool {
+        let (left, right) = (lhs.metadata.captureDate ?? .distantPast, rhs.metadata.captureDate ?? .distantPast)
+        return left == right ? lhs.relativePath < rhs.relativePath : left < right
     }
 
     /// Whether two chronological neighbours are close enough in time to be compared.
     static func mayBelongTogether(_ first: PhotoAsset, _ second: PhotoAsset) -> Bool {
-        guard first.libraryID == second.libraryID, first.metadata.cameraModel == second.metadata.cameraModel,
+        guard first.libraryID == second.libraryID,
+              (first.metadata.cameraModel ?? "") == (second.metadata.cameraModel ?? ""),
               let start = first.metadata.captureDate, let end = second.metadata.captureDate else { return false }
         return end.timeIntervalSince(start) <= maximumGap
     }

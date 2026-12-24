@@ -1,5 +1,7 @@
 @testable import EditorCore
+import CoreGraphics
 import Foundation
+import ImageIO
 import PhotoLibraryCore
 import RawProcessingCore
 import XCTest
@@ -54,12 +56,110 @@ final class PhotoBurstGroupingTests: XCTestCase {
         var copy = photo("2", at: 0)
         copy.variantOf = first.id
         let other = photo("4", at: 1, library: LibraryID())
-        let photos = [first, copy, photo("3", at: nil), other, photo("5", at: 1, camera: "B"), photo("6", at: 2, camera: "A")]
+        let photos = [first, copy, photo("3", at: nil), other, photo("5", at: 1, camera: "B")]
         let grouping = makeGrouping()
         grouping.update(photos: photos)
         await grouping.waitUntilCompared()
-        XCTAssertEqual(names(grouping), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(names(grouping), ["1", "2", "3", "4", "5"])
         XCTAssertTrue(grouping.isComplete)
+    }
+
+    func testTwoCamerasThatTakeTurnsEachKeepTheirBurst() async {
+        let grouping = makeGrouping()
+        grouping.update(photos: [
+            photo("a1", at: 0), photo("b1", at: 1, camera: "B"), photo("a2", at: 2), photo("b2", at: 3, camera: "B")
+        ])
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(names(grouping), ["a1+a2", "b1+b2"])
+    }
+
+    func testAReadThatFailedBeforeTheSourceCameBackIsTriedAgain() async {
+        let gate = Gate()
+        let counter = Counter()
+        let photos = [photo("1", at: 0), photo("2", at: 1)]
+        let grouping = PhotoBurstGrouping(isEnabled: true) { pairs in
+            await counter.add(1)
+            guard await counter.value == 1 else { return pairs.map { _ in 0 } }
+            await gate.wait()
+            return pairs.map { _ in nil }
+        }
+        grouping.update(photos: photos, context: "offline")
+        await gate.waitUntilReached()
+        grouping.update(photos: photos, context: "online")
+        await gate.open()
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(names(grouping), ["1+2"])
+        XCTAssertTrue(grouping.isComplete)
+    }
+
+    func testAnotherLargeListStartsAtItsTop() async {
+        let grouping = makeGrouping()
+        let long = (0..<6_000).map { photo(String($0), at: Double($0) * 100) }
+        grouping.update(photos: long)
+        grouping.rowAppeared(long[5_000].id)
+        var other = (0..<2_500).map { photo(String($0), at: 1_000_000 + Double($0) * 100) }
+        other[1].metadata = other[0].metadata
+        grouping.update(photos: other)
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(grouping.bursts.count, 1)
+    }
+
+    func testTurningOnComparesTheRowsThatShow() async {
+        let grouping = PhotoBurstGrouping(isEnabled: false) { $0.map { _ in 0 } }
+        var photos = (0..<6_000).map { photo(String($0), at: Double($0) * 100) }
+        photos[5_001].metadata = photos[5_000].metadata
+        grouping.update(photos: photos)
+        grouping.rowAppeared(photos[5_000].id)
+        grouping.isEnabled = true
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(grouping.bursts.count, 1)
+    }
+
+    func testReadsEachPhotoOnceAndTwoAtATime() async throws {
+        let reads = Reads()
+        let grouping = PhotoBurstGrouping(isEnabled: true, loadPrint: { photo in
+            await reads.begin(photo.id)
+            try? await Task.sleep(for: .milliseconds(5))
+            await reads.end()
+            return nil
+        })
+        grouping.update(photos: (0..<9).map { photo(String($0), at: Double($0)) })
+        await grouping.waitUntilCompared()
+        let (count, most) = await (reads.ids.count, reads.most)
+        XCTAssertEqual(count, 9)
+        XCTAssertEqual(most, 2)
+        XCTAssertEqual(grouping.bursts, [])
+    }
+
+    func testAFileWithoutAPreviewUsesItsGridThumbnail() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = try DiskCache(directoryURL: folder.appendingPathComponent("cache"))
+        let thumbnails = ThumbnailProvider(cache: cache)
+        let photo = photo("1", at: 0)
+        let file = folder.appendingPathComponent("1.ARW")
+        try Data("no preview".utf8).write(to: file)
+        var print = await PhotoBurstGrouping.loadPrint(of: photo, url: file, thumbnails: thumbnails)
+        XCTAssertNil(print)
+
+        _ = try await cache.store(Self.png(), for: thumbnails.cacheKey(for: photo.id))
+        print = await PhotoBurstGrouping.loadPrint(of: photo, url: file, thumbnails: thumbnails)
+        XCTAssertNotNil(print)
+        print = await PhotoBurstGrouping.loadPrint(of: photo, url: nil, thumbnails: thumbnails)
+        XCTAssertNotNil(print, "the cached thumbnail answers while the drive is away")
+    }
+
+    private static func png() throws -> Data {
+        let context = CGContext(
+            data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     func testTurnedOffShowsEveryPhotoAndComparesNothing() async {
@@ -260,6 +360,107 @@ final class PhotoBurstPickerTests: XCTestCase {
         XCTAssertEqual(picker.burst.photos.count, 4)
     }
 
+    func testAFailureThatANewerFlagReplacedIsNotShown() async {
+        let log = SaveLog()
+        let picker = makePicker(count: 2, log: log)
+        log.failingWrites = [1]
+        picker.setFlag(.pick)
+        picker.goBack()
+        picker.setFlag(.none)
+        picker.setFlag(.pick)
+        await picker.finishSaving()
+        XCTAssertEqual(flags(picker), [.pick, .none])
+        XCTAssertEqual(log.saved, ["0 none", "0 pick"])
+        XCTAssertNil(picker.failure)
+        XCTAssertTrue(picker.canUndo)
+    }
+
+    func testAFailureInTheLastBurstKeepsUndoInThisOne() async {
+        let bursts = [burst(count: 2), burst(count: 2, start: 100)]
+        var writes = 0
+        let picker = PhotoBurstPicker(burst: bursts[0], bursts: bursts) { changes in
+            writes += 1
+            return writes == 1 ? Set(changes.map(\.photo.id)) : []
+        }
+        picker.setFlag(.pick)
+        picker.goToNextBurst()
+        picker.setFlag(.reject)
+        await picker.finishSaving()
+        XCTAssertNotNil(picker.failure, "the lost flag is still reported")
+        XCTAssertTrue(picker.canUndo)
+        picker.undo()
+        XCTAssertEqual(flags(picker), [.none, .none])
+        await picker.finishSaving()
+    }
+
+    func testUndoAfterAPartlyFailedSaveLeavesTheFailedPhotoAlone() async {
+        let log = SaveLog()
+        let picker = makePicker(count: 3, log: log)
+        log.failing = [picker.burst.photos[2].id]
+        picker.pickOnlyCurrent()
+        await picker.finishSaving()
+        XCTAssertEqual(flags(picker), [.pick, .reject, .none])
+        picker.undo()
+        await picker.finishSaving()
+        XCTAssertEqual(log.saved, ["0 pick", "1 reject", "0 none", "1 none"])
+    }
+
+    func testBurstsGrowAndJoinWhilePicking() async {
+        let photos = (0..<8).map { makeBurstPhoto(String($0), at: Double($0), library: library) }
+        let far = burst(count: 2, start: 900)
+        let picker = PhotoBurstPicker(
+            burst: PhotoBurst(photos: Array(photos[1...2])), startingAt: photos[2].id,
+            bursts: [
+                PhotoBurst(photos: Array(photos[1...2])), PhotoBurst(photos: Array(photos[4...5])),
+                PhotoBurst(photos: Array(photos[6...7])), far
+            ], save: { _ in [] }
+        )
+        // The open burst gets an earlier photo; the next two become one.
+        picker.add([PhotoBurst(photos: Array(photos[0...2])), PhotoBurst(photos: Array(photos[4...7])), far])
+        XCTAssertEqual(picker.burst.photos, Array(photos[0...2]))
+        XCTAssertEqual(picker.photo, photos[2], "the same photo stays on screen")
+        XCTAssertEqual([picker.number, picker.total], [1, 3])
+        XCTAssertEqual(picker.visit, 0)
+        picker.pickOnlyCurrent()
+        XCTAssertEqual(flags(picker), [.reject, .reject, .pick])
+        picker.goToNextBurst()
+        XCTAssertEqual(picker.burst.photos, Array(photos[4...7]))
+        XCTAssertEqual(picker.visit, 1)
+
+        // The open burst turns out to be part of the first one, and a filter
+        // leaving a photo out removes nothing.
+        picker.add([PhotoBurst(photos: Array(photos[0...6]))])
+        XCTAssertEqual(picker.burst.photos, photos, "sorted by time")
+        XCTAssertEqual([picker.number, picker.total], [1, 2])
+        await picker.finishSaving()
+    }
+
+    func testBurstsFoundLaterTakeTheirPlaceInTheGrid() {
+        let all = (0..<6).map { burst(count: 2, start: Double($0) * 100) }
+        let picker = PhotoBurstPicker(burst: all[2], bursts: [all[2], all[4]], save: { _ in [] })
+        picker.add(all)
+        XCTAssertEqual([picker.number, picker.total], [3, 6])
+        XCTAssertEqual(picker.burst, all[2])
+        picker.goToNextBurst()
+        XCTAssertEqual(picker.burst, all[3])
+        picker.goToNextBurst()
+        XCTAssertEqual(picker.burst, all[4])
+        picker.goToNextBurst()
+        XCTAssertEqual(picker.burst, all[5])
+        XCTAssertFalse(picker.hasNextBurst)
+    }
+
+    func testABurstFoundWhileAFilterHidesTheOpenOneIsStillOffered() {
+        let all = (0..<4).map { burst(count: 2, start: Double($0) * 100) }
+        let picker = PhotoBurstPicker(burst: all[1], bursts: [all[0], all[1], all[3]], save: { _ in [] })
+        picker.add([all[0], all[2], all[3]])
+        XCTAssertEqual([picker.number, picker.total], [2, 4])
+        picker.goToNextBurst()
+        XCTAssertEqual(picker.burst, all[2])
+        picker.add([])
+        XCTAssertEqual(picker.total, 4)
+    }
+
     func testZoomOnATappedPointKeepsItUnderTheFinger() {
         let model = PhotoComparisonModel()
         let pane = CGSize(width: 400, height: 300)
@@ -285,6 +486,8 @@ final class PhotoBurstPickerTests: XCTestCase {
         let burst = burst(count: count)
         return PhotoBurstPicker(burst: burst, bursts: [burst]) { changes in
             await Task.yield()
+            log.writes += 1
+            if log.failingWrites.contains(log.writes) { return Set(changes.map(\.photo.id)) }
             var failed: Set<PhotoID> = []
             for change in changes {
                 if log.failing.contains(change.photo.id) { failed.insert(change.photo.id) } else {
@@ -300,6 +503,37 @@ final class PhotoBurstPickerTests: XCTestCase {
 private final class SaveLog {
     var saved: [String] = []
     var failing: Set<PhotoID> = []
+    var writes = 0
+    var failingWrites: Set<Int> = []
+}
+
+private actor Reads {
+    private(set) var ids: [PhotoID] = []
+    private(set) var most = 0
+    private var active = 0
+    func begin(_ id: PhotoID) {
+        ids.append(id)
+        active += 1
+        most = max(most, active)
+    }
+    func end() { active -= 1 }
+}
+
+/// Holds one caller until it is opened.
+private actor Gate {
+    private var held: CheckedContinuation<Void, Never>?
+    private var arrival: CheckedContinuation<Void, Never>?
+    func wait() async {
+        await withCheckedContinuation {
+            held = $0
+            arrival?.resume()
+            arrival = nil
+        }
+    }
+    func waitUntilReached() async {
+        if held == nil { await withCheckedContinuation { arrival = $0 } }
+    }
+    func open() { held?.resume() }
 }
 
 private actor Counter {

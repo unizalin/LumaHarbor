@@ -330,6 +330,13 @@ public final class LibraryBrowserSession: ObservableObject {
         }
     }
 
+    /// Removes photos whose new flag no longer matches the flag filter. The
+    /// loaded pages and the scroll position stay.
+    public func removePhotosHiddenByFlagFilter() {
+        guard let flagFilter else { return }
+        query.removePhotos { $0.flag != flagFilter }
+    }
+
     // MARK: - Opening a photo
 
     /// Resolves `photo` into Task 4's `LibraryOpenAsset` for the caller to

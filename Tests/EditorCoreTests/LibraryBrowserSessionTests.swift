@@ -1787,6 +1787,24 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.selectedPhotoIDs, [photo.id])
     }
 
+    func testFlaggedPhotosLeaveTheFlagFilterAndTheNextPageFollows() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photos = (0..<3).map { makePhoto(libraryID: LibraryID(), name: "\($0).ARW") }
+        let query = LibraryQuery(scope: .all, sort: .captureDateDescending, flag: PhotoFlag.none)
+        await environment.setPages(for: query, pages: [Array(photos[0...1]), [photos[2]]])
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.setFlagFilter(PhotoFlag.none)
+        try await waitUntil { session.photos.count == 2 }
+
+        session.updatePhotoCuration(photoID: photos[0].id, flag: .reject)
+        XCTAssertEqual(session.photos.count, 2, "undo still finds the photo")
+        session.removePhotosHiddenByFlagFilter()
+        XCTAssertEqual(session.photos.map(\.id), [photos[1].id])
+        try await waitUntil { session.photos.map(\.id) == [photos[1].id, photos[2].id] }
+        session.removePhotosHiddenByFlagFilter()
+        XCTAssertEqual(session.photos.count, 2)
+    }
+
     func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
         let libraryID = LibraryID()

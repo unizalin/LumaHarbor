@@ -315,6 +315,13 @@ public final class LibraryQueryEngine: ObservableObject {
         schedule(.nextPage(nextCursor))
     }
 
+    func removePhotos(where isHidden: (PhotoAsset) -> Bool) {
+        guard photos.contains(where: isHidden) else { return }
+        photos.removeAll(where: isHidden)
+        // Few or no rows are left to ask for the next page while scrolling.
+        if photos.count < Self.windowPageSize { loadNextPage() }
+    }
+
     func restoreGridPosition(_ state: GridRestorationState) {
         invalidate()
         // The next-page cursor must be used with this same saved query.

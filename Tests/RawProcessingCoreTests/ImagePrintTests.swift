@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import RawProcessingCore
 import XCTest
 
@@ -9,6 +10,18 @@ final class ImagePrintTests: XCTestCase {
         let other = try XCTUnwrap(ImagePrint(image: Self.picture(circles: true)))
         XCTAssertEqual(try XCTUnwrap(scene.distance(to: scene)), 0, accuracy: 0.001)
         XCTAssertLessThan(try XCTUnwrap(scene.distance(to: shifted)), try XCTUnwrap(scene.distance(to: other)))
+    }
+
+    func testReadsAnEmbeddedPreviewAndACachedThumbnail() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+        let options = [kCGImageDestinationEmbedThumbnail: true] as CFDictionary
+        CGImageDestinationAddImage(destination, Self.picture(circles: true), options)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let file = try XCTUnwrap(ImagePrint(rawAt: url))
+        let data = try XCTUnwrap(ImagePrint(imageData: try Data(contentsOf: url)))
+        XCTAssertLessThan(try XCTUnwrap(file.distance(to: data)), 0.2)
     }
 
     func testAFileWithoutAPictureHasNoPrint() throws {
