@@ -38,20 +38,24 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     }
     public var adjustments: LocalAdjustmentPatch
 
-    /// The single-mask blend algorithm this entry was made with (D-018 item 6).
+    /// The mask algorithm this entry was made with (D-018 item 6, D-057).
     ///
     /// `legacyBlendVersion` applies `opacity` twice, so 50% mixes about 25%.
     /// Entries saved before the fix have no version key and decode as legacy,
     /// so they keep their look. New entries use `currentBlendVersion`.
-    /// Combined masks and gradient colors always blend linearly.
+    /// Combined masks and gradient colors always blend linearly. The oval size
+    /// follows the version in single and combined masks.
     public var blendVersion: Int
 
     /// Opacity applied to both the mask value and its alpha.
     public static let legacyBlendVersion = 1
     /// Opacity applied once: 50% mixes half of the effect.
     public static let linearBlendVersion = 2
+    /// Also draws a radial mask that is taller than wide at the size of its
+    /// outline. Older versions draw it too large on both axes (D-057).
+    public static let exactOvalBlendVersion = 3
     /// The version a newly created entry uses.
-    public static let currentBlendVersion = linearBlendVersion
+    public static let currentBlendVersion = exactOvalBlendVersion
 
     /// The first component is the base. Its operation is ignored.
     /// A missing or empty list uses the legacy single mask.

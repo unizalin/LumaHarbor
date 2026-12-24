@@ -119,7 +119,7 @@ final class EditorSessionPasteAdjustmentsTests: XCTestCase {
 
         XCTAssertEqual(
             editor.adjustments.localAdjustments.map(\.blendVersion),
-            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.linearBlendVersion]
+            [LocalAdjustment.legacyBlendVersion, LocalAdjustment.currentBlendVersion]
         )
     }
 
