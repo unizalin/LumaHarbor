@@ -56,11 +56,15 @@ final class PhotoBurstGroupingTests: XCTestCase {
         var copy = photo("2", at: 0)
         copy.variantOf = first.id
         let other = photo("4", at: 1, library: LibraryID())
-        let photos = [first, copy, photo("3", at: nil), other, photo("5", at: 1, camera: "B")]
+        var broken = photo("6", at: 1)
+        broken.status = .failed
+        var unknown = photo("7", at: 1)
+        unknown.status = .unsupported
+        let photos = [first, copy, photo("3", at: nil), other, photo("5", at: 1, camera: "B"), broken, unknown]
         let grouping = makeGrouping()
         grouping.update(photos: photos)
         await grouping.waitUntilCompared()
-        XCTAssertEqual(names(grouping), ["1", "2", "3", "4", "5"])
+        XCTAssertEqual(names(grouping), ["1", "2", "3", "4", "5", "6", "7"])
         XCTAssertTrue(grouping.isComplete)
     }
 
