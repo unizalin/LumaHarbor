@@ -22,7 +22,7 @@ public struct FirstEditPreferenceToggle: View {
     public var body: some View {
         Toggle(isOn: $isOn) {
             Text(L10n.t("One-Tap Edit (Trial)"))
-            Text(L10n.t("Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device."))
+            Text(L10n.t("Suggests a level horizon, clouds, subject emphasis and crops for one photo at a time. Everything runs on this device."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -63,7 +63,7 @@ public struct FirstEditStartPanel: View {
         }
     }
 
-    private static let steps = ["Select the main subject in the photo.", "Choose a crop.", "Apply, or cancel."]
+    private static let steps = ["Select the main subject in the photo.", "Turn on what you want and choose a crop.", "Apply, or cancel."]
 
     private func applied(_ summary: FirstEditSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -71,6 +71,9 @@ public struct FirstEditStartPanel: View {
             if summary.degrees != 0 { Text(L10n.t("Level Horizon") + "  " + signed(summary.degrees)) }
             if summary.hasClouds {
                 Text(L10n.t("Bring Out Clouds") + "  \(Int(summary.strength.rounded()))")
+            }
+            if let strength = summary.emphasisStrength {
+                Text(L10n.t("Subject Emphasis") + "  \(Int(strength.rounded()))")
             }
             if let composition = summary.composition, let ratio = summary.ratio {
                 Text(composition.title + "  " + ratio.title + (summary.isCropMoved ? "  " + L10n.t("(fine-tuned)") : ""))
@@ -92,10 +95,18 @@ public struct FirstEditAngleNotice: View {
     public init(editor: EditorSession) { self.editor = editor }
 
     public var body: some View {
-        if editor.firstEdit == nil, editor.needsNewCloudsForAngle {
-            Label(L10n.t("The picture angle has changed. Bring out the clouds again."), systemImage: "exclamationmark.triangle")
-                .font(.callout)
+        if editor.firstEdit == nil {
+            if editor.needsNewCloudsForAngle {
+                notice("The picture angle has changed. Bring out the clouds again.")
+            }
+            if editor.needsNewEmphasisForAngle {
+                notice("The picture angle has changed. Emphasize the subject again.")
+            }
         }
+    }
+
+    private func notice(_ text: String) -> some View {
+        Label(L10n.t(text), systemImage: "exclamationmark.triangle").font(.callout)
     }
 }
 
@@ -111,27 +122,18 @@ private func note(_ text: String) -> some View {
 /// can change the photo while the user decides.
 public struct FirstEditReviewPanel: View {
     @ObservedObject private var editor: EditorSession
+    /// The user sets the angle, so its slider stays, also at 0 degrees.
+    @State private var setsAngle = false
+    @State private var showsOwnChoice = false
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(editor: EditorSession) { self.editor = editor }
 
     public var body: some View {
         if let state = editor.firstEdit {
             VStack(alignment: .leading, spacing: 12) {
-                card(L10n.t("Suggestions for This Photo")) {
-                    level(state)
-                    Divider()
-                    clouds(state)
-                }
-                card(L10n.t("Composition")) { composition(state) }
-                card(nil) { guides(state) }
-                card(nil) {
-                    AdjustmentSliderRow(
-                        label: L10n.t("Overall Strength"), value: state.strength, range: 0...100, fractionDigits: 0,
-                        step: 1, // The row's tenth steps would round back to the same whole number.
-                        onChange: { editor.setFirstEditStrength($0) }, onReset: { editor.setFirstEditStrength(100) }
-                    )
-                    .disabled(!(state.isCloudsOn && state.clouds == .suggested))
-                }
+                card("Light and Angle", hint: "Can be combined") { corrections(state) }
+                card("Composition", hint: "Choose one") { composition(state) }
             }
         }
     }
@@ -149,9 +151,15 @@ public struct FirstEditReviewPanel: View {
         }
     }
 
-    private func card<Content: View>(_ title: String?, @ViewBuilder content: () -> Content) -> some View {
+    private func card<Content: View>(_ title: String, hint: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(L10n.t(title)).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(L10n.t(hint)).font(.callout)
+                    // Plain yellow cannot be read on a light panel.
+                    .foregroundStyle(colorScheme == .dark ? Color.yellow : Color(red: 0.55, green: 0.36, blue: 0))
+            }
             content()
         }
         .padding(12)
@@ -159,19 +167,83 @@ public struct FirstEditReviewPanel: View {
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
+    /// The name on the left and the switch on the right, on the Mac too.
+    private func item(_ title: String, isOn: Binding<Bool>, isAvailable: Bool = true) -> some View {
+        Toggle(isOn: isAvailable ? isOn : .constant(false)) {
+            Text(L10n.t(title)).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        #if os(macOS)
+        .controlSize(.small)
+        #endif
+        .disabled(!isAvailable)
+    }
+
+    private func strength(_ value: Double, reset: Double, set: @escaping (Double) -> Void) -> some View {
+        AdjustmentSliderRow(
+            label: L10n.t("Strength"), value: value, range: 0...100, fractionDigits: 0,
+            step: 1, // The row's tenth steps would round back to the same whole number.
+            onChange: set, onReset: { set(reset) }
+        )
+    }
+
+    // MARK: - Light and angle
+
+    private enum Correction { case level, clouds, emphasis }
+
+    /// What this photo can use gets a switch. The rest is listed with a reason.
+    @ViewBuilder private func corrections(_ state: FirstEditState) -> some View {
+        let showsLevel = state.level != .keptOwn && (state.level == .suggested || state.levelDegrees != 0 || setsAngle)
+        let shown = [
+            showsLevel ? Correction.level : nil, state.cloudRefusal == nil ? .clouds : nil,
+            state.emphasisRefusal == nil ? .emphasis : nil
+        ].compactMap { $0 }
+        ForEach(Array(shown.enumerated()), id: \.element) { index, correction in
+            if index > 0 { Divider() }
+            switch correction {
+            case .level: level(state)
+            case .clouds: clouds(state)
+            case .emphasis: emphasis(state)
+            }
+        }
+        if shown.count < 3 {
+            if !shown.isEmpty { Divider() }
+            Text(L10n.t("Not Needed for This Photo")).font(.subheadline.weight(.semibold))
+            if !showsLevel {
+                skipped("Level Horizon", state.levelExplanation)
+                if state.level != .keptOwn {
+                    smallButton(L10n.t("Set the Angle Yourself")) { setsAngle = true }.controlSize(.small)
+                }
+            }
+            if let reason = state.cloudRefusal { skipped("Bring Out Clouds", reason.explanation) }
+            if let reason = state.emphasisRefusal { skipped("Subject Emphasis", reason.explanation) }
+        }
+    }
+
+    private func skipped(_ title: String, _ reason: String) -> some View {
+        note(String(format: L10n.t("%@: %@"), L10n.t(title), reason))
+    }
+
     // MARK: - Level
 
     @ViewBuilder private func level(_ state: FirstEditState) -> some View {
-        let canTurn = state.level != .keptOwn && (state.levelDegrees != 0 || state.suggestedDegrees != 0)
-        Toggle(L10n.t("Level Horizon"), isOn: Binding(
-            get: { state.isLevelOn }, set: { editor.setFirstEditLevel($0) }
-        ))
-        .disabled(!canTurn)
+        item("Level Horizon", isOn: Binding(
+            get: { state.isLevelOn },
+            set: { isOn in
+                if !isOn { setsAngle = false }
+                editor.setFirstEditLevel(isOn)
+            }
+        ), isAvailable: state.levelDegrees != 0 || state.suggestedDegrees != 0)
         note(state.levelExplanation)
-        if state.level != .keptOwn {
+        if state.isLevelOn || setsAngle {
             AdjustmentSliderRow(
                 label: L10n.t("Angle"), value: state.turn.degrees, range: EditorSession.firstEditLevelRange,
-                fractionDigits: 1, onChange: { editor.setFirstEditAngle($0) }, onReset: { editor.resetFirstEditAngle() }
+                fractionDigits: 1,
+                onChange: {
+                    setsAngle = true
+                    editor.setFirstEditAngle($0)
+                },
+                onReset: { editor.resetFirstEditAngle() }
             )
             if state.canReturnToSuggestedAngle {
                 smallButton(L10n.t("Use Suggested Angle")) { editor.resetFirstEditAngle() }.controlSize(.small)
@@ -196,7 +268,7 @@ public struct FirstEditReviewPanel: View {
                 .labelsHidden()
             }
         } else {
-            Toggle(L10n.t("Bring Out Clouds"), isOn: isAvailable ? isOn : .constant(false)).disabled(!isAvailable)
+            item("Bring Out Clouds", isOn: isOn, isAvailable: isAvailable)
         }
         switch state.clouds {
         case .analyzing:
@@ -205,12 +277,64 @@ public struct FirstEditReviewPanel: View {
                 note(L10n.t("Analyzing…"))
             }
         case .suggested: note(L10n.t("The sky has cloud texture. This darkens the sky and adds contrast."))
-        case .notMeasured: EmptyView()
-        case .leftAlone(let reason): note(reason.explanation)
+        case .notMeasured, .leftAlone: EmptyView()
         case .failed:
             note(L10n.t("The sky could not be analyzed. Try again."))
             Button(L10n.t("Try Again")) { editor.retryFirstEditClouds() }
                 .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+        }
+        if state.isCloudsOn, isAvailable {
+            strength(state.strength, reset: 100) { editor.setFirstEditStrength($0) }
+        }
+    }
+
+    // MARK: - Emphasis
+
+    @ViewBuilder private func emphasis(_ state: FirstEditState) -> some View {
+        let isOn = Binding(get: { state.isEmphasisOn }, set: { editor.setFirstEditEmphasis($0) })
+        let isAvailable = state.canUseEmphasis
+        if state.hasEarlierEmphasis {
+            Text(L10n.t("Subject Emphasis"))
+            if isAvailable {
+                note(L10n.t("This photo already has a subject emphasis. Keep it, or replace it with a new one?"))
+                Picker(L10n.t("Subject Emphasis"), selection: isOn) {
+                    Text(L10n.t("Keep")).tag(false)
+                    Text(L10n.t("Replace")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+        } else {
+            item("Subject Emphasis", isOn: isOn, isAvailable: isAvailable)
+        }
+        switch state.emphasis {
+        case .needsSubject: note(L10n.t("Select a subject in the photo to use this."))
+        case .analyzing:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                note(L10n.t("Analyzing…"))
+            }
+        case .suggested(let hasOutline):
+            note(hasOutline
+                ? L10n.t("The subject gets lighter and its surroundings darker. The sky and white areas stay.")
+                : L10n.t("The edge of the subject is not clear, so only its surroundings get darker."))
+        case .leftAlone: EmptyView()
+        case .failed:
+            note(L10n.t("The subject could not be analyzed. Try again."))
+            Button(L10n.t("Try Again")) { editor.retryFirstEditEmphasis() }
+                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+        }
+        if state.isEmphasisOn, isAvailable {
+            strength(state.emphasisStrength, reset: FirstEditState.defaultEmphasisStrength) {
+                editor.setFirstEditEmphasisStrength($0)
+            }
+            Button {} label: { Text(L10n.t("Hold to See the Range")).padding(.horizontal, 12) }
+                .buttonStyle(HoldButtonStyle { editor.showFirstEditEmphasisRange($0) })
+                .disabled(state.emphasisStrength == 0)
+                // VoiceOver and Switch Control cannot hold, so they switch it.
+                .accessibilityAction { editor.showFirstEditEmphasisRange(!state.isShowingEmphasisRange) }
+                .accessibilityAddTraits(state.isShowingEmphasisRange ? .isSelected : [])
+                .onDisappear { editor.showFirstEditEmphasisRange(false) }
         }
     }
 
@@ -226,8 +350,7 @@ public struct FirstEditReviewPanel: View {
                     .accessibilityLabel(Text(L10n.t("Remove") + " " + String(format: L10n.t("Subject %lld"), index + 1)))
             }
         }
-        Text(L10n.t("Recommended (choose one)")).font(.subheadline.weight(.semibold))
-        HStack(alignment: .top, spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 6, alignment: .top)], spacing: 6) {
             ForEach(Array(state.recommendations.enumerated()), id: \.element.composition) { index, crop in
                 let choice = FirstEditState.Choice.recommended(crop.composition)
                 thumbnail(
@@ -243,12 +366,24 @@ public struct FirstEditReviewPanel: View {
             }
         }
         note(reason(state))
-        HStack {
-            VStack { Divider() }
-            note(L10n.t("or"))
-            VStack { Divider() }
+        Button { showsOwnChoice.toggle() } label: {
+            HStack {
+                Text(L10n.t("Choose Composition and Ratio Yourself"))
+                Spacer()
+                Image(systemName: "chevron.down").rotationEffect(.degrees(showsOwnChoice ? 180 : 0))
+            }
+            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .contentShape(Rectangle())
         }
-        Text(L10n.t("Choose Your Own")).font(.subheadline.weight(.semibold))
+        .buttonStyle(.plain)
+        .accessibilityValue(Text(L10n.t(showsOwnChoice ? "Expanded" : "Collapsed")))
+        if showsOwnChoice {
+            ownChoice(state)
+            guides(state)
+        }
+    }
+
+    @ViewBuilder private func ownChoice(_ state: FirstEditState) -> some View {
         note(L10n.t("Composition and ratio together decide the crop. Choose either one first."))
         menu("Composition", selection: Binding(
             get: { state.choice == .own ? state.ownComposition : nil },
@@ -286,7 +421,7 @@ public struct FirstEditReviewPanel: View {
                         Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
                     }
                 }
-                .frame(height: 72)
+                .frame(height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .overlay(alignment: .topLeading) {
                     if isBest {
@@ -347,6 +482,12 @@ public struct FirstEditActionBar: View {
 
     public var body: some View {
         VStack(spacing: 8) {
+            if let state = editor.firstEdit {
+                Text(state.applySummary)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button {} label: { Text(L10n.t("Hold to See the Original")).frame(maxWidth: .infinity) }
                 .buttonStyle(HoldButtonStyle { editor.isShowingOriginal = $0 })
                 // VoiceOver and Switch Control cannot hold, so they switch it.
@@ -364,17 +505,17 @@ public struct FirstEditActionBar: View {
         }
         .padding(12)
     }
+}
 
-    private struct HoldButtonStyle: ButtonStyle {
-        let onChange: (Bool) -> Void
+private struct HoldButtonStyle: ButtonStyle {
+    let onChange: (Bool) -> Void
 
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
-                .background(Color.primary.opacity(configuration.isPressed ? 0.2 : 0.08), in: RoundedRectangle(cornerRadius: 7))
-                .contentShape(Rectangle())
-                .onChange(of: configuration.isPressed) { _, isPressed in onChange(isPressed) }
-        }
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.2 : 0.08), in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+            .onChange(of: configuration.isPressed) { _, isPressed in onChange(isPressed) }
     }
 }
 
@@ -428,8 +569,27 @@ extension FirstEditState {
         return String(format: reason, number(turn.degrees)) + " " + cost
     }
 
-    fileprivate var plainTitle: String {
-        L10n.t(!turn.isNone ? "Level Only" : earlierCrop == nil ? "No Crop" : "Keep Current Crop")
+    fileprivate var plainTitle: String { L10n.t(earlierCrop == nil ? "Original Framing" : "Keep Current Crop") }
+
+    fileprivate var cloudRefusal: FirstEditCloudRefusal? {
+        if case .leftAlone(let reason) = clouds { reason } else { nil }
+    }
+
+    fileprivate var emphasisRefusal: FirstEditEmphasisRefusal? {
+        if case .leftAlone(let reason) = emphasis { reason } else { nil }
+    }
+
+    /// Everything that Apply would do, in one line.
+    var applySummary: String {
+        var parts: [String] = []
+        if !turn.isNone { parts.append(L10n.t("Level Horizon")) }
+        if isCloudsOn, canUseClouds, strength > 0 {
+            parts.append(L10n.t("Bring Out Clouds") + " \(Int(strength.rounded()))")
+        }
+        if addsEmphasis { parts.append(L10n.t("Subject Emphasis") + " \(Int(emphasisStrength.rounded()))") }
+        if let selection { parts.append(selection.composition.title + " " + selection.ratio.title) }
+        guard !parts.isEmpty else { return L10n.t("Nothing is selected yet.") }
+        return String(format: L10n.t("Will apply: %@"), parts.joined(separator: L10n.t(", ")))
     }
 }
 
@@ -463,6 +623,15 @@ extension FirstEditCloudRefusal {
         case .noise: L10n.t("The sky would become too noisy, so nothing is adjusted.")
         case .brightEdges: L10n.t("Bright edges would appear along the skyline, so nothing is adjusted.")
         case .darkGround: L10n.t("People or the ground would become too dark, so nothing is adjusted.")
+        }
+    }
+}
+
+extension FirstEditEmphasisRefusal {
+    fileprivate var explanation: String {
+        switch self {
+        case .tooSmall: L10n.t("The subject is too small. Cropping first works better.")
+        case .alreadyClear: L10n.t("The subject already stands out.")
         }
     }
 }

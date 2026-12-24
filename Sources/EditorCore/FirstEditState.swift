@@ -29,6 +29,16 @@ public struct FirstEditState {
         case failed
     }
 
+    public enum Emphasis: Equatable, Sendable {
+        /// Nothing is marked yet.
+        case needsSubject
+        case analyzing
+        /// Without an outline only the surroundings change.
+        case suggested(hasOutline: Bool)
+        case leftAlone(FirstEditEmphasisRefusal)
+        case failed
+    }
+
     public enum Level: Equatable, Sendable {
         /// The photo has a crop, an angle or masks of its own. A turn would
         /// move the picture under them, so nothing is offered.
@@ -77,6 +87,15 @@ public struct FirstEditState {
     public let hasEarlierClouds: Bool
     public internal(set) var strength = 100.0
 
+    public internal(set) var emphasis = Emphasis.needsSubject
+    /// What the user wants. It only counts while `emphasis` is suggested.
+    public internal(set) var isEmphasisOn = false
+    public let hasEarlierEmphasis: Bool
+    public static let defaultEmphasisStrength = 60.0
+    public internal(set) var emphasisStrength = defaultEmphasisStrength
+    /// The picture shows where the emphasis works instead of its result.
+    public internal(set) var isShowingEmphasisRange = false
+
     public internal(set) var level = Level.unclear
     public internal(set) var horizon: FirstEditHorizon?
     public internal(set) var isLevelOn = false
@@ -120,6 +139,14 @@ public struct FirstEditState {
         [.suggested, .notMeasured].contains(clouds) || (clouds == .analyzing && isCloudsOn && hasCloudsToSwitch)
     }
 
+    public var canUseEmphasis: Bool {
+        if case .suggested = emphasis { true } else { false }
+    }
+
+    /// What applying would change now. A strength of 0 changes nothing.
+    public var addsClouds: Bool { isCloudsOn && clouds == .suggested && strength > 0 }
+    public var addsEmphasis: Bool { isEmphasisOn && canUseEmphasis && emphasisStrength > 0 }
+
     public var canReturnToSuggestedAngle: Bool { level == .suggested && turn.degrees != suggestedDegrees }
 
     /// The share of width and height that the turn costs.
@@ -151,6 +178,8 @@ public struct FirstEditSummary: Equatable, Sendable {
     public var degrees: Double
     public var hasClouds: Bool
     public var strength: Double
+    /// `nil` without an emphasis.
+    public var emphasisStrength: Double?
     public var composition: FirstEditComposition?
     public var ratio: FirstEditRatio?
     public var isCropMoved: Bool
@@ -176,6 +205,8 @@ final class FirstEditWork {
     var measured: GeometryAdjustments?
     /// Taps whose subject is not found yet.
     var waitingTaps = 0
+    /// The answer for the marked subjects.
+    var emphasis: FirstEditEmphasis?
 
     init(analyzer: any FirstEditAnalyzing, url: URL, base: PhotoAdjustments) {
         self.analyzer = analyzer

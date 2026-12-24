@@ -38,7 +38,7 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     }
     public var adjustments: LocalAdjustmentPatch
 
-    /// The mask algorithm this entry was made with (D-018 item 6, D-057, D-059).
+    /// The mask algorithm this entry was made with (D-018 item 6, D-057, D-059, D-062).
     ///
     /// `legacyBlendVersion` applies `opacity` twice, so 50% mixes about 25%.
     /// Entries saved before the fix have no version key and decode as legacy,
@@ -58,8 +58,11 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     /// or the subject fallback, which background inverts. In older versions
     /// those masks do nothing (D-059).
     public static let singleMaskInvertBlendVersion = 4
+    /// Also keeps the outline of a found subject on the subject after a crop.
+    /// Older versions draw it beside the subject (D-062).
+    public static let croppedSubjectBlendVersion = 5
     /// The version a newly created entry uses.
-    public static let currentBlendVersion = singleMaskInvertBlendVersion
+    public static let currentBlendVersion = croppedSubjectBlendVersion
 
     /// The first component is the base. Its operation is ignored.
     /// A missing or empty list uses the legacy single mask.

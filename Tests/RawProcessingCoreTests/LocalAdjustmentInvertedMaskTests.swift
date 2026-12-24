@@ -108,11 +108,11 @@ final class LocalAdjustmentInvertedMaskTests: XCTestCase {
 
     func testNewMasksUseTheVersionThatInvertsSingleMasks() throws {
         XCTAssertEqual(LocalAdjustment.singleMaskInvertBlendVersion, 4)
-        XCTAssertEqual(LocalAdjustment(kind: .radialGradient).blendVersion, 4)
+        XCTAssertGreaterThanOrEqual(LocalAdjustment(kind: .radialGradient).blendVersion, 4)
         let decoded = try JSONDecoder().decode(
             LocalAdjustment.self, from: JSONEncoder().encode(inverted(softMasks[0]))
         )
-        XCTAssertEqual(decoded.blendVersion, 4)
+        XCTAssertEqual(decoded.blendVersion, LocalAdjustment.currentBlendVersion)
         XCTAssertTrue(decoded.isInverted)
     }
 

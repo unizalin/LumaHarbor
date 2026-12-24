@@ -197,7 +197,7 @@ extension EditorSession {
         endFirstEdit(isInterrupted: true)
         firstEditSummary = nil
         stopCloudMeasurement()
-        cloudAnchors = FirstEditCloudAnchors()
+        cloudAnchors = FirstEditLayerAnchors()
         cloudAngles = [:]
         cloudWaits = [:]
         resetSkyMask()

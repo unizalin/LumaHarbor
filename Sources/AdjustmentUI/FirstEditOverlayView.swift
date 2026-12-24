@@ -39,7 +39,7 @@ public struct FirstEditOverlayView: View {
                     for: .horizon, in: imageFrame, spiralTurn: 0, horizonHeight: state.horizon?.y
                 ))
             }
-        } else if let state = editor.firstEdit, state.isReviewing {
+        } else if let state = editor.firstEdit, state.isReviewing, !state.isShowingEmphasisRange {
             ZStack {
                 if state.isTurning {
                     FirstEditGuideGeometry.path(of: FirstEditGuideGeometry.levelLines(12), in: imageFrame)
@@ -140,6 +140,10 @@ public struct FirstEditHintView: View {
 
     private func text(for state: FirstEditState) -> String? {
         guard state.isReviewing else { return L10n.t("Analyzing…") }
+        if state.isShowingEmphasisRange {
+            return state.emphasis == .suggested(hasOutline: true)
+                ? L10n.t("Orange gets lighter, blue gets darker") : L10n.t("Blue gets darker")
+        }
         if state.isFindingSubject { return L10n.t("Finding the subject…") }
         switch state.notice {
         case .tapSubjectFirst: return L10n.t("Select a subject in the photo first. Then choose a composition.")

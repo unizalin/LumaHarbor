@@ -26,26 +26,29 @@ public enum VisionSegmentationService {
 
     /// Generates a normalized grayscale foreground (subject) mask CIImage.
     /// Pixels are 1.0 for foreground subject and 0.0 for background.
-    public static func generateForegroundMask(for image: CIImage) -> CIImage {
+    /// Pass `followsCrop: false` only for edits saved before D-062. Their mask
+    /// stays where it is wrong: at the origin instead of on the cropped photo.
+    public static func generateForegroundMask(for image: CIImage, followsCrop: Bool = true) -> CIImage {
         let extent = image.extent
         guard extent.width > 0, extent.height > 0 else {
             return CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
 
-        #if canImport(Vision)
-        if #available(macOS 14.0, iOS 17.0, *) {
-            if let mask = performVisionSegmentation(image: image) {
-                return mask
-            }
-        }
-        #endif
+        return foundForegroundMask(for: image, followsCrop: followsCrop) ?? fallbackSubjectMask(extent: extent)
+    }
 
-        return fallbackSubjectMask(extent: extent)
+    /// The same mask, or `nil` when nothing was found and
+    /// `generateForegroundMask` would use its fallback.
+    static func foundForegroundMask(for image: CIImage, followsCrop: Bool = true) -> CIImage? {
+        #if canImport(Vision)
+        if #available(macOS 14.0, iOS 17.0, *) { return performVisionSegmentation(image: image, followsCrop: followsCrop) }
+        #endif
+        return nil
     }
 
     #if canImport(Vision)
     @available(macOS 14.0, iOS 17.0, *)
-    private static func performVisionSegmentation(image: CIImage) -> CIImage? {
+    private static func performVisionSegmentation(image: CIImage, followsCrop: Bool) -> CIImage? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(ciImage: image, options: [:])
         do {
@@ -55,21 +58,31 @@ public enum VisionSegmentationService {
             guard !allInstances.isEmpty else { return nil }
             let maskPixelBuffer = try result.generateScaledMaskForImage(forInstances: allInstances, from: handler)
             let rawMask = CIImage(cvPixelBuffer: maskPixelBuffer)
-            // Scale mask to source extent
-            let scaleX = extentScale(from: rawMask.extent.width, to: image.extent.width)
-            let scaleY = extentScale(from: rawMask.extent.height, to: image.extent.height)
-            let scaled = rawMask.transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-            return scaled.cropped(to: image.extent)
+            return placed(rawMask, on: image.extent, followsCrop: followsCrop)
         } catch {
             return nil
         }
     }
 
+    #endif
+
     private static func extentScale(from: CGFloat, to: CGFloat) -> CGFloat {
         guard from > 0 else { return 1.0 }
         return to / from
     }
-    #endif
+
+    /// Vision answers with a mask of its own size that starts at the origin. A
+    /// cropped photo does not start there.
+    static func placed(_ mask: CIImage, on extent: CGRect, followsCrop: Bool) -> CIImage {
+        var scaled = mask.transformed(by: CGAffineTransform(
+            scaleX: extentScale(from: mask.extent.width, to: extent.width),
+            y: extentScale(from: mask.extent.height, to: extent.height)
+        ))
+        if followsCrop {
+            scaled = scaled.transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+        }
+        return scaled.cropped(to: extent)
+    }
 
     /// Safe deterministic fallback when Vision is unsupported or fails in headless test runners.
     /// Creates a centered subject-weighted elliptical mask.

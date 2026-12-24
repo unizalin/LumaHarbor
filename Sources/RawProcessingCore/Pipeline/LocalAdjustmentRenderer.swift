@@ -45,7 +45,7 @@ public enum LocalAdjustmentRenderer {
                     let isBackground = kind == .background && invertsTransparentEdges(adjustment)
                     var mask = makeMask(
                         isBackground ? .subject : kind, geometry: adjustment.geometry, in: original, skyMask: skyMask,
-                        exactOval: usesExactOval(adjustment)
+                        exactOval: usesExactOval(adjustment), subjectFollowsCrop: subjectFollowsCrop(adjustment)
                     )
                     if kind == .sky { mask = fadeSkyCoverage(mask, strength: strength, baseline: 0) }
                     working = applyMaskedAdjustment(
@@ -176,7 +176,9 @@ public enum LocalAdjustmentRenderer {
             let mask: CIImage
             switch component.kind {
             case .subject, .background:
-                let subject = foreground ?? VisionSegmentationService.generateForegroundMask(for: image)
+                let subject = foreground ?? VisionSegmentationService.generateForegroundMask(
+                    for: image, followsCrop: subjectFollowsCrop(adjustment)
+                )
                 foreground = subject
                 mask = subject
             default:
@@ -236,9 +238,14 @@ public enum LocalAdjustmentRenderer {
         adjustment.blendVersion >= LocalAdjustment.singleMaskInvertBlendVersion
     }
 
+    /// Edits saved before D-062 keep the look of a mask beside its subject.
+    private static func subjectFollowsCrop(_ adjustment: LocalAdjustment) -> Bool {
+        adjustment.blendVersion >= LocalAdjustment.croppedSubjectBlendVersion
+    }
+
     static func makeMask(
         _ kind: LocalMaskKind, geometry: LocalAdjustmentGeometry, in image: CIImage, skyMask: CIImage? = nil,
-        exactOval: Bool = true
+        exactOval: Bool = true, subjectFollowsCrop: Bool = true
     ) -> CIImage {
         let extent = image.extent
         switch kind {
@@ -248,9 +255,9 @@ public enum LocalAdjustmentRenderer {
         case .brush: return brushMask(geometry, extent: extent)
         case .luminanceRange: return luminanceRangeMask(geometry, extent: extent, sourceImage: image)
         case .colorRange: return colorRangeMask(geometry, extent: extent, sourceImage: image)
-        case .subject: return VisionSegmentationService.generateForegroundMask(for: image)
+        case .subject: return VisionSegmentationService.generateForegroundMask(for: image, followsCrop: subjectFollowsCrop)
         case .background:
-            let foreground = VisionSegmentationService.generateForegroundMask(for: image)
+            let foreground = VisionSegmentationService.generateForegroundMask(for: image, followsCrop: subjectFollowsCrop)
             let invert = CIFilter.colorInvert()
             invert.inputImage = foreground
             return invert.outputImage?.cropped(to: extent) ?? foreground

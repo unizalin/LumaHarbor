@@ -406,7 +406,9 @@ public final class EditorSession: ObservableObject {
     /// Suggestions on top of the committed edit. Same non-committing contract
     /// as `previewedPresetAdjustments`.
     internal var previewedFirstEditAdjustments: PhotoAdjustments?
-    internal var cloudAnchors = FirstEditCloudAnchors()
+    /// Shown in its place while the user looks at the range of the emphasis.
+    internal var markedFirstEditAdjustments: PhotoAdjustments?
+    internal var cloudAnchors = FirstEditLayerAnchors()
     internal var cloudAngles: [UUID: Set<GeometryAdjustments>] = [:]
     internal var cloudAnalysisTask: Task<Void, Never>?
     /// Undo steps whose automatic clouds are off until they are measured.
@@ -584,7 +586,7 @@ public final class EditorSession: ObservableObject {
     /// at all.
     public var displayedAdjustments: PhotoAdjustments {
         displayed(previewedEyedropperAdjustments ?? continuousEdit?.adjustments ?? previewedPresetAdjustments
-            ?? previewedFirstEditAdjustments ?? history.current)
+            ?? markedFirstEditAdjustments ?? previewedFirstEditAdjustments ?? history.current)
     }
 
     /// What the preview shows when no live preview is active.
@@ -596,8 +598,8 @@ public final class EditorSession: ObservableObject {
         }
         var adjustments = adjustments
         if toolMode == .crop {
-            if FirstEditCloudLayer.contains(adjustments.localAdjustments) {
-                // Their fade is stored in the cropped frame.
+            if FirstEditLayer.contains(adjustments.localAdjustments) {
+                // Their places are stored in the cropped frame.
                 adjustments = cloudAnchors.uncropped(
                     adjustments, frameSize: uncroppedFrameSize, switchedOff: cloudWait?.switchedOff ?? []
                 )
