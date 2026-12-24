@@ -233,10 +233,12 @@ extension EditorSession {
 
     private func turnFirstEdit(to degrees: Double, isOn: Bool) {
         guard var state = firstEdit else { return }
+        let earlier = state.turn
         state.levelDegrees = degrees
         state.isLevelOn = isOn
         state.turn = FirstEditTurn(degrees: isOn ? degrees : 0, frameSize: uncroppedFrameSize)
         firstEdit = state
+        guard state.turn != earlier else { return }
         // The subjects stand elsewhere now, so their crops change too.
         firstEditSubjectsDidChange()
     }
@@ -403,9 +405,9 @@ extension EditorSession {
         guard let work = firstEditWork, let state = firstEdit else { return }
         let crop = state.shownCrop, size = uncroppedFrameSize
         var updated = firstEditFrame(for: state, in: work)
-        work.cropAnalysis?.cancel()
-        work.cropAnalysis = nil
-        switch work.plan(for: crop, degrees: state.turn.degrees, frameSize: size) {
+        let plan = work.plan(for: crop, degrees: state.turn.degrees, frameSize: size)
+        if case .needsAnalysis? = plan, state.isCloudsOn {} else { work.cancelCropAnalysis() }
+        switch plan {
         case .recipe(let recipe)?:
             firstEdit?.clouds = .suggested
             if state.isCloudsOn { updated.replaceAutomaticClouds(with: recipe, strength: state.strength) }
@@ -413,7 +415,14 @@ extension EditorSession {
             firstEdit?.clouds = .leftAlone(reason)
         case .needsAnalysis? where state.isCloudsOn:
             firstEdit?.clouds = .analyzing
-            analyzeFirstEditClouds(for: updated, degrees: state.turn.degrees)
+            var measured = updated
+            // A new angle starts with its plain crop, like the first measurement:
+            // clouds of a tight crop say nothing about the rest of the photo.
+            if !work.clouds.contains(where: { $0.degrees == state.turn.degrees }) {
+                measured.geometry.crop = state.plainCrop
+                measured.geometry.cropAspectRatio = .original
+            }
+            analyzeFirstEditClouds(for: measured, degrees: state.turn.degrees)
             if let recipe = work.standIn(for: crop, degrees: state.turn.degrees, frameSize: size) {
                 updated.replaceAutomaticClouds(with: recipe, strength: state.strength)
             }
@@ -453,12 +462,17 @@ extension EditorSession {
     /// again in that crop. The found sky is reused.
     private func analyzeFirstEditClouds(for adjustments: PhotoAdjustments, degrees: Double) {
         guard let work = firstEditWork else { return }
+        // A drag or another crop needs no new start when the answer is the same.
+        guard work.measured != adjustments.geometry else { return }
+        work.cancelCropAnalysis()
+        work.measured = adjustments.geometry
         let request = FirstEditRequest(url: work.url, adjustments: adjustments)
         work.cropAnalysis = Task { [weak self] in
             try? await Task.sleep(for: Self.firstEditCropDelay)
             guard !Task.isCancelled else { return }
             let result = try? await work.analyzer.clouds(for: request)
             guard let self, !Task.isCancelled, self.firstEditWork === work else { return }
+            work.measured = nil
             guard let result else { return self.failFirstEditClouds() }
             work.clouds.append((degrees, adjustments.geometry.crop, result))
             self.firstEditDidChange()

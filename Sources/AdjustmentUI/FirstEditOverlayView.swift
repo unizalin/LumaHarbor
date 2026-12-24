@@ -31,11 +31,12 @@ public struct FirstEditOverlayView: View {
 
     public var body: some View {
         if let state = editor.firstEdit, state.isReviewing, editor.isShowingOriginal {
-            // The line stays, so the tilt of the original shows against it. The
-            // original is drawn without any turn or crop of the photo.
-            if state.guide == .horizon, let horizon = state.horizon, editor.adjustments.geometry.isIdentity {
+            // The line stays, so the tilt of the original shows against it, or
+            // the level lines when no horizon was found. The original is drawn
+            // without any turn or crop of the photo.
+            if state.guide == .horizon, editor.adjustments.geometry.isIdentity {
                 lines(FirstEditGuideGeometry.path(
-                    for: .horizon, in: imageFrame, spiralTurn: 0, horizonHeight: horizon.y
+                    for: .horizon, in: imageFrame, spiralTurn: 0, horizonHeight: state.horizon?.y
                 ))
             }
         } else if let state = editor.firstEdit, state.isReviewing {

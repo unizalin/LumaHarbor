@@ -84,6 +84,51 @@ final class FirstEditLevelTests: XCTestCase {
         }
     }
 
+    /// The renderer and the small pictures round to whole pixels, outwards at
+    /// worst. The outermost pixels must still be photo.
+    func testTheOutermostPixelsOfALevelledCropShowThePhoto() throws {
+        func clearest(_ image: CGImage) -> UInt8 {
+            var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = CGContext(
+                data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return [(0, 0), (image.width - 1, 0), (0, image.height - 1), (image.width - 1, image.height - 1)]
+                .map { bytes[($0.1 * image.width + $0.0) * 4] }.min()!
+        }
+        for size in [wide, tall] {
+            let fill = CGContext(
+                data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            )!
+            fill.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            fill.fill(CGRect(origin: .zero, size: size))
+            let white = fill.makeImage()!, renderer = CIContext()
+            for degrees in [-10.0, -6.3, -3.1, -0.6, 0.7, 2.1, 4.4, 8.9] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size), whole = turn.wholeCrop
+                let part = NormalizedCropRect(x: 0, y: 0, width: whole.width * 0.8, height: whole.height * 0.7)
+                var crops = [whole]
+                for (x, y) in [(0.0, 0.0), (1, 0), (0, 1), (1, 1)] {
+                    crops.append(turn.moved(
+                        NormalizedCropRect(x: 0.5 - part.width / 2, y: 0.5 - part.height / 2, width: part.width, height: part.height),
+                        to: NormalizedCropRect(x: x, y: y, width: part.width, height: part.height)
+                    ))
+                }
+                let turned = turn.image(of: white)
+                for crop in crops {
+                    var geometry = GeometryAdjustments.neutral
+                    geometry.straightenDegrees = degrees
+                    geometry.crop = crop
+                    let output = GeometryRenderer.apply(geometry, to: CIImage(cgImage: white))
+                    let picture = try XCTUnwrap(renderer.createCGImage(output, from: output.extent))
+                    XCTAssertGreaterThan(clearest(picture), 250, "\(size) \(degrees) \(crop)")
+                    XCTAssertGreaterThan(clearest(FirstEditScene.thumbnail(of: crop, in: turned)), 250, "small \(size) \(degrees) \(crop)")
+                }
+            }
+        }
+    }
+
     // MARK: - Turn
 
     func testTurnedPlacesReturnAndNoTurnChangesNothing() {
@@ -183,6 +228,49 @@ final class FirstEditLevelTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// The largest crops touch the photo on both sides. They can still slide along it.
+    func testTheLargestCropsCanBeDragged() throws {
+        for size in [wide, tall] {
+            for degrees in [-10.0, -3.1, 2.1, 10] {
+                let turn = FirstEditTurn(degrees: degrees, frameSize: size)
+                let box = FirstEditBox(minX: 0.45, minY: 0.45, maxX: 0.55, maxY: 0.55)
+                let planner = FirstEditCropPlanner(
+                    subjects: [FirstEditSubject(box: box, kind: .object)], things: [], frameSize: size, degrees: degrees
+                )
+                var crops = [turn.wholeCrop]
+                for ratio in FirstEditRatio.all {
+                    if let crop = planner.crop(composition: .centered, ratio: ratio) { crops.append(crop.rect) }
+                }
+                XCTAssertGreaterThan(crops.count, 3)
+                for crop in crops {
+                    var furthest = 0.0
+                    for (x, y) in [(0.03, 0.0), (-0.03, 0), (0, 0.03), (0, -0.03)] {
+                        let moved = turn.moved(crop, to: NormalizedCropRect(
+                            x: crop.x + x, y: crop.y + y, width: crop.width, height: crop.height
+                        ))
+                        XCTAssertTrue(turn.holds(moved))
+                        let distance = hypot(moved.x - crop.x, moved.y - crop.y)
+                        // Against the slope the slide is short, but never zero.
+                        XCTAssertGreaterThan(distance, 1e-5, "\(size) \(degrees) \(crop) \(x) \(y)")
+                        furthest = max(furthest, distance)
+                    }
+                    XCTAssertGreaterThan(furthest, 0.004, "\(size) \(degrees) \(crop)")
+                }
+            }
+        }
+    }
+
+    /// Only one size between two steps keeps this person whole.
+    func testAPersonWhoNeedsNearlyTheWholeLevelledPhotoStillGetsACrop() {
+        let turn = FirstEditTurn(degrees: 10, frameSize: wide), whole = turn.wholeCrop
+        let box = FirstEditBox(minX: 0.47, minY: 0.5 - whole.height * 0.43, maxX: 0.53, maxY: 0.5 + whole.height * 0.43)
+        let planner = FirstEditCropPlanner(
+            subjects: [FirstEditSubject(box: box, kind: .person, head: FirstEditBox(minX: 0.48, minY: 0.2, maxX: 0.52, maxY: 0.27))],
+            things: [], frameSize: wide, degrees: 10
+        )
+        XCTAssertNotNil(planner.crop(composition: .centered, ratio: .init(width: 3, height: 2)))
     }
 
     // MARK: - Crops of a levelled photo

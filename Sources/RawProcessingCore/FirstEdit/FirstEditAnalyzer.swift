@@ -53,7 +53,13 @@ public struct FirstEditScene: @unchecked Sendable {
             x: crop.x * Double(image.width), y: crop.y * Double(image.height),
             width: crop.width * Double(image.width), height: crop.height * Double(image.height)
         )
-        return image.cropping(to: rect.integral) ?? image
+        // Whole pixels inside the crop, so a turned photo shows no empty corner.
+        let left = (rect.minX - 1e-6).rounded(.up), top = (rect.minY - 1e-6).rounded(.up)
+        let inside = CGRect(
+            x: left, y: top, width: max((rect.maxX + 1e-6).rounded(.down) - left, 1),
+            height: max((rect.maxY + 1e-6).rounded(.down) - top, 1)
+        )
+        return image.cropping(to: inside) ?? image
     }
 }
 

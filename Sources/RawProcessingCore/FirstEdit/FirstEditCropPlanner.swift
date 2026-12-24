@@ -240,7 +240,7 @@ public struct FirstEditCropPlanner: Sendable {
                         maxX: subject.centerX + width * (1 - x), maxY: subject.centerY + height * (1 - y)
                     )
                 }
-                if !turn.isNone { widest *= FirstEditTurn.largestShare { turn.holds(frame($0)) } }
+                if !turn.isNone { widest *= FirstEditTurn.largestShare { turn.holds(frame($0), slack: 0) } }
                 for size in [1.0, 0.85, 0.7, 0.55] {
                     let candidate = frame(size)
                     guard candidate.minX <= keep.minX + 1e-6, candidate.minY <= keep.minY + 1e-6,
@@ -282,7 +282,10 @@ public struct FirstEditCropPlanner: Sendable {
         guard keep.width > 0, keep.height > 0 else { return nil }
         let others = others(than: box), widest = min(1, shape)
         var best: FirstEditCrop?
-        for size in stride(from: 1.0, through: 0.4, by: -0.06) {
+        var sizes = Array(stride(from: 1.0, through: 0.4, by: -0.06))
+        // The largest size of a levelled photo lies between two steps.
+        if !turn.isNone { sizes.append(turn.largestCentered(width: widest, height: widest / shape)) }
+        for size in sizes {
             let width = widest * size, height = width / shape
             guard width * height >= 0.15, width >= keep.width - 1e-6, height >= keep.height - 1e-6 else { continue }
             for lineX in positions.x {
@@ -298,7 +301,8 @@ public struct FirstEditCropPlanner: Sendable {
                         (left, top) = place(FirstEditTurn.largestShare {
                             let corner = place($0)
                             return turn.holds(
-                                minX: corner.left, minY: corner.top, maxX: corner.left + width, maxY: corner.top + height
+                                minX: corner.left, minY: corner.top, maxX: corner.left + width, maxY: corner.top + height,
+                                slack: 0
                             )
                         })
                         guard turn.holds(minX: left, minY: top, maxX: left + width, maxY: top + height),

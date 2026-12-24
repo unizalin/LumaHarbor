@@ -9,8 +9,9 @@ public struct FirstEditTurn: Hashable, Sendable {
     /// Frame height divided by frame width.
     public let frameAspect: Double
 
-    /// Keeps the half-transparent pixels at the turned edge out of a crop.
-    private static let margin = 0.001
+    /// Keeps the half-transparent pixels at the turned edge out of a crop, also
+    /// after the renderer rounds the crop outwards to whole pixels.
+    private static let margin = 0.003
 
     public init(degrees: Double, frameSize: CGSize) {
         self.degrees = degrees
@@ -31,16 +32,20 @@ public struct FirstEditTurn: Hashable, Sendable {
     /// The place of the photo that a turned place shows.
     public func unturned(x: Double, y: Double) -> (x: Double, y: Double) { rotated(x, y, by: -degrees) }
 
-    func holds(minX: Double, minY: Double, maxX: Double, maxY: Double) -> Bool {
+    /// A search for the largest crop passes no `slack`: a crop that uses the
+    /// slack up is too large for `moved` and could not be dragged.
+    func holds(minX: Double, minY: Double, maxX: Double, maxY: Double, slack: Double = 1e-9) -> Bool {
         guard !isNone else { return true }
-        let inside = Self.margin - 1e-9...1 - Self.margin + 1e-9
+        let inside = Self.margin - slack...1 - Self.margin + slack
         return [(minX, minY), (maxX, minY), (minX, maxY), (maxX, maxY)].allSatisfy { corner in
             let place = unturned(x: corner.0, y: corner.1)
             return inside.contains(place.x) && inside.contains(place.y)
         }
     }
 
-    func holds(_ box: FirstEditBox) -> Bool { holds(minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY) }
+    func holds(_ box: FirstEditBox, slack: Double = 1e-9) -> Bool {
+        holds(minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY, slack: slack)
+    }
 
     public func holds(_ crop: NormalizedCropRect) -> Bool {
         holds(minX: crop.x, minY: crop.y, maxX: crop.x + crop.width, maxY: crop.y + crop.height)
@@ -61,10 +66,16 @@ public struct FirstEditTurn: Hashable, Sendable {
     /// The largest crop in the ratio of the photo without empty corners.
     public var wholeCrop: NormalizedCropRect {
         guard !isNone else { return .full }
-        let share = Self.largestShare {
-            holds(minX: 0.5 - $0 / 2, minY: 0.5 - $0 / 2, maxX: 0.5 + $0 / 2, maxY: 0.5 + $0 / 2)
-        }
+        let share = largestCentered(width: 1, height: 1)
         return NormalizedCropRect(x: 0.5 - share / 2, y: 0.5 - share / 2, width: share, height: share)
+    }
+
+    /// How much of a frame in the middle of the photo shows no empty corner.
+    func largestCentered(width: Double, height: Double) -> Double {
+        Self.largestShare { share in
+            let across = width * share / 2, down = height * share / 2
+            return holds(minX: 0.5 - across, minY: 0.5 - down, maxX: 0.5 + across, maxY: 0.5 + down, slack: 0)
+        }
     }
 
     /// The place closest to a dragged target that stays in the canvas and has

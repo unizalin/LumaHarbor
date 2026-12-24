@@ -183,7 +183,7 @@ public struct FirstEditReviewPanel: View {
 
     @ViewBuilder private func clouds(_ state: FirstEditState) -> some View {
         let isOn = Binding(get: { state.isCloudsOn }, set: { editor.setFirstEditClouds($0) })
-        let isAvailable = [.suggested, .notMeasured].contains(state.clouds) || (state.clouds == .analyzing && state.isCloudsOn)
+        let isAvailable = state.canUseClouds
         if state.hasEarlierClouds {
             Text(L10n.t("Bring Out Clouds"))
             if isAvailable {

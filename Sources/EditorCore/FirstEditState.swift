@@ -60,7 +60,14 @@ public struct FirstEditState {
 
     /// `false` until the first answer about the clouds arrives.
     public internal(set) var isReviewing = false
-    public internal(set) var clouds = Clouds.analyzing
+    public internal(set) var clouds = Clouds.analyzing {
+        didSet {
+            guard clouds != .analyzing else { return }
+            if case .leftAlone = clouds { areCloudsRefused = true } else { areCloudsRefused = false }
+        }
+    }
+    /// The last answer was that the photo gets no clouds.
+    private var areCloudsRefused = false
     public internal(set) var isCloudsOn: Bool
     /// The photo already has automatic layers: the user chooses to replace or
     /// keep them.
@@ -103,6 +110,11 @@ public struct FirstEditState {
     public var suggestedDegrees: Double {
         guard level == .suggested, let horizon else { return 0 }
         return (-horizon.degrees * 10).rounded() / 10
+    }
+
+    /// Whether the clouds can be switched on or off.
+    public var canUseClouds: Bool {
+        [.suggested, .notMeasured].contains(clouds) || (clouds == .analyzing && isCloudsOn && !areCloudsRefused)
     }
 
     public var canReturnToSuggestedAngle: Bool { level == .suggested && turn.degrees != suggestedDegrees }
@@ -157,6 +169,8 @@ final class FirstEditWork {
     var turningEnd: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
     var cropAnalysis: Task<Void, Never>?
+    /// What `cropAnalysis` measures.
+    var measured: GeometryAdjustments?
     /// Taps whose subject is not found yet.
     var waitingTaps = 0
 
@@ -182,10 +196,15 @@ final class FirstEditWork {
         tasks.forEach { $0.cancel() }
         tasks = []
         waitingTaps = 0
-        cropAnalysis?.cancel()
-        cropAnalysis = nil
+        cancelCropAnalysis()
         turningEnd?.cancel()
         turningEnd = nil
+    }
+
+    func cancelCropAnalysis() {
+        cropAnalysis?.cancel()
+        cropAnalysis = nil
+        measured = nil
     }
 
     enum Plan {
