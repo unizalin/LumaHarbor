@@ -1105,13 +1105,13 @@ public actor PhotoDocumentStore {
 
     /// A read-only snapshot for rebuilding the App-copy index. Sidecar writes
     /// are atomic, so the reader sees one committed revision.
-    nonisolated func appCopyRating(documentID: UUID) throws -> Int {
+    nonisolated func appCopySidecar(documentID: UUID) throws -> PhotoSidecar? {
         let repository = FileSidecarRepository(
             libraryRootURL: sidecarsDirectoryURL(documentID: documentID),
             fileManager: fileManager,
             quarantinesCorruptSidecars: false
         )
-        return try repository.loadSidecar(for: PhotoID(documentID))?.curation.rating ?? 0
+        return try repository.loadSidecar(for: PhotoID(documentID))
     }
 
     func setAppCopyRating(_ rating: Int, photo: PhotoAsset) throws {

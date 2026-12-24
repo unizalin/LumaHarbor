@@ -1395,8 +1395,9 @@ public actor PhotoLibraryService {
             libraries[.appStorage] = folder
         }
 
+        var ratings: [PhotoID: Int] = [:]
         let assets = appCopies.map { document in
-            PhotoAsset(
+            var asset = PhotoAsset(
                 id: PhotoID(document.id),
                 libraryID: .appStorage,
                 relativePath: Self.appStorageRelativePath(for: document),
@@ -1404,12 +1405,23 @@ public actor PhotoLibraryService {
                 status: .ready,
                 lastSeenAt: projectedAt
             )
+            if let store = indexedEditStore,
+               case .success(let saved) = Result(catching: { try store.appCopySidecar(documentID: document.id) }) {
+                ratings[asset.id] = saved?.curation.rating ?? 0
+                asset.hasEdits = saved.map { !$0.adjustments.isNeutral } ?? false
+                asset.lastEditAt = asset.hasEdits ? saved?.modifiedAt : nil
+            } else if let last = try? index.photo(id: asset.id), last.fingerprint == asset.fingerprint {
+                // Edits that cannot be read are not absent. Keep the last mark.
+                asset.hasEdits = last.hasEdits
+                asset.lastEditAt = last.lastEditAt
+            }
+            return asset
         }
         try index.upsert(photos: assets)
         for (offset, document) in appCopies.enumerated() {
             let sidecar = PhotoLabelSidecar(rawURL: document.workingURL)
             projectColorLabel(for: assets[offset].id, read: Self.inspectColorLabel(sidecar))
-            if let rating = try? indexedEditStore?.appCopyRating(documentID: document.id) {
+            if let rating = ratings[assets[offset].id] {
                 try index.setRating(rating, for: assets[offset].id)
             }
         }

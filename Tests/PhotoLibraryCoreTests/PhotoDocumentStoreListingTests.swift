@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import PhotoLibraryCore
+import RawProcessingCore
 
 /// Task 4: `PhotoDocumentStore.committedDocuments()` and
 /// `PhotoLibraryService.refreshAppStorageProjection(from:)`.
@@ -190,6 +191,83 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         let after = await rebuilt.indexStore
         XCTAssertEqual(try after.photo(id: photo.id)?.colorLabel, .purple)
         XCTAssertEqual(try after.photo(id: photo.id)?.rating, 4)
+    }
+
+    func testAppCopyEditedMarkSurvivesRefreshAndLibraryRebuild() async throws {
+        let (store, _) = makeStore()
+        let creation = try await store.importCopy(of: try makeSourceFile(named: "edited.ARW"), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+        let id = PhotoID(document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("EditedIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        XCTAssertEqual(try index.photo(id: id)?.hasEdits, false)
+
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        await service.projectDocumentEditState(adjustments, for: id)
+        try await service.refreshAppStorageProjection(from: [document])
+        let edited = try XCTUnwrap(index.photo(id: id))
+        XCTAssertTrue(edited.hasEdits)
+        let editedAt = try XCTUnwrap(edited.lastEditAt)
+        XCTAssertEqual(editedAt.timeIntervalSinceNow, 0, accuracy: 60)
+
+        // A rating is not an edit: it keeps the date.
+        try await service.setRating(3, for: edited)
+        try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try index.photo(id: id)?.rating, 3)
+        XCTAssertEqual(try index.photo(id: id)?.lastEditAt, editedAt)
+
+        let rebuilt = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("RebuiltEditedIndex")),
+            indexedEditStore: store
+        )
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        let after = await rebuilt.indexStore
+        XCTAssertEqual(try after.photo(id: id)?.hasEdits, true)
+        XCTAssertEqual(try after.photo(id: id)?.lastEditAt, editedAt)
+
+        // Back to neutral: no mark and no date.
+        try await store.saveAdjustments(.neutral, documentID: document.id)
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try after.photo(id: id)?.hasEdits, false)
+        XCTAssertNil(try after.photo(id: id)?.lastEditAt)
+    }
+
+    func testAppCopyKeepsItsEditedMarkWhileTheEditFileCannotBeRead() async throws {
+        let (store, root) = makeStore()
+        let creation = try await store.importCopy(of: try makeSourceFile(named: "damaged.ARW"), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+        let id = PhotoID(document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DamagedIndex")),
+            indexedEditStore: store
+        )
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let editedAt = try XCTUnwrap(index.photo(id: id)?.lastEditAt)
+
+        let sidecars = root.appendingPathComponent("Sidecars/\(document.id.uuidString)", isDirectory: true)
+        let files = FileManager.default.enumerator(at: sidecars, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" } ?? []
+        XCTAssertEqual(files.count, 1)
+        let damaged = Data("{ damaged".utf8)
+        try damaged.write(to: try XCTUnwrap(files.first))
+
+        try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try index.photo(id: id)?.hasEdits, true)
+        XCTAssertEqual(try index.photo(id: id)?.lastEditAt, editedAt)
+        // Reading for the mark never moves or changes the file.
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(files.first)), damaged)
     }
 
     func testUnindexedInPlaceEditorWritesBesideItsWorkingRAW() async throws {
