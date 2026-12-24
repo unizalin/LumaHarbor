@@ -39,14 +39,19 @@ public enum LocalAdjustmentRenderer {
                     guard let mask = combinedMask(
                         for: adjustment, in: original, skyMask: skyMask, skyMaskStrength: strength
                     ) else { continue }
-                    working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor, isCombined: true)
+                    working = applyMaskedAdjustment(adjustment, mask: mask, isInverted: false, to: original, scaleFactor: scaleFactor, isCombined: true)
                 } else if let kind = LocalMaskKind(rawValue: adjustment.kind.rawValue) {
+                    // As in a combined mask, background is the inverted subject.
+                    let isBackground = kind == .background && invertsTransparentEdges(adjustment)
                     var mask = makeMask(
-                        kind, geometry: adjustment.geometry, in: original, skyMask: skyMask,
+                        isBackground ? .subject : kind, geometry: adjustment.geometry, in: original, skyMask: skyMask,
                         exactOval: usesExactOval(adjustment)
                     )
                     if kind == .sky { mask = fadeSkyCoverage(mask, strength: strength, baseline: 0) }
-                    working = applyMaskedAdjustment(adjustment, mask: mask, to: original, scaleFactor: scaleFactor)
+                    working = applyMaskedAdjustment(
+                        adjustment, mask: mask, isInverted: adjustment.isInverted != isBackground,
+                        to: original, scaleFactor: scaleFactor
+                    )
                 }
             }
             if adjustment.kind == .linearGradient, let colors = adjustment.adjustments.gradientColors, !colors.isIdentity {
@@ -73,7 +78,8 @@ public enum LocalAdjustmentRenderer {
     }
 
     private static func applyMaskedAdjustment(
-        _ adjustment: LocalAdjustment, mask: CIImage, to image: CIImage, scaleFactor: Double, isCombined: Bool = false
+        _ adjustment: LocalAdjustment, mask: CIImage, isInverted: Bool, to image: CIImage, scaleFactor: Double,
+        isCombined: Bool = false
     ) -> CIImage {
         let extent = image.extent
         let adjustedImage = LocalAdjustmentPatchRenderer.apply(adjustment.adjustments, to: image, scaleFactor: scaleFactor)
@@ -81,8 +87,13 @@ public enum LocalAdjustmentRenderer {
 
         var finalMask = mask.cropped(to: extent)
 
-        // Handle inversion
-        if !isCombined && adjustment.isInverted {
+        // A combined mask is already inverted per component.
+        if isInverted {
+            // Inversion keeps alpha, so a transparent edge would stay empty.
+            // Make the mask opaque first.
+            if invertsTransparentEdges(adjustment) {
+                finalMask = finalMask.composited(over: CIImage(color: .black).cropped(to: extent))
+            }
             let invert = CIFilter.colorInvert()
             invert.inputImage = finalMask
             finalMask = invert.outputImage?.cropped(to: extent) ?? finalMask
@@ -218,6 +229,11 @@ public enum LocalAdjustmentRenderer {
     /// Edits saved before D-057 keep their larger tall ovals.
     private static func usesExactOval(_ adjustment: LocalAdjustment) -> Bool {
         adjustment.blendVersion >= LocalAdjustment.exactOvalBlendVersion
+    }
+
+    /// Edits saved before D-059 keep the look of a mask that does nothing.
+    private static func invertsTransparentEdges(_ adjustment: LocalAdjustment) -> Bool {
+        adjustment.blendVersion >= LocalAdjustment.singleMaskInvertBlendVersion
     }
 
     static func makeMask(

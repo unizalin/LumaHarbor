@@ -13,8 +13,7 @@ final class LocalAdjustmentOvalVersionTests: XCTestCase {
 
     func testNewMasksUseTheVersionWithExactOvals() {
         XCTAssertEqual(LocalAdjustment.exactOvalBlendVersion, 3)
-        XCTAssertEqual(LocalAdjustment.currentBlendVersion, LocalAdjustment.exactOvalBlendVersion)
-        XCTAssertEqual(LocalAdjustment(kind: .radialGradient).blendVersion, 3)
+        XCTAssertGreaterThanOrEqual(LocalAdjustment(kind: .radialGradient).blendVersion, 3)
     }
 
     func testSavedEditsKeepTheirVersionAndBytes() throws {

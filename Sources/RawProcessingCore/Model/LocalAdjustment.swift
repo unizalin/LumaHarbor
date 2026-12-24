@@ -38,7 +38,7 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     }
     public var adjustments: LocalAdjustmentPatch
 
-    /// The mask algorithm this entry was made with (D-018 item 6, D-057).
+    /// The mask algorithm this entry was made with (D-018 item 6, D-057, D-059).
     ///
     /// `legacyBlendVersion` applies `opacity` twice, so 50% mixes about 25%.
     /// Entries saved before the fix have no version key and decode as legacy,
@@ -54,8 +54,12 @@ public struct LocalAdjustment: Codable, Equatable, Hashable, Sendable, Identifia
     /// Also draws a radial mask that is taller than wide at the size of its
     /// outline. Older versions draw it too large on both axes (D-057).
     public static let exactOvalBlendVersion = 3
+    /// Also inverts a single mask with transparent edges: a gradient, a brush,
+    /// or the subject fallback, which background inverts. In older versions
+    /// those masks do nothing (D-059).
+    public static let singleMaskInvertBlendVersion = 4
     /// The version a newly created entry uses.
-    public static let currentBlendVersion = exactOvalBlendVersion
+    public static let currentBlendVersion = singleMaskInvertBlendVersion
 
     /// The first component is the base. Its operation is ignored.
     /// A missing or empty list uses the legacy single mask.
