@@ -105,6 +105,8 @@ public struct FirstEditState {
         return (-horizon.degrees * 10).rounded() / 10
     }
 
+    public var canReturnToSuggestedAngle: Bool { level == .suggested && turn.degrees != suggestedDegrees }
+
     /// The share of width and height that the turn costs.
     public var lostShare: Double { 1 - turn.wholeCrop.width }
 

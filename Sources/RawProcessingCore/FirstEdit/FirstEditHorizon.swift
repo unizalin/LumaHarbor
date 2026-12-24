@@ -125,7 +125,8 @@ enum FirstEditHorizonFinder {
                         side.withUnsafeBufferPointer { side in
                             for edge in side {
                                 let y = Int((edge.y - rise * (edge.x - middle)).rounded())
-                                for row in max(0, y - 1)...max(0, y + 1) where row < height && last[row] != edge.column {
+                                guard y >= -1, y <= height else { continue }
+                                for row in max(0, y - 1)...min(height - 1, y + 1) where last[row] != edge.column {
                                     last[row] = edge.column
                                     votes[row] += 1
                                 }

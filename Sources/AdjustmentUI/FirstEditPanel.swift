@@ -173,7 +173,7 @@ public struct FirstEditReviewPanel: View {
                 label: L10n.t("Angle"), value: state.turn.degrees, range: EditorSession.firstEditLevelRange,
                 fractionDigits: 1, onChange: { editor.setFirstEditAngle($0) }, onReset: { editor.resetFirstEditAngle() }
             )
-            if state.turn.degrees != state.suggestedDegrees {
+            if state.canReturnToSuggestedAngle {
                 smallButton(L10n.t("Use Suggested Angle")) { editor.resetFirstEditAngle() }.controlSize(.small)
             }
         }

@@ -129,6 +129,7 @@ extension EditorSession {
         guard let state = firstEdit else { return }
         guard state.isReviewing else { return closeFirstEdit(isInterrupted: true) }
         firstEditWork?.cancel()
+        firstEdit?.isTurning = false
         if state.clouds == .analyzing { failFirstEditClouds() }
         if state.isFindingSubject {
             firstEdit?.isFindingSubject = false
@@ -167,6 +168,12 @@ extension EditorSession {
         updateAdjustments { $0 = result }
         guard history.currentEditID != previousID else { return }
         if let waiting { measureClouds(switchedOff: waiting) }
+        if !state.turn.isNone {
+            // The user just chose to keep these clouds in the levelled picture.
+            for layer in result.localAdjustments where FirstEditCloudLayer.isAutomatic(layer) {
+                cloudAngles[layer.id, default: []].insert(result.geometry.withoutCrop)
+            }
+        }
         firstEditSummary = FirstEditSummary(
             degrees: state.turn.degrees, hasClouds: state.isCloudsOn && state.clouds == .suggested, strength: state.strength,
             composition: selection?.composition, ratio: selection?.ratio, isCropMoved: state.isCropMoved,
@@ -594,12 +601,12 @@ extension EditorSession {
     }
 
     /// Remembers the picture angle under which each automatic layer was first
-    /// seen, so an undo also takes the hint back.
+    /// seen, so an undo also takes the hint back. Levelling adds its own angle.
     internal func recordCloudAngles() {
         let geometry = history.current.geometry.withoutCrop
         for layer in history.current.localAdjustments
         where FirstEditCloudLayer.isAutomatic(layer) && cloudAngles[layer.id] == nil {
-            cloudAngles[layer.id] = geometry
+            cloudAngles[layer.id] = [geometry]
         }
     }
 
@@ -607,7 +614,7 @@ extension EditorSession {
     public var needsNewCloudsForAngle: Bool {
         let geometry = history.current.geometry.withoutCrop
         return history.current.localAdjustments.contains {
-            FirstEditCloudLayer.isAutomatic($0) && cloudAngles[$0.id].map { $0 != geometry } == true
+            FirstEditCloudLayer.isAutomatic($0) && cloudAngles[$0.id]?.contains(geometry) == false
         }
     }
 }

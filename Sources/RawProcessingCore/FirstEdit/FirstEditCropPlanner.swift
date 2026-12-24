@@ -180,7 +180,7 @@ public struct FirstEditCropPlanner: Sendable {
         let ratios = titles.compactMap { title in FirstEditRatio.all.first { $0.title == title } }
         func crops(_ make: (FirstEditComposition, FirstEditRatio) -> FirstEditCrop?) -> [FirstEditCrop] {
             ratios.flatMap { ratio in FirstEditComposition.allCases.compactMap { make($0, ratio) } }
-                .filter { $0.rect.width * $0.rect.height < 0.97 * bounds.area } // Nearly the whole photo is no crop.
+                .filter { isRealCrop($0.rect) }
         }
         // Heads that fill the photo leave no room for empty space, and a flat
         // 16:9 cuts their hands. The user can still choose both.
@@ -199,6 +199,11 @@ public struct FirstEditCropPlanner: Sendable {
             if !picks.contains(where: { Self.alike($0, crop) }) { picks.append(crop) }
         }
         return picks
+    }
+
+    /// Nearly the whole photo is no crop.
+    func isRealCrop(_ rect: NormalizedCropRect) -> Bool {
+        turn.isNone ? rect.width * rect.height < 0.97 * bounds.area : Self.box(rect).similarity(bounds) < 0.97
     }
 
     private static func alike(_ a: FirstEditCrop, _ b: FirstEditCrop) -> Bool {

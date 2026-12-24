@@ -155,29 +155,52 @@ final class FirstEditLevelTests: XCTestCase {
     }
 
     /// No allowed place may be closer to the target, and the way there must not matter.
+    /// Wide and tall crops also meet the edge of the canvas, not only empty corners.
     func testAMovedCropIsTheClosestAllowedPlace() {
-        for size in [wide, tall] {
+        let shapes = [(tall, 0.5, 0.4), (wide, 0.5, 0.4), (tall, 0.91, 0.34125), (tall, 0.3, 0.8), (wide, 0.4, 0.9), (wide, 0.8, 0.3)]
+        for (size, width, height) in shapes {
             let aspect = Double(size.height / size.width)
-            for degrees in [-3.1, 2.1, 10] {
+            for degrees in [-10.0, -3.1, 2.1, 10] {
                 let turn = FirstEditTurn(degrees: degrees, frameSize: size)
-                func rect(_ x: Double, _ y: Double) -> NormalizedCropRect { .init(x: x, y: y, width: 0.5, height: 0.4) }
-                for (x, y) in [(-0.3, -0.2), (0.2, -0.4), (0.9, 0.1), (0.8, 0.9), (-0.1, 0.3), (0.3, 0.8)] {
-                    let target = rect(x, y), moved = turn.moved(rect(0.25, 0.3), to: target)
+                func rect(_ x: Double, _ y: Double) -> NormalizedCropRect { .init(x: x, y: y, width: width, height: height) }
+                let middle = rect(0.5 - width / 2, 0.5 - height / 2)
+                XCTAssertTrue(turn.holds(middle))
+                for (x, y) in [(0.0, 0.0), (1, 0), (0, 1), (1, 1), (0.2, 0), (0, 0.3), (1, 0.4), (0.3, 1)] {
+                    let target = rect(x, y), moved = turn.moved(middle, to: target), name = "\(size) \(width) \(degrees) \(x) \(y)"
                     func distance(_ place: NormalizedCropRect) -> Double { hypot(place.x - target.x, (place.y - target.y) * aspect) }
-                    XCTAssertTrue(turn.holds(moved))
-                    XCTAssertEqual(turn.moved(moved, to: target).y, moved.y, accuracy: 1e-12)
-                    for column in 0...50 {
+                    XCTAssertTrue(turn.holds(moved), name)
+                    XCTAssertEqual(moved.width, width, accuracy: 1e-12, name)
+                    XCTAssertEqual(moved.height, height, accuracy: 1e-12, name)
+                    XCTAssertEqual(turn.moved(moved, to: target).y, moved.y, accuracy: 1e-9, name)
+                    var closest = Double.infinity
+                    for column in 0...60 {
                         for row in 0...60 {
-                            let other = rect(Double(column) / 100, Double(row) / 100)
-                            if turn.holds(other) { XCTAssertGreaterThanOrEqual(distance(other), distance(moved) - 1e-9) }
+                            let other = rect(Double(column) / 60 * (1 - width), Double(row) / 60 * (1 - height))
+                            if turn.holds(other) { closest = min(closest, distance(other)) }
                         }
                     }
+                    XCTAssertLessThanOrEqual(distance(moved), closest + 1e-9, name)
                 }
             }
         }
     }
 
     // MARK: - Crops of a levelled photo
+
+    /// A strong turn leaves a small frame in the ratio of the photo. A 16:9 crop
+    /// can then be larger than that frame, but it still is a different picture.
+    func testAWideCropOfAStronglyTurnedPhotoIsStillRecommended() {
+        let box = FirstEditBox(minX: 0.45, minY: 0.45, maxX: 0.55, maxY: 0.55)
+        let planner = FirstEditCropPlanner(
+            subjects: [FirstEditSubject(box: box, kind: .object)], things: [], frameSize: wide, degrees: 10
+        )
+        let flat = FirstEditRatio(width: 16, height: 9)
+        let whole = FirstEditTurn(degrees: 10, frameSize: wide).wholeCrop
+        guard let crop = planner.crop(composition: .centered, ratio: flat) else { return XCTFail("no crop") }
+        XCTAssertGreaterThan(crop.rect.width * crop.rect.height, 0.97 * whole.width * whole.height, "the case under test")
+        XCTAssertTrue(planner.isRealCrop(crop.rect))
+        XCTAssertFalse(planner.isRealCrop(whole))
+    }
 
     func testCropsOfATurnedPhotoKeepTheSubjectAndAvoidTheCorners() throws {
         var found = 0

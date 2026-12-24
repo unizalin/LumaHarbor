@@ -522,8 +522,34 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertTrue(kept.isEnabled)
         let fade = try XCTUnwrap(FirstEditCloudLayer.fade(of: kept))
         XCTAssertEqual(fade.y, (recipe.fade.y - whole.y) / whole.height, accuracy: 0.001)
+        XCTAssertFalse(editor.needsNewCloudsForAngle, "the user just chose to keep these clouds")
         editor.undo()
         XCTAssertEqual(editor.adjustments, start)
+        XCTAssertFalse(editor.needsNewCloudsForAngle)
+        editor.redo()
+        XCTAssertFalse(editor.needsNewCloudsForAngle)
+        editor.updateAdjustments { $0.geometry.straightenDegrees = 5 }
+        XCTAssertTrue(editor.needsNewCloudsForAngle)
+    }
+
+    func testAnInterruptionDuringAnAngleDragTakesTheFineLinesOff() async throws {
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))], horizon: tilted)
+        try await startAndWait(editor)
+        editor.setFirstEditAngle(3)
+        XCTAssertEqual(editor.firstEdit?.isTurning, true)
+        editor.interruptFirstEditAnalysis()
+        XCTAssertEqual(editor.firstEdit?.isTurning, false)
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 3)
+    }
+
+    func testOnlyASuggestedAngleCanBeRestored() async throws {
+        for (horizon, isSuggested) in [(tilted, true), (nil, false)] {
+            let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))], horizon: horizon)
+            try await startAndWait(editor)
+            XCTAssertEqual(editor.firstEdit?.canReturnToSuggestedAngle, false)
+            editor.setFirstEditAngle(4)
+            XCTAssertEqual(editor.firstEdit?.canReturnToSuggestedAngle, isSuggested)
+        }
     }
 
     func testKeptCloudsBeyondTheCropOfALevelledPhotoAreMeasuredAgain() async throws {
