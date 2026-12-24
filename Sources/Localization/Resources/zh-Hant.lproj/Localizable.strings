@@ -1112,3 +1112,20 @@
 "The picture angle has changed. Emphasize the subject again." = "畫面角度改變了，建議重新做主角強調。";
 "Remove Earlier Clouds" = "移除原本的自動拉雲";
 "Remove Earlier Emphasis" = "移除原本的主角強調";
+
+/* Bursts */
+"Group Bursts" = "連拍收成一組";
+"Bursts" = "連拍";
+"Show similar photos taken right after each other as one group" = "把連續拍的相似照片收成一組";
+"%d photos" = "%d 張";
+"Show all photos of this burst" = "展開這組連拍";
+"Close this burst" = "收起這組連拍";
+"Choose from This Burst" = "從這組連拍挑選";
+"Pick This, Reject Others" = "只留這張，其他拒絕";
+"Next Burst" = "下一組";
+"Edit This Photo" = "編輯這張";
+"Reject only marks a photo. It does not delete it." = "「拒絕」只是做記號，不會刪除照片。";
+"Click or tap the photo to zoom. The position stays when you change photos." = "點照片可以放大，換張時位置不變。";
+"Close Group" = "收起";
+"Burst %d of %d" = "第 %d 組，共 %d 組";
+"%d photos shown as %d tiles" = "%d 張照片，收成 %d 格";

@@ -1,5 +1,6 @@
 import AdjustmentUI
 import AppKit
+import EditorCore
 import PhotoLibraryCore
 import Localization
 import SwiftUI
@@ -9,6 +10,7 @@ struct LibraryGridView: View {
     @EnvironmentObject private var model: LibraryViewModel
     @State private var isShowingAdvancedFilters = false
     @State private var editingKeywordsPhoto: PhotoAsset?
+    @AppStorage("GroupBursts") private var groupsBursts = true
 
     private var columns: [GridItem] {
         [GridItem(
@@ -24,58 +26,10 @@ struct LibraryGridView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
             } else {
+                PhotoBurstSummary(grouping: model.burstGrouping, photoCount: model.visiblePhotos.count)
+                    .padding([.horizontal, .top], 16)
                 LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(model.visiblePhotos) { photo in
-                        PhotoGridCell(
-                            photo: photo,
-                            sourceURL: sourceURL(for: photo),
-                            isOnline: model.selectedLibrary?.isOnline ?? false,
-                            isSelected: model.selectedPhotoID == photo.id,
-                            isBatchSelected: model.selectedPhotoIDs.contains(photo.id),
-                            provider: model.thumbnailProvider
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if model.isSelecting {
-                                if NSEvent.modifierFlags.contains(.shift) {
-                                    model.selectRange(to: photo.id)
-                                } else {
-                                    model.toggleMultiSelect(photo.id)
-                                }
-                            } else if NSEvent.modifierFlags.contains(.command) {
-                                model.toggleMultiSelect(photo.id)
-                            } else {
-                                model.requestSelectPhoto(photo.id)
-                            }
-                        }
-                        .contextMenu {
-                            PhotoColorLabelMenu(current: photo.colorLabel) {
-                                model.setColorLabel($0, for: [photo])
-                            }
-                            Button {
-                                editingKeywordsPhoto = photo
-                            } label: {
-                                Label(L10n.t("Edit Keywords"), systemImage: "tag")
-                            }
-
-                            // Phase 3 Task 3.5: available on any photo,
-                            // original or copy -- a copy of a copy still
-                            // points its own `variantOf` directly at
-                            // whatever was duplicated, not at some "root".
-                            Button {
-                                Task { await model.duplicateAsVirtualCopy(photo) }
-                            } label: {
-                                Label(L10n.t("Duplicate as Virtual Copy"), systemImage: "doc.on.doc")
-                            }
-                            if photo.isVirtualCopy {
-                                Button(role: .destructive) {
-                                    Task { await model.deleteVirtualCopy(photo) }
-                                } label: {
-                                    Label(L10n.t("Delete Virtual Copy"), systemImage: "trash")
-                                }
-                            }
-                        }
-                    }
+                    LibraryGridTiles(grouping: model.burstGrouping, editingKeywordsPhoto: $editingKeywordsPhoto)
                 }
                 .padding(16)
             }
@@ -86,12 +40,12 @@ struct LibraryGridView: View {
         ScrollViewReader { proxy in
             gridScrollView
                 .onChange(of: model.pendingScrollAnchor, initial: true) { _, anchor in
-                    guard let anchor,
-                          model.visiblePhotos.contains(where: { $0.id == anchor }) else { return }
-                    proxy.scrollTo(anchor, anchor: .center)
+                    guard let anchor, let tile = model.burstGrouping.tileID(showing: anchor) else { return }
+                    proxy.scrollTo(tile, anchor: .center)
                     model.acknowledgeScrollToAnchor()
                 }
         }
+        .onChange(of: groupsBursts, initial: true) { _, isOn in model.burstGrouping.isEnabled = isOn }
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle(model.selectedLibrary?.displayName ?? "LumaHarbor")
         .searchable(text: $model.searchText, placement: .toolbar, prompt: Text(L10n.t("Search by filename")))
@@ -157,6 +111,21 @@ struct LibraryGridView: View {
                     Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
                         .disabled(model.isSyncingSettings)
                 }
+            }
+
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    groupsBursts.toggle()
+                } label: {
+                    CaptionedToolbarLabel(
+                        L10n.t("Group Bursts"), caption: L10n.t("Bursts"),
+                        systemImage: groupsBursts ? "square.stack.fill" : "square.stack",
+                        symbolColor: groupsBursts ? .accentColor : nil
+                    )
+                }
+                .captionedToolbarControl()
+                .accessibilityAddTraits(groupsBursts ? .isSelected : [])
+                .help(L10n.t("Show similar photos taken right after each other as one group"))
             }
 
             ToolbarItem(placement: .automatic) {
@@ -322,6 +291,119 @@ struct LibraryGridView: View {
                     .font(.headline)
                 Text(L10n.t("LumaHarbor looks for camera RAW files such as Sony .ARW."))
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The cells of the grid. Its own view, so that a new group redraws the grid
+/// and not the whole window.
+private struct LibraryGridTiles: View {
+    @EnvironmentObject private var model: LibraryViewModel
+    @ObservedObject var grouping: PhotoBurstGrouping
+    @Binding var editingKeywordsPhoto: PhotoAsset?
+
+    var body: some View {
+        ForEach(grouping.tiles) { tile in
+            Group {
+                switch tile {
+                case .photo(let photo, let burst): photoCell(photo, in: burst)
+                case .burst(let burst): burstCell(burst)
+                }
+            }
+            .onAppear { grouping.rowAppeared(tile.id) }
+        }
+    }
+
+    private func burstCell(_ burst: PhotoBurst) -> some View {
+        PhotoGridCell(
+            photo: burst.cover,
+            sourceURL: sourceURL(for: burst.cover),
+            isOnline: model.selectedLibrary?.isOnline ?? false,
+            isSelected: false,
+            isBatchSelected: burst.photos.allSatisfy { model.selectedPhotoIDs.contains($0.id) },
+            provider: model.thumbnailProvider,
+            burst: burst,
+            toggleBurst: { grouping.setExpanded(true, burst) }
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if model.isSelecting, NSEvent.modifierFlags.contains(.shift) {
+                model.selectRange(to: burst)
+            } else if model.isSelecting || NSEvent.modifierFlags.contains(.command) {
+                model.toggleMultiSelect(burst)
+            } else {
+                model.pickFromBurst(burst)
+            }
+        }
+        .contextMenu {
+            Button { model.pickFromBurst(burst) } label: {
+                Label(L10n.t("Choose from This Burst"), systemImage: "flag")
+            }
+            Button { grouping.setExpanded(true, burst) } label: {
+                Label(PhotoBurstCountButton.title(isOpen: false), systemImage: "square.stack")
+            }
+        }
+    }
+
+    private func photoCell(_ photo: PhotoAsset, in burst: PhotoBurst?) -> some View {
+        PhotoGridCell(
+            photo: photo,
+            sourceURL: sourceURL(for: photo),
+            isOnline: model.selectedLibrary?.isOnline ?? false,
+            isSelected: model.selectedPhotoID == photo.id,
+            isBatchSelected: model.selectedPhotoIDs.contains(photo.id),
+            provider: model.thumbnailProvider,
+            burst: burst,
+            isInOpenBurst: burst != nil,
+            toggleBurst: { if let burst { grouping.setExpanded(false, burst) } }
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if model.isSelecting {
+                if NSEvent.modifierFlags.contains(.shift) {
+                    model.selectRange(to: photo.id)
+                } else {
+                    model.toggleMultiSelect(photo.id)
+                }
+            } else if NSEvent.modifierFlags.contains(.command) {
+                model.toggleMultiSelect(photo.id)
+            } else if let burst {
+                model.pickFromBurst(burst, startingAt: photo.id)
+            } else {
+                model.requestSelectPhoto(photo.id)
+            }
+        }
+        .contextMenu {
+            if let burst {
+                Button { grouping.setExpanded(false, burst) } label: {
+                    Label(PhotoBurstCountButton.title(isOpen: true), systemImage: "square.stack")
+                }
+            }
+            PhotoColorLabelMenu(current: photo.colorLabel) {
+                model.setColorLabel($0, for: [photo])
+            }
+            Button {
+                editingKeywordsPhoto = photo
+            } label: {
+                Label(L10n.t("Edit Keywords"), systemImage: "tag")
+            }
+
+            // Phase 3 Task 3.5: available on any photo,
+            // original or copy -- a copy of a copy still
+            // points its own `variantOf` directly at
+            // whatever was duplicated, not at some "root".
+            Button {
+                Task { await model.duplicateAsVirtualCopy(photo) }
+            } label: {
+                Label(L10n.t("Duplicate as Virtual Copy"), systemImage: "doc.on.doc")
+            }
+            if photo.isVirtualCopy {
+                Button(role: .destructive) {
+                    Task { await model.deleteVirtualCopy(photo) }
+                } label: {
+                    Label(L10n.t("Delete Virtual Copy"), systemImage: "trash")
+                }
             }
         }
     }

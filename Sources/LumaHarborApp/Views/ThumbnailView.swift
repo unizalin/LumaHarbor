@@ -1,3 +1,4 @@
+import EditorCore
 import AppKit
 import Localization
 import PhotoLibraryCore
@@ -82,6 +83,12 @@ struct PhotoGridCell: View {
     /// editor) -- a photo can be both at once.
     let isBatchSelected: Bool
     let provider: ThumbnailProvider?
+    var burst: PhotoBurst?
+    /// The photo is one of several cells of an open burst.
+    var isInOpenBurst = false
+    var toggleBurst: () -> Void = {}
+
+    private var closedBurst: PhotoBurst? { isInOpenBurst ? nil : burst }
 
     var colorLabelMark: PhotoColorLabelMark? {
         photo.colorLabel.map(PhotoColorLabelMark.init)
@@ -96,17 +103,24 @@ struct PhotoGridCell: View {
                 isOnline: isOnline,
                 provider: provider
             )
+            .opacity(isInOpenBurst && photo.flag == .reject ? 0.35 : 1)
             .frame(height: 150)
+            .photoBurstFrame(isClosed: closedBurst != nil, isOpen: isInOpenBurst)
             .help(fileHelp)
             .overlay(alignment: .topTrailing) {
-                if photo.hasEdits {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.caption2)
-                        .padding(4)
-                        .background(.thinMaterial, in: Circle())
-                        .padding(4)
-                        .help(L10n.t("This photo has saved adjustments"))
+                HStack(spacing: 4) {
+                    if closedBurst?.photos.contains(where: \.hasEdits) ?? photo.hasEdits {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.caption2)
+                            .padding(4)
+                            .background(.thinMaterial, in: Circle())
+                            .help(L10n.t("This photo has saved adjustments"))
+                    }
+                    if let burst, !isInOpenBurst || burst.id == photo.id {
+                        PhotoBurstCountButton(burst: burst, isOpen: isInOpenBurst, toggle: toggleBurst)
+                    }
                 }
+                .padding(4)
             }
             .overlay(alignment: .topLeading) {
                 if isBatchSelected {
@@ -133,7 +147,10 @@ struct PhotoGridCell: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if photo.rating > 0 || photo.flag != .none || photo.colorLabel != nil {
+                if let closedBurst {
+                    PhotoBurstFlagCounts(closedBurst)
+                        .padding(4)
+                } else if photo.rating > 0 || photo.flag != .none || photo.colorLabel != nil {
                     HStack(spacing: 4) {
                         if let colorLabelMark {
                             colorLabelMark
@@ -171,7 +188,7 @@ struct PhotoGridCell: View {
             // shared filename -- true, but disambiguated on screen by the
             // badge above, not by a synthesized name this scope doesn't ask
             // for.
-            Text(photo.variantName ?? photo.filename)
+            Text(closedBurst?.nameRange ?? photo.variantName ?? photo.filename)
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -186,6 +203,7 @@ struct PhotoGridCell: View {
     }
 
     private var subtitle: String {
+        if let closedBurst { return closedBurst.timeRange }
         if let message = photo.statusMessage { return message }
         guard let date = photo.metadata.captureDate else {
             return L10n.t("No capture time")

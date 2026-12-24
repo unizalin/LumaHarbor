@@ -59,6 +59,8 @@ struct PadLibraryGrid: View {
     @State private var isShowingSyncSettings = false
     @State private var batchExportSelection: PadBatchExportSelection?
     @State private var comparisonSelection: PhotoComparisonSelection?
+    @State private var burstPicker: PhotoBurstPicker?
+    @AppStorage("GroupBursts") private var groupsBursts = true
     @State private var offWindowColorLabelPhotos: [PhotoID: PhotoAsset] = [:]
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
@@ -102,6 +104,7 @@ struct PadLibraryGrid: View {
                     .accessibilityHint(Text(L10n.t("Select photos for batch actions")))
                 }
                 ToolbarItem(placement: .primaryAction) { filterMenu }
+                ToolbarItem(placement: .primaryAction) { burstToggle }
                 ToolbarItem(placement: .primaryAction) { sortMenu }
                 ToolbarItem(placement: .primaryAction) { densityMenu }
             }
@@ -122,6 +125,16 @@ struct PadLibraryGrid: View {
                 )
                 .interactiveDismissDisabled()
             }
+            .fullScreenCover(item: $burstPicker) { picker in
+                PhotoBurstPickView(
+                    picker: picker, grouping: services.burstGrouping, knowsAllPhotos: library.holdsWholeResult,
+                    load: services.loadComparisonPreview(for:targetPixelDimension:),
+                    loadThumbnail: services.loadThumbnailData(for:),
+                    edit: { photo in Task { await open(photo) } }
+                )
+                .interactiveDismissDisabled()
+            }
+            .onChange(of: groupsBursts, initial: true) { _, isOn in services.burstGrouping.isEnabled = isOn }
             .sheet(isPresented: $isShowingFilters) {
                 PadLibraryFilterSheet(library: library)
             }
@@ -297,10 +310,12 @@ struct PadLibraryGrid: View {
     private var gridScrollView: some View {
         ScrollViewReader { proxy in
             ScrollView {
+                if library.holdsWholeResult {
+                    PhotoBurstSummary(grouping: services.burstGrouping, photoCount: library.photos.count)
+                        .padding([.horizontal, .top], 16)
+                }
                 LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(library.photos) { photo in
-                        cell(for: photo)
-                    }
+                    PadLibraryTiles(grouping: services.burstGrouping, cell: cell(for:))
                 }
                 .padding(16)
 
@@ -326,12 +341,90 @@ struct PadLibraryGrid: View {
     private func scrollToAnchorIfNeeded(photos: [PhotoAsset], proxy: ScrollViewProxy) {
         guard let anchor = library.pendingScrollAnchor,
               photos.contains(where: { $0.id == anchor }) else { return }
-        proxy.scrollTo(anchor, anchor: .center)
+        proxy.scrollTo(services.burstGrouping.tileID(showing: anchor) ?? anchor, anchor: .center)
         library.acknowledgeScrollToAnchor()
     }
 
     @ViewBuilder
-    private func cell(for photo: PhotoAsset) -> some View {
+    private func cell(for tile: PhotoGridTile) -> some View {
+        Group {
+            switch tile {
+            case .photo(let photo, let burst): cell(for: photo, in: burst)
+            case .burst(let burst): cell(for: burst)
+            }
+        }
+        .onAppear {
+            services.burstGrouping.rowAppeared(tile.id)
+            loadMoreIfNeeded(for: tile)
+        }
+        // Later pages can join the last burst without adding a cell.
+        .onChange(of: tile.photos.count) { loadMoreIfNeeded(for: tile) }
+    }
+
+    private func loadMoreIfNeeded(for tile: PhotoGridTile) {
+        let ids = Set(tile.photos.map(\.id))
+        if library.photos.suffix(Self.prefetchThreshold).contains(where: { ids.contains($0.id) }) {
+            library.loadNextPage()
+        }
+    }
+
+    private func cell(for burst: PhotoBurst) -> some View {
+        let context = cellContext(for: burst.cover)
+        return PadThumbnailCell(
+            photo: burst.cover,
+            isBatchSelected: library.selectedPhotoIDs.isSuperset(of: burst.photos.map(\.id)),
+            isSelectionMode: isSelectMode,
+            isOnline: context.isOnline,
+            sourceDisplayName: context.displayName,
+            sourceStatusMessage: context.statusMessage,
+            provider: services.thumbnailProvider,
+            closedBurst: burst,
+            showsBurstButton: true,
+            resolveSourceURL: { photo in await services.thumbnailSourceURL(for: photo) }
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isSelectMode {
+                toggleSelection(of: burst)
+            } else {
+                pickFromBurst(burst)
+            }
+        }
+        .overlay(alignment: .topTrailing) { burstButton(burst, isOpen: false) }
+    }
+
+    private func burstButton(_ burst: PhotoBurst, isOpen: Bool) -> some View {
+        PhotoBurstCountButton(burst: burst, isOpen: isOpen) { services.burstGrouping.setExpanded(!isOpen, burst) }
+            .padding(4)
+    }
+
+    private func toggleSelection(of burst: PhotoBurst) {
+        let ids = burst.photos.map(\.id)
+        let selectsAll = !library.selectedPhotoIDs.isSuperset(of: ids)
+        for id in ids where library.selectedPhotoIDs.contains(id) != selectsAll { library.togglePhotoSelection(id) }
+    }
+
+    private func pickFromBurst(_ burst: PhotoBurst, startingAt photoID: PhotoID? = nil) {
+        burstPicker = PhotoBurstPicker(
+            burst: burst, startingAt: photoID, bursts: services.burstGrouping.bursts, save: saveFlags
+        )
+    }
+
+    private func saveFlags(_ changes: [PhotoBurstPicker.Change]) async -> Set<PhotoID> {
+        var failed: Set<PhotoID> = []
+        for change in changes {
+            do {
+                try await services.libraryService.setFlag(change.flag, for: change.photo)
+                library.updatePhotoCuration(photoID: change.photo.id, flag: change.flag)
+            } catch {
+                failed.insert(change.photo.id)
+            }
+        }
+        return failed
+    }
+
+    @ViewBuilder
+    private func cell(for photo: PhotoAsset, in burst: PhotoBurst?) -> some View {
         let context = cellContext(for: photo)
         let isBatchSelected = library.selectedPhotoIDs.contains(photo.id)
         PadThumbnailCell(
@@ -342,12 +435,16 @@ struct PadLibraryGrid: View {
             sourceDisplayName: context.displayName,
             sourceStatusMessage: context.statusMessage,
             provider: services.thumbnailProvider,
+            isInOpenBurst: burst != nil,
+            showsBurstButton: burst?.id == photo.id,
             resolveSourceURL: { photo in await services.thumbnailSourceURL(for: photo) }
         )
         .contentShape(Rectangle())
         .onTapGesture {
             if isSelectMode {
                 library.togglePhotoSelection(photo.id)
+            } else if let burst {
+                pickFromBurst(burst, startingAt: photo.id)
             } else {
                 Task { await open(photo) }
             }
@@ -357,11 +454,8 @@ struct PadLibraryGrid: View {
                 applyColorLabel(label, to: [photo.id])
             }
         }
-        .onAppear {
-            guard let index = library.photos.firstIndex(where: { $0.id == photo.id }) else { return }
-            if index >= library.photos.count - Self.prefetchThreshold {
-                library.loadNextPage()
-            }
+        .overlay(alignment: .topTrailing) {
+            if let burst, burst.id == photo.id { burstButton(burst, isOpen: true) }
         }
     }
 
@@ -403,6 +497,20 @@ struct PadLibraryGrid: View {
         case .offline: return L10n.t("Offline")
         case .needsAuthorization: return L10n.t("Needs Access")
         }
+    }
+
+    private var burstToggle: some View {
+        Button {
+            groupsBursts.toggle()
+        } label: {
+            CaptionedToolbarLabel(
+                L10n.t("Group Bursts"), caption: L10n.t("Bursts"),
+                systemImage: groupsBursts ? "square.stack.fill" : "square.stack"
+            )
+        }
+        .frame(minWidth: 44, minHeight: 44)
+        .accessibilityAddTraits(groupsBursts ? .isSelected : [])
+        .accessibilityHint(Text(L10n.t("Show similar photos taken right after each other as one group")))
     }
 
     private var sortMenu: some View {
@@ -867,5 +975,15 @@ struct PadLibraryGrid: View {
 
     private func alertBody(_ alert: EditorAlert) -> String {
         [alert.message, alert.nextStep].compactMap { $0 }.joined(separator: "\n\n")
+    }
+}
+
+/// Its own view, so that a new group redraws the cells and not the toolbar.
+private struct PadLibraryTiles<Cell: View>: View {
+    @ObservedObject var grouping: PhotoBurstGrouping
+    let cell: (PhotoGridTile) -> Cell
+
+    var body: some View {
+        ForEach(grouping.tiles) { cell($0) }
     }
 }

@@ -54,7 +54,9 @@ final class EditorWorkflowUXContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("ScrollViewReader { proxy in"))
         XCTAssertTrue(source.contains(".onChange(of: model.pendingScrollAnchor, initial: true)"))
-        XCTAssertTrue(source.contains("proxy.scrollTo(anchor, anchor: .center)"))
+        // The photo can be inside a closed burst, which has one cell for all.
+        XCTAssertTrue(source.contains("model.burstGrouping.tileID(showing: anchor)"))
+        XCTAssertTrue(source.contains("proxy.scrollTo(tile, anchor: .center)"))
         XCTAssertTrue(source.contains("model.acknowledgeScrollToAnchor()"))
     }
 

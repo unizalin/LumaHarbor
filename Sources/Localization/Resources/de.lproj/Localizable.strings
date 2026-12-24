@@ -1112,3 +1112,20 @@
 "The picture angle has changed. Emphasize the subject again." = "Der Bildwinkel hat sich geändert. Betone das Motiv erneut.";
 "Remove Earlier Clouds" = "Bisherige Wolken entfernen";
 "Remove Earlier Emphasis" = "Bisherige Motivbetonung entfernen";
+
+/* Bursts */
+"Group Bursts" = "Serienbilder gruppieren";
+"Bursts" = "Serien";
+"Show similar photos taken right after each other as one group" = "Ähnliche, direkt nacheinander aufgenommene Fotos als eine Gruppe zeigen";
+"%d photos" = "%d Fotos";
+"Show all photos of this burst" = "Alle Fotos dieser Serie zeigen";
+"Close this burst" = "Diese Serie zuklappen";
+"Choose from This Burst" = "Aus dieser Serie auswählen";
+"Pick This, Reject Others" = "Dieses auswählen, andere ablehnen";
+"Next Burst" = "Nächste Serie";
+"Edit This Photo" = "Dieses Foto bearbeiten";
+"Reject only marks a photo. It does not delete it." = "„Ablehnen“ markiert ein Foto nur. Es wird nicht gelöscht.";
+"Click or tap the photo to zoom. The position stays when you change photos." = "Zum Zoomen auf das Foto klicken oder tippen. Beim Wechseln bleibt die Stelle gleich.";
+"Close Group" = "Zuklappen";
+"Burst %d of %d" = "Serie %d von %d";
+"%d photos shown as %d tiles" = "%d Fotos auf %d Kacheln";

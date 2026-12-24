@@ -135,7 +135,9 @@ public final class LibraryBrowserSession: ObservableObject {
     public var captureDateFilter: PhotoDateRange? { currentQuery.captureDate }
     public var keywordFilter: String? { currentQuery.keyword }
     public var photos: [PhotoAsset] { query.photos }
+    public var photosPublisher: AnyPublisher<[PhotoAsset], Never> { query.$photos.eraseToAnyPublisher() }
     public var nextCursor: PhotoPageCursor? { query.nextCursor }
+    public var holdsWholeResult: Bool { query.holdsWholeResult }
     public var loadState: LibraryBrowserLoadState { query.loadState }
     public var pendingScrollAnchor: PhotoID? { query.pendingScrollAnchor }
     public var selectedPhotoIDs: Set<PhotoID> { query.selectedPhotoIDs }

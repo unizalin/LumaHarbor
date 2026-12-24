@@ -1,4 +1,5 @@
 import AdjustmentUI
+import EditorCore
 import Localization
 import PhotoLibraryCore
 import SwiftUI
@@ -45,6 +46,12 @@ struct PadThumbnailCell: View {
     /// cache and offline semantics as the library grid while using a stable
     /// 72pt thumbnail slot.
     var compact: Bool = false
+    /// Set when the cell stands for a closed burst.
+    var closedBurst: PhotoBurst?
+    /// The photo is one of several cells of an open burst.
+    var isInOpenBurst = false
+    /// The grid puts the burst button in the top right corner.
+    var showsBurstButton = false
     /// Resolves the file this cell should decode from, lazily -- called
     /// only once the cell is actually visible and has no cached bytes
     /// already, not precomputed for every row up front.
@@ -61,10 +68,12 @@ struct PadThumbnailCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             thumbnail
+                .opacity(isInOpenBurst && photo.flag == .reject ? 0.35 : 1)
                 .frame(height: compact ? 72 : 150)
                 .frame(maxWidth: .infinity)
-                .overlay(alignment: .topTrailing) {
-                    if photo.hasEdits {
+                .photoBurstFrame(isClosed: closedBurst != nil, isOpen: isInOpenBurst)
+                .overlay(alignment: showsBurstButton ? .bottomTrailing : .topTrailing) {
+                    if closedBurst?.photos.contains(where: \.hasEdits) ?? photo.hasEdits {
                         Image(systemName: "slider.horizontal.3")
                             .font(.caption2)
                             .padding(4)
@@ -73,9 +82,20 @@ struct PadThumbnailCell: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if let color = photo.colorLabel {
-                        PhotoColorLabelMark(color)
+                    if let closedBurst {
+                        PhotoBurstFlagCounts(closedBurst)
                             .padding(6)
+                    } else {
+                        HStack(spacing: 4) {
+                            if let color = photo.colorLabel { PhotoColorLabelMark(color) }
+                            if !compact, photo.flag != .none {
+                                PhotoFlagMark(photo.flag)
+                                    .font(.caption)
+                                    .padding(4)
+                                    .background(.thinMaterial, in: Circle())
+                            }
+                        }
+                        .padding(6)
                     }
                 }
                 .overlay(alignment: .topLeading) {
@@ -90,7 +110,7 @@ struct PadThumbnailCell: View {
                     }
                 }
 
-            Text(photo.filename)
+            Text(closedBurst?.nameRange ?? photo.filename)
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -185,6 +205,7 @@ struct PadThumbnailCell: View {
     private var captionText: String {
         if let message = photo.statusMessage { return message }
         if let sourceStatusMessage { return sourceStatusMessage }
+        if let closedBurst { return closedBurst.timeRange }
         guard let date = photo.metadata.captureDate else {
             return L10n.t("No capture time")
         }
@@ -196,7 +217,15 @@ struct PadThumbnailCell: View {
     /// name, its connection/error status, and whether the photo has saved
     /// edits -- per Task 7 Step 4's accessibility contract.
     private var accessibilityLabel: String {
-        var components = [photo.filename]
+        var components = [closedBurst?.nameRange ?? photo.filename]
+        if let closedBurst {
+            components.append(String(format: L10n.t("%d photos"), closedBurst.photos.count))
+            for flag in [PhotoFlag.pick, .reject] where closedBurst.count(of: flag) > 0 {
+                components.append("\(PhotoFlagMark.title(flag)) \(closedBurst.count(of: flag))")
+            }
+        } else if photo.flag != .none {
+            components.append(PhotoFlagMark.title(photo.flag))
+        }
         if let date = photo.metadata.captureDate {
             components.append(Self.dateFormatter.string(from: date))
         }

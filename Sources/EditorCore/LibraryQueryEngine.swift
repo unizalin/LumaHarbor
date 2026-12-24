@@ -373,6 +373,11 @@ public final class LibraryQueryEngine: ObservableObject {
         if overflow > 0 { window.removeFirst(overflow) }
     }
 
+    /// Whether `photos` is every match and not a window of them.
+    var holdsWholeResult: Bool {
+        paging == .progressive || nextCursor == nil && photos.count < Self.windowPageSize * Self.windowPageCount
+    }
+
     private func handleWindowError(_ error: Error, generation: UInt64) {
         guard isCurrent(generation) else { return }
         loadState = .failed(SafeErrorPresentation.alert(title: L10n.t("Couldn't load photos"), for: error))
