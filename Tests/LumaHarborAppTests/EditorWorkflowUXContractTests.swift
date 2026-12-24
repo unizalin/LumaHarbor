@@ -26,7 +26,7 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/InspectorView.swift")
 
         XCTAssertTrue(source.contains("enum InspectorTab"))
-        XCTAssertTrue(source.contains("ForEach(InspectorTab.allCases)"))
+        XCTAssertTrue(source.contains("ForEach(InspectorTab.visible(showsFirstEdit: showsFirstEdit))"))
         XCTAssertTrue(source.contains("PresetBrowserView()"))
         XCTAssertTrue(source.contains("MetadataPanel"))
         XCTAssertTrue(source.contains("adjustmentContent"))
@@ -642,7 +642,7 @@ final class EditorWorkflowUXContractTests: XCTestCase {
     func testRootViewOffersAVisibleWorkspaceMenuWithThreeShowTogglesFocusModeAndInspectorWidthControl() throws {
         let source = try Self.loadSource("Sources/LumaHarborApp/Views/RootView.swift")
 
-        XCTAssertTrue(source.contains(#"Label(L10n.t("Workspace"), systemImage:"#), "the menu must be an icon + localized label, not three identical-looking rounded text buttons")
+        XCTAssertTrue(source.contains(#"Label(L10n.t("Workspace"), caption: L10n.t("Layout"), systemImage:"#), "the menu must be an icon + localized label, not three identical-looking rounded text buttons")
         XCTAssertTrue(source.contains(#"Toggle(L10n.t("Show Sidebar"), isOn: $showSidebar)"#))
         XCTAssertTrue(source.contains(#"Toggle(L10n.t("Show Inspector"), isOn: $showInspector)"#))
         XCTAssertTrue(source.contains(#"Toggle(L10n.t("Show Filmstrip"), isOn: $showFilmstrip)"#))

@@ -45,8 +45,11 @@ final class FirstEditGuideGeometryTests: XCTestCase {
         XCTAssertEqual(Set(FirstEditCloudRefusal.allCases.map(\.explanation)).count, FirstEditCloudRefusal.allCases.count)
     }
 
-    /// The entry must stay hidden until the user turns it on.
-    func testTheTrialIsOffByDefaultOnBothPlatforms() throws {
+    /// Both platforms show the tab from the start, and Settings hides it on both.
+    func testTheTabFollowsOneSharedSettingOnBothPlatforms() throws {
+        XCTAssertTrue(FirstEditPreference.defaultValue)
+        XCTAssertFalse(FirstEditPreference.showsTab(isOn: false, isRunning: false))
+        XCTAssertTrue(FirstEditPreference.showsTab(isOn: false, isRunning: true), "Cancel must stay in reach")
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         for path in [
@@ -56,12 +59,12 @@ final class FirstEditGuideGeometryTests: XCTestCase {
         ] {
             let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
             XCTAssertTrue(source.contains("@AppStorage(FirstEditPreference.storageKey)"), path)
-            XCTAssertTrue(source.contains("private var isFirstEditOn = false"), path)
+            XCTAssertTrue(source.contains("private var isFirstEditOn = FirstEditPreference.defaultValue"), path)
             let isSwitch = path.contains("Settings")
             XCTAssertEqual(source.contains("FirstEditPreferenceToggle(isOn: $isFirstEditOn)"), isSwitch, path)
-            // A running analysis keeps its Cancel button when the switch goes off.
             let entry = path.contains("Pad") ? "editor.firstEdit" : "model.editor.firstEdit"
-            XCTAssertEqual(source.contains("if isFirstEditOn || \(entry) != nil { FirstEditStartPanel("), !isSwitch, path)
+            XCTAssertEqual(source.contains("showsTab(isOn: isFirstEditOn, isRunning: \(entry) != nil)"), !isSwitch, path)
+            XCTAssertEqual(source.components(separatedBy: "FirstEditStartPanel(").count - 1, isSwitch ? 0 : 1, path)
         }
     }
 }

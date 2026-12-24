@@ -13,17 +13,19 @@ final class PadInspectorCoordinatorTests: XCTestCase {
 
     // MARK: - Domain contract
 
-    func testAllFiveDomainCasesExist() {
+    func testAllSixDomainCasesExist() {
         let all = PadInspectorDomain.allCases
+        XCTAssertTrue(all.contains(.firstEdit))
         XCTAssertTrue(all.contains(.adjust))
         XCTAssertTrue(all.contains(.preset))
         XCTAssertTrue(all.contains(.geometry))
         XCTAssertTrue(all.contains(.local))
         XCTAssertTrue(all.contains(.info))
-        XCTAssertEqual(all.count, 5, "exactly five domains must exist — adding or removing one is a breaking contract change")
+        XCTAssertEqual(all.count, 6, "exactly six domains must exist — adding or removing one is a breaking contract change")
     }
 
     func testDomainRawValuesMatchExpectedStrings() {
+        XCTAssertEqual(PadInspectorDomain.firstEdit.rawValue, "firstEdit")
         XCTAssertEqual(PadInspectorDomain.adjust.rawValue, "adjust")
         XCTAssertEqual(PadInspectorDomain.preset.rawValue, "preset")
         XCTAssertEqual(PadInspectorDomain.geometry.rawValue, "geometry")

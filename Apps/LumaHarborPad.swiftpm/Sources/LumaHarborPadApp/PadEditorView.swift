@@ -46,6 +46,7 @@ struct PadEditorView: View {
     /// which is stable for the duration of one open-document session.
     /// Never holds a second copy of `PhotoAdjustments` or touches undo/redo.
     @StateObject private var inspector = PadInspectorCoordinator()
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
 
     /// P2 (`2026-09-10-shared-professional-inspector-catalog.md`): the same
     /// shared state machine Mac's `InspectorView` attaches -- search,
@@ -375,10 +376,15 @@ struct PadEditorView: View {
             switch plan.presentation {
             case .trailingDock:
                 HStack(spacing: 0) {
-                    PadToolRail(selection: Binding(
-                        get: { inspector.activeDomain },
-                        set: { inspector.selectDomain($0) }
-                    ))
+                    PadToolRail(
+                        selection: Binding(
+                            get: { inspector.activeDomain },
+                            set: { inspector.selectDomain($0) }
+                        ),
+                        showsFirstEdit: FirstEditPreference.showsTab(
+                            isOn: isFirstEditOn, isRunning: editor.firstEdit != nil
+                        )
+                    )
                     .disabled(editor.firstEdit?.isReviewing == true)
                     Divider()
                     PadEditorCanvasView(

@@ -52,7 +52,7 @@ struct PadRootView: View {
                             Button {
                                 isShowingSettings = true
                             } label: {
-                                Label(L10n.t("Settings"), systemImage: "gearshape")
+                                CaptionedToolbarLabel(L10n.t("Settings"), systemImage: "gearshape")
                             }
                             .frame(minWidth: 44, minHeight: 44)
                         }

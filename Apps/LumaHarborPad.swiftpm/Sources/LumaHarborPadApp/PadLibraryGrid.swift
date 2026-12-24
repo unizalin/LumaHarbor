@@ -93,7 +93,7 @@ struct PadLibraryGrid: View {
                     Button {
                         isSelectMode.toggle()
                     } label: {
-                        Label(
+                        CaptionedToolbarLabel(
                             L10n.t(isSelectMode ? "Done" : "Select"),
                             systemImage: isSelectMode ? "checkmark" : "checkmark.circle"
                         )
@@ -412,7 +412,7 @@ struct PadLibraryGrid: View {
             sortButton(.filenameAscending, title: L10n.t("Filename (A–Z)"))
             sortButton(.filenameDescending, title: L10n.t("Filename (Z–A)"))
         } label: {
-            Label(L10n.t("Sort"), systemImage: "arrow.up.arrow.down")
+            CaptionedToolbarLabel(L10n.t("Sort"), systemImage: "arrow.up.arrow.down")
         }
         .frame(minWidth: 44, minHeight: 44)
         .disabled(library.isSortFixedByScope)
@@ -502,7 +502,7 @@ struct PadLibraryGrid: View {
                 Label(L10n.t("Clear"), systemImage: "xmark.circle")
             }
         } label: {
-            Label(L10n.t("Filter"), systemImage: "line.3.horizontal.decrease.circle")
+            CaptionedToolbarLabel(L10n.t("Filter"), systemImage: "line.3.horizontal.decrease.circle")
         }
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityHint(Text(L10n.t("Filter photos by curation state")))
@@ -860,7 +860,7 @@ struct PadLibraryGrid: View {
                 }
             }
         } label: {
-            Label(L10n.t("Thumbnail Size"), systemImage: "square.grid.2x2")
+            CaptionedToolbarLabel(L10n.t("Thumbnail Size"), caption: L10n.t("Thumbnails"), systemImage: "square.grid.2x2")
         }
         .frame(minWidth: 44, minHeight: 44)
     }

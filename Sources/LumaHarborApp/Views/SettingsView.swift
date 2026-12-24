@@ -11,7 +11,7 @@ import Localization
 /// choice it just collected.
 struct SettingsView: View {
     @AppStorage("appTheme") private var theme: AppTheme = .default
-    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
 
     var body: some View {
         Form {

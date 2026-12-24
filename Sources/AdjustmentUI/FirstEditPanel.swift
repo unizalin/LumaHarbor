@@ -3,9 +3,14 @@ import Localization
 import RawProcessingCore
 import SwiftUI
 
-/// The entry stays hidden until the user turns the trial on in Settings.
+/// The entry has its own inspector tab. The switch in Settings hides the tab.
 public enum FirstEditPreference {
     public static let storageKey = "firstEditTrialEnabled"
+    public static let defaultValue = true
+    public static let symbol = "wand.and.stars"
+
+    /// A running analysis keeps the tab, so its Cancel button stays in reach.
+    public static func showsTab(isOn: Bool, isRunning: Bool) -> Bool { isOn || isRunning }
 }
 
 /// The switch in Settings, shared by Mac and iPad.
@@ -24,7 +29,7 @@ public struct FirstEditPreferenceToggle: View {
     }
 }
 
-/// The start button in the Basic section, and the short confirmation.
+/// The page of the One-Tap Edit tab: the start button, and the short confirmation.
 public struct FirstEditStartPanel: View {
     @ObservedObject private var editor: EditorSession
 
@@ -44,19 +49,21 @@ public struct FirstEditStartPanel: View {
                 applied(summary)
             } else {
                 Button { editor.startFirstEdit() } label: {
-                    Label(L10n.t("One-Tap Edit"), systemImage: "wand.and.stars").frame(maxWidth: .infinity)
+                    Label(L10n.t("Start Analysis"), systemImage: FirstEditPreference.symbol).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(!editor.canStartFirstEdit)
                 note(L10n.t("Analyzes this photo and shows suggestions first. Nothing changes until you apply them."))
+                ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
+                    Text("\(index + 1). " + L10n.t(step)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if editor.firstEdit == nil, editor.needsNewCloudsForAngle {
-                Label(L10n.t("The picture angle has changed. Bring out the clouds again."), systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-            }
+            FirstEditAngleNotice(editor: editor)
         }
     }
+
+    private static let steps = ["Select the main subject in the photo.", "Choose a crop.", "Apply, or cancel."]
 
     private func applied(_ summary: FirstEditSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -73,6 +80,20 @@ public struct FirstEditStartPanel: View {
                 Button { editor.startFirstEdit() } label: { Text(L10n.t("Adjust Again")).frame(maxWidth: .infinity) }
             }
             .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+        }
+    }
+}
+
+/// Also shown with the tone sliders, where the user works after a rotation.
+public struct FirstEditAngleNotice: View {
+    @ObservedObject private var editor: EditorSession
+
+    public init(editor: EditorSession) { self.editor = editor }
+
+    public var body: some View {
+        if editor.firstEdit == nil, editor.needsNewCloudsForAngle {
+            Label(L10n.t("The picture angle has changed. Bring out the clouds again."), systemImage: "exclamationmark.triangle")
+                .font(.callout)
         }
     }
 }

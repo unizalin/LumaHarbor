@@ -623,6 +623,7 @@ public struct LocalAdjustmentsPanel: View {
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(Text(L10n.t("Duplicate Mask")))
+            .help(L10n.t("Duplicate Mask"))
 
             Button(role: .destructive) {
                 editor.updateAdjustments { $0.localAdjustments = $0.localAdjustments.removing(mask.id) }
@@ -638,6 +639,7 @@ public struct LocalAdjustmentsPanel: View {
             .buttonStyle(.plain)
             .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(Text(L10n.t("Delete Mask")))
+            .help(L10n.t("Delete Mask"))
         }
     }
 

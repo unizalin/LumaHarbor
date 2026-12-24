@@ -89,16 +89,16 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         }
     }
 
-    func testMacAndiPadExposeTheSameFiveInspectorDomains() throws {
+    func testMacAndiPadExposeTheSameSixInspectorDomains() throws {
         let macSource = try Self.macInspectorSource()
         let padSource = try Self.padEditorSource()
         let padHostSource = try Self.padInspectorHostSource()
 
-        for domainCase in ["case adjustments", "case presets", "case geometry", "case local", "case info"] {
+        for domainCase in ["case firstEdit", "case adjustments", "case presets", "case geometry", "case local", "case info"] {
             XCTAssertTrue(macSource.contains(domainCase), "Mac InspectorTab must expose \(domainCase)")
         }
 
-        for domain in ["id: .adjust", "id: .preset", "id: .geometry", "id: .local", "id: .info"] {
+        for domain in ["id: .firstEdit", "id: .adjust", "id: .preset", "id: .geometry", "id: .local", "id: .info"] {
             XCTAssertTrue(
                 padSource.contains(domain) || padHostSource.contains(domain),
                 "iPad inspector must expose \(domain)"

@@ -64,19 +64,23 @@ public struct PhotoColorLabelMenu: View {
 
     private let selection: Selection
     private let minimumTargetSize: CGFloat?
+    private let showsCaption: Bool
     private let onSelect: (PhotoColorLabel?) -> Void
 
     public init(
-        current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, onSelect: @escaping (PhotoColorLabel?) -> Void
+        current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false,
+        onSelect: @escaping (PhotoColorLabel?) -> Void
     ) {
-        self.init(selection: .uniform(current), minimumTargetSize: minimumTargetSize, onSelect: onSelect)
+        self.init(selection: .uniform(current), minimumTargetSize: minimumTargetSize, showsCaption: showsCaption, onSelect: onSelect)
     }
 
     public init(
-        selection: Selection, minimumTargetSize: CGFloat? = nil, onSelect: @escaping (PhotoColorLabel?) -> Void
+        selection: Selection, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false,
+        onSelect: @escaping (PhotoColorLabel?) -> Void
     ) {
         self.selection = selection
         self.minimumTargetSize = minimumTargetSize
+        self.showsCaption = showsCaption
         self.onSelect = onSelect
     }
 
@@ -103,13 +107,19 @@ public struct PhotoColorLabelMenu: View {
                 }
             }
         } label: {
-            Label {
-                Text(title)
-            } icon: {
-                if case .uniform(let color?) = selection {
-                    Image(systemName: "circle.fill").foregroundStyle(color.swatch)
+            Group {
+                if showsCaption {
+                    CaptionedToolbarLabel(title, systemImage: currentColor == nil ? "circle" : "circle.fill", symbolColor: currentColor?.swatch)
                 } else {
-                    Image(systemName: "circle")
+                    Label {
+                        Text(title)
+                    } icon: {
+                        if case .uniform(let color?) = selection {
+                            Image(systemName: "circle.fill").foregroundStyle(color.swatch)
+                        } else {
+                            Image(systemName: "circle")
+                        }
+                    }
                 }
             }
             .frame(minWidth: minimumTargetSize, minHeight: minimumTargetSize)
@@ -117,6 +127,11 @@ public struct PhotoColorLabelMenu: View {
         }
         .accessibilityLabel(Text(L10n.t("Color Label")))
         .accessibilityValue(Text(accessibilityValue))
+    }
+
+    private var currentColor: PhotoColorLabel? {
+        if case .uniform(let color) = selection { return color }
+        return nil
     }
 
     private var title: String {

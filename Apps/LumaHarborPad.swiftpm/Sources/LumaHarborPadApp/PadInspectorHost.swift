@@ -32,7 +32,7 @@ struct PadInspectorHost: View {
         let labelKey: String
     }
 
-    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = false
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
     @State private var selectedEntry: CompactEntry = .tools
     @State private var lastConsumedSelectionRequestID: UUID?
     @State private var maskSummarySelectionID: UUID?
@@ -99,6 +99,10 @@ struct PadInspectorHost: View {
         }
     }
 
+    private var showsFirstEdit: Bool {
+        FirstEditPreference.showsTab(isOn: isFirstEditOn, isRunning: editor.firstEdit != nil)
+    }
+
     private var displayedEntry: CompactEntry {
         showsDomainBar ? selectedEntry : .domain(inspector.activeDomain)
     }
@@ -109,6 +113,12 @@ struct PadInspectorHost: View {
     @ViewBuilder
     private var activeDomainContent: some View {
         switch inspector.activeDomain {
+        case .firstEdit:
+            ScrollView {
+                FirstEditStartPanel(editor: editor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
         case .adjust:
             adjustPanel
         case .preset:
@@ -147,7 +157,7 @@ struct PadInspectorHost: View {
         switch inspector.activeDomain {
         case .adjust, .geometry, .local:
             return true
-        case .preset, .info:
+        case .firstEdit, .preset, .info:
             return false
         }
     }
@@ -271,6 +281,9 @@ struct PadInspectorHost: View {
             VStack(alignment: .leading, spacing: 12) {
                 catalogSearchField
                 if navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if showsFirstEdit {
+                        compactToolEntry("One-Tap Edit", symbol: FirstEditPreference.symbol, entry: .domain(.firstEdit))
+                    }
                     let favorites = InspectorCatalog.allSections.filter { navigation.isFavorite($0.id) }
                     if !favorites.isEmpty {
                         toolCategory(L10n.t("Favorites"), sections: favorites)
@@ -479,7 +492,7 @@ struct PadInspectorHost: View {
                 : InspectorCatalog.sections(in: submode).first?.id
         case .geometry, .local:
             return InspectorCatalog.sections(in: inspector.activeDomain).first?.id
-        case .preset, .info:
+        case .firstEdit, .preset, .info:
             return nil
         }
     }
@@ -487,7 +500,7 @@ struct PadInspectorHost: View {
     private var currentResetDomain: PadInspectorDomain? {
         switch inspector.activeDomain {
         case .adjust, .geometry, .local: return inspector.activeDomain
-        case .preset, .info: return nil
+        case .firstEdit, .preset, .info: return nil
         }
     }
 
@@ -641,7 +654,7 @@ struct PadInspectorHost: View {
         switch inspector.adjustSubmode {
         case .light:
             level1Section(.basic, titleKey: "Basic") {
-                if isFirstEditOn || editor.firstEdit != nil { FirstEditStartPanel(editor: editor) }
+                if showsFirstEdit { FirstEditAngleNotice(editor: editor) }
                 RenderingProfilePanel(editor: editor)
                 BasicAdjustmentPanel(editor: editor, kinds: InspectorCatalog.section(.basic).adjustmentKinds)
             }

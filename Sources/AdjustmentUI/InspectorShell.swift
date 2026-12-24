@@ -74,6 +74,7 @@ public struct InspectorSearchField: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Clear Search")))
+        .help(L10n.t("Clear Search"))
         if metrics.usesPlainClearButton {
             button.buttonStyle(.plain)
         } else {
@@ -103,6 +104,7 @@ public struct InspectorPinButton: View {
         }
         .accessibilityLabel(Text(navigation.isPinned ? L10n.t("Unpin Section") : L10n.t("Pin Section")))
         .accessibilityAddTraits(navigation.isPinned ? .isSelected : [])
+        .help(L10n.t(navigation.isPinned ? "Unpin Section" : "Keep this section open when you switch tools"))
     }
 }
 

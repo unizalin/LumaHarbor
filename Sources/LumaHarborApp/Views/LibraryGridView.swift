@@ -101,8 +101,9 @@ struct LibraryGridView: View {
                     Button {
                         model.selectAllVisible()
                     } label: {
-                        Label(L10n.t("All"), systemImage: "checkmark.circle")
+                        CaptionedToolbarLabel(L10n.t("All"), systemImage: "checkmark.circle")
                     }
+                    .captionedToolbarControl()
                     .help(L10n.t("Select all visible photos"))
 
                     Text(selectionSummary)
@@ -112,16 +113,20 @@ struct LibraryGridView: View {
                     Button {
                         model.editSelectedPhotos()
                     } label: {
-                        Label(L10n.t("Edit Selected"), systemImage: "slider.horizontal.3")
+                        CaptionedToolbarLabel(L10n.t("Edit Selected"), caption: L10n.t("Edit"), systemImage: "slider.horizontal.3")
                     }
+                    .captionedToolbarControl()
                     .disabled(model.selectedPhotoIDs.isEmpty)
+                    .help(L10n.t("Open a selected photo for editing"))
 
                     Button(role: .destructive) {
                         model.clearSelection()
                     } label: {
-                        Label(L10n.t("Clear"), systemImage: "xmark.circle")
+                        CaptionedToolbarLabel(L10n.t("Clear"), systemImage: "xmark.circle")
                     }
+                    .captionedToolbarControl()
                     .disabled(model.selectedPhotoIDs.isEmpty)
+                    .help(L10n.t("Clear the selection"))
 
                     Button(L10n.t("Done")) {
                         model.finishSelection()
@@ -130,16 +135,20 @@ struct LibraryGridView: View {
                     Button {
                         model.beginSelection()
                     } label: {
-                        Label(L10n.t("Select"), systemImage: "checkmark.circle")
+                        CaptionedToolbarLabel(L10n.t("Select"), systemImage: "checkmark.circle")
                     }
+                    .captionedToolbarControl()
+                    .help(L10n.t("Select several photos at once"))
                 }
             }
 
             ToolbarItem(placement: .automatic) {
                 if model.selectedPhotoIDs.count == 2 {
                     Button(action: model.compareSelectedPhotos) {
-                        Label(L10n.t("Compare Photos"), systemImage: "rectangle.split.2x1")
+                        CaptionedToolbarLabel(L10n.t("Compare Photos"), caption: L10n.t("Compare"), systemImage: "rectangle.split.2x1")
                     }
+                    .captionedToolbarControl()
+                    .help(L10n.t("Compare the two selected photos side by side"))
                 }
             }
 
@@ -159,8 +168,10 @@ struct LibraryGridView: View {
                         Text(L10n.t("Filename Z-A")).tag(PhotoSort.filenameDescending)
                     }
                 } label: {
-                    Label(L10n.t("Sort"), systemImage: "arrow.up.arrow.down")
+                    CaptionedToolbarLabel(L10n.t("Sort"), systemImage: "arrow.up.arrow.down")
                 }
+                .captionedToolbarControl()
+                .help(L10n.t("Choose the order of the photos"))
             }
 
             ToolbarItem(placement: .automatic) {
@@ -201,8 +212,9 @@ struct LibraryGridView: View {
                         Label(L10n.t("Advanced Filters"), systemImage: "slider.horizontal.3")
                     }
                 } label: {
-                    Label(filterLabel, systemImage: "line.3.horizontal.decrease.circle")
+                    CaptionedToolbarLabel(filterLabel, caption: L10n.t("Filter"), systemImage: "line.3.horizontal.decrease.circle")
                 }
+                .captionedToolbarControl()
                 .help(L10n.t("Filter photos by curation state"))
             }
 
@@ -210,8 +222,9 @@ struct LibraryGridView: View {
                 Button {
                     editingKeywordsPhoto = model.selectedPhoto
                 } label: {
-                    Label(L10n.t("Edit Keywords"), systemImage: "tag")
+                    CaptionedToolbarLabel(L10n.t("Edit Keywords"), caption: L10n.t("Keywords"), systemImage: "tag")
                 }
+                .captionedToolbarControl()
                 .disabled(model.selectedPhoto == nil)
                 .help(L10n.t("Edit keywords for the selected photo"))
             }
@@ -224,16 +237,19 @@ struct LibraryGridView: View {
                         Text(L10n.t("Large")).tag(MacGridDensity.large)
                     }
                 } label: {
-                    Label(L10n.t("Thumbnail Size"), systemImage: "square.grid.2x2")
+                    CaptionedToolbarLabel(L10n.t("Thumbnail Size"), caption: L10n.t("Thumbnails"), systemImage: "square.grid.2x2")
                 }
+                .captionedToolbarControl()
+                .help(L10n.t("Change the size of the thumbnails"))
             }
 
             ToolbarItem(placement: .automatic) {
                 Button {
                     model.isShowingBatchExportSheet = true
                 } label: {
-                    Label(L10n.t("Batch Export…"), systemImage: "square.and.arrow.up.on.square")
+                    CaptionedToolbarLabel(L10n.t("Batch Export…"), caption: L10n.t("Export"), systemImage: "square.and.arrow.up.on.square")
                 }
+                .captionedToolbarControl()
                 .disabled(model.selectedPhotoIDs.isEmpty)
                 .help(L10n.t("Export every selected photo"))
             }
@@ -241,8 +257,9 @@ struct LibraryGridView: View {
                 Button {
                     model.startScan()
                 } label: {
-                    Label(L10n.t("Rescan"), systemImage: "arrow.clockwise")
+                    CaptionedToolbarLabel(L10n.t("Rescan"), systemImage: "arrow.clockwise")
                 }
+                .captionedToolbarControl()
                 .disabled(!(model.selectedLibrary?.isOnline ?? false))
                 .help(L10n.t("Scan this folder again"))
             }
