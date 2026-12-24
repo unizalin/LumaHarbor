@@ -43,7 +43,18 @@ private actor FakeAnalyzer: FirstEditAnalyzing {
     private var isHoldingSubjects = false
     private(set) var heldSubjects: [CheckedContinuation<Void, Never>] = []
 
-    init(_ answers: [Result<FirstEditCloudResult, FirstEditError>]) { self.answers = answers }
+    private(set) var horizonCount = 0
+    private let horizon: FirstEditHorizon?
+
+    init(_ answers: [Result<FirstEditCloudResult, FirstEditError>], horizon: FirstEditHorizon? = nil) {
+        self.answers = answers
+        self.horizon = horizon
+    }
+
+    func horizon(for request: FirstEditRequest) async throws -> FirstEditHorizon? {
+        horizonCount += 1
+        return horizon
+    }
 
     var heldCount: Int { held.count }
     func hold() { isHolding = true }
@@ -336,6 +347,357 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(moved.x + moved.width, 1, accuracy: 1e-9)
         XCTAssertEqual(moved.width, first.width, accuracy: 1e-9)
         XCTAssertEqual(editor.adjustments, start)
+    }
+
+    // MARK: - Level
+
+    private let tilted = FirstEditHorizon(degrees: -2.2, y: 0.4)
+
+    func testATiltedHorizonIsLevelledBeforeTheCloudsAreMeasured() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))], horizon: tilted)
+        try await startAndWait(editor)
+        let state = try XCTUnwrap(editor.firstEdit)
+        XCTAssertEqual(state.level, .suggested)
+        XCTAssertTrue(state.isLevelOn)
+        XCTAssertEqual(state.turn.degrees, 2.2)
+        XCTAssertEqual(state.guide, .horizon)
+        let shown = editor.displayedAdjustments
+        XCTAssertEqual(shown.geometry.straightenDegrees, 2.2)
+        XCTAssertEqual(shown.geometry.crop, state.turn.wholeCrop)
+        XCTAssertEqual(shown.geometry.cropAspectRatio, .original)
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.map(\.adjustments.geometry), [shown.geometry])
+        XCTAssertEqual(editor.adjustments, start, "nothing is written yet")
+
+        editor.applyFirstEdit()
+        XCTAssertEqual(editor.adjustments, shown)
+        XCTAssertEqual(editor.appliedFirstEdit?.degrees, 2.2)
+        XCTAssertEqual(editor.undoCountForTesting, 1)
+        editor.undo()
+        XCTAssertEqual(editor.adjustments, start)
+    }
+
+    func testALevelOrUnclearPhotoGivesTheSameResultAsWithoutLevelling() async throws {
+        for horizon in [nil, FirstEditHorizon(degrees: 0.2, y: 0.4)] {
+            let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))], horizon: horizon)
+            try await startAndWait(editor)
+            XCTAssertEqual(editor.firstEdit?.level, horizon == nil ? .unclear : .alreadyLevel)
+            XCTAssertEqual(editor.firstEdit?.guide, .golden)
+            XCTAssertEqual(editor.firstEdit?.isLevelOn, false)
+            XCTAssertNil(editor.firstEdit?.shownCrop)
+            XCTAssertEqual(editor.displayedAdjustments.geometry, start.geometry)
+            let requests = await analyzer.requests
+            XCTAssertEqual(requests.map(\.adjustments), [start])
+            editor.setFirstEditLevel(true)
+            XCTAssertEqual(editor.firstEdit?.isLevelOn, false, "there is no angle to switch on")
+        }
+    }
+
+    func testAPhotoWithItsOwnFramingOrMasksKeepsItsAngle() async throws {
+        var cropped = start, turned = start, masked = start, brushed = start, perspective = start
+        cropped.geometry.crop = NormalizedCropRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        turned.geometry.straightenDegrees = 1
+        masked.localAdjustments = [LocalAdjustment(kind: .radialGradient, name: "Mine")]
+        brushed.brushMasks = [BrushMask(name: "Mine")]
+        perspective.geometry.perspectiveVertical = 10
+        for own in [cropped, turned, masked, brushed, perspective] {
+            start = own
+            let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noSky))], horizon: tilted)
+            editor.startFirstEdit()
+            try await waitUntil { editor.firstEdit?.isReviewing == true }
+            XCTAssertEqual(editor.firstEdit?.level, .keptOwn)
+            editor.setFirstEditAngle(3)
+            editor.setFirstEditLevel(true)
+            editor.resetFirstEditAngle()
+            XCTAssertEqual(editor.displayedAdjustments, own)
+            let count = await analyzer.horizonCount
+            XCTAssertEqual(count, 0)
+        }
+    }
+
+    func testANewAngleMeasuresTheCloudsAgainAndKeepsThemOnScreen() async throws {
+        var second = recipe
+        second.exposure = -0.7
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.success(.suggested(recipe)), .success(.suggested(second))], horizon: tilted
+        )
+        try await startAndWait(editor)
+        for degrees in [2.6, 3.4, 4.04] { editor.setFirstEditAngle(degrees) }
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 4)
+        XCTAssertEqual(editor.firstEdit?.isTurning, true)
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertFalse(editor.canApplyFirstEdit)
+        XCTAssertFalse(editor.displayedAdjustments.localAdjustments.isEmpty, "the clouds must not flicker")
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        XCTAssertEqual(editor.displayedAdjustments.geometry.straightenDegrees, 4)
+        var requests = await analyzer.requests
+        XCTAssertEqual(requests.map(\.adjustments.geometry.straightenDegrees), [2.2, 4], "a drag measures once")
+        XCTAssertEqual(editor.displayedAdjustments.localAdjustments.first?.adjustments.exposure, -0.7, "the new clouds")
+        try await waitUntil { editor.firstEdit?.isTurning == false }
+
+        // Both angles are known now, so a return needs no new measurement.
+        editor.resetFirstEditAngle()
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 2.2)
+        XCTAssertEqual(editor.firstEdit?.clouds, .suggested)
+        try await Task.sleep(for: .milliseconds(500))
+        requests = await analyzer.requests
+        XCTAssertEqual(requests.count, 2)
+        editor.setFirstEditAngle(99)
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 10)
+    }
+
+    func testAFailedMeasurementAfterANewAngleShowsNoBorrowedClouds() async throws {
+        let (editor, _, _, _) = try await makeEditor(
+            [.success(.suggested(recipe)), .failure(.unavailable)], horizon: tilted
+        )
+        try await startAndWait(editor)
+        editor.setFirstEditAngle(4)
+        try await waitUntil { editor.firstEdit?.clouds == .failed }
+        XCTAssertTrue(editor.displayedAdjustments.localAdjustments.isEmpty)
+        XCTAssertEqual(editor.displayedAdjustments.geometry.straightenDegrees, 4)
+    }
+
+    func testSwitchingTheTurnOffAndOnKeepsTheAngle() async throws {
+        let (editor, _, _, _) = try await makeEditor([.success(.leftAlone(.noSky))], horizon: tilted)
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.setFirstEditAngle(-3)
+        editor.setFirstEditLevel(false)
+        XCTAssertEqual(editor.displayedAdjustments, start)
+        XCTAssertFalse(editor.canApplyFirstEdit)
+        editor.setFirstEditLevel(true)
+        XCTAssertEqual(editor.displayedAdjustments.geometry.straightenDegrees, -3)
+        editor.setFirstEditAngle(0)
+        XCTAssertEqual(editor.firstEdit?.isLevelOn, false)
+        editor.setFirstEditLevel(true)
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 2.2)
+    }
+
+    func testTapsMarkersAndCropsFollowTheTurnedPicture() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noSky))], horizon: tilted)
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.setFirstEditAngle(8)
+        let place = try XCTUnwrap(editor.firstEdit?.shownPlace(x: 0.3, y: 0.3))
+        let whole = try XCTUnwrap(editor.firstEdit?.turn.turned(x: 0.3, y: 0.3))
+        XCTAssertGreaterThan(whole.x, 0.31, "clockwise moves the upper left to the right")
+        XCTAssertLessThan(whole.y, 0.29, "and up")
+        XCTAssertGreaterThan(abs(place.x - 0.3) + abs(place.y - 0.3), 0.02)
+        editor.tapFirstEditSubject(x: place.x, y: place.y)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        let found = try XCTUnwrap(editor.firstEdit?.subjects.first)
+        XCTAssertEqual(found.x, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(found.y, 0.3, accuracy: 1e-6)
+
+        editor.chooseOwnFirstEditCrop(composition: .golden, ratio: .init(width: 1, height: 1))
+        let crop = try XCTUnwrap(editor.firstEdit?.crop), turn = try XCTUnwrap(editor.firstEdit?.turn)
+        XCTAssertTrue(turn.holds(crop))
+        XCTAssertEqual(editor.firstEdit?.guide, .golden)
+        editor.moveFirstEditCrop(from: crop, x: 9, y: 9)
+        let moved = try XCTUnwrap(editor.firstEdit?.crop)
+        XCTAssertNotEqual(moved, crop)
+        XCTAssertTrue(turn.holds(moved))
+        XCTAssertNotNil(editor.firstEditThumbnail(of: moved))
+
+        // A new angle keeps the subject and gives it a crop that fits again.
+        editor.setFirstEditAngle(-8)
+        XCTAssertEqual(editor.firstEdit?.subjects.count, 1)
+        XCTAssertEqual(editor.firstEdit?.crop.map { editor.firstEdit?.turn.holds($0) == true }, true)
+        editor.chooseFirstEditCrop(.none)
+        XCTAssertEqual(editor.firstEdit?.guide, .horizon)
+        XCTAssertEqual(editor.displayedAdjustments.geometry.crop, editor.firstEdit?.turn.wholeCrop)
+
+        // The marker takes the subject off again.
+        let marker = try XCTUnwrap(editor.firstEdit?.shownPlace(x: found.x, y: found.y))
+        editor.tapFirstEditSubject(x: marker.x, y: marker.y)
+        XCTAssertEqual(editor.firstEdit?.subjects.count, 0)
+        let scenes = await analyzer.sceneCount
+        XCTAssertEqual(scenes, 1)
+    }
+
+    func testKeptCloudsFollowTheCropOfALevelledPhoto() async throws {
+        start.localAdjustments = recipe.layers()
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))], horizon: tilted)
+        try await startAndWait(editor)
+        XCTAssertEqual(editor.firstEdit?.isCloudsOn, false)
+        XCTAssertEqual(editor.firstEdit?.isLevelOn, true)
+        let whole = try XCTUnwrap(editor.firstEdit?.turn.wholeCrop)
+        editor.applyFirstEdit()
+        let kept = try XCTUnwrap(editor.adjustments.localAdjustments.first)
+        XCTAssertTrue(kept.isEnabled)
+        let fade = try XCTUnwrap(FirstEditCloudLayer.fade(of: kept))
+        XCTAssertEqual(fade.y, (recipe.fade.y - whole.y) / whole.height, accuracy: 0.001)
+        XCTAssertFalse(editor.needsNewCloudsForAngle, "the user just chose to keep these clouds")
+        editor.undo()
+        XCTAssertEqual(editor.adjustments, start)
+        XCTAssertFalse(editor.needsNewCloudsForAngle)
+        editor.redo()
+        XCTAssertFalse(editor.needsNewCloudsForAngle)
+        editor.updateAdjustments { $0.geometry.straightenDegrees = 5 }
+        XCTAssertTrue(editor.needsNewCloudsForAngle)
+    }
+
+    func testAnInterruptionDuringAnAngleDragTakesTheFineLinesOff() async throws {
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))], horizon: tilted)
+        try await startAndWait(editor)
+        editor.setFirstEditAngle(3)
+        XCTAssertEqual(editor.firstEdit?.isTurning, true)
+        editor.interruptFirstEditAnalysis()
+        XCTAssertEqual(editor.firstEdit?.isTurning, false)
+        XCTAssertEqual(editor.firstEdit?.turn.degrees, 3)
+    }
+
+    /// Clouds measured in a tight crop say nothing about the rest of the photo.
+    func testANewAngleInATightCropMeasuresTheWholeLevelledPhoto() async throws {
+        var second = recipe
+        second.exposure = -0.9
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.success(.suggested(recipe)), .success(.suggested(second))], horizon: tilted
+        )
+        try await startAndWait(editor)
+        editor.tapFirstEditSubject(x: 0.5, y: 0.4)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        XCTAssertNotNil(editor.firstEdit?.crop)
+        editor.setFirstEditAngle(4)
+        XCTAssertNotNil(editor.firstEdit?.crop)
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        XCTAssertEqual(editor.displayedAdjustments.localAdjustments.first?.adjustments.exposure, -0.9)
+
+        editor.chooseFirstEditCrop(.none)
+        XCTAssertEqual(editor.firstEdit?.clouds, .suggested)
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.last?.adjustments.geometry.crop, editor.firstEdit?.turn.wholeCrop)
+    }
+
+    /// The measurement of a new angle covers every crop, so a drag need not wait for it again.
+    func testACropDuringTheMeasurementOfANewAngleDoesNotRestartIt() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.suggested(recipe))], horizon: tilted)
+        try await startAndWait(editor)
+        editor.tapFirstEditSubject(x: 0.5, y: 0.5)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        await analyzer.hold()
+        editor.setFirstEditAngle(4)
+        for _ in 0..<100 where await analyzer.heldCount == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        editor.moveFirstEditCrop(from: try XCTUnwrap(editor.firstEdit?.crop), x: 0.05, y: 0)
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        try await Task.sleep(for: .milliseconds(500))
+        await analyzer.release()
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testResettingAnUnchangedAngleKeepsTheDraggedCrop() async throws {
+        let (editor, _, _, _) = try await makeEditor([.success(.leftAlone(.noSky))], horizon: tilted)
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.tapFirstEditSubject(x: 0.5, y: 0.5)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        let start = try XCTUnwrap(editor.firstEdit?.crop)
+        editor.moveFirstEditCrop(from: start, x: 0.05, y: 0.02)
+        let dragged = editor.firstEdit?.crop
+        XCTAssertNotEqual(dragged, start)
+        editor.resetFirstEditAngle()
+        XCTAssertEqual(editor.firstEdit?.crop, dragged)
+        XCTAssertEqual(editor.firstEdit?.isCropMoved, true)
+    }
+
+    /// The switch must not jump on while a photo without clouds is measured again.
+    func testRefusedCloudsStayRefusedWhileANewAngleIsMeasured() async throws {
+        let (editor, _, _, _) = try await makeEditor(
+            [.success(.leftAlone(.noSky)), .success(.leftAlone(.noSky))], horizon: tilted
+        )
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        editor.setFirstEditAngle(4)
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        editor.setFirstEditAngle(5)
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+    }
+
+    /// A failure is no sign of clouds: the switch must not jump on for a retry.
+    func testRefusedCloudsStayRefusedAfterAFailure() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.success(.leftAlone(.noSky)), .failure(.unavailable), .success(.leftAlone(.noSky))], horizon: tilted
+        )
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+        editor.setFirstEditAngle(4)
+        try await waitUntil { editor.firstEdit?.clouds == .failed }
+        await analyzer.hold()
+        editor.retryFirstEditClouds()
+        XCTAssertEqual(editor.firstEdit?.clouds, .analyzing)
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        await analyzer.release()
+        try await waitUntil { editor.firstEdit?.clouds == .leftAlone(.noSky) }
+    }
+
+    func testARetryInATightCropMeasuresTheWholeLevelledPhoto() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor(
+            [.failure(.unavailable), .success(.suggested(recipe))], horizon: tilted
+        )
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.clouds == .failed }
+        editor.tapFirstEditSubject(x: 0.5, y: 0.5)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 1, height: 1))
+        XCTAssertNotNil(editor.firstEdit?.crop)
+        editor.retryFirstEditClouds()
+        XCTAssertEqual(editor.firstEdit?.canUseClouds, false)
+        try await waitUntil { editor.firstEdit?.clouds == .suggested }
+        let requests = await analyzer.requests
+        XCTAssertEqual(requests.last?.adjustments.geometry.crop, editor.firstEdit?.turn.wholeCrop)
+        XCTAssertNotNil(editor.firstEdit?.crop)
+    }
+
+    func testCancellingWhileANewAngleIsMeasuredWritesNothing() async throws {
+        let (editor, _, _, _) = try await makeEditor(
+            [.success(.suggested(recipe)), .success(.suggested(recipe))], horizon: tilted
+        )
+        try await startAndWait(editor)
+        editor.setFirstEditAngle(4)
+        editor.cancelFirstEdit()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(editor.firstEdit)
+        XCTAssertEqual(editor.displayedAdjustments, start)
+        XCTAssertEqual(editor.adjustments, start)
+        XCTAssertEqual(editor.undoCountForTesting, 0)
+    }
+
+    func testOnlyASuggestedAngleCanBeRestored() async throws {
+        for (horizon, isSuggested) in [(tilted, true), (nil, false)] {
+            let (editor, _, _, _) = try await makeEditor([.success(.suggested(recipe))], horizon: horizon)
+            try await startAndWait(editor)
+            XCTAssertEqual(editor.firstEdit?.canReturnToSuggestedAngle, false)
+            editor.setFirstEditAngle(4)
+            XCTAssertEqual(editor.firstEdit?.canReturnToSuggestedAngle, isSuggested)
+        }
+    }
+
+    func testKeptCloudsBeyondTheCropOfALevelledPhotoAreMeasuredAgain() async throws {
+        start.localAdjustments = recipe.layers()
+        let next = FirstEditCloudRecipe(
+            highlights: nil, luminanceMin: 0.3, fade: .init(y: 0.5, range: 0.1), exposure: -0.2, contrast: 100, saturation: 0
+        )
+        let (editor, _, _, _) = try await makeEditor([.success(.suggested(next))], horizon: tilted)
+        try await startAndWait(editor)
+        editor.tapFirstEditSubject(x: 0.7, y: 0.72)
+        try await waitUntil { editor.firstEdit?.subjects.count == 1 }
+        editor.chooseOwnFirstEditCrop(composition: .centered, ratio: .init(width: 3, height: 2))
+        XCTAssertGreaterThan(try XCTUnwrap(editor.firstEdit?.crop?.y), 0.4)
+        try await waitUntil { editor.canApplyFirstEdit }
+        editor.applyFirstEdit()
+        XCTAssertEqual(editor.adjustments.localAdjustments.map(\.isEnabled), [false])
+        try await waitUntil { editor.adjustments.localAdjustments == next.layers() }
+        XCTAssertEqual(editor.adjustments.geometry.straightenDegrees, 2.2)
+        XCTAssertEqual(editor.undoCountForTesting, 1)
     }
 
     // MARK: - A second run
@@ -860,9 +1222,10 @@ final class EditorSessionFirstEditTests: XCTestCase {
     // MARK: - Helpers
 
     private func makeEditor(
-        _ answers: [Result<FirstEditCloudResult, FirstEditError>]
+        _ answers: [Result<FirstEditCloudResult, FirstEditError>], horizon: FirstEditHorizon? = nil
     ) async throws -> (EditorSession, FrameRenderer, FakeAnalyzer, Writes) {
-        let editor = EditorSession(), renderer = FrameRenderer(), analyzer = FakeAnalyzer(answers), writes = Writes()
+        let editor = EditorSession(), renderer = FrameRenderer(), writes = Writes()
+        let analyzer = FakeAnalyzer(answers, horizon: horizon)
         editor.attach(dependencies: EditorDependencies(
             previewScheduler: PreviewScheduler(renderer: renderer),
             previewRenderer: renderer,

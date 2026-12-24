@@ -407,7 +407,7 @@ public final class EditorSession: ObservableObject {
     /// as `previewedPresetAdjustments`.
     internal var previewedFirstEditAdjustments: PhotoAdjustments?
     internal var cloudAnchors = FirstEditCloudAnchors()
-    internal var cloudAngles: [UUID: GeometryAdjustments] = [:]
+    internal var cloudAngles: [UUID: Set<GeometryAdjustments>] = [:]
     internal var cloudAnalysisTask: Task<Void, Never>?
     /// Undo steps whose automatic clouds are off until they are measured.
     internal var cloudWaits: [UInt64: CloudWait] = [:]

@@ -51,6 +51,13 @@ public struct FirstEditBox: Hashable, Sendable {
         )
     }
 
+    func limited(to other: FirstEditBox) -> FirstEditBox {
+        FirstEditBox(
+            minX: max(minX, other.minX), minY: max(minY, other.minY),
+            maxX: min(maxX, other.maxX), maxY: min(maxY, other.maxY)
+        )
+    }
+
     func contains(_ x: Double, _ y: Double) -> Bool { x >= minX && x <= maxX && y >= minY && y <= maxY }
 
     func distance(toX x: Double, y: Double) -> Double { hypot(max(minX - x, 0, x - maxX), max(minY - y, 0, y - maxY)) }
@@ -134,14 +141,23 @@ public struct FirstEditCropPlanner: Sendable {
     public let heads: [FirstEditBox]
     /// Frame height divided by frame width, without a crop.
     public let frameAspect: Double
+    /// The turn that levels the photo. Crops then avoid its empty corners.
+    let turn: FirstEditTurn
+    /// The part of the frame that the levelled photo keeps.
+    private let bounds: FirstEditBox
 
+    /// All places are those of the photo before the turn.
     public init(
-        subjects: [FirstEditSubject], things: [FirstEditThing], heads: [FirstEditBox] = [], frameSize: CGSize
+        subjects: [FirstEditSubject], things: [FirstEditThing], heads: [FirstEditBox] = [], frameSize: CGSize,
+        degrees: Double = 0
     ) {
-        self.subjects = subjects
-        self.things = things
-        self.heads = heads
-        frameAspect = frameSize.width > 0 && frameSize.height > 0 ? Double(frameSize.height / frameSize.width) : 1
+        let turn = FirstEditTurn(degrees: degrees, frameSize: frameSize)
+        self.turn = turn
+        self.subjects = subjects.map(turn.turned)
+        self.things = things.map { FirstEditThing(isPerson: $0.isPerson, box: turn.turned($0.box)) }
+        self.heads = heads.map(turn.turned)
+        bounds = turn.bounds
+        frameAspect = turn.frameAspect
     }
 
     /// Several subjects count as one box and are placed by its centre (D-055).
@@ -164,7 +180,7 @@ public struct FirstEditCropPlanner: Sendable {
         let ratios = titles.compactMap { title in FirstEditRatio.all.first { $0.title == title } }
         func crops(_ make: (FirstEditComposition, FirstEditRatio) -> FirstEditCrop?) -> [FirstEditCrop] {
             ratios.flatMap { ratio in FirstEditComposition.allCases.compactMap { make($0, ratio) } }
-                .filter { $0.rect.width * $0.rect.height < 0.97 } // Nearly the whole photo is no crop.
+                .filter { isRealCrop($0.rect) }
         }
         // Heads that fill the photo leave no room for empty space, and a flat
         // 16:9 cuts their hands. The user can still choose both.
@@ -185,6 +201,11 @@ public struct FirstEditCropPlanner: Sendable {
         return picks
     }
 
+    /// Nearly the whole photo is no crop.
+    func isRealCrop(_ rect: NormalizedCropRect) -> Bool {
+        turn.isNone ? rect.width * rect.height < 0.97 * bounds.area : Self.box(rect).similarity(bounds) < 0.97
+    }
+
     private static func alike(_ a: FirstEditCrop, _ b: FirstEditCrop) -> Bool {
         let lines: Set<FirstEditComposition> = [.golden, .thirds]
         return a.composition == b.composition
@@ -202,20 +223,26 @@ public struct FirstEditCropPlanner: Sendable {
         guard let subject = target else { return nil }
         if subject.head != nil { return nearestCrop(composition: composition, ratio: ratio) }
         let box = subject.box, isGroup = subjects.count > 1
-        let keep = box.grown(left: 0.12, right: 0.12, top: 0.12, bottom: 0.12), others = others(than: box)
+        let keep = box.grown(left: 0.12, right: 0.12, top: 0.12, bottom: 0.12).limited(to: bounds)
+        let others = others(than: box)
+        guard keep.width > 0, keep.height > 0 else { return nil }
         let positions = Self.positions(for: composition)
         let shape = ratio.value * frameAspect
         var best: FirstEditCrop?
         for x in positions.x {
             for y in positions.y {
                 let tallest = min(subject.centerY / y, (1 - subject.centerY) / (1 - y))
-                let widest = min(subject.centerX / x, (1 - subject.centerX) / (1 - x), tallest * shape)
-                for size in [1.0, 0.85, 0.7, 0.55] {
+                var widest = min(subject.centerX / x, (1 - subject.centerX) / (1 - x), tallest * shape)
+                func frame(_ size: Double) -> FirstEditBox {
                     let width = widest * size, height = widest / shape * size
-                    let candidate = FirstEditBox(
+                    return FirstEditBox(
                         minX: subject.centerX - width * x, minY: subject.centerY - height * y,
                         maxX: subject.centerX + width * (1 - x), maxY: subject.centerY + height * (1 - y)
                     )
+                }
+                if !turn.isNone { widest *= FirstEditTurn.largestShare { turn.holds(frame($0), slack: 0) } }
+                for size in [1.0, 0.85, 0.7, 0.55] {
+                    let candidate = frame(size)
                     guard candidate.minX <= keep.minX + 1e-6, candidate.minY <= keep.minY + 1e-6,
                           candidate.maxX >= keep.maxX - 1e-6, candidate.maxY >= keep.maxY - 1e-6,
                           candidate.area >= 0.15 else { continue }
@@ -238,13 +265,13 @@ public struct FirstEditCropPlanner: Sendable {
     private func nearestCrop(composition: FirstEditComposition, ratio: FirstEditRatio) -> FirstEditCrop? {
         guard let subject = target else { return nil }
         let box = subject.box, shape = ratio.value * frameAspect
-        var keep = box.grown(left: 0.06, right: 0.06, top: 0.06, bottom: 0.06)
+        var keep = box.grown(left: 0.06, right: 0.06, top: 0.06, bottom: 0.06).limited(to: bounds)
         var x = subject.centerX, y = subject.centerY, positions = Self.positions(for: composition)
         if let head = subject.head {
             x = head.midX
             y = head.midY
-            if box.maxY > 0.985 { keep.maxY = box.minY + 0.62 * box.height }
-            keep = keep.union(head)
+            if box.maxY > bounds.maxY - 0.015 { keep.maxY = box.minY + 0.62 * box.height }
+            keep = keep.union(head).limited(to: bounds)
             switch composition {
             case .golden: positions.y = [0.382]
             case .thirds: positions.y = [0.3333]
@@ -252,15 +279,26 @@ public struct FirstEditCropPlanner: Sendable {
             case .space: positions.y = [0.58]
             }
         }
+        guard keep.width > 0, keep.height > 0 else { return nil }
         let others = others(than: box), widest = min(1, shape)
         var best: FirstEditCrop?
-        for size in stride(from: 1.0, through: 0.4, by: -0.06) {
+        var sizes = Array(stride(from: 1.0, through: 0.4, by: -0.06))
+        // The largest size of a levelled photo lies between two steps.
+        if !turn.isNone { sizes.append(turn.largestCentered(width: widest, height: widest / shape)) }
+        for size in sizes {
             let width = widest * size, height = width / shape
             guard width * height >= 0.15, width >= keep.width - 1e-6, height >= keep.height - 1e-6 else { continue }
             for lineX in positions.x {
                 for lineY in positions.y {
-                    let left = min(max(x - width * lineX, 0, keep.maxX - width), 1 - width, keep.minX)
-                    let top = min(max(y - height * lineY, 0, keep.maxY - height), 1 - height, keep.minY)
+                    var left = min(max(x - width * lineX, 0, keep.maxX - width), 1 - width, keep.minX)
+                    var top = min(max(y - height * lineY, 0, keep.maxY - height), 1 - height, keep.minY)
+                    if !turn.isNone {
+                        guard let place = turn.closestPlace(
+                            to: NormalizedCropRect(x: left, y: top, width: width, height: height), keeping: keep
+                        ) else { continue }
+                        left = place.x
+                        top = place.y
+                    }
                     let candidate = FirstEditBox(minX: left, minY: top, maxX: left + width, maxY: top + height)
                     let miss = hypot((x - left) / width - lineX, (y - top) / height - lineY)
                     var crop = scored(

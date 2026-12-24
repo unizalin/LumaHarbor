@@ -40,22 +40,33 @@ public struct FirstEditScene: @unchecked Sendable {
 
     public var frameSize: CGSize { CGSize(width: image.width, height: image.height) }
 
-    public func planner(for subjects: [FirstEditSubject]) -> FirstEditCropPlanner {
-        FirstEditCropPlanner(subjects: subjects, things: things, heads: heads, frameSize: frameSize)
+    /// `degrees` is the turn that levels the photo; the crops belong to the turned photo.
+    public func planner(for subjects: [FirstEditSubject], degrees: Double = 0) -> FirstEditCropPlanner {
+        FirstEditCropPlanner(subjects: subjects, things: things, heads: heads, frameSize: frameSize, degrees: degrees)
     }
 
-    public func thumbnail(of crop: NormalizedCropRect?) -> CGImage {
+    public func thumbnail(of crop: NormalizedCropRect?) -> CGImage { Self.thumbnail(of: crop, in: image) }
+
+    public static func thumbnail(of crop: NormalizedCropRect?, in image: CGImage) -> CGImage {
         guard let crop else { return image }
         let rect = CGRect(
             x: crop.x * Double(image.width), y: crop.y * Double(image.height),
             width: crop.width * Double(image.width), height: crop.height * Double(image.height)
         )
-        return image.cropping(to: rect.integral) ?? image
+        // Whole pixels inside the crop, so a turned photo shows no empty corner.
+        let left = (rect.minX - 1e-6).rounded(.up), top = (rect.minY - 1e-6).rounded(.up)
+        let inside = CGRect(
+            x: left, y: top, width: max((rect.maxX + 1e-6).rounded(.down) - left, 1),
+            height: max((rect.maxY + 1e-6).rounded(.down) - top, 1)
+        )
+        return image.cropping(to: inside) ?? image
     }
 }
 
 /// Runs only after the user presses the button or taps a subject.
 public protocol FirstEditAnalyzing: Sendable {
+    /// The horizon of the photo without its crop, or `nil` when none is clear.
+    func horizon(for request: FirstEditRequest) async throws -> FirstEditHorizon?
     func clouds(for request: FirstEditRequest) async throws -> FirstEditCloudResult
     func scene(for request: FirstEditRequest) async throws -> FirstEditScene
     /// Positions are shares of the photo without its crop, from the top left.
@@ -88,6 +99,18 @@ public struct FirstEditAnalyzer: FirstEditAnalyzing {
                 RawCameraProfileRequest(sourceName: $0)
             }
         )
+    }
+
+    // MARK: - Horizon
+
+    /// Tones do not count, so an edit of the light never changes the answer.
+    public func horizon(for request: FirstEditRequest) async throws -> FirstEditHorizon? {
+        var plain = PhotoAdjustments()
+        plain.geometry = request.adjustments.geometry.withoutCrop
+        plain.lensCorrection = request.adjustments.lensCorrection
+        plain.rawCameraProfile = request.adjustments.rawCameraProfile
+        let image = try await renderer.render(previewRequest(FirstEditRequest(url: request.url, adjustments: plain))).cgImage
+        return try await runOffActor(priority: .userInitiated) { try FirstEditHorizonFinder.horizon(in: image) }
     }
 
     // MARK: - Clouds

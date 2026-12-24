@@ -990,7 +990,7 @@
 "Quit Anyway" = "このまま終了";
 "One-Tap Edit" = "ワンタップ補正";
 "One-Tap Edit (Trial)" = "ワンタップ補正（試用）";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "写真1枚ごとに雲の強調と切り抜きを提案します。すべてこのデバイス上で処理します。";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "写真を1枚ずつ解析し、水平補正、雲の強調、切り抜きを提案します。処理はすべてこのデバイス上で行われます。";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "この写真を分析し、まず提案を表示します。「適用」するまで何も変わりません。";
 "Analyzing…" = "分析中…";
 "Suggestions for This Photo" = "この写真への提案";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "ツールを切り替えてもこのセクションを開いたままにします";
 "Fit View" = "全体";
 "Choose how to compare before and after" = "編集前後の比べ方を選びます";
+"Level Horizon" = "水平補正";
+"Use Suggested Angle" = "提案の角度に戻す";
+"Level Only" = "水平補正のみ";
+"Horizon" = "水平線";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "この写真にはすでに切り抜き、角度、マスクのいずれかがあるため、角度はそのままです。変更するには「水平調整」を使ってください。";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "はっきりした水平線が見つからないため、回転していません。角度は自分で調整できます。";
+"The horizon is already level." = "水平線はすでに水平です。";
+"The photo keeps its angle." = "元の角度のままです。";
+"The horizon was %@° too high on the right. It is level now." = "水平線の右側が %@° 高かったため、水平にしました。";
+"The horizon was %@° too high on the left. It is level now." = "水平線の左側が %@° 高かったため、水平にしました。";
+"You turned the photo %@° clockwise." = "時計回りに %@° 回転しました。";
+"You turned the photo %@° counterclockwise." = "反時計回りに %@° 回転しました。";
+"Width and height lose about %lld%% each, so no empty corners show." = "四隅に余白が出ないよう、幅と高さがそれぞれ約 %lld%% 小さくなります。";
+"The crop leaves out the empty corners." = "切り抜きは空いた四隅を避けます。";

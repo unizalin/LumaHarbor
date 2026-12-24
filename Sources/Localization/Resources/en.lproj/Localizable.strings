@@ -990,7 +990,7 @@
 "Quit Anyway" = "Quit Anyway";
 "One-Tap Edit" = "One-Tap Edit";
 "One-Tap Edit (Trial)" = "One-Tap Edit (Trial)";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "Suggests clouds and crops for one photo at a time. Everything runs on this device.";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device.";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "Analyzes this photo and shows suggestions first. Nothing changes until you apply them.";
 "Analyzing…" = "Analyzing…";
 "Suggestions for This Photo" = "Suggestions for This Photo";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "Keep this section open when you switch tools";
 "Fit View" = "Fit";
 "Choose how to compare before and after" = "Choose how to compare before and after";
+"Level Horizon" = "Level Horizon";
+"Use Suggested Angle" = "Use Suggested Angle";
+"Level Only" = "Level Only";
+"Horizon" = "Horizon";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it.";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "No clear horizon was found, so the photo is not turned. You can set the angle yourself.";
+"The horizon is already level." = "The horizon is already level.";
+"The photo keeps its angle." = "The photo keeps its angle.";
+"The horizon was %@° too high on the right. It is level now." = "The horizon was %@° too high on the right. It is level now.";
+"The horizon was %@° too high on the left. It is level now." = "The horizon was %@° too high on the left. It is level now.";
+"You turned the photo %@° clockwise." = "You turned the photo %@° clockwise.";
+"You turned the photo %@° counterclockwise." = "You turned the photo %@° counterclockwise.";
+"Width and height lose about %lld%% each, so no empty corners show." = "Width and height lose about %lld%% each, so no empty corners show.";
+"The crop leaves out the empty corners." = "The crop leaves out the empty corners.";

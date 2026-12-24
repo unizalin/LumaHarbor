@@ -35,13 +35,17 @@ public struct FirstEditCloudAnchors: Sendable {
     /// and after the conversion. The user's own switch is never changed.
     /// Pass `isReplacing` when the new edit takes the place of the old one, as
     /// each tick of a drag does. The old position is then forgotten.
+    /// Pass `isLevelling` for the small turn of One-Tap Edit. It goes around
+    /// the middle of the photo, so the height of the fade there stays right.
     public mutating func convert(
         from old: PhotoAdjustments, to new: PhotoAdjustments, frameSize: CGSize, switchedOff: Set<UUID> = [],
-        isReplacing: Bool = false
+        isReplacing: Bool = false, isLevelling: Bool = false
     ) -> (adjustments: PhotoAdjustments, needsAnalysis: Bool, switchedOff: Set<UUID>) {
-        guard old.geometry.crop != new.geometry.crop, old.geometry.withoutCrop == new.geometry.withoutCrop,
+        let angle = old.geometry.withoutCrop, newAngle = new.geometry.withoutCrop
+        var comparable = angle
+        if isLevelling { comparable.straightenDegrees = newAngle.straightenDegrees }
+        guard old.geometry.crop != new.geometry.crop, comparable == newAngle,
               frameSize.width > 0, frameSize.height > 0 else { return (new, false, switchedOff) }
-        let angle = old.geometry.withoutCrop
         var result = new, needsAnalysis = false, nowOff: Set<UUID> = []
         for (position, layer) in new.localAdjustments.enumerated()
         where FirstEditCloudLayer.isAutomatic(layer) && old.localAdjustments.contains(layer) {
@@ -62,7 +66,7 @@ public struct FirstEditCloudAnchors: Sendable {
             result.localAdjustments[position] = written
             if isReplacing, let index { anchors[layer.id]!.remove(at: index) }
             anchors[layer.id, default: []].append(
-                Anchor(whole: whole, origin: origin, written: written, crop: new.geometry.crop, angle: angle)
+                Anchor(whole: whole, origin: origin, written: written, crop: new.geometry.crop, angle: newAngle)
             )
             if anchors[layer.id]!.count > Self.limit { anchors[layer.id]!.removeFirst() }
         }

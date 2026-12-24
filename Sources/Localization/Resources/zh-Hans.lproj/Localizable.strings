@@ -990,7 +990,7 @@
 "Quit Anyway" = "仍要退出";
 "One-Tap Edit" = "一键初修";
 "One-Tap Edit (Trial)" = "一键初修（试用）";
-"Suggests clouds and crops for one photo at a time. Everything runs on this device." = "一次处理一张照片，建议拉出云层和裁剪方式。全程在这台设备上运行。";
+"Suggests a level horizon, clouds and crops for one photo at a time. Everything runs on this device." = "一次处理一张照片，建议放平、拉出云层和裁剪方式。全程在这台设备上运行。";
 "Analyzes this photo and shows suggestions first. Nothing changes until you apply them." = "分析这张照片，先给你看建议，点“应用”才生效。";
 "Analyzing…" = "分析中…";
 "Suggestions for This Photo" = "这张的建议";
@@ -1077,3 +1077,17 @@
 "Keep this section open when you switch tools" = "切换工具时，让这个区块保持打开";
 "Fit View" = "适合";
 "Choose how to compare before and after" = "选择修图前后的比较方式";
+"Level Horizon" = "放平";
+"Use Suggested Angle" = "回到建议";
+"Level Only" = "只放平";
+"Horizon" = "水平线";
+"This photo already has a crop, an angle or masks, so its angle stays. Use Straighten to change it." = "这张已经裁剪、调过角度或加了蒙版，保留你的设置。要改角度，请用“拉直”。";
+"No clear horizon was found, so the photo is not turned. You can set the angle yourself." = "找不到足够清楚的水平线，不自动旋转。想转的话可以自己调角度。";
+"The horizon is already level." = "水平线已经是平的，不用转。";
+"The photo keeps its angle." = "保持原来的角度。";
+"The horizon was %@° too high on the right. It is level now." = "水平线右边偏高 %@ 度，已转正。";
+"The horizon was %@° too high on the left. It is level now." = "水平线左边偏高 %@ 度，已转正。";
+"You turned the photo %@° clockwise." = "你调成往右转 %@ 度。";
+"You turned the photo %@° counterclockwise." = "你调成往左转 %@ 度。";
+"Width and height lose about %lld%% each, so no empty corners show." = "为了不留空角，长和宽各少约 %lld%%。";
+"The crop leaves out the empty corners." = "构图会避开转出来的空角。";
