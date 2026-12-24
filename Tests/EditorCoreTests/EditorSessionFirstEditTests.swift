@@ -1563,6 +1563,24 @@ final class EditorSessionFirstEditTests: XCTestCase {
         XCTAssertEqual(count, 2, "One attempt for each retry")
     }
 
+    func testAnInterruptedRepeatDoesNotMeasureTheEmphasis() async throws {
+        let (editor, _, analyzer, _) = try await makeEditor([.success(.leftAlone(.noClouds))])
+        await analyzer.setEmphasis(failures: 1)
+        editor.startFirstEdit()
+        try await waitUntil { editor.firstEdit?.isReviewing == true }
+        editor.tapFirstEditSubject(x: 0.3, y: 0.5)
+        try await waitUntil { editor.firstEdit?.emphasis == .failed }
+        await analyzer.holdScenes()
+        editor.retryFirstEditEmphasis()
+        try await waitUntil { await analyzer.sceneCount == 2 }
+        editor.interruptFirstEditAnalysis()
+        await analyzer.releaseScenes()
+        try await Task.sleep(for: .milliseconds(40))
+        let count = await analyzer.emphasisSubjects.count
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(editor.firstEdit?.emphasis, .failed)
+    }
+
     func testAnInterruptionEndsTheWaitForTheEmphasis() async throws {
         let (editor, _, analyzer) = try await startWithSubject()
         await analyzer.holdEmphasis()

@@ -261,6 +261,7 @@ extension EditorSession {
             if isRetry, let scene = work.scene, scene.sky == nil {
                 let request = FirstEditRequest(url: work.url, adjustments: work.base)
                 if let new = try? await work.analyzer.scene(for: request), !Task.isCancelled { work.scene = new }
+                guard !Task.isCancelled, self?.isMarked(subjects, in: work) == true else { return }
             }
             var result: FirstEditEmphasis?
             if let scene = try? await Self.firstEditScene(work) {
