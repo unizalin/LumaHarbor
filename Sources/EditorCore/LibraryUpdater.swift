@@ -50,6 +50,7 @@ public final class LibraryUpdater: ObservableObject {
     private var working: Set<LibraryID> = []
     private var needsAnotherLook: Set<LibraryID> = []
     private var paused: Set<LibraryID> = []
+    private var removed: Set<LibraryID> = []
     private var isActive = true
 
     public init(pollInterval: Duration?, dependencies: Dependencies) {
@@ -64,6 +65,7 @@ public final class LibraryUpdater: ObservableObject {
 
     /// Looks at a folder now.
     public func check(_ id: LibraryID) {
+        removed.remove(id)
         guard isActive, !paused.contains(id) else { return }
         guard !working.contains(id) else {
             needsAnotherLook.insert(id)
@@ -92,11 +94,13 @@ public final class LibraryUpdater: ObservableObject {
     public func resume(_ id: LibraryID) {
         stop(id)
         paused.remove(id)
+        removed.remove(id)
     }
 
     public func remove(_ id: LibraryID) {
         stop(id)
         paused.remove(id)
+        removed.insert(id)
         newPhotos[id] = nil
         updatedTimers.removeValue(forKey: id)?.cancel()
         status[id] = nil
@@ -112,7 +116,7 @@ public final class LibraryUpdater: ObservableObject {
     /// Call when any scan of the folder has completed.
     public func record(_ result: LibraryScanResult) async {
         let id = result.libraryID
-        guard !result.wasCancelled else { return }
+        guard !result.wasCancelled, !removed.contains(id) else { return }
         let marked = newPhotos[id] ?? []
         if !result.addedPhotoIDs.isEmpty { newPhotos[id] = marked.union(result.addedPhotoIDs) }
         guard !marked.isEmpty else { return }
@@ -171,14 +175,15 @@ public final class LibraryUpdater: ObservableObject {
             guard !paused.contains(id) else { return nil }
             status[id] = .updating
             let result = await dependencies.scan(id)
+            // Its new photos count, also when the user stopped it just now.
+            if let result { await record(result) }
             guard !Task.isCancelled else { return nil }
             guard let result, !result.wasCancelled else {
                 status[id] = nil
                 return poll
             }
-            await record(result)
-            guard !Task.isCancelled else { return nil }
             await dependencies.didScan(result)
+            guard !Task.isCancelled else { return nil }
             showUpdated(id)
             return result.arrivingCount > 0 ? settlingInterval : poll
         }

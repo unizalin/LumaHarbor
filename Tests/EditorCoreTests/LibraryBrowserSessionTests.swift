@@ -2135,6 +2135,23 @@ final class LibraryBrowserSessionTests: XCTestCase {
         }
     }
 
+    /// Many photos arrive at once, and the last one of them a little later.
+    func testManyNewPhotosDoNotPushTheShownOnesAway() async throws {
+        let environment = FakeLibraryEnvironment()
+        var photos = makePages(8).flatMap { $0 }
+        let session = try await scrolledSession(environment, photos, rows: 100)
+        let before = photos[0..<100].map(\.id)
+        for count in [700, 1, 0] {
+            let new = (0..<count).map { makePhoto(libraryID: .appStorage, name: "New\(count)-\($0).ARW") }
+            photos = new + photos
+            await environment.setPages(for: Self.allPhotos, pages: [photos])
+            session.refreshLoadedPhotos(adding: count)
+            try await waitUntil { session.loadState == .loaded }
+            XCTAssertEqual(session.photos.map(\.id), photos.prefix(session.photos.count).map(\.id))
+            XCTAssertTrue(Set(session.photos.map(\.id)).isSuperset(of: before), "after \(count) more")
+        }
+    }
+
     func testARefreshKeepsTheWindowWhenManyRowsBeforeItAreGone() async throws {
         let environment = FakeLibraryEnvironment()
         let photos = makePages(20).flatMap { $0 }

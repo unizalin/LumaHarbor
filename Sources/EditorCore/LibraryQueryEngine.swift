@@ -477,9 +477,9 @@ public final class LibraryQueryEngine: ObservableObject {
         }
         // It never gets shorter while there are enough rows. New rows between
         // the old ones make it longer, up to one page and the added photos more
-        // than the limit.
+        // than the limit. Photos that arrived before can have made it longer.
         let start = dropped == 0 ? 0 : min(place, max(0, rows.count - shown.count))
-        let limit = min(rows.count, start + windowPageSize * (windowPageCount + 1) + added)
+        let limit = min(rows.count, start + max(shown.count, windowPageSize * (windowPageCount + 1)) + added)
         let last = left.last { $0 < limit } ?? 0
         let end = endsList ? limit : max(start + shown.count, last + 1)
         return start..<min(end, limit)

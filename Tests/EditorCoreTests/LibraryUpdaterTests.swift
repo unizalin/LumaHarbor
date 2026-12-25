@@ -13,6 +13,7 @@ final class LibraryUpdaterTests: XCTestCase {
         var looks = 0
         var scans = 0
         var shown: [LibraryScanResult] = []
+        var whenShown: () -> Void = {}
         var existing: Set<PhotoID>?
         var whenAsked: () -> Void = {}
         var result: LibraryScanResult?
@@ -38,7 +39,10 @@ final class LibraryUpdaterTests: XCTestCase {
                     self.whenAsked()
                     return self.existing ?? ids
                 },
-                didScan: { self.shown.append($0) }
+                didScan: {
+                    self.shown.append($0)
+                    self.whenShown()
+                }
             ))
             updater.settlingInterval = .milliseconds(10)
             return updater
@@ -129,9 +133,29 @@ final class LibraryUpdaterTests: XCTestCase {
             XCTAssertNil(updater.status[folder.id])
             try await pause()
             XCTAssertEqual(folder.shown.count, 0, "Its task was cancelled")
+            XCTAssertEqual(updater.newPhotos[folder.id]?.count, 1, "It was complete, so its photos are new")
             updater.check(folder.id)
             try await pause()
             XCTAssertEqual(folder.looks, stops ? 1 : 2)
+        }
+    }
+
+    func testAFolderThatIsRemovedDuringItsScanLeavesNothingBehind() async throws {
+        for removesWhileShown in [true, false] {
+            let folder = Folder()
+            folder.changes = [.changed]
+            folder.holdsScan = true
+            folder.result = folder.finished(added: [PhotoID()])
+            let updater = folder.updater()
+            folder.whenShown = { updater.remove(folder.id) }
+            updater.check(folder.id)
+            try await wait("the scan") { folder.scanGate != nil }
+            if !removesWhileShown { updater.remove(folder.id) }
+            folder.scanGate?.finish()
+            try await pause()
+            XCTAssertEqual(folder.shown.count, removesWhileShown ? 1 : 0)
+            XCTAssertTrue(updater.status.isEmpty)
+            XCTAssertTrue(updater.newPhotos.isEmpty)
         }
     }
 

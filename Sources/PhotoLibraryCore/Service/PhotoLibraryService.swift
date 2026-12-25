@@ -1719,7 +1719,8 @@ public actor PhotoLibraryService {
         // An empty folder has no photos to index again.
         if change == .none { librariesToReindex.remove(libraryID) }
         if let listing, !mustReindex { folderListings[libraryID] = listing }
-        return change
+        // A scan that stopped halfway found photos that nobody was told about.
+        return change == .none && unreportedPhotoIDs[libraryID] != nil ? .changed : change
     }
 
     /// Which of these photos the folder still has.
@@ -2287,7 +2288,7 @@ public actor PhotoLibraryService {
             try? index.upsert(library: updated)
         }
 
-        await emit(.finished(LibraryScanResult(
+        let wasTold = await emit(.finished(LibraryScanResult(
             libraryID: libraryID,
             indexedCount: indexed,
             failedCount: failed,
@@ -2300,6 +2301,10 @@ public actor PhotoLibraryService {
             addedPhotoIDs: Array(added),
             arrivingCount: arriving.count
         )))
+        // Whoever asked for this scan has left, so the next one tells.
+        if !wasTold, !added.isEmpty, libraries[libraryID] != nil {
+            unreportedPhotoIDs[libraryID, default: []].formUnion(added)
+        }
     }
 
     /// The manifest a scan starts from. `nil` means that no manifest exists,

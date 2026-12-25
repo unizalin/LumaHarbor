@@ -19,14 +19,21 @@ final class NewPhotosTests: AppViewModelTestCase {
     func testTheSystemReportsFilesFromOtherApps() async throws {
         var changed: [URL] = []
         let watcher = FolderWatcher { changed.append($0) }
+        try seedPhotos(["Seed.ARW"])
         watcher.watch([libraryRoot])
+        // It starts a moment later.
+        for number in 0..<8 where changed.isEmpty {
+            try copyWithAnotherProcess("Seed.ARW", to: "Other\(number).ARW")
+            for _ in 0..<100 where changed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertEqual(changed.first, libraryRoot)
+
         // Files of this process do not count.
+        try await Task.sleep(for: .seconds(2))
+        changed = []
         try seedPhotos(["Own.ARW"])
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(changed, [])
-        try copyWithAnotherProcess("Own.ARW", to: "Other.ARW")
-        for _ in 0..<800 where changed.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(changed.first, libraryRoot)
     }
 
     private func copyWithAnotherProcess(_ name: String, to newName: String) throws {

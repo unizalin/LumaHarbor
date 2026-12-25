@@ -179,6 +179,43 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(result.addedPhotoIDs.count, 1)
     }
 
+    /// The user stops a scan, or scans another folder, before it is done.
+    func testPhotosOfAStoppedScanAreStillReported() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        for number in 0..<60 { try write(UInt8(number + 3), String(format: "C%02d.ARW", number)) }
+        try await waitUntilWritten()
+        for await event in service.scan(libraryID: library.id, leavesArrivingFiles: true) {
+            if case .photosIndexed = event { break }
+        }
+        for _ in 0..<500 {
+            if await change() != .settling { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let state = await change()
+        XCTAssertEqual(state, .changed)
+        let result = try await scan()
+        XCTAssertEqual(result.addedPhotoIDs.count, 60)
+        let after = await change()
+        XCTAssertEqual(after, .none)
+    }
+
+    /// Nobody hears the end of a scan, because the user starts another one.
+    func testPhotosAreReportedAgainWhenNobodyHeardOfThem() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        try write(3, "C.ARW")
+        try await waitUntilWritten()
+        let service = service!, id = library.id
+        for await event in service.scan(libraryID: id, leavesArrivingFiles: true) {
+            if case .photosIndexed = event { break }
+        }
+        let result = try await scan()
+        XCTAssertEqual(result.addedPhotoIDs.count, 1)
+    }
+
     /// The decoder of a stopped scan can answer after the next one is done.
     func testALateAnswerDoesNotMakeAPhotoNewAgain() async throws {
         try await makeLibrary()

@@ -300,7 +300,7 @@ public final class LibraryBrowserSession: ObservableObject {
         refreshLoadedPhotos(adding: result.addedPhotoIDs.count)
     }
 
-    private func refreshLoadedPhotos(adding count: Int = 0) {
+    func refreshLoadedPhotos(adding count: Int = 0) {
         switch loadState {
         // The first load has not started yet and reads the new state itself.
         // A failure stays visible until the user tries again.
