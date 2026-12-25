@@ -51,6 +51,41 @@ final class ImageWorkBenchmarkTests: XCTestCase {
         if let root { try? FileManager.default.removeItem(at: root) }
     }
 
+    // MARK: - Scanning
+
+    /// Uses the system's RAW reader. With tiny files and a stand-in reader a
+    /// rescan looks much faster than it is.
+    func testScanAndRescan() async throws {
+        let folder = newFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for photo in try makePhotos(photoCount) {
+            let url = folder.appendingPathComponent(photo.url.lastPathComponent)
+            try FileManager.default.moveItem(at: photo.url, to: url)
+            // A different start, like real photos. Equal ones are compared in full.
+            let file = try FileHandle(forWritingTo: url)
+            try file.seek(toOffset: 8_192)
+            try file.write(contentsOf: Data(photo.id.description.utf8))
+            try file.close()
+            let anHourAgo = Date(timeIntervalSinceNow: -3_600)
+            try FileManager.default.setAttributes([.modificationDate: anHourAgo], ofItemAtPath: url.path)
+        }
+        let service = try PhotoLibraryService(locations: ApplicationSupportLocations(baseURL: newFolder()))
+        let library = try await service.addLibrary(at: folder)
+        for round in 0...rounds {
+            let start = ContinuousClock.now
+            for await event in service.scan(libraryID: library.id) {
+                if case .failed(let error) = event { throw error }
+            }
+            let time = start.duration(to: .now) / .milliseconds(1)
+            let photos = try await service.photos(inLibrary: library.id)
+            XCTAssertEqual(photos.filter { $0.status == .ready }.count, photoCount)
+            report(
+                round == 0 ? "first scan" : "rescan", "photos=\(photoCount)",
+                String(format: "total=%.0fms each=%.2fms", time, time / Double(photoCount))
+            )
+        }
+    }
+
     // MARK: - Thumbnails
 
     func testThumbnailsAllAtOnceAndWhileScrolling() async throws {
