@@ -1279,7 +1279,7 @@ public final class LibraryViewModel: ObservableObject {
     /// Looks at every folder that is there, without opening a photo.
     private func lookForChanges() {
         watchFolders()
-        for library in libraries where library.isOnline { updater.check(library.id) }
+        for library in libraries { library.isOnline ? updater.check(library.id) : updater.leave(library.id) }
     }
 
     var newPhotoIDs: Set<PhotoID> { selectedLibraryID.flatMap { updater.newPhotos[$0] } ?? [] }
@@ -1342,7 +1342,11 @@ public final class LibraryViewModel: ObservableObject {
                 guard let self else { return }
                 guard !Task.isCancelled else {
                     // The library will not report these new photos again.
-                    if case .finished(let result) = event { await self.updater.record(result) }
+                    if case .finished(let result) = event {
+                        await self.updater.record(result)
+                        // The setter takes the new photos that are left.
+                        if target == self.selectedLibraryID, self.showsOnlyNewPhotos { self.showsOnlyNewPhotos = true }
+                    }
                     return
                 }
 

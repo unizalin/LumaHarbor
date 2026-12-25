@@ -172,7 +172,14 @@ final class LibraryUpdaterTests: XCTestCase {
         XCTAssertEqual(folder.looks, looks)
 
         updater.setActive(true)
+        XCTAssertEqual(updater.status[folder.id], .upToDate)
+        updater.leave(folder.id)
+        XCTAssertNil(updater.status[folder.id], "Not known for a drive that is away")
+        updater.check(folder.id)
+        try await wait("a look") { updater.status[folder.id] == .upToDate }
         updater.pause(folder.id)
+        XCTAssertNil(updater.status[folder.id], "Not known after the user stopped a scan")
+        looks = folder.looks
         updater.check(folder.id)
         try await pause()
         XCTAssertEqual(folder.looks, looks)

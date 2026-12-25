@@ -242,7 +242,7 @@ public final class LibraryBrowserSession: ObservableObject {
     }
 
     private func lookForChanges() {
-        for source in sources where source.isOnline { updater.check(source.id) }
+        for source in sources { source.isOnline ? updater.check(source.id) : updater.leave(source.id) }
     }
 
     /// The new photos of the source, or the sources, on screen. None inside a

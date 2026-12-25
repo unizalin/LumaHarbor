@@ -86,8 +86,15 @@ public final class LibraryUpdater: ObservableObject {
 
     /// The user stopped a scan, so none starts on its own until they scan again.
     public func pause(_ id: LibraryID) {
-        stop(id)
+        leave(id)
         paused.insert(id)
+    }
+
+    /// The drive is away. "Up to date" is no longer known.
+    public func leave(_ id: LibraryID) {
+        stop(id)
+        updatedTimers.removeValue(forKey: id)?.cancel()
+        status[id] = nil
     }
 
     /// The user started a scan, which takes the place of a quiet one.
@@ -98,12 +105,10 @@ public final class LibraryUpdater: ObservableObject {
     }
 
     public func remove(_ id: LibraryID) {
-        stop(id)
+        leave(id)
         paused.remove(id)
         removed.insert(id)
         newPhotos[id] = nil
-        updatedTimers.removeValue(forKey: id)?.cancel()
-        status[id] = nil
     }
 
     private func stop(_ id: LibraryID) {
