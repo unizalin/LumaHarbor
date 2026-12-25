@@ -303,6 +303,20 @@ public final class LibraryBrowserSession: ObservableObject {
         query.reload()
     }
 
+    /// Call when photos stored in the app were added, removed or changed.
+    public func appCopiesDidChange() {
+        switch selection {
+        case .source(let id), .folder(let id, _): guard id == .appStorage else { return }
+        case .smart: break
+        }
+        switch loadState {
+        // The first load has not started yet and reads the new state itself.
+        // A failure stays visible until the user tries again.
+        case .idle, .failed: return
+        case .loadingFirstPage, .loadingNextPage, .loaded: query.refreshWindow()
+        }
+    }
+
     /// Updates badges in place so a metadata write preserves the page window.
     public func markPhotoHasEdits(_ photoID: PhotoID, hasEdits: Bool) {
         query.updatePhoto(photoID) { photo in
@@ -551,7 +565,7 @@ public final class LibraryBrowserSession: ObservableObject {
     /// `.all` has, just triggered by edit-state rebuild instead of indexing.
     ///
     /// `.appStorage` is the one cross-source smart scope that does *not*
-    /// qualify: it's populated only by `refreshAppStorageProjection(from:)`
+    /// qualify: it's populated only by `refreshAppStorageProjection(reading:)`
     /// projecting App-copy commits out of `PhotoDocumentStore`, a path an
     /// external source's scan never touches -- so a scan completion must
     /// never force-reload it.

@@ -1,6 +1,8 @@
 import Foundation
+import os
 import XCTest
 @testable import PhotoLibraryCore
+import RawProcessingCore
 
 /// Task 4: `PhotoDocumentStore.committedDocuments()` and
 /// `PhotoLibraryService.refreshAppStorageProjection(from:)`.
@@ -190,6 +192,382 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         let after = await rebuilt.indexStore
         XCTAssertEqual(try after.photo(id: photo.id)?.colorLabel, .purple)
         XCTAssertEqual(try after.photo(id: photo.id)?.rating, 4)
+    }
+
+    func testAppCopyEditedMarkSurvivesRefreshAndLibraryRebuild() async throws {
+        let (store, _) = makeStore()
+        let creation = try await store.importCopy(of: try makeSourceFile(named: "edited.ARW"), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+        let id = PhotoID(document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("EditedIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        XCTAssertEqual(try index.photo(id: id)?.hasEdits, false)
+
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        await service.projectDocumentEditState(adjustments, for: id)
+        try await service.refreshAppStorageProjection(from: [document])
+        let edited = try XCTUnwrap(index.photo(id: id))
+        XCTAssertTrue(edited.hasEdits)
+        let editedAt = try XCTUnwrap(edited.lastEditAt)
+        XCTAssertEqual(editedAt.timeIntervalSinceNow, 0, accuracy: 60)
+
+        // A rating is not an edit: it keeps the date.
+        try await service.setRating(3, for: edited)
+        try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try index.photo(id: id)?.rating, 3)
+        XCTAssertEqual(try index.photo(id: id)?.lastEditAt, editedAt)
+
+        let rebuilt = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("RebuiltEditedIndex")),
+            indexedEditStore: store
+        )
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        let after = await rebuilt.indexStore
+        XCTAssertEqual(try after.photo(id: id)?.hasEdits, true)
+        XCTAssertEqual(try after.photo(id: id)?.lastEditAt, editedAt)
+
+        // Back to neutral: no mark and no date.
+        try await store.saveAdjustments(.neutral, documentID: document.id)
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try after.photo(id: id)?.hasEdits, false)
+        XCTAssertNil(try after.photo(id: id)?.lastEditAt)
+    }
+
+    func testARefreshThatChangesTheEditOrderMakesTheListOutOfDate() async throws {
+        let (store, _) = makeStore()
+        let documents = [
+            try await importAppCopy(named: "one.ARW", into: store),
+            try await importAppCopy(named: "two.ARW", into: store)
+        ]
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        for document in documents { try await store.saveAdjustments(adjustments, documentID: document.id) }
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("EditOrderIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: documents)
+        let index = await service.indexStore
+        let edited = LibraryQuery(scope: .recentlyEdited, sort: .captureDateDescending)
+        let order = try index.page(matching: edited, after: nil, limit: 10).photos.map(\.id)
+        XCTAssertEqual(order.count, 2)
+
+        // Other dates in the same order show the same list.
+        for (id, age) in zip(order, [100.0, 200]) {
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: Date(timeIntervalSinceNow: -age))
+        }
+        let sameOrder = try await service.refreshAppStorageProjection(from: documents)
+        XCTAssertFalse(sameOrder)
+
+        for (id, age) in zip(order, [200.0, 100]) {
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: Date(timeIntervalSinceNow: -age))
+        }
+        let otherOrder = try await service.refreshAppStorageProjection(from: documents)
+        XCTAssertTrue(otherOrder)
+        XCTAssertEqual(try index.page(matching: edited, after: nil, limit: 10).photos.map(\.id), order)
+    }
+
+    /// "Recently edited" also shows the photos of folders.
+    func testARefreshThatMovesAnEditPastAFolderPhotoMakesTheListOutOfDate() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "copy.ARW", into: store)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("MixedEditIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let id = PhotoID(document.id)
+        let savedAt = try XCTUnwrap(index.photo(id: id)?.lastEditAt)
+
+        let folder = LibraryFolder(displayName: "Folder", rootURL: try makeSubdirectory("Folder"))
+        try index.upsert(library: folder)
+        let other = PhotoAsset.stub(libraryID: folder.id, relativePath: "other.ARW", fingerprint: .stub("other"))
+        try index.upsert(photo: other)
+
+        for (age, isOutOfDate) in [(150.0, true), (250, false)] {
+            try index.setEditState(for: other.id, hasEdits: true, lastEditAt: savedAt.addingTimeInterval(-age))
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: savedAt.addingTimeInterval(-200))
+            let changed = try await service.refreshAppStorageProjection(from: [document])
+            XCTAssertEqual(changed, isOutOfDate, "\(age)")
+            XCTAssertEqual(try index.photo(id: id)?.lastEditAt, savedAt)
+        }
+    }
+
+    func testAppCopyKeepsItsEditedMarkWhileTheEditFileCannotBeRead() async throws {
+        let (store, root) = makeStore()
+        let creation = try await store.importCopy(of: try makeSourceFile(named: "damaged.ARW"), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+        let id = PhotoID(document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DamagedIndex")),
+            indexedEditStore: store
+        )
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let editedAt = try XCTUnwrap(index.photo(id: id)?.lastEditAt)
+
+        let sidecars = root.appendingPathComponent("Sidecars/\(document.id.uuidString)", isDirectory: true)
+        let files = FileManager.default.enumerator(at: sidecars, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" } ?? []
+        XCTAssertEqual(files.count, 1)
+        try await service.setRating(4, for: try XCTUnwrap(index.photo(id: id)))
+        try await service.setKeywords(["Harbor"], for: try XCTUnwrap(index.photo(id: id)))
+        let damaged = Data("{ damaged".utf8)
+        try damaged.write(to: try XCTUnwrap(files.first))
+
+        try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertEqual(try index.photo(id: id)?.hasEdits, true)
+        XCTAssertEqual(try index.photo(id: id)?.lastEditAt, editedAt)
+        let kept = try XCTUnwrap(index.photo(id: id))
+        XCTAssertEqual(kept.rating, 4)
+        XCTAssertEqual(kept.keywords.map(\.displayValue), ["Harbor"])
+        do {
+            try await service.setFlag(.reject, for: kept)
+            XCTFail("a flag must not replace edits that cannot be read")
+        } catch {}
+        XCTAssertEqual(try index.photo(id: id)?.flag, PhotoFlag.none)
+        // Reading for the mark never moves or changes the file.
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(files.first)), damaged)
+    }
+
+    /// Answers with one capture date, and can hold its first read.
+    private final class DatedDecoder: RawDecoding, @unchecked Sendable {
+        let identifier = DecoderIdentifier(kind: "dated", version: "test")
+        static let captureDate = Date(timeIntervalSince1970: 1_700_000_000)
+        private let lock = NSLock()
+        private var reads = 0
+        private var isFailing = false
+        let firstReadStarted = DispatchSemaphore(value: 0)
+        let firstReadMayEnd: DispatchSemaphore?
+
+        init(holdsFirstRead: Bool = false) { firstReadMayEnd = holdsFirstRead ? DispatchSemaphore(value: 0) : nil }
+
+        var readCount: Int { lock.withLock { reads } }
+        func setFailing(_ failing: Bool) { lock.withLock { isFailing = failing } }
+        func supportsFile(at url: URL) -> Bool { true }
+
+        func readMetadata(at url: URL) throws -> RawMetadata {
+            let (isFirst, fails) = lock.withLock { reads += 1; return (reads == 1, isFailing) }
+            if isFirst, let firstReadMayEnd {
+                firstReadStarted.signal()
+                firstReadMayEnd.wait()
+            }
+            if fails { throw RawDecodingError.unsupportedFormat(path: url.path) }
+            return RawMetadata(pixelWidth: 60, pixelHeight: 40, captureDate: Self.captureDate, cameraModel: "Test Camera")
+        }
+
+        func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
+            throw RawDecodingError.unsupportedFormat(path: request.url.path)
+        }
+    }
+
+    private func waitForFirstRead(of decoder: DatedDecoder) async -> DispatchTimeoutResult {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: decoder.firstReadStarted.wait(timeout: .now() + 5))
+            }
+        }
+    }
+
+    private func importAppCopy(named name: String, into store: PhotoDocumentStore) async throws -> PhotoDocument {
+        let creation = try await store.importCopy(of: try makeSourceFile(named: name), bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        return creation.document
+    }
+
+    func testAppCopyGetsItsPhotoDetailsFromTheFileOnce() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "dated.ARW", into: store)
+        let id = PhotoID(document.id)
+        let decoder = DatedDecoder()
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DatedIndex")),
+            decoder: decoder, indexedEditStore: store
+        )
+        let index = await service.indexStore
+
+        // A file whose details cannot be read is still listed, and tried again.
+        decoder.setFailing(true)
+        let added = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertTrue(added)
+        XCTAssertEqual(try index.photo(id: id)?.status, .ready)
+        XCTAssertNil(try index.photo(id: id)?.metadata.captureDate)
+        decoder.setFailing(false)
+
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let dated = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertTrue(dated)
+        let photo = try XCTUnwrap(index.photo(id: id))
+        XCTAssertEqual(photo.metadata.captureDate, DatedDecoder.captureDate)
+        XCTAssertEqual(photo.metadata.cameraModel, "Test Camera")
+        XCTAssertTrue(photo.hasEdits)
+        XCTAssertEqual(decoder.readCount, 2)
+
+        let unchanged = try await service.refreshAppStorageProjection(from: [document])
+        XCTAssertFalse(unchanged)
+        XCTAssertEqual(try index.photo(id: id)?.metadata, photo.metadata)
+        XCTAssertEqual(decoder.readCount, 2)
+    }
+
+    func testAnOlderAppCopyRefreshNeverRemovesAPhotoOfANewerOne() async throws {
+        let (store, _) = makeStore()
+        let first = try await importAppCopy(named: "first.ARW", into: store)
+        let second = try await importAppCopy(named: "second.ARW", into: store)
+        let decoder = DatedDecoder(holdsFirstRead: true)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("OverlapIndex")),
+            decoder: decoder, indexedEditStore: store
+        )
+        let older = Task { try await service.refreshAppStorageProjection(from: [first]) }
+        let started = await waitForFirstRead(of: decoder)
+        defer { decoder.firstReadMayEnd?.signal() }
+        XCTAssertEqual(started, .success)
+        try await service.refreshAppStorageProjection(from: [first, second])
+        decoder.firstReadMayEnd?.signal()
+        _ = try await older.value
+
+        let photos = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(Set(photos.map(\.id)), [PhotoID(first.id), PhotoID(second.id)])
+        XCTAssertEqual(photos.map(\.metadata.captureDate), [DatedDecoder.captureDate, DatedDecoder.captureDate])
+    }
+
+    func testOverlappingAppCopyRefreshesReadAndProjectOneAfterAnother() async throws {
+        let (store, _) = makeStore()
+        let first = try await importAppCopy(named: "early.ARW", into: store)
+        let second = try await importAppCopy(named: "late.ARW", into: store)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DelayedIndex")), indexedEditStore: store
+        )
+        let started = expectation(description: "the older call is reading its list")
+        let olderHasEnded = OSAllocatedUnfairLock(initialState: false)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let older = Task {
+            try await service.refreshAppStorageProjection {
+                started.fulfill()
+                for await _ in answers { break }
+                olderHasEnded.withLock { $0 = true }
+                return [first]
+            }
+        }
+        await fulfillment(of: [started], timeout: 5)
+        let newer = Task {
+            try await service.refreshAppStorageProjection {
+                XCTAssertTrue(olderHasEnded.withLock { $0 }, "the newer call must wait for its turn")
+                return [first, second]
+            }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        answer.finish()
+        let changes = try await [older.value, newer.value]
+        XCTAssertEqual(changes, [true, true])
+        let photos = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(Set(photos.map(\.id)), [PhotoID(first.id), PhotoID(second.id)])
+    }
+
+    func testAFailedListOfAppCopiesDoesNotStopTheNextRefresh() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "kept.ARW", into: store)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("FailedListIndex")), indexedEditStore: store
+        )
+        do {
+            try await service.refreshAppStorageProjection { throw CocoaError(.fileReadUnknown) }
+            XCTFail("the caller must learn that the list could not be read")
+        } catch {}
+        let isOutOfDate = try await service.refreshAppStorageProjection { [document] }
+        XCTAssertTrue(isOutOfDate)
+        let photos = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(photos.map(\.id), [PhotoID(document.id)])
+    }
+
+    func testAChangeSavedWhileDetailsAreReadDoesNotMakeTheListOutOfDate() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "slow.ARW", into: store)
+        let decoder = DatedDecoder(holdsFirstRead: true)
+        decoder.setFailing(true)
+        let locations = ApplicationSupportLocations(baseURL: try makeSubdirectory("SlowIndex"))
+        let seeded = try PhotoLibraryService(
+            locations: locations, decoder: { let decoder = DatedDecoder(); decoder.setFailing(true); return decoder }(),
+            indexedEditStore: store
+        )
+        try await seeded.refreshAppStorageProjection(from: [document])
+
+        let service = try PhotoLibraryService(locations: locations, decoder: decoder, indexedEditStore: store)
+        let refresh = Task { try await service.refreshAppStorageProjection(from: [document]) }
+        let started = await waitForFirstRead(of: decoder)
+        defer { decoder.firstReadMayEnd?.signal() }
+        XCTAssertEqual(started, .success)
+        let index = await service.indexStore
+        try await service.setFlag(.pick, for: try XCTUnwrap(index.photo(id: PhotoID(document.id))))
+        decoder.firstReadMayEnd?.signal()
+        let isOutOfDate = try await refresh.value
+        XCTAssertFalse(isOutOfDate, "the list shows the flag already")
+        XCTAssertEqual(try index.photo(id: PhotoID(document.id))?.flag, .pick)
+    }
+
+    func testAppCopyFlagAndKeywordsAreSavedAndSurviveLibraryRebuild() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "flagged.ARW", into: store)
+        let id = PhotoID(document.id)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("FlagIndex")), indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let photo = try XCTUnwrap(index.photo(id: id))
+
+        try await service.setRating(4, for: photo)
+        try await service.setFlag(.pick, for: photo)
+        try await service.setKeywords(["Harbor"], for: photo)
+        let saved = try XCTUnwrap(index.photo(id: id))
+        XCTAssertEqual(saved.rating, 4)
+        XCTAssertEqual(saved.flag, .pick)
+        XCTAssertEqual(saved.keywords.map(\.displayValue), ["Harbor"])
+        XCTAssertEqual(saved.lastEditAt, photo.lastEditAt)
+        let read = try await service.curation(for: photo)
+        XCTAssertEqual(read, PhotoCuration(rating: 4, flag: .pick, keywords: saved.keywords))
+        let kept = try await store.loadAdjustments(documentID: document.id)
+        XCTAssertEqual(kept.exposure, 1)
+
+        let rebuilt = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("RebuiltFlagIndex")), indexedEditStore: store
+        )
+        try await rebuilt.refreshAppStorageProjection(from: [document])
+        let rebuiltIndex = await rebuilt.indexStore
+        let after = try XCTUnwrap(rebuiltIndex.photo(id: id))
+        XCTAssertEqual(after.rating, 4)
+        XCTAssertEqual(after.flag, .pick)
+        XCTAssertEqual(after.keywords, saved.keywords)
+
+        // The last answer wins when flags change quickly.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for flag in [PhotoFlag.reject, .none, .pick, .reject] {
+                group.addTask { try await service.setFlag(flag, for: photo) }
+            }
+            try await group.waitForAll()
+        }
+        let onDisk = try store.appCopySidecar(documentID: document.id)?.curation.flag
+        XCTAssertEqual(try index.photo(id: id)?.flag, onDisk)
     }
 
     func testUnindexedInPlaceEditorWritesBesideItsWorkingRAW() async throws {

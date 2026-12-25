@@ -1105,23 +1105,25 @@ public actor PhotoDocumentStore {
 
     /// A read-only snapshot for rebuilding the App-copy index. Sidecar writes
     /// are atomic, so the reader sees one committed revision.
-    nonisolated func appCopyRating(documentID: UUID) throws -> Int {
+    nonisolated func appCopySidecar(documentID: UUID) throws -> PhotoSidecar? {
         let repository = FileSidecarRepository(
             libraryRootURL: sidecarsDirectoryURL(documentID: documentID),
             fileManager: fileManager,
             quarantinesCorruptSidecars: false
         )
-        return try repository.loadSidecar(for: PhotoID(documentID))?.curation.rating ?? 0
+        return try repository.loadSidecar(for: PhotoID(documentID))
     }
 
-    func setAppCopyRating(_ rating: Int, photo: PhotoAsset) throws {
+    func updateAppCopyCuration(
+        of photo: PhotoAsset, _ transform: @Sendable (inout PhotoCuration) -> Void
+    ) throws {
         let document = try loadDocument(id: photo.id.rawValue)
         guard document.storageMode == .appCopy, document.workingFingerprint == photo.fingerprint else {
             throw SidecarError.sourceMismatch
         }
         try saveEditState(documentID: document.id, adjustments: nil, snapshots: nil) { existing in
             var curation = existing.curation
-            curation.rating = rating
+            transform(&curation)
             return existing.updating(curation: curation)
         }
     }
@@ -1493,7 +1495,7 @@ public actor PhotoDocumentStore {
 
     /// Every committed, currently-readable document this store knows about
     /// (Task 4) — used to project App copies into the multi-source library
-    /// via `PhotoLibraryService.refreshAppStorageProjection(from:)`. Both
+    /// via `PhotoLibraryService.refreshAppStorageProjection(reading:)`. Both
     /// storage modes are included; the caller decides what to do with each
     /// (the app-storage projection itself only ever keeps the `.appCopy`
     /// ones — see that method).

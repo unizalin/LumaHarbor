@@ -192,7 +192,7 @@ final class PadAppServices {
     /// for an `.appStorage` photo -- that method documents itself as unsafe
     /// to rely on for a projected App copy (its `rootURL` is a synthetic
     /// placeholder, not a real, decodable location; see
-    /// `PhotoLibraryService.refreshAppStorageProjection(from:)`'s own doc
+    /// `PhotoLibraryService.refreshAppStorageProjection(reading:)`'s own doc
     /// comment). An App-copy `PhotoID` is always that document's UUID (same
     /// invariant `resolveOpenAsset`'s `.appCopy(documentID:)` branch
     /// relies on), so this resolves it through `documentStore.loadDocument`
@@ -209,7 +209,7 @@ final class PadAppServices {
     /// Projects every currently-committed App copy (Task 4's
     /// `PhotoDocumentStore.committedDocuments()`) into the synthetic
     /// `.appStorage` library (Task 4's `PhotoLibraryService
-    /// .refreshAppStorageProjection(from:)`) so it is actually browsable
+    /// .refreshAppStorageProjection(reading:)`) so it is actually browsable
     /// through `library` (Task 5) — the "no production caller yet" gap both
     /// tasks' own reports flagged as deferred to this one.
     ///
@@ -224,8 +224,10 @@ final class PadAppServices {
     /// next call succeeds.
     func refreshAppStorageProjection() async {
         do {
-            let listing = try await documentStore.committedDocuments()
-            try await libraryService.refreshAppStorageProjection(from: listing.documents)
+            let isOutOfDate = try await libraryService.refreshAppStorageProjection { [documentStore] in
+                try await documentStore.committedDocuments().documents
+            }
+            if isOutOfDate { library.appCopiesDidChange() }
         } catch {
             // Best-effort by design -- see the doc comment above.
         }

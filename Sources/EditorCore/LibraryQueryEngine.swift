@@ -19,13 +19,19 @@ public final class LibraryQueryEngine: ObservableObject {
         case firstPage
         case nextPage(PhotoPageCursor)
         case restore(PhotoID)
+        case refresh
     }
 
     static let windowPageSize = 100
     private static let windowPageCount = 3
-    /// Whether the window has let go of its first rows to stay small.
-    private var hasDroppedRows = false
+    /// How many of its first rows the window has let go to stay small.
+    private var droppedRowCount = 0
     private static let maximumRestorationPages = 20
+    /// The photo that a running restore scrolls to.
+    private var restoringAnchor: PhotoID?
+    private var isRefreshingWindow = false
+    /// The end of the list was reached while the rows were read again.
+    private var needsNextPage = false
 
     @Published public private(set) var parameters = LibraryQuery(scope: .all, sort: .captureDateDescending)
     @Published public private(set) var photos: [PhotoAsset] = []
@@ -169,6 +175,9 @@ public final class LibraryQueryEngine: ObservableObject {
         task?.handle.cancel()
         task = nil
         needsRefresh = false
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        needsNextPage = false
         if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
     }
 
@@ -206,6 +215,8 @@ public final class LibraryQueryEngine: ObservableObject {
                 await loadWindow(query, after: cursor, using: fetchPage, generation: generation)
             case .restore(let anchor):
                 await restoreWindow(query, anchor: anchor, using: fetchPage, generation: generation)
+            case .refresh:
+                await rereadWindow(query, using: fetchPage, generation: generation)
             }
         }
         task = (taskID, handle)
@@ -311,7 +322,26 @@ public final class LibraryQueryEngine: ObservableObject {
         loadState = .failed(alert)
     }
 
+    /// Reads the loaded rows again. They stay visible until the answer is
+    /// there, so the scroll position does not move.
+    func refreshWindow() {
+        if let anchor = restoringAnchor ?? pendingScrollAnchor {
+            invalidate()
+            restoringAnchor = anchor
+            startWindow(.restore(anchor))
+            return
+        }
+        guard !photos.isEmpty, loadState != .loadingFirstPage else { return reload() }
+        let needsNextPage = isRefreshingWindow ? needsNextPage : loadState == .loadingNextPage
+        invalidate()
+        self.needsNextPage = needsNextPage
+        isRefreshingWindow = true
+        loadState = .loadingNextPage
+        schedule(.refresh)
+    }
+
     func loadNextPage() {
+        if isRefreshingWindow { needsNextPage = true }
         guard let nextCursor, loadState != .loadingFirstPage, loadState != .loadingNextPage else { return }
         loadState = .loadingNextPage
         schedule(.nextPage(nextCursor))
@@ -322,12 +352,14 @@ public final class LibraryQueryEngine: ObservableObject {
         photos.removeAll(where: isHidden)
         // Few or no rows are left to ask for the next page while scrolling.
         if photos.count < Self.windowPageSize { loadNextPage() }
+        if isRefreshingWindow { refreshWindow() }
     }
 
     func restoreGridPosition(_ state: GridRestorationState) {
         invalidate()
         // The next-page cursor must be used with this same saved query.
         parameters = state.query
+        restoringAnchor = state.anchorPhotoID
         startWindow(state.anchorPhotoID.map(Request.restore) ?? .firstPage)
     }
 
@@ -335,7 +367,7 @@ public final class LibraryQueryEngine: ObservableObject {
         do {
             let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
             guard isCurrent(generation) else { return }
-            if cursor == nil { hasDroppedRows = false }
+            if cursor == nil { droppedRowCount = 0 }
             let window = cursor == nil ? [] : photos
             publishWindow(window, appending: page)
         } catch {
@@ -346,7 +378,7 @@ public final class LibraryQueryEngine: ObservableObject {
     private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, using fetchPage: FetchPage, generation: UInt64) async {
         var cursor: PhotoPageCursor?
         var window: [PhotoAsset] = []
-        hasDroppedRows = false
+        droppedRowCount = 0
 
         do {
             for _ in 0..<Self.maximumRestorationPages {
@@ -370,12 +402,90 @@ public final class LibraryQueryEngine: ObservableObject {
         await loadWindow(query, after: nil, using: fetchPage, generation: generation)
     }
 
+    /// Reads the list again as far as it is loaded, and replaces the window in
+    /// one step with the rows around the ones it holds now.
+    private func rereadWindow(_ query: LibraryQuery, using fetchPage: FetchPage, generation: UInt64) async {
+        let shown = photos.map(\.id)
+        let dropped = droppedRowCount
+        let endsList = nextCursor == nil
+        var rows: [PhotoAsset] = []
+        var cursor: PhotoPageCursor?
+        var pageStarts: [(row: Int, cursor: PhotoPageCursor?)] = []
+        let window: Range<Int>
+
+        do {
+            // One page more than before finds the rows that new ones pushed on.
+            repeat {
+                pageStarts.append((rows.count, cursor))
+                let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
+                rows += page.photos
+                cursor = page.nextCursor
+            } while cursor != nil && rows.count < dropped + shown.count + Self.windowPageSize
+
+            window = Self.window(of: shown, after: dropped, endsList: endsList, in: rows.map(\.id))
+            // Only a read gives the cursor for a row, so read the last page
+            // again up to the end of the window.
+            if window.upperBound < rows.count, let start = pageStarts.last(where: { $0.row <= window.upperBound }) {
+                rows.removeSubrange(start.row...)
+                cursor = start.cursor
+                if start.row < window.upperBound {
+                    let page = try await page(matching: query, after: cursor, limit: window.upperBound - start.row, using: fetchPage, generation: generation)
+                    rows += page.photos
+                    cursor = page.nextCursor
+                }
+            }
+            guard isCurrent(generation) else { return }
+        } catch {
+            handleWindowError(error, generation: generation)
+            return
+        }
+
+        droppedRowCount = min(window.lowerBound, rows.count)
+        publish(Array(rows.dropFirst(droppedRowCount)), nextCursor: cursor)
+    }
+
+    /// Where the shown rows are now. Some photos can move far away, for example
+    /// to the top after an edit. The window stays where most of them are.
+    private static func window(
+        of shown: [PhotoID], after dropped: Int, endsList: Bool, in rows: [PhotoID]
+    ) -> Range<Int> {
+        let places = Dictionary(rows.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let left = shown.compactMap { places[$0] }.sorted()
+        var place = dropped
+        var most = 0
+        var next = 0
+        for (index, candidate) in left.enumerated() {
+            while next < left.count, left[next] < candidate + shown.count { next += 1 }
+            if next - index > most {
+                most = next - index
+                place = candidate
+            }
+        }
+        // It never gets shorter while there are enough rows. New rows between
+        // the old ones make it longer, up to one page more than the limit.
+        let start = dropped == 0 ? 0 : min(place, max(0, rows.count - shown.count))
+        let limit = min(rows.count, start + windowPageSize * (windowPageCount + 1))
+        let last = left.last { $0 < limit } ?? 0
+        let end = endsList ? limit : max(start + shown.count, last + 1)
+        return start..<min(end, limit)
+    }
+
     private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {
         var window = window
         appendToWindow(page.photos, in: &window)
+        publish(window, nextCursor: page.nextCursor)
+    }
+
+    private func publish(_ window: [PhotoAsset], nextCursor: PhotoPageCursor?) {
         photos = window
-        nextCursor = page.nextCursor
+        self.nextCursor = nextCursor
         loadState = .loaded
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        if needsNextPage {
+            needsNextPage = false
+            loadNextPage()
+        }
     }
 
     private func appendToWindow(_ page: [PhotoAsset], in window: inout [PhotoAsset]) {
@@ -383,16 +493,19 @@ public final class LibraryQueryEngine: ObservableObject {
         let overflow = window.count - Self.windowPageSize * Self.windowPageCount
         guard overflow > 0 else { return }
         window.removeFirst(overflow)
-        hasDroppedRows = true
+        droppedRowCount += overflow
     }
 
     /// Whether `photos` is every match and not a window of them.
     var holdsWholeResult: Bool {
-        paging == .progressive || nextCursor == nil && !hasDroppedRows
+        paging == .progressive || nextCursor == nil && droppedRowCount == 0
     }
 
     private func handleWindowError(_ error: Error, generation: UInt64) {
         guard isCurrent(generation) else { return }
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        needsNextPage = false
         loadState = .failed(SafeErrorPresentation.alert(title: L10n.t("Couldn't load photos"), for: error))
     }
 
@@ -401,6 +514,8 @@ public final class LibraryQueryEngine: ObservableObject {
         var photo = photos[index]
         update(&photo)
         if photo != photos[index] { photos[index] = photo }
+        // The running read may have started before this change was saved.
+        if isRefreshingWindow { refreshWindow() }
     }
 
     // MARK: - Selection and scroll request
