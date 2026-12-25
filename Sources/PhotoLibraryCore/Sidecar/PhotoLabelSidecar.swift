@@ -24,6 +24,12 @@ struct PhotoLabelSidecar {
         return try codec.photoTextProperty(Self.property, in: data).flatMap(PhotoColorLabel.init(rawValue:))
     }
 
+    /// The Lightroom edits in the same file. Never writes.
+    func lightroomEdits() throws -> LightroomPhotoEdits? {
+        guard let (_, data) = try existingPacket() else { return nil }
+        return try LightroomPhotoEdits.read(data, fileExtension: rawURL.pathExtension)
+    }
+
     func write(_ label: PhotoColorLabel?) throws {
         let existing = try existingPacket()
         guard existing != nil || label != nil else { return }
@@ -120,5 +126,13 @@ struct PhotoLabelSidecar {
         }
         guard let result else { throw CocoaError(.fileReadUnknown) }
         return try result.get()
+    }
+}
+
+public enum LightroomSidecar {
+    /// The edits that Lightroom stored in the `.xmp` file beside a RAW file,
+    /// or nil if there are none. Only reads.
+    public static func edits(besideRAW url: URL) throws -> LightroomPhotoEdits? {
+        try PhotoLabelSidecar(rawURL: url).lightroomEdits()
     }
 }

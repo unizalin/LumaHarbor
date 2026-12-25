@@ -41,6 +41,14 @@ public struct CoreImageRawDecoder: RawDecoding {
         return RawMetadata.from(imageProperties: properties)
     }
 
+    /// The white balance that the camera recorded, without decoding the photo.
+    public static func whiteBalanceBaseline(at url: URL) -> RawWhiteBalanceBaseline? {
+        guard let filter = CIRAWFilter(imageURL: url) else { return nil }
+        return RawWhiteBalanceBaseline(
+            temperatureKelvin: Double(filter.neutralTemperature), tint: Double(filter.neutralTint)
+        )
+    }
+
     public func decode(_ request: RawDecodeRequest) throws -> DecodedRawImage {
         let signposter = RawDecodeSignposts.signposter
         let interval = signposter.isEnabled
