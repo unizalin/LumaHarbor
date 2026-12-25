@@ -44,9 +44,10 @@ public struct PhotoBurstHint: Equatable, Sendable {
     /// A photo counts as blurred only next to a much sharper one of the same
     /// burst: a scene without fine detail looks blurred by itself.
     public static func hints(for checks: [PhotoID: FaceCheck]) -> [PhotoID: PhotoBurstHint] {
-        let showsPeople = checks.values.contains { !$0.faces.isEmpty }
+        // People far away are too small to compare.
+        let comparesFaces = checks.values.contains { $0.faces.first?.sharpness != nil }
         func sharpness(_ check: FaceCheck) -> Double? {
-            showsPeople ? check.faces.first?.sharpness : check.sharpness
+            comparesFaces ? check.faces.first?.sharpness : check.sharpness
         }
         let best = checks.values.compactMap(sharpness).max() ?? 0
         return checks.compactMapValues { check in

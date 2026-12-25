@@ -50,6 +50,11 @@ final class PhotoBurstHintTests: XCTestCase {
             hints([FaceCheck(faces: [], sharpness: 0.4), FaceCheck(faces: [], sharpness: 1)]),
             [.init(isBlurred: true), nil]
         )
+        // People far away do not change that.
+        XCTAssertEqual(
+            hints([FaceCheck(faces: [person(nil)], sharpness: 0.4), FaceCheck(faces: [person(nil)], sharpness: 1)]),
+            [.init(people: 1, isBlurred: true), nil]
+        )
     }
 
     func testBothHintsAreShown() {

@@ -9,6 +9,12 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-25 第 3 項閉眼與模糊提示（[D-066](DECISIONS.md)）。撰寫者 Claude，分支 `claude/burst-hints`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-burst-hints.md)。
+  - 提示的正確率 80%（5 個中 4 個），沒有達到 90%，所以預設關閉並標示「未驗證」。
+  - 完整測試執行 3,949 項、跳過 44 項、0 失敗。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。iPad 模擬器操作 `PASS`（Claude 自評）。
+  - Gemini 第一次審查 `FAIL`，4 點成立，已修正，包括兩人靠很近時看錯人的眼睛。第二次審查 `PASS`，附一個小問題，也已修正。修正後照片上的 5 個提示都沒有改變。最後的結果寫在 [PR #169](https://github.com/unizalin/LumaHarbor/pull/169)。
+  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
+  - `NOT RUN`：實體 iPad。
 - 2026-12-25 使用者核准連續開發五項功能（[D-064](DECISIONS.md)）。第 1 項快速重掃：沒有變動的照片不再重新打開。撰寫者 Claude，分支 `claude/fast-rescan`，基底 `9856f2c`，產品程式碼 `fe782a0`。做法、數字與已知風險見[計畫與驗收結果](../superpowers/plans/2026-12-25-fast-rescan.md)。
   - 完整測試執行 3,934 項、跳過 44 項、0 失敗，其中新增 8 項。iPad 模擬器 Debug 與 Mac Release 建置 `PASS`。Mac 隔離複本與 iPad 模擬器操作 `PASS`（Claude 自評）。
   - `NOT RUN`：實體 iPad、真正的外接磁碟。
