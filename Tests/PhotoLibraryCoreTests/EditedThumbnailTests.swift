@@ -154,8 +154,11 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
         var photo = photo()
         _ = try await load(photo)
         photo.fingerprint = FileFingerprint(fileSize: 9, edgeDigest: "b")
-        _ = try await load(photo, from: makeProvider())
+        _ = try await load(photo)
         XCTAssertEqual(renderer.renders.count, 2)
+        photo.fingerprint = FileFingerprint(fileSize: 10, edgeDigest: "c")
+        _ = try await load(photo, from: makeProvider())
+        XCTAssertEqual(renderer.renders.count, 3)
     }
 
     func testTheOriginalIsShownWhenTheUserWantsItOrThereAreNoEdits() async throws {

@@ -23,6 +23,8 @@ public struct EditedThumbnailSource: Sendable {
 public struct PhotoEditVersion: Hashable, Sendable {
     var lastEditAt: Date?
     var saves: Int
+    /// The file can be replaced by another one with the same name.
+    var fingerprint: FileFingerprint?
 
     /// For a photo that is shown without edits.
     public init() { saves = 0 }
@@ -31,6 +33,7 @@ public struct PhotoEditVersion: Hashable, Sendable {
     public init(of photo: PhotoAsset, saves: Int = 0) {
         lastEditAt = photo.lastEditAt
         self.saves = saves
+        fingerprint = photo.fingerprint
     }
 }
 
@@ -47,7 +50,8 @@ struct EditedThumbnail {
 
     init?(stored data: Data) {
         guard data.count > SHA256.byteCount else { return nil }
-        content = data.prefix(SHA256.byteCount)
+        // A copy, because a slice keeps the whole file in memory.
+        content = Data(data.prefix(SHA256.byteCount))
         jpeg = Data(data.dropFirst(SHA256.byteCount))
     }
 
