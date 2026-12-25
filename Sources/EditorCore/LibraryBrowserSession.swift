@@ -408,12 +408,7 @@ public final class LibraryBrowserSession: ObservableObject {
 
     /// Call when many photos were edited at once. "Recently Edited" and the
     /// filters may show others now.
-    public func editsDidChange() {
-        switch loadState {
-        case .idle, .failed: return
-        case .loadingFirstPage, .loadingNextPage, .loaded: query.refreshWindow()
-        }
-    }
+    public func editsDidChange() { refreshLoadedPhotos() }
 
     /// Updates badges in place so a metadata write preserves the page window.
     public func markPhotoHasEdits(_ photoID: PhotoID, hasEdits: Bool) {
