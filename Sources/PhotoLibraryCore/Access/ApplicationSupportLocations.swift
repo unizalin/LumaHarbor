@@ -38,6 +38,10 @@ public struct ApplicationSupportLocations: Sendable, Equatable {
     public var previewCacheURL: URL {
         cacheDirectoryURL.appendingPathComponent("previews", isDirectory: true)
     }
+    /// What the last scan read from each library, one file per library.
+    public var scanStampsURL: URL {
+        cacheDirectoryURL.appendingPathComponent("scan-stamps", isDirectory: true)
+    }
     /// "My Presets" (spec §8.1) -- user-authored data, not rebuildable from
     /// the drive, so it is created up front like `bookmarksDirectoryURL` and
     /// deliberately excluded from `removeRebuildableData`.
