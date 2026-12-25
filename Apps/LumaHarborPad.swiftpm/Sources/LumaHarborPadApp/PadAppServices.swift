@@ -159,6 +159,10 @@ final class PadAppServices {
         return try? await thumbnailProvider.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
     }
 
+    func loadFaceCheck(for photo: PhotoAsset) async -> FaceCheck? {
+        await FaceCheck.load(rawAt: onlineURL(for: photo))
+    }
+
     private func onlineURL(for photo: PhotoAsset) async -> URL? {
         if let folder = library.folder(for: photo.libraryID), !folder.isOnline { return nil }
         return await thumbnailSourceURL(for: photo)

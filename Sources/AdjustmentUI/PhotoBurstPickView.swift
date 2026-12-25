@@ -1,6 +1,7 @@
 import EditorCore
 import Localization
 import PhotoLibraryCore
+import RawProcessingCore
 import SwiftUI
 
 /// Shows one photo of a burst at a time, large, to pick the good ones.
@@ -11,6 +12,7 @@ public struct PhotoBurstPickView: View {
     private let knowsAllPhotos: Bool
     private let load: (PhotoAsset, Int) async throws -> PhotoComparisonPreview
     private let loadThumbnail: (PhotoAsset) async -> Data?
+    private let loadFaceCheck: (PhotoAsset) async -> FaceCheck?
     private let edit: (PhotoAsset) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +22,10 @@ public struct PhotoBurstPickView: View {
     @State private var previews: [PhotoID: Preview] = [:]
     @State private var thumbnails: [PhotoID: CGImage] = [:]
     @State private var unavailable: Set<PhotoID> = []
+    /// Off, because too few photos were at hand to show that hints are right.
+    @AppStorage("ShowsBurstHints") private var showsHints = false
+    @AppStorage("BurstStripShowsFaces") private var showsFaces = false
+    @State private var faceChecks: [PhotoID: FaceCheck] = [:]
     /// Waits for the last flags before the editor opens.
     @State private var openingEditor: Task<Void, Never>?
     @State private var gesture = PhotoComparisonGesture()
@@ -28,6 +34,11 @@ public struct PhotoBurstPickView: View {
     private struct Preview {
         let image: CGImage
         let requestedPixels: Int
+    }
+
+    private struct FaceRequest: Equatable {
+        let photoIDs: [PhotoID]
+        let isNeeded: Bool
     }
 
     private struct Request: Equatable {
@@ -41,6 +52,7 @@ public struct PhotoBurstPickView: View {
         knowsAllPhotos: Bool = true,
         load: @escaping (PhotoAsset, Int) async throws -> PhotoComparisonPreview,
         loadThumbnail: @escaping (PhotoAsset) async -> Data?,
+        loadFaceCheck: @escaping (PhotoAsset) async -> FaceCheck?,
         edit: @escaping (PhotoAsset) -> Void
     ) {
         self.picker = picker
@@ -48,6 +60,7 @@ public struct PhotoBurstPickView: View {
         self.knowsAllPhotos = knowsAllPhotos
         self.load = load
         self.loadThumbnail = loadThumbnail
+        self.loadFaceCheck = loadFaceCheck
         self.edit = edit
     }
 
@@ -60,12 +73,13 @@ public struct PhotoBurstPickView: View {
                         await loadPreviews(pixels: pixels(for: proxy.size), base: basePixels(for: proxy.size))
                     }
             }
+            stripOptions
             strip
             controls
                 .buttonStyle(.bordered)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-            Text(picker.failure ?? L10n.t("Reject only marks a photo. It does not delete it."))
+            Text(picker.failure ?? note)
                 .font(.caption)
                 .foregroundStyle(picker.failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
                 .multilineTextAlignment(.center)
@@ -80,9 +94,25 @@ public struct PhotoBurstPickView: View {
             zoom.resetZoom()
             previews = [:]
             thumbnails = thumbnails.filter { picker.burst.contains($0.key) }
+            faceChecks = faceChecks.filter { picker.burst.contains($0.key) }
+        }
+        .task(id: FaceRequest(photoIDs: picker.burst.photos.map(\.id), isNeeded: showsHints || showsFaces)) {
+            guard showsHints || showsFaces else { return }
+            for photo in picker.burst.photos where faceChecks[photo.id] == nil {
+                let check = await loadFaceCheck(photo)
+                guard !Task.isCancelled else { return }
+                faceChecks[photo.id] = check
+            }
         }
         .onDisappear { openingEditor?.cancel() }
     }
+
+    private var note: String {
+        let reject = L10n.t("Reject only marks a photo. It does not delete it.")
+        return showsHints ? L10n.t("Hints can be wrong. The app never picks or rejects a photo by itself.") + " " + reject : reject
+    }
+
+    private var hints: [PhotoID: PhotoBurstHint] { showsHints ? PhotoBurstHint.hints(for: faceChecks.filter { picker.burst.contains($0.key) }) : [:] }
 
     // MARK: - Parts
 
@@ -152,6 +182,9 @@ public struct PhotoBurstPickView: View {
                 PhotoFlagMark(flag)
                 Text(PhotoFlagMark.title(flag))
             }
+            if let hint = hints[picker.photo.id] {
+                Text(hint.text).foregroundStyle(.yellow)
+            }
         }
         .monospacedDigit()
         .foregroundStyle(.white)
@@ -189,6 +222,39 @@ public struct PhotoBurstPickView: View {
         }
     }
 
+    private var stripOptions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                facesPicker
+                hintsToggle.fixedSize()
+            }
+            VStack(spacing: 8) {
+                facesPicker
+                hintsToggle
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+    }
+
+    private var facesPicker: some View {
+        Picker(L10n.t("Small photos"), selection: $showsFaces) {
+            Text(L10n.t("Whole Photo")).tag(false)
+            Text(L10n.t("Faces Only")).tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private var hintsToggle: some View {
+        Toggle(L10n.t("Hints for closed eyes and blur (not verified)"), isOn: $showsHints)
+            #if os(macOS)
+            .toggleStyle(.checkbox)
+            #endif
+    }
+
     private var strip: some View {
         // A short burst sits in the middle, a long one scrolls.
         ViewThatFits(in: .horizontal) {
@@ -198,7 +264,7 @@ public struct PhotoBurstPickView: View {
                     .onChange(of: picker.photo.id, initial: true) { _, id in proxy.scrollTo(id) }
             }
         }
-        .frame(height: 96)
+        .frame(height: showsFaces ? 156 : 96)
         .task(id: picker.burst.photos.map(\.id)) {
             for photo in picker.burst.photos where thumbnails[photo.id] == nil && !Task.isCancelled {
                 thumbnails[photo.id] = await loadThumbnail(photo).flatMap(Self.image(from:))
@@ -207,28 +273,45 @@ public struct PhotoBurstPickView: View {
     }
 
     private var stripItems: some View {
-        HStack(spacing: 8) {
+        let hints = hints
+        return HStack(spacing: 8) {
             ForEach(Array(picker.burst.photos.enumerated()), id: \.element.id) { index, photo in
-                stripItem(photo, number: index + 1)
+                stripItem(photo, number: index + 1, hint: hints[photo.id])
             }
         }
         .padding(.horizontal, 16)
     }
 
-    private func stripItem(_ photo: PhotoAsset, number: Int) -> some View {
+    private func stripItem(_ photo: PhotoAsset, number: Int, hint: PhotoBurstHint?) -> some View {
         let isCurrent = photo.id == picker.photo.id
         let flag = picker.flag(of: photo)
+        let image = (showsFaces ? faceChecks[photo.id]?.facesImage : nil) ?? thumbnails[photo.id]
+        let height: CGFloat = showsFaces ? 140 : 80
+        let width = showsFaces ? image.map { height * CGFloat($0.width) / CGFloat(max(1, $0.height)) } ?? height : height
         return Button { picker.show(photo) } label: {
             ZStack {
                 Color.black
-                if let image = thumbnails[photo.id] {
+                if let image {
                     Image(decorative: image, scale: 1)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .opacity(flag == .reject ? 0.35 : 1)
                 }
             }
-            .frame(width: 80, height: 80)
+            .frame(width: min(max(width, 80), 240), height: height)
+            .overlay(alignment: .topLeading) {
+                if let hint {
+                    Text(hint.shortText)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.yellow)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.75), in: Capsule())
+                        .padding(4)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 if flag != .none {
                     PhotoFlagMark(flag)
@@ -247,7 +330,7 @@ public struct PhotoBurstPickView: View {
         .buttonStyle(.plain)
         .id(photo.id)
         .accessibilityLabel(Text("\(number) / \(picker.burst.photos.count)"))
-        .accessibilityValue(Text(PhotoFlagMark.title(flag)))
+        .accessibilityValue(Text([PhotoFlagMark.title(flag), hint?.text].compactMap { $0 }.joined(separator: ", ")))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 

@@ -142,6 +142,7 @@ struct PadLibraryGrid: View {
                     picker: picker, grouping: services.burstGrouping, knowsAllPhotos: library.holdsWholeResult,
                     load: services.loadComparisonPreview(for:targetPixelDimension:),
                     loadThumbnail: services.loadThumbnailData(for:),
+                    loadFaceCheck: services.loadFaceCheck(for:),
                     edit: { photo in Task { await open(photo) } }
                 )
                 .interactiveDismissDisabled()
