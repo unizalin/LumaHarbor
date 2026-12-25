@@ -12,6 +12,7 @@
 - 2026-12-25 第 4 項縮圖顯示修圖後的樣子（[D-067](DECISIONS.md)）。撰寫者 Claude，分支 `claude/edited-thumbnails`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-edited-thumbnails.md)。
   - 完整測試執行 3,957 項、跳過 44 項、0 失敗，其中新增 12 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
   - iPad 模擬器操作 `PASS`（Claude 自評）：裁切過的照片縮圖是裁切後的樣子；調亮一張並關閉，縮圖跟著換；切回原始樣子與再切回來。
+  - Gemini 第一次到第五次審查 `FAIL`，逐次修正，主要是連續存檔時舊畫面蓋掉新畫面。第六次審查 `e7a9063`：`PASS`。這一版在 iPad 模擬器再次確認修圖後與原始樣子的切換，`PASS`（Claude 自評）。
   - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
   - `NOT RUN`：實體 iPad。
 - 2026-12-25 使用者核准連續開發五項功能（[D-064](DECISIONS.md)）。第 1 項快速重掃：沒有變動的照片不再重新打開。撰寫者 Claude，分支 `claude/fast-rescan`，基底 `9856f2c`，產品程式碼 `fe782a0`。做法、數字與已知風險見[計畫與驗收結果](../superpowers/plans/2026-12-25-fast-rescan.md)。
