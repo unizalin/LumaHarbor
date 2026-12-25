@@ -201,6 +201,11 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
         renderer.failure = nil
         let later = try await load(photo)
         XCTAssertEqual(later.count, 2)
+        // Older edits are not what the user saved.
+        await edits.save(exposure: 3)
+        renderer.failure = Offline()
+        let failed = try await load(photo, saves: 1)
+        XCTAssertEqual(failed, [later[1], neutral])
     }
 
     /// Tiles that show nothing come first, so scrolling is as fast as before.
@@ -247,8 +252,12 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
             if isCancelled { _ = await old.result }
             gate.release()
             renderer.gate = nil
-            _ = await old.result
             let newest = try await new.value.last
+            if !isCancelled {
+                let last = try await old.value.last
+                XCTAssertEqual(last, newest)
+            }
+            XCTAssertFalse(renderer.renders.contains { $0.adjustments.exposure == 2 }, "Nobody wants it anymore")
             let later = try await load(photo, saves: 2)
             XCTAssertEqual(later, [newest])
         }

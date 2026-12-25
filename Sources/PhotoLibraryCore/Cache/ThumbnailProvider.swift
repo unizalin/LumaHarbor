@@ -186,8 +186,8 @@ public actor ThumbnailProvider {
                     return
                 } catch {
                     try Task.checkCancellation()
-                    if hasPicture { return }
-                    // The original is better than nothing.
+                    if hasPicture, shown == nil { return }
+                    // The original is better than nothing, and than older edits.
                 }
             }
             await show(try await thumbnailData(for: photo.id, sourceURL: url))
@@ -227,8 +227,13 @@ public actor ThumbnailProvider {
         let adjustments = try await edits.loadAdjustments(photo)
         try Task.checkCancellation()
         let content = try EditedThumbnail.content(of: adjustments, in: photo)
-        if read > newestEdits[photo.id]?.read ?? 0 { newestEdits[photo.id] = (read, content) }
+        if let newest = newestEdits[photo.id], newest.read > read, newest.content != content {
+            // Saved again meanwhile.
+            return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
+        }
+        newestEdits[photo.id] = (max(read, newestEdits[photo.id]?.read ?? 0), content)
         if let shown, shown.content == content { return shown }
+        if let stored = await cachedEditedThumbnail(for: photo.id), stored.content == content { return stored }
 
         let renderService = renderService, jpegQuality = jpegQuality
         // The crop is cut out of this size, and what is left should be sharp.
@@ -247,6 +252,9 @@ public actor ThumbnailProvider {
             }
         } store: { [weak self] jpeg in
             try await self?.storeEdited(EditedThumbnail(content: content, jpeg: jpeg), for: photo.id)
+        }
+        if let newest = newestEdits[photo.id], newest.content != content {
+            return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
         }
         return EditedThumbnail(content: content, jpeg: jpeg)
     }
@@ -438,6 +446,8 @@ public actor ThumbnailProvider {
     /// this.
     public func withVisiblePin(photoID: PhotoID, operation: @Sendable () async -> Void) async {
         await pin(photoID: photoID)
+        // A task that was replaced meanwhile must not touch its cell anymore.
+        guard !Task.isCancelled else { return await unpin(photoID: photoID) }
         await operation()
         // A cell is never visible for anywhere close to this long -- this
         // is just "effectively forever, until cancelled." Deliberately not

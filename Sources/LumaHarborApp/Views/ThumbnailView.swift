@@ -48,7 +48,7 @@ struct ThumbnailView: View {
     private struct Unreachable: Error {}
 
     private func load(_ request: ThumbnailRequest) async {
-        guard let provider else { return }
+        guard let provider, !Task.isCancelled else { return }
         let last = lastRequest
         lastRequest = request
         if last?.photoID != photo.id { image = nil }
