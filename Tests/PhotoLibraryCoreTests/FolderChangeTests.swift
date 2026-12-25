@@ -209,8 +209,24 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         try write(3, "C.ARW")
         try await waitUntilWritten()
         let service = service!, id = library.id
-        for await event in service.scan(libraryID: id, leavesArrivingFiles: true) {
-            if case .photosIndexed = event { break }
+        let before = await service.library(id: id)?.lastScanAt
+        do {
+            let events = service.scan(libraryID: id, leavesArrivingFiles: true).makeAsyncIterator()
+            while let event = await events.next() {
+                if case .photosIndexed = event { break }
+            }
+            // It is done, and only its last message is still waiting.
+            for _ in 0..<500 {
+                if await service.library(id: id)?.lastScanAt != before { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let after = await service.library(id: id)?.lastScanAt
+            XCTAssertNotEqual(after, before)
+            withExtendedLifetime(events) {}
+        }
+        for _ in 0..<500 {
+            if await change() == .changed { break }
+            try await Task.sleep(for: .milliseconds(10))
         }
         let result = try await scan()
         XCTAssertEqual(result.addedPhotoIDs.count, 1)

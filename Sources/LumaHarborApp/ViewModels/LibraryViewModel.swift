@@ -1355,6 +1355,7 @@ public final class LibraryViewModel: ObservableObject {
                     self.scanProgress?.failedCount = result.failedCount
                     self.scanProgress?.isFinished = true
                     await self.updater.record(result)
+                    guard !Task.isCancelled else { return }
                     if target == self.selectedLibraryID { self.libraryQuery.replacePhotoIDs(self.newPhotoIDs) }
                     self.libraries = await services.libraryService.knownLibraries()
                     await self.reloadPhotos()

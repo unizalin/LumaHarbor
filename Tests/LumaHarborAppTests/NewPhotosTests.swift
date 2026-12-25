@@ -11,9 +11,14 @@ final class NewPhotosTests: AppViewModelTestCase {
             ("/P/A.xmp", false), ("/P/A.JPG", false), ("/P/.lumaharbor/manifest.json", false),
             ("/P/.A.ARW.part", false), ("/Photos/A.ARW", false)
         ] {
-            XCTAssertEqual(FolderWatcher.concerns([path], folder: "/P"), counts, path)
+            XCTAssertEqual(FolderWatcher.concerns([.init(path: path)], folder: "/P"), counts, path)
         }
-        XCTAssertTrue(FolderWatcher.concerns(["/P/A.ARW"], folder: "/"))
+        XCTAssertTrue(FolderWatcher.concerns([.init(path: "/P/A.ARW")], folder: "/"))
+        // The system names a folder above when it could not keep up.
+        for (path, counts) in [("/", true), ("/V", true), ("/V/P", true), ("/V/P/Trip", true), ("/V/Photos", false)] {
+            XCTAssertEqual(FolderWatcher.concerns([.init(path: path, isIncomplete: true)], folder: "/V/P"), counts, path)
+        }
+        XCTAssertFalse(FolderWatcher.concerns([.init(path: "/V")], folder: "/V/P"))
     }
 
     func testTheSystemReportsFilesFromOtherApps() async throws {

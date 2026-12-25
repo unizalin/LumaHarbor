@@ -8,8 +8,15 @@ import Foundation
 @MainActor
 final class FolderWatcher {
     private final class Context {
-        let report: @Sendable ([String]) -> Void
-        init(report: @escaping @Sendable ([String]) -> Void) { self.report = report }
+        let report: @Sendable ([Event]) -> Void
+        init(report: @escaping @Sendable ([Event]) -> Void) { self.report = report }
+    }
+
+    struct Event {
+        let path: String
+        /// The system left out details, so anything below the path can have
+        /// changed. That path can also be a folder above the watched one.
+        var isIncomplete = false
     }
 
     /// Only used on the main actor, and by `deinit` when nothing else can.
@@ -30,8 +37,8 @@ final class FolderWatcher {
         Self.stop(stream)
         stream = nil
         guard !folders.isEmpty else { return }
-        // A drive that has to wake up answers late.
-        Self.queue.async { [weak self] in
+        // A drive that has to wake up answers late, and must not hold up events.
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             let paths = folders.map(Self.realPath)
             Task { @MainActor [weak self] in
                 guard let self, self.folders == folders, stream == nil else { return }
@@ -64,9 +71,16 @@ final class FolderWatcher {
         )
         stream = FSEventStreamCreate(
             nil,
-            { _, info, _, paths, _, _ in
+            { _, info, count, paths, flags, _ in
                 guard let info, let paths = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] else { return }
-                Unmanaged<Context>.fromOpaque(info).takeUnretainedValue().report(paths)
+                let incomplete = FSEventStreamEventFlags(
+                    kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped
+                        | kFSEventStreamEventFlagKernelDropped
+                )
+                let events = zip(paths, UnsafeBufferPointer(start: flags, count: count)).map {
+                    Event(path: $0, isIncomplete: $1 & incomplete != 0)
+                }
+                Unmanaged<Context>.fromOpaque(info).takeUnretainedValue().report(events)
             },
             &streamContext, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1,
             FSEventStreamCreateFlags(
@@ -86,8 +100,10 @@ final class FolderWatcher {
     }
 
     /// Whether one of the paths can be a RAW file or a folder inside `folder`.
-    nonisolated static func concerns(_ paths: [String], folder: String) -> Bool {
-        paths.contains { path in
+    nonisolated static func concerns(_ events: [Event], folder: String) -> Bool {
+        events.contains { event in
+            let path = event.path
+            if event.isIncomplete, folder.hasPrefix(path.hasSuffix("/") ? path : path + "/") { return true }
             guard path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/") else { return false }
             let parts = path.dropFirst(folder.count).split(separator: "/")
             guard !parts.contains(where: { $0.hasPrefix(".") }) else { return false }

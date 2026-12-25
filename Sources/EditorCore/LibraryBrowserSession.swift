@@ -609,7 +609,11 @@ public final class LibraryBrowserSession: ObservableObject {
     }
 
     private func handle(_ event: LibraryScanEvent, for libraryID: LibraryID) async {
-        if case .finished(let result) = event { await updater.record(result) }
+        if case .finished(let result) = event {
+            await updater.record(result)
+            // Removing the source meanwhile cancels its scan.
+            guard !Task.isCancelled else { return }
+        }
         var progress = sourceProgress[libraryID] ?? LibrarySourceScanProgress(phase: .scanning)
         switch event {
         case .started:

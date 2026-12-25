@@ -244,7 +244,12 @@ private actor FakeLibraryEnvironment {
     func folderChange(_ id: LibraryID) -> LibraryFolderChange { folderChanges.removeValue(forKey: id) ?? .none }
     private var existing: Set<PhotoID>?
     func setExistingPhotos(_ ids: Set<PhotoID>) { existing = ids }
-    func existingPhotos(_ ids: Set<PhotoID>) -> Set<PhotoID> { existing ?? ids }
+    private var whenAskedForPhotos: @Sendable () async -> Void = {}
+    func setWhenAskedForPhotos(_ action: @escaping @Sendable () async -> Void) { whenAskedForPhotos = action }
+    func existingPhotos(_ ids: Set<PhotoID>) async -> Set<PhotoID> {
+        await whenAskedForPhotos()
+        return existing ?? ids
+    }
 
     func runScan(_ libraryID: LibraryID, _ handler: @Sendable (LibraryScanEvent) async -> Void) async {
         runScanCalls.append(libraryID)
@@ -1424,6 +1429,29 @@ final class LibraryBrowserSessionTests: XCTestCase {
         try await waitUntil { session.selection == .smart(.all) }
 
         XCTAssertTrue(session.sources.isEmpty)
+    }
+
+    func testASourceRemovedAtTheEndOfItsScanLeavesNothingBehind() async throws {
+        let environment = FakeLibraryEnvironment()
+        let folder = makeFolder()
+        await environment.setSourcesResult(.success([folder]))
+        await environment.setPages(for: LibraryQuery(scope: .all, sort: .captureDateDescending), pages: [[]])
+        var result = makeScanResult(libraryID: folder.id)
+        result.addedPhotoIDs = [PhotoID()]
+        await environment.setScanScript(for: folder.id, events: [.finished(result)])
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await waitUntil { session.loadState == .loaded }
+        session.scanSource(folder.id)
+        try await waitUntil { session.sourceProgress[folder.id]?.phase == .finished && session.operationState == .idle }
+
+        await environment.setWhenAskedForPhotos { await session.removeSource(folder.id) }
+        session.scanSource(folder.id)
+        try await waitUntil { session.sources.isEmpty }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(session.sourceProgress[folder.id])
+        XCTAssertTrue(session.updater.newPhotos.isEmpty)
+        XCTAssertTrue(session.updater.status.isEmpty)
     }
 
     // MARK: 9. Operation state
