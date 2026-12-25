@@ -12,6 +12,9 @@
 - 2026-12-26 第 5 項搬入 Lightroom 修圖（[D-068](DECISIONS.md)）。撰寫者 Claude，分支 `claude/lightroom-edits`，基底 `8e57534`。行為、搬與不搬的項目及已知限制見[規格](../superpowers/specs/2026-12-25-lightroom-edits.md)。
   - 完整測試執行 3,953 項、跳過 44 項、0 失敗，其中新增 14 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
   - iPad 模擬器操作 `PASS`（Claude 自評），使用自製的 `.xmp`：分類、並排預覽、預設保留這裡的修圖、改用 Lightroom 的、搬入、復原。前後比對，照片檔與 `.xmp` 都沒有改變。
+  - Gemini 第一次審查 `FAIL`（8 點）、第二次 `FAIL`（2 點），都已修正，包括白平衡只寫名稱、銳化刻度、Lightroom 的另一種 `.xmp` 寫法，以及復原時的競爭。
+  - 2026-12-26 併入第 2 到第 4 項後，完整測試執行 4,012 項、跳過 44 項、0 失敗，兩端建置 `PASS`。
+  - 模擬器重測時發現：復原會讓 iPad 畫面凍結，照片與修圖不受影響。原因是停用整個圖庫時，工具列會不停重排。改成復原時顯示有進度的視窗，重測 `PASS`（Claude 自評）。最後一次審查的結果寫在 [PR #171](https://github.com/unizalin/LumaHarbor/pull/171)。
   - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
   - `NOT RUN`：和 Lightroom 實際畫面比較（測試照片沒有真正由 Lightroom 寫出的檔案）、實體 iPad。
 - 2026-12-25 第 4 項縮圖顯示修圖後的樣子（[D-067](DECISIONS.md)）。撰寫者 Claude，分支 `claude/edited-thumbnails`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-edited-thumbnails.md)。

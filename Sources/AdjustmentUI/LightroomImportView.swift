@@ -5,7 +5,8 @@ import PresetCore
 import RawProcessingCore
 import SwiftUI
 
-/// Shows what Lightroom's edits look like here, before they come over.
+/// Shows what Lightroom's edits look like here, before they come over. It also
+/// covers the library during an undo, so that nobody edits a photo meanwhile.
 public struct LightroomImportView: View {
     @ObservedObject private var model: LightroomImport
     private let loadThumbnail: (PhotoAsset) async -> Data?
@@ -42,6 +43,13 @@ public struct LightroomImportView: View {
         return false
     }
 
+    private var isUndoing: Bool {
+        switch model.phase {
+        case .undoing, .undone: return true
+        case .looking, .ready, .importing, .finished, .failed: return false
+        }
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(L10n.t("Bring Over Lightroom Edits"))
@@ -56,7 +64,7 @@ public struct LightroomImportView: View {
                     .padding(.bottom, 12)
             }
             Divider()
-            if model.foundCount > 0 {
+            if model.foundCount > 0, !isUndoing {
                 // Outside the scroll view, so that nobody misses it.
                 Text(String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut)))
                     .font(.callout)
@@ -64,9 +72,9 @@ public struct LightroomImportView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
             }
-            buttons.padding(.horizontal, 20).padding(.vertical, 12)
+            if !isUndoing { buttons.padding(.horizontal, 20).padding(.vertical, 12) }
         }
-        .interactiveDismissDisabled(isImporting)
+        .interactiveDismissDisabled(isImporting || isUndoing)
         .task { await model.look() }
     }
 
@@ -81,10 +89,14 @@ public struct LightroomImportView: View {
             Text(L10n.t("The photos of this folder could not be read. Try again."))
         case .importing(let done, let total):
             progress(String(format: L10n.t("Bringing over %d of %d…"), done + 1, total), done, total)
+        case .undoing(let done, let total):
+            progress(String(format: L10n.t("Undoing %d of %d…"), done + 1, total), done, total)
+        case .undone:
+            progress(L10n.t("The photos have their earlier edits again."), 1, 1)
         case .ready where model.foundCount == 0:
             Text(String(format: L10n.t("No Lightroom edits found in “%@”."), model.folderName))
             fileNote
-        case .ready, .finished, .undoing, .undone:
+        case .ready, .finished:
             Text(String(
                 format: L10n.t("Photos with Lightroom edits in “%@”: %d. Look at the result first. Nothing changes until you bring them over."),
                 model.folderName, model.foundCount
@@ -342,23 +354,19 @@ public struct LightroomImportBar: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            if case .undoing = model.phase {
-                ProgressView().controlSize(.small)
-            } else {
-                if model.phase == .finished, model.importedCount > 0 {
-                    Button(L10n.t("Undo This Import"), action: undo)
-                }
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        #if os(iOS)
-                        .frame(minWidth: 44, minHeight: 44)
-                        #endif
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t("Close"))
-                .accessibilityLabel(Text(L10n.t("Close")))
+            if model.phase == .finished, model.importedCount > 0 {
+                Button(L10n.t("Undo This Import"), action: undo)
             }
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    #endif
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t("Close"))
+            .accessibilityLabel(Text(L10n.t("Close")))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -366,11 +374,9 @@ public struct LightroomImportBar: View {
     }
 
     private var message: String {
-        switch model.phase {
-        case .undoing(let done, let total): return String(format: L10n.t("Undoing %d of %d…"), done + 1, total)
-        case .undone: return L10n.t("The photos have their earlier edits again.")
-        default: return String(format: L10n.t("Brought over the edits of %d photos."), model.importedCount)
-        }
+        model.phase == .undone
+            ? L10n.t("The photos have their earlier edits again.")
+            : String(format: L10n.t("Brought over the edits of %d photos."), model.importedCount)
     }
 
     private var note: String? {

@@ -35,8 +35,6 @@ struct PadLibraryView: View {
     @State private var lightroomImport: LightroomImport?
     /// The last import, until its message is closed.
     @State private var finishedLightroomImport: LightroomImport?
-    /// The library waits, so that no photo is edited while it goes back.
-    @State private var isUndoingLightroomImport = false
 
     var body: some View {
         let sourcePickerID = sourcePicker.id
@@ -56,7 +54,6 @@ struct PadLibraryView: View {
             library.start()
             library.restoreGridPosition()
         }
-        .disabled(isUndoingLightroomImport)
         .sheet(item: $lightroomImport) { model in
             LightroomImportView(
                 model: model, loadThumbnail: services.loadThumbnailData(for:),
@@ -197,12 +194,16 @@ struct PadLibraryView: View {
                 LightroomImportBar(
                     model: model,
                     undo: {
-                        guard !isUndoingLightroomImport else { return }
-                        isUndoingLightroomImport = true
                         Task {
+                            guard await batchWorkIsDone(), model.phase == .finished else { return }
+                            // The dialog shows the progress and keeps every
+                            // photo closed. `.disabled` on the library would
+                            // also reach the toolbar, which then lays itself
+                            // out forever.
+                            lightroomImport = model
                             _ = await model.undo()
+                            lightroomImport = nil
                             library.editsDidChange()
-                            isUndoingLightroomImport = false
                         }
                     },
                     close: { finishedLightroomImport = nil }
@@ -260,8 +261,18 @@ struct PadLibraryView: View {
     }
 
     private func presentLightroomImport(for source: LibraryFolder) {
-        guard !isUndoingLightroomImport else { return }
-        lightroomImport = services.makeLightroomImport(for: source)
+        Task {
+            guard await batchWorkIsDone() else { return }
+            lightroomImport = services.makeLightroomImport(for: source)
+        }
+    }
+
+    /// Batch edits must not write to the same photos. The dialog keeps new
+    /// ones from starting.
+    private func batchWorkIsDone() async -> Bool {
+        guard !services.batchCoordinator.isSyncing else { return false }
+        await services.batchCoordinator.waitForPendingAutomaticSync()
+        return lightroomImport == nil && !services.batchCoordinator.isSyncing
     }
 
     private func presentAddSourcePicker() {

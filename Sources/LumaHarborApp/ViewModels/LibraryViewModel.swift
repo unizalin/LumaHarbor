@@ -229,8 +229,6 @@ public final class LibraryViewModel: ObservableObject {
     @Published var lightroomImport: LightroomImport?
     /// The last import, until its message is closed.
     @Published var finishedLightroomImport: LightroomImport?
-    /// The window waits, so that no photo is edited while it goes back.
-    @Published private(set) var isUndoingLightroomImport = false
     var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil || lightroomImport != nil }
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
@@ -1266,7 +1264,7 @@ public final class LibraryViewModel: ObservableObject {
 
     func presentLightroomImport(for libraryID: LibraryID) async {
         // Checked after the wait, because the folder can be gone by then.
-        guard await finishEditing(), !isUndoingLightroomImport, lightroomImport == nil, let services,
+        guard await finishEditing(), lightroomImport == nil, let services,
               let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable else { return }
         let renderer = services.previewRenderer, service = services.libraryService
         @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
@@ -1297,15 +1295,15 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     func undoLightroomImport() async {
-        guard !isUndoingLightroomImport, let model = finishedLightroomImport else { return }
-        isUndoingLightroomImport = true
         batchWorkCount += 1
-        defer {
-            isUndoingLightroomImport = false
-            batchWorkCount -= 1
-        }
-        guard await finishEditing() else { return }
-        await showLightroomChanges(await model.undo())
+        defer { batchWorkCount -= 1 }
+        guard await finishEditing(), lightroomImport == nil,
+              let model = finishedLightroomImport, model.phase == .finished else { return }
+        // The dialog shows the progress and keeps every photo closed.
+        lightroomImport = model
+        let changed = await model.undo()
+        lightroomImport = nil
+        await showLightroomChanges(changed)
     }
 
     /// Edits that are not saved yet would otherwise replace the result.
