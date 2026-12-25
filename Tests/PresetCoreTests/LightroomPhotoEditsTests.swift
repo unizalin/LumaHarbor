@@ -27,7 +27,14 @@ final class LightroomPhotoEditsTests: XCTestCase {
     ]
 
     private static let curve = "<crs:ToneCurvePV2012><rdf:Seq><rdf:li>0, 0</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>"
-    private static let look = "<crs:Look><rdf:Description crs:Name=\"Adobe Color\" crs:Amount=\"1\"/></crs:Look>"
+    /// The profile has settings of its own, which are not the photo's.
+    private static let look = """
+    <crs:Look><rdf:Description crs:Name="Adobe Color" crs:Amount="1" crs:Stubbed="true"><crs:Group><rdf:Alt>\
+    <rdf:li xml:lang="x-default">Profiles</rdf:li></rdf:Alt></crs:Group><crs:Parameters><rdf:Description \
+    crs:ProcessVersion="11.0" crs:Exposure2012="+2.00" crs:ConvertToGrayscale="True"><crs:ToneCurvePV2012><rdf:Seq>\
+    <rdf:li>0, 0</rdf:li><rdf:li>64, 40</rdf:li><rdf:li>255, 255</rdf:li></rdf:Seq></crs:ToneCurvePV2012>\
+    </rdf:Description></crs:Parameters></rdf:Description></crs:Look>
+    """
 
     private func file(
         _ changes: [String: String] = [:], elements: String = curve + look, other: String = "", from base: [String: String] = unedited
@@ -70,7 +77,7 @@ final class LightroomPhotoEditsTests: XCTestCase {
         XCTAssertEqual(photo.hsl.blue.saturation, -20)
         XCTAssertEqual(photo.colorGrading.midtones.saturation, 15)
         XCTAssertEqual(photo.vignette.amount, -12)
-        XCTAssertEqual(photo.sharpening.amount, 60, "Lightroom's own sharpening is part of the look")
+        XCTAssertEqual(photo.sharpening.amount, 40, "Lightroom's own sharpening is part of the look")
         XCTAssertEqual(photo.noiseReduction.colorAmount, 25)
         XCTAssertEqual(photo.temperature, 0, "As Shot stays as shot")
         XCTAssertNil(photo.rawCameraProfile.requestedName)
@@ -83,6 +90,17 @@ final class LightroomPhotoEditsTests: XCTestCase {
         let photo = edits.adjustments(replacing: .neutral, whiteBalance: camera)
         XCTAssertEqual(photo.temperature * AdjustmentMapping.kelvinPerTemperatureUnit, 1_000, accuracy: 0.001)
         XCTAssertEqual(photo.tint * AdjustmentMapping.tintPerUnit, 6, accuracy: 0.001)
+
+        // Lightroom can write only the name.
+        var named = Self.unedited
+        named["Temperature"] = nil
+        named["Tint"] = nil
+        for (name, kelvin) in ["Daylight": 5_500.0, "Tungsten": 2_850, "Shade": 7_500] {
+            let edits = try XCTUnwrap(read(file(["WhiteBalance": name], from: named)))
+            let photo = edits.adjustments(replacing: .neutral, whiteBalance: camera)
+            XCTAssertEqual(photo.temperature * AdjustmentMapping.kelvinPerTemperatureUnit, kelvin - 5_000, accuracy: 0.001)
+        }
+        XCTAssertEqual(try read(file(["WhiteBalance": "Auto"], from: named))?.leftOut, [.automaticWhiteBalance])
 
         var mine = PhotoAdjustments()
         mine.temperature = 30
@@ -124,7 +142,7 @@ final class LightroomPhotoEditsTests: XCTestCase {
             (.lensBlur, file(elements: "<crs:LensBlur><rdf:Description crs:Active=\"true\"/></crs:LensBlur>")),
             (.hdr, file(["HDREditMode": "1"]))
         ]
-        XCTAssertEqual(Set(cases.map(\.0)), Set(LightroomLeftOut.allCases))
+        XCTAssertEqual(Set(cases.map(\.0)), Set(LightroomLeftOut.allCases).subtracting([.automaticWhiteBalance]))
         for (item, data) in cases {
             let edits = try XCTUnwrap(read(data), "\(item)")
             XCTAssertEqual(edits.leftOut, [item])
@@ -136,7 +154,10 @@ final class LightroomPhotoEditsTests: XCTestCase {
 
     /// Lightroom 3 and older work in another way.
     func testAnOldVersionIsNotGuessed() throws {
-        let edits = try XCTUnwrap(read(file(from: ["ProcessVersion": "5.7", "Exposure": "+1.00", "HasSettings": "True"])))
+        let edits = try XCTUnwrap(read(file(from: [
+            "ProcessVersion": "5.7", "Exposure": "+1.00", "Vibrance": "+30", "Sharpness": "80", "Temperature": "6000",
+            "WhiteBalance": "Custom", "HasSettings": "True"
+        ])))
         XCTAssertFalse(edits.canBringOver)
         XCTAssertTrue(edits.patch.isEmpty)
     }

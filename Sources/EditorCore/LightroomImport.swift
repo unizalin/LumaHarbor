@@ -116,21 +116,21 @@ public final class LightroomImport: ObservableObject, Identifiable {
         do {
             // A virtual copy has its own edits. The file belongs to the original.
             let photos = try await dependencies.photos().filter { !$0.isVirtualCopy }
-            var found = Found()
+            var parts: [Found] = []
             let step = 100
             for start in stride(from: 0, to: photos.count, by: step) {
                 phase = .looking(done: start, total: photos.count)
                 let part = Array(photos[start..<min(start + step, photos.count)])
-                found = try await runOffActor(priority: .userInitiated) { [dependencies, found] in
-                    try Self.read(part, into: found, dependencies: dependencies)
-                }
+                parts.append(try await runOffActor(priority: .userInitiated) { [dependencies] in
+                    try Self.read(part, dependencies: dependencies)
+                })
             }
             try Task.checkCancellation()
-            ready = found.ready
-            editedHere = found.editedHere
-            unreadable = found.unreadable
-            unsupportedCount = found.unsupportedCount
-            leftOut = found.leftOut
+            ready = parts.flatMap(\.ready)
+            editedHere = parts.flatMap(\.editedHere)
+            unreadable = parts.flatMap(\.unreadable)
+            unsupportedCount = parts.reduce(0) { $0 + $1.unsupportedCount }
+            leftOut = parts.reduce(into: [:]) { $0.merge($1.leftOut, uniquingKeysWith: +) }
             phase = .ready
         } catch is CancellationError {
             return
@@ -140,9 +140,9 @@ public final class LightroomImport: ObservableObject, Identifiable {
     }
 
     private nonisolated static func read(
-        _ photos: [PhotoAsset], into found: Found, dependencies: LightroomImportDependencies
+        _ photos: [PhotoAsset], dependencies: LightroomImportDependencies
     ) throws -> Found {
-        var found = found
+        var found = Found()
         for photo in photos {
             try Task.checkCancellation()
             do {
@@ -198,11 +198,12 @@ public final class LightroomImport: ObservableObject, Identifiable {
 
     // MARK: - Import
 
-    public func start() async {
-        guard phase == .ready else { return }
+    /// The photos that changed, or nil if this call did not run the import.
+    public func start() async -> Set<PhotoID>? {
+        guard phase == .ready else { return nil }
         let items = items
         let replacesEdits = replacesEdits
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else { return nil }
         for (index, item) in items.enumerated() {
             guard !stops else { break }
             phase = .importing(done: index, total: items.count)
@@ -223,15 +224,17 @@ public final class LightroomImport: ObservableObject, Identifiable {
             }
         }
         phase = .finished
+        return Set(changes.map(\.photo.id))
     }
 
     /// Stops after the current photo. `undo()` can take back the others.
     public func stop() { stops = true }
 
     /// Restores the edits from before the import, except of photos that were
-    /// edited again since.
-    public func undo() async {
-        guard phase == .finished else { return }
+    /// edited again since. Returns the photos that it restored.
+    public func undo() async -> Set<PhotoID> {
+        guard phase == .finished else { return [] }
+        var restored: Set<PhotoID> = []
         for (index, change) in changes.enumerated() {
             phase = .undoing(done: index, total: changes.count)
             do {
@@ -240,6 +243,7 @@ public final class LightroomImport: ObservableObject, Identifiable {
                     continue
                 }
                 try await dependencies.save(change.before, change.photo)
+                restored.insert(change.photo.id)
                 dependencies.didSave(change.photo, change.before)
             } catch {
                 notUndoneCount += 1
@@ -247,9 +251,6 @@ public final class LightroomImport: ObservableObject, Identifiable {
         }
         changes = []
         phase = .undone
-    }
-
-    public func changed(_ photoID: PhotoID?) -> Bool {
-        photoID != nil && changes.contains { $0.photo.id == photoID }
+        return restored
     }
 }

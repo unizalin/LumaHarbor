@@ -122,8 +122,13 @@ final class LightroomImportTests: XCTestCase {
         for replaces in [false, true] {
             let model = await makeImport()
             model.replacesEdits = replaces
-            await model.start()
+            let first = Task { await model.start() }
+            let second = await model.start()
+            let changed = await first.value ?? second
+            XCTAssertEqual(changed?.count, replaces ? 2 : 1)
             XCTAssertEqual(model.phase, .finished)
+            let again = await model.start()
+            XCTAssertNil(again, "The second click of a double click")
             XCTAssertEqual(model.importedCount, replaces ? 2 : 1)
             XCTAssertEqual(model.skippedCount, 0)
             var a = try await adjustments("A"), b = try await adjustments("B")
@@ -132,18 +137,20 @@ final class LightroomImportTests: XCTestCase {
             XCTAssertEqual(b.contrast, replaces ? 0 : 10)
             let photo = try await photo("A")
             XCTAssertTrue(photo.hasEdits)
-            XCTAssertTrue(model.changed(photo.id))
-            XCTAssertFalse(model.changed(nil))
+            XCTAssertEqual(changed?.contains(photo.id), true)
 
-            await model.undo()
+            let restored = await model.undo()
+            XCTAssertEqual(restored, changed)
+            let nothing = await model.undo()
+            XCTAssertEqual(nothing, [])
             XCTAssertEqual(model.phase, .undone)
             XCTAssertEqual(model.notUndoneCount, 0)
             a = try await adjustments("A")
             b = try await adjustments("B")
             XCTAssertTrue(a.isNeutral)
             XCTAssertEqual(b, original)
-            let again = try await self.photo("A")
-            XCTAssertFalse(again.hasEdits)
+            let undone = try await self.photo("A")
+            XCTAssertFalse(undone.hasEdits)
         }
         XCTAssertEqual(saved.count, 6)
         XCTAssertEqual(try originals(), before, "RAW and .xmp files never change")
@@ -152,7 +159,7 @@ final class LightroomImportTests: XCTestCase {
     func testEditsMadeMeanwhileStay() async throws {
         let model = await makeImport()
         try await edit("A") { $0.shadows = 5 }
-        await model.start()
+        _ = await model.start()
         XCTAssertEqual(model.importedCount, 1, "Only B")
         XCTAssertEqual(model.skippedCount, 1)
         var a = try await adjustments("A")
@@ -162,9 +169,11 @@ final class LightroomImportTests: XCTestCase {
         // Also after an import.
         let second = await makeImport()
         second.replacesEdits = true
-        await second.start()
+        _ = await second.start()
         try await edit("A") { $0.shadows = 9 }
-        await second.undo()
+        let restored = await second.undo()
+        let edited = try await photo("A")
+        XCTAssertFalse(restored.contains(edited.id))
         XCTAssertEqual(second.notUndoneCount, 1)
         a = try await adjustments("A")
         XCTAssertEqual(a.shadows, 9)
@@ -179,7 +188,7 @@ final class LightroomImportTests: XCTestCase {
             guard photo.relativePath != "A.ARW" else { throw Full() }
             try await service.saveAdjustments(adjustments, for: photo)
         })
-        await model.start()
+        _ = await model.start()
         XCTAssertEqual(model.importedCount, 2)
         XCTAssertEqual(model.skippedCount, 1)
         let a = try await adjustments("A"), e = try await adjustments("E")
@@ -195,10 +204,10 @@ final class LightroomImportTests: XCTestCase {
             await box.model?.stop()
         })
         box.model = model
-        await model.start()
+        _ = await model.start()
         XCTAssertEqual(model.importedCount, 1)
         XCTAssertEqual(model.phase, .finished)
-        await model.undo()
+        _ = await model.undo()
         let a = try await adjustments("A"), b = try await adjustments("B")
         XCTAssertTrue(a.isNeutral)
         XCTAssertTrue(b.isNeutral)

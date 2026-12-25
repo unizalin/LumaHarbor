@@ -35,6 +35,8 @@ struct PadLibraryView: View {
     @State private var lightroomImport: LightroomImport?
     /// The last import, until its message is closed.
     @State private var finishedLightroomImport: LightroomImport?
+    /// The library waits, so that no photo is edited while it goes back.
+    @State private var isUndoingLightroomImport = false
 
     var body: some View {
         let sourcePickerID = sourcePicker.id
@@ -59,7 +61,8 @@ struct PadLibraryView: View {
                 model: model, loadThumbnail: services.loadThumbnailData(for:),
                 start: {
                     Task {
-                        await model.start()
+                        // Nil for the second tap of a double tap.
+                        guard await model.start() != nil else { return }
                         lightroomImport = nil
                         finishedLightroomImport = model
                         library.editsDidChange()
@@ -193,15 +196,19 @@ struct PadLibraryView: View {
                 LightroomImportBar(
                     model: model,
                     undo: {
+                        guard !isUndoingLightroomImport else { return }
+                        isUndoingLightroomImport = true
                         Task {
-                            await model.undo()
+                            _ = await model.undo()
                             library.editsDidChange()
+                            isUndoingLightroomImport = false
                         }
                     },
                     close: { finishedLightroomImport = nil }
                 )
             }
         }
+        .disabled(isUndoingLightroomImport)
     }
 
     private var hasActiveSourceScan: Bool {
@@ -253,6 +260,7 @@ struct PadLibraryView: View {
     }
 
     private func presentLightroomImport(for source: LibraryFolder) {
+        guard !isUndoingLightroomImport else { return }
         lightroomImport = services.makeLightroomImport(for: source)
     }
 

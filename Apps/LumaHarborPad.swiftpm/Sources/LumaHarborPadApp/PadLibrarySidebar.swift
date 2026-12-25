@@ -208,7 +208,7 @@ struct PadLibrarySidebar: View {
         } label: {
             Label(L10n.t("Rescan"), systemImage: "arrow.clockwise")
         }
-        if source.isOnline {
+        if source.isWritable {
             Button {
                 performAfterClosing { onBringOverLightroomEdits(source) }
             } label: {

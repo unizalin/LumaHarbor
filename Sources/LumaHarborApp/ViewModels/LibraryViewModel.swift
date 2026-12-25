@@ -224,6 +224,8 @@ public final class LibraryViewModel: ObservableObject {
     @Published var lightroomImport: LightroomImport?
     /// The last import, until its message is closed.
     @Published var finishedLightroomImport: LightroomImport?
+    /// The window waits, so that no photo is edited while it goes back.
+    @Published private(set) var isUndoingLightroomImport = false
     var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil || lightroomImport != nil }
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
@@ -1228,6 +1230,7 @@ public final class LibraryViewModel: ObservableObject {
 
     func presentLightroomImport(for libraryID: LibraryID) async {
         guard let services, let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable,
+              !isUndoingLightroomImport,
               await finishEditing() else { return }
         let renderer = services.previewRenderer, service = services.libraryService
         @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
@@ -1250,19 +1253,23 @@ public final class LibraryViewModel: ObservableObject {
     func runLightroomImport(_ model: LightroomImport) async {
         batchWorkCount += 1
         defer { batchWorkCount -= 1 }
-        await model.start()
+        // Nil for the second click of a double click.
+        guard let changed = await model.start() else { return }
         lightroomImport = nil
         finishedLightroomImport = model
-        await showLightroomChanges(includingOpenPhoto: model.changed(editor.photo?.id))
+        await showLightroomChanges(changed)
     }
 
     func undoLightroomImport() async {
-        guard let model = finishedLightroomImport, await finishEditing() else { return }
+        guard !isUndoingLightroomImport, let model = finishedLightroomImport else { return }
+        isUndoingLightroomImport = true
         batchWorkCount += 1
-        defer { batchWorkCount -= 1 }
-        let includesOpenPhoto = model.changed(editor.photo?.id)
-        await model.undo()
-        await showLightroomChanges(includingOpenPhoto: includesOpenPhoto)
+        defer {
+            isUndoingLightroomImport = false
+            batchWorkCount -= 1
+        }
+        guard await finishEditing() else { return }
+        await showLightroomChanges(await model.undo())
     }
 
     /// Edits that are not saved yet would otherwise replace the result.
@@ -1271,10 +1278,10 @@ public final class LibraryViewModel: ObservableObject {
         return await editor.flushPendingEdits()
     }
 
-    private func showLightroomChanges(includingOpenPhoto: Bool) async {
+    private func showLightroomChanges(_ changed: Set<PhotoID>) async {
         await reloadPhotos()
         // The editor still has the edits from before.
-        if includingOpenPhoto { handlePhotoSelectionChange() }
+        if let photoID = editor.photo?.id, changed.contains(photoID) { handlePhotoSelectionChange() }
     }
 
     /// Runs after `commitLibrarySelection` has already cleared the photo

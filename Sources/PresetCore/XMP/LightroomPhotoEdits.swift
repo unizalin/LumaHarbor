@@ -3,7 +3,7 @@ import RawProcessingCore
 
 /// Lightroom edits that LumaHarbor cannot bring over.
 public enum LightroomLeftOut: CaseIterable, Sendable {
-    case masks, spots, crop, perspective, profile, calibration, pointColor, defringe, lensBlur, hdr
+    case masks, spots, crop, perspective, automaticWhiteBalance, profile, calibration, pointColor, defringe, lensBlur, hdr
 }
 
 /// The edits that Lightroom stored in the `.xmp` file beside a photo.
@@ -30,6 +30,10 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             namespaceURI: "http://ns.adobe.com/photoshop/1.0/", localName: "SidecarForExtension"
         ), !other.isEmpty, other.caseInsensitiveCompare(fileExtension) != .orderedSame { return nil }
 
+        guard settings.hasKnownVersion else {
+            // Older versions use the same names for other results.
+            return Self(patch: AdjustmentPatch(), leftOut: settings.leftOut, canBringOver: false)
+        }
         let preset = try XMPImporter().preview(data: data, suggestedName: "Lightroom").proposedPreset
         var patch = preset.patch
         // The camera's white balance. Its numbers depend on the RAW reader, so
@@ -38,6 +42,13 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             patch.basic?.temperature = nil
             patch.basic?.tint = nil
         }
+        if patch.basic?.temperature == nil, let named = settings.namedWhiteBalance {
+            if patch.basic == nil { patch.basic = BasicAdjustmentPatch() }
+            patch.basic?.temperature = named.temperature
+            patch.basic?.tint = named.tint
+        }
+        // Both apps go from 0 to 150.
+        if let sharpness = settings.text("Sharpness").flatMap(Double.init) { patch.sharpening?.amount = sharpness }
         // Lightroom writes a straight line for a curve that nobody changed.
         for channel in [\AdvancedToneCurve.points, \.redPoints, \.greenPoints, \.bluePoints]
         where patch.advancedToneCurve?[keyPath: channel].allSatisfy({ $0.x == $0.y }) == true {
@@ -46,9 +57,12 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
         // Not applied by the renderer. `leftOut` names it instead.
         patch.rawCameraProfile = nil
 
-        let leftOut = settings.leftOut
+        var leftOut = settings.leftOut
+        if let name = settings.text("WhiteBalance"), name != "As Shot", patch.basic?.temperature == nil {
+            leftOut.insert(.automaticWhiteBalance)
+        }
         let canBringOver = Self.changesPhoto(patch)
-        guard canBringOver || !leftOut.isEmpty || !settings.hasKnownVersion else { return nil }
+        guard canBringOver || !leftOut.isEmpty else { return nil }
         return Self(patch: patch, leftOut: leftOut, canBringOver: canBringOver)
     }
 
@@ -83,7 +97,7 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
         var result = PresetApplicator().apply(
             patch, to: .neutral, mode: .replace, context: .none, temperatureIsAbsoluteKelvin: true
         ).adjustments
-        if [0, 25 * 1.5, 40 * 1.5].contains(result.sharpening.amount), result.sharpening.radius == 1 {
+        if [0, 25, 40].contains(result.sharpening.amount), result.sharpening.radius == 1 {
             result.sharpening = .neutral
         }
         if result.noiseReduction.luminanceAmount == 0, [0, 25].contains(result.noiseReduction.colorAmount) {
@@ -118,6 +132,19 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             return text.trimmingCharacters(in: .whitespaces)
         }
 
+        /// Lightroom's own values, for a file that has only the name.
+        var namedWhiteBalance: (temperature: Double, tint: Double)? {
+            switch text("WhiteBalance") {
+            case "Daylight": return (5_500, 10)
+            case "Cloudy": return (6_500, 10)
+            case "Shade": return (7_500, 10)
+            case "Tungsten": return (2_850, 0)
+            case "Fluorescent": return (3_800, 21)
+            case "Flash": return (5_500, 0)
+            default: return nil
+            }
+        }
+
         func flag(_ name: String) -> Bool? {
             text(name).flatMap { ["true": true, "1": true, "false": false, "0": false][$0.lowercased()] }
         }
@@ -140,6 +167,7 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
 
         private func isUsed(_ item: LightroomLeftOut) -> Bool {
             switch item {
+            case .automaticWhiteBalance: return false // Depends on the patch.
             case .masks:
                 return ["MaskGroupBasedCorrections", "PaintBasedCorrections", "GradientBasedCorrections",
                         "CircularGradientBasedCorrections"].contains(where: hasItems)

@@ -73,6 +73,7 @@ struct RootView: View {
             }
             .modifier(SourceAddConfirmationAlert())
         }
+        .disabled(model.isUndoingLightroomImport)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 WorkspaceMenu()

@@ -239,6 +239,7 @@ public struct LightroomImportView: View {
         case .masks: return L10n.t("masks")
         case .spots: return L10n.t("spot removal")
         case .crop: return L10n.t("crop")
+        case .automaticWhiteBalance: return L10n.t("automatic white balance")
         case .perspective: return L10n.t("perspective correction")
         case .profile: return L10n.t("color profile")
         case .calibration: return L10n.t("camera calibration")
