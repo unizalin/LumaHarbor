@@ -83,6 +83,7 @@ final class SpyRawDecoder: RawDecoding, @unchecked Sendable {
 
     var gateIgnoresCancellation = false
     var failure: RawDecodingError?
+    var whenRead: (() -> Void)?
     var pixelSize = CGSize(width: 32, height: 24)
 
     var decodes: Int {
@@ -104,6 +105,7 @@ final class SpyRawDecoder: RawDecoding, @unchecked Sendable {
         lock.lock()
         metadataCount += 1
         lock.unlock()
+        whenRead?()
         if let failure { throw failure }
         return RawMetadata(pixelWidth: Int(pixelSize.width), pixelHeight: Int(pixelSize.height))
     }

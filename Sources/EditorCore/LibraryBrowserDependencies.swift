@@ -32,6 +32,10 @@ public struct LibraryBrowserDependencies: Sendable {
         LibraryID,
         @escaping @Sendable (LibraryScanEvent) async -> Void
     ) async -> Void
+    /// Whether a folder changed since its last scan. Opens no photo.
+    public var folderChange: @Sendable (LibraryID) async -> LibraryFolderChange
+    /// Which photos a source still has.
+    public var existingPhotos: @Sendable (Set<PhotoID>, LibraryID) async -> Set<PhotoID>
     public var removeSource: @Sendable (LibraryID) async throws -> Void
     /// Resolves an indexed photo into Task 4's `LibraryOpenAsset` — an
     /// already-indexed external photo becomes `.external`, a projected App
@@ -47,6 +51,8 @@ public struct LibraryBrowserDependencies: Sendable {
         addSource: @escaping @Sendable (URL, LibrarySourceKind, LibraryID?) async throws -> LibraryFolder,
         relinkSource: @escaping @Sendable (LibraryID, URL) async throws -> LibraryFolder,
         runScan: @escaping @Sendable (LibraryID, @escaping @Sendable (LibraryScanEvent) async -> Void) async -> Void,
+        folderChange: @escaping @Sendable (LibraryID) async -> LibraryFolderChange = { _ in .none },
+        existingPhotos: @escaping @Sendable (Set<PhotoID>, LibraryID) async -> Set<PhotoID> = { ids, _ in ids },
         removeSource: @escaping @Sendable (LibraryID) async throws -> Void,
         resolveOpenAsset: @escaping @Sendable (PhotoID) async throws -> LibraryOpenAsset
     ) {
@@ -57,6 +63,8 @@ public struct LibraryBrowserDependencies: Sendable {
         self.addSource = addSource
         self.relinkSource = relinkSource
         self.runScan = runScan
+        self.folderChange = folderChange
+        self.existingPhotos = existingPhotos
         self.removeSource = removeSource
         self.resolveOpenAsset = resolveOpenAsset
     }
@@ -104,9 +112,15 @@ extension LibraryBrowserDependencies {
                 // next one is produced -- the same backpressure chain a
                 // single-source scan already provides, reused verbatim
                 // rather than bridged through a buffering `AsyncStream`.
-                for await event in service.scan(libraryID: libraryID) {
+                for await event in service.scan(libraryID: libraryID, leavesArrivingFiles: true) {
                     await handler(event)
                 }
+            },
+            folderChange: { libraryID in
+                await service.folderChange(libraryID: libraryID)
+            },
+            existingPhotos: { ids, libraryID in
+                await service.existingPhotos(among: ids, inLibrary: libraryID)
             },
             removeSource: { libraryID in
                 try await service.removeLibrary(id: libraryID)

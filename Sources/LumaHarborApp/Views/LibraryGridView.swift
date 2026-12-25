@@ -35,6 +35,12 @@ struct LibraryGridView: View {
                 .padding(16)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            let count = model.newPhotoIDs.count
+            if count > 0 {
+                NewPhotosBanner(count: count, showsOnlyNew: $model.showsOnlyNewPhotos, dismiss: model.dismissNewPhotos)
+            }
+        }
     }
 
     var body: some View {
@@ -328,7 +334,8 @@ private struct LibraryGridTiles: View {
             provider: model.thumbnailProvider,
             saves: model.saveCounts,
             burst: burst,
-            toggleBurst: { grouping.setExpanded(true, burst) }
+            toggleBurst: { grouping.setExpanded(true, burst) },
+            isNew: burst.photos.contains(where: model.updater.isNew)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -361,7 +368,8 @@ private struct LibraryGridTiles: View {
             saves: model.saveCounts,
             burst: burst,
             isInOpenBurst: burst != nil,
-            toggleBurst: { if let burst { grouping.setExpanded(false, burst) } }
+            toggleBurst: { if let burst { grouping.setExpanded(false, burst) } },
+            isNew: model.updater.isNew(photo)
         )
         .contentShape(Rectangle())
         .onTapGesture {

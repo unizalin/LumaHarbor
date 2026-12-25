@@ -56,7 +56,7 @@ struct PadLibrarySidebar: View {
                 smartScopeRow(L10n.t("App Copies"), scope: .appStorage, systemImage: "square.and.arrow.down.on.square")
             }
 
-            Section(L10n.t("Sources")) {
+            Section {
                 if library.sources.isEmpty {
                     Text(L10n.t("No sources yet"))
                         .foregroundStyle(.secondary)
@@ -75,6 +75,10 @@ struct PadLibrarySidebar: View {
                             }
                     }
                 }
+            } header: {
+                Text(L10n.t("Sources"))
+            } footer: {
+                LibraryUpdateLabel(updateStatus)
             }
         }
         .listStyle(.sidebar)
@@ -241,11 +245,15 @@ struct PadLibrarySidebar: View {
                     sourceNameLabel(source)
                     Spacer(minLength: 8)
                     sourceStatusLabel(source)
+                    NewPhotoCount(newCount(of: source))
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     sourceNameLabel(source)
-                    sourceStatusLabel(source)
+                    HStack {
+                        sourceStatusLabel(source)
+                        NewPhotoCount(newCount(of: source))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -254,6 +262,18 @@ struct PadLibrarySidebar: View {
         .buttonStyle(.plain)
         .listRowBackground(library.selection == selection ? Color.accentColor.opacity(0.15) : Color.clear)
         .accessibilityLabel(Text(accessibilityLabel(for: source)))
+    }
+
+    private func newCount(of source: LibraryFolder) -> Int { library.updater.newPhotos[source.id]?.count ?? 0 }
+
+    /// Of the source on screen, or of all of them.
+    private var updateStatus: LibraryUpdater.Status? {
+        switch library.selection {
+        case .source(let id), .folder(let id, _): return library.updater.status[id]
+        case .smart:
+            let all = library.sources.compactMap { library.updater.status[$0.id] }
+            return [.updating, .updated, .upToDate].first(where: all.contains)
+        }
     }
 
     private func sourceNameLabel(_ source: LibraryFolder) -> some View {
@@ -304,7 +324,12 @@ struct PadLibrarySidebar: View {
         }
     }
 
+    private func newCountMessage(for source: LibraryFolder) -> String? {
+        let count = newCount(of: source)
+        return count > 0 ? NewPhotosBanner.title(count) : nil
+    }
+
     private func accessibilityLabel(for source: LibraryFolder) -> String {
-        [source.displayName, statusMessage(for: source)].compactMap { $0 }.joined(separator: ", ")
+        [source.displayName, statusMessage(for: source), newCountMessage(for: source)].compactMap { $0 }.joined(separator: ", ")
     }
 }

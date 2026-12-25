@@ -182,10 +182,8 @@ struct PadRootView: View {
         }
         .onChange(of: scenePhase) { previous, phase in
             if phase == .background { editor.editor.interruptFirstEditAnalysis() }
-            guard phase != .active else {
-                Task { await library.reconnectReturnedSources() }
-                return
-            }
+            Task { await library.setActive(phase == .active) }
+            guard phase != .active else { return }
             // Going from inactive to background only needs a save for a new
             // edit. Retrying a failed save here would repeat its alert.
             guard previous == .active || editor.editor.saveState == .pending else { return }

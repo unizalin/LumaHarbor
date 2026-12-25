@@ -145,6 +145,11 @@ public struct FolderScanner: Sendable {
         )
     }
 
+    /// Walks the folder on the thread of the caller.
+    func makeCursor(root: URL) -> any FolderScanCursor {
+        cursorFactory.makeCursor(root: root, supportedExtensions: supportedExtensions, batchSize: batchSize)
+    }
+
     /// Library-relative, `/`-separated, so the value stored in the sidecar is
     /// portable between this Mac and a future iPad.
     static func relativePath(of url: URL, from root: URL) -> String {

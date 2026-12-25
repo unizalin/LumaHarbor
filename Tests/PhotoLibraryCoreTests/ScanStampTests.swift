@@ -66,11 +66,16 @@ final class ScanStampTests: TemporaryDirectoryTestCase {
         let (service, library) = try await makeLibrary()
         let first = try await scan(service, library)
         let url = library.rootURL.appendingPathComponent("DSC0000.ARW")
-        let date = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date)
+        let before = try XCTUnwrap(ScanStamp(of: url))
         let file = try FileHandle(forWritingTo: url)
         try file.write(contentsOf: Data([1, 2, 3]))
         try file.close()
-        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        let time = timespec(tv_sec: before.modified.seconds, tv_nsec: before.modified.nanoseconds)
+        XCTAssertEqual(utimensat(AT_FDCWD, url.path, [time, time], 0), 0)
+        let after = try XCTUnwrap(ScanStamp(of: url))
+        XCTAssertEqual(after.size, before.size)
+        XCTAssertEqual(after.modified, before.modified)
+        XCTAssertNotEqual(after.changed, before.changed)
         let second = try await scan(service, library)
         XCTAssertNotEqual(second[0].fingerprint, first[0].fingerprint)
     }
@@ -136,6 +141,16 @@ final class ScanStampTests: TemporaryDirectoryTestCase {
             XCTAssertNotNil(reopened.file(at: "A.ARW", stamp: file.stamp))
             XCTAssertEqual(reopened.file(at: "B.ARW", stamp: file.stamp) == nil, isComplete)
         }
+    }
+
+    func testAScanThatStopsEarlyKeepsWhatItDidNotReach() async throws {
+        let (service, library) = try await makeLibrary()
+        _ = try await scan(service, library)
+        for await event in service.scan(libraryID: library.id) {
+            if case .photosIndexed = event { break }
+        }
+        _ = try await scan(service, library)
+        XCTAssertEqual(decoder.metadataReads, 3)
     }
 
     func testAnUnsupportedPhotoIsCheckedAgain() async throws {

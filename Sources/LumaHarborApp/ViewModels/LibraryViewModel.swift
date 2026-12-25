@@ -100,7 +100,10 @@ enum MacGridDensity: String, CaseIterable, Identifiable {
 @MainActor
 public final class LibraryViewModel: ObservableObject {
     @Published private(set) var libraries: [LibraryFolder] = [] {
-        didSet { updateBurstGrouping(photos: visiblePhotos) }
+        didSet {
+            updateBurstGrouping(photos: visiblePhotos)
+            watchFolders()
+        }
     }
     @Published private(set) var photos: [PhotoAsset] = [] {
         didSet { libraryQuery.refreshSource(loadedPhotosLibraryID, keepingCurrentRun: isMergingScanPhotos) }
@@ -120,6 +123,7 @@ public final class LibraryViewModel: ObservableObject {
             discardPendingScanPhotos()
             nextScanMerge = .now
             userChangedPhotoIDs.removeAll()
+            showsOnlyNewPhotos = false
             libraryQuery.resetSource()
         }
     }
@@ -247,6 +251,20 @@ public final class LibraryViewModel: ObservableObject {
     private var presetLibraryForwarding: AnyCancellable?
     private var libraryQueryForwarding: AnyCancellable?
     private var burstGroupingUpdates: AnyCancellable?
+    private var updaterForwarding: AnyCancellable?
+    /// Finds photos that were added to a folder while the app is open.
+    private(set) lazy var updater = LibraryUpdater(pollInterval: nil, dependencies: .init(
+        change: { [weak self] in await self?.services?.libraryService.folderChange(libraryID: $0) ?? .unavailable },
+        scan: { [weak self] in await self?.scanQuietly($0) },
+        existingPhotos: { [weak self] ids, libraryID in
+            await self?.services?.libraryService.existingPhotos(among: ids, inLibrary: libraryID) ?? ids
+        },
+        didScan: { [weak self] in await self?.showChanges($0) }
+    ))
+    private lazy var folderWatcher = FolderWatcher { [weak self] url in
+        guard let self else { return }
+        for library in libraries where library.rootURL == url { updater.check(library.id) }
+    }
     /// Off until the grid applies the user's setting. The grid observes it
     /// directly, because it changes often while photos are compared.
     private(set) lazy var burstGrouping = PhotoBurstGrouping(isEnabled: false) { [weak self] photo in
@@ -283,6 +301,8 @@ public final class LibraryViewModel: ObservableObject {
     /// Test seam: the wait between merges otherwise follows from their cost alone,
     /// so a small library still shows every batch as it arrives.
     var minimumScanMergeInterval: Duration = .zero
+    /// Test seam: a test scans files that it has just written.
+    var leavesArrivingFiles = true
 
     private var exportTask: Task<Void, Never>?
     private var batchExportTask: Task<Void, Never>?
@@ -384,6 +404,9 @@ public final class LibraryViewModel: ObservableObject {
         }
         burstGroupingUpdates = libraryQuery.$photos.sink { [weak self] photos in
             self?.updateBurstGrouping(photos: photos)
+        }
+        updaterForwarding = updater.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
         }
     }
 
@@ -505,6 +528,10 @@ public final class LibraryViewModel: ObservableObject {
             guard let url = source.url else { throw ThumbnailError.unavailableOffline(photo.id) }
             return url
         }
+    }
+
+    func loadFaceCheck(for photo: PhotoAsset) async -> FaceCheck? {
+        await FaceCheck.load(rawAt: thumbnailSource(for: photo).url)
     }
 
     func toggleMultiSelect(_ burst: PhotoBurst) {
@@ -1052,6 +1079,7 @@ public final class LibraryViewModel: ObservableObject {
             // Spec §7: resolve every saved bookmark and re-take its scope.
             libraries = try await services.libraryService.restoreLibraries()
             hasRestoredLibraries = true
+            lookForChanges()
             if selectedLibraryID == nil {
                 // Nothing is open yet, so there is no edit to flush.
                 commitLibrarySelection(
@@ -1142,6 +1170,7 @@ public final class LibraryViewModel: ObservableObject {
 
         do {
             try await services.libraryService.removeLibrary(id: libraryID)
+            updater.remove(libraryID)
             libraries = await services.libraryService.knownLibraries()
             if selectedLibraryID == libraryID {
                 // Safe to drop history now — it is already on disk.
@@ -1216,6 +1245,8 @@ public final class LibraryViewModel: ObservableObject {
                 if folder.id == selectedLibraryID, folder.lastScanAt == nil { startScan(libraryID: folder.id) }
             }
         }
+        // Every folder, whatever happens to the selected one.
+        defer { lookForChanges() }
         guard let selectedLibraryID else { return }
         guard let updated = try? await services.libraryService
             .refreshAvailability(libraryID: selectedLibraryID) else { return }
@@ -1247,6 +1278,59 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
 
+    // MARK: - New photos
+
+    private func watchFolders() {
+        guard hasRestoredLibraries, services != nil else { return }
+        folderWatcher.watch(libraries.filter(\.isOnline).map(\.rootURL))
+    }
+
+    /// Looks at every folder that is there, without opening a photo.
+    private func lookForChanges() {
+        watchFolders()
+        for library in libraries { library.isOnline ? updater.check(library.id) : updater.leave(library.id) }
+    }
+
+    var newPhotoIDs: Set<PhotoID> { selectedLibraryID.flatMap { updater.newPhotos[$0] } ?? [] }
+
+    var showsOnlyNewPhotos: Bool {
+        get { libraryQuery.parameters.photoIDs != nil }
+        set {
+            let ids = newPhotoIDs
+            libraryQuery.updateParameters { $0.photoIDs = newValue && !ids.isEmpty ? ids : nil }
+        }
+    }
+
+    func dismissNewPhotos() {
+        if let selectedLibraryID { updater.clearNewPhotos(in: [selectedLibraryID]) }
+        showsOnlyNewPhotos = false
+    }
+
+    private func scanQuietly(_ libraryID: LibraryID) async -> LibraryScanResult? {
+        guard let services, scanProgress.map({ $0.isFinished || $0.libraryID != libraryID }) ?? true else { return nil }
+        for await event in services.libraryService.scan(libraryID: libraryID, leavesArrivingFiles: true) {
+            if case .finished(let result) = event { return result }
+        }
+        return nil
+    }
+
+    /// Shows what a complete scan found. The open photo, the selection and the
+    /// scroll position stay.
+    private func showChanges(_ result: LibraryScanResult) async {
+        // A task of its own, because the scan's task can be cancelled now, and
+        // the new photos and the list on screen must still agree.
+        await Task {
+            // Only this folder: the user may have added or removed others meanwhile.
+            if let updated = await services?.libraryService.library(id: result.libraryID),
+               let index = libraries.firstIndex(where: { $0.id == updated.id }) {
+                libraries[index] = updated
+            }
+            guard result.libraryID == selectedLibraryID else { return }
+            libraryQuery.replacePhotoIDs(newPhotoIDs)
+            await reloadPhotos()
+        }.value
+    }
+
     // MARK: - Scanning
 
     func startScan(libraryID: LibraryID? = nil) {
@@ -1254,6 +1338,7 @@ public final class LibraryViewModel: ObservableObject {
         guard let target = libraryID ?? selectedLibraryID else { return }
 
         scanTask?.cancel()
+        updater.resume(target)
         mergePendingScanPhotos()
         nextScanMerge = .now
         if pendingScanPhotos.isEmpty { userChangedPhotoIDs.removeAll() }
@@ -1262,9 +1347,18 @@ public final class LibraryViewModel: ObservableObject {
         )
 
         scanTask = Task { [weak self] in
-            for await event in services.libraryService.scan(libraryID: target) {
-                guard !Task.isCancelled else { return }
+            for await event in services.libraryService.scan(
+                libraryID: target, leavesArrivingFiles: self?.leavesArrivingFiles ?? true
+            ) {
                 guard let self else { return }
+                guard !Task.isCancelled else {
+                    // The library will not report these new photos again.
+                    if case .finished(let result) = event {
+                        await self.updater.record(result)
+                        await self.showChanges(result)
+                    }
+                    return
+                }
 
                 switch event {
                 case .started:
@@ -1284,8 +1378,9 @@ public final class LibraryViewModel: ObservableObject {
                     self.scanProgress?.indexedCount = result.indexedCount
                     self.scanProgress?.failedCount = result.failedCount
                     self.scanProgress?.isFinished = true
-                    self.libraries = await services.libraryService.knownLibraries()
-                    await self.reloadPhotos()
+                    await self.updater.record(result)
+                    await self.showChanges(result)
+                    guard !Task.isCancelled else { return }
                     if let failure = result.manifestWriteFailure {
                         // The specific reason (read-only vs. out of space vs.
                         // ...) determines the right next step -- "unlock the
@@ -1311,14 +1406,17 @@ public final class LibraryViewModel: ObservableObject {
                 }
             }
             // A scan that stops on `.failed` sends no `.finished`.
-            guard !Task.isCancelled else { return }
-            self?.scanProgress?.isFinished = true
+            guard !Task.isCancelled, let self else { return }
+            self.scanProgress?.isFinished = true
+            // From here on, or after the last files have been copied.
+            if self.libraries.contains(where: { $0.id == target }) { self.updater.check(target) }
         }
     }
 
     func cancelScan() {
         scanTask?.cancel()
         scanTask = nil
+        if let progress = scanProgress, !progress.isFinished { updater.pause(progress.libraryID) }
         mergePendingScanPhotos()
         scanProgress?.isFinished = true
     }

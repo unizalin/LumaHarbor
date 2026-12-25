@@ -52,6 +52,7 @@ struct PadThumbnailCell: View {
     var isInOpenBurst = false
     /// The grid puts the burst button in the top right corner.
     var showsBurstButton = false
+    var isNew = false
     /// Resolves the file this cell should decode from, lazily -- called
     /// only once the cell is actually visible and has no cached bytes
     /// already, not precomputed for every row up front.
@@ -103,15 +104,18 @@ struct PadThumbnailCell: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if isSelectionMode {
-                        Image(systemName: isBatchSelected ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(.white)
-                            .padding(6)
-                            .background(.black.opacity(0.45), in: Circle())
-                            .padding(6)
+                    HStack(spacing: 4) {
+                        if isSelectionMode {
+                            Image(systemName: isBatchSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .symbolRenderingMode(.hierarchical)
+                                .foregroundStyle(.white)
+                                .padding(6)
+                                .background(.black.opacity(0.45), in: Circle())
+                        }
+                        if isNew { NewPhotoMark() }
                     }
+                    .padding(6)
                 }
 
             Text(closedBurst?.nameRange ?? photo.filename)
@@ -241,6 +245,9 @@ struct PadThumbnailCell: View {
         }
         if photo.hasEdits {
             components.append(L10n.t("Edited"))
+        }
+        if isNew {
+            components.append(L10n.t("New photo mark"))
         }
         if isSelectionMode && isBatchSelected {
             components.append(L10n.t("selected"))
