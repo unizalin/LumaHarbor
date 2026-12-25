@@ -1307,11 +1307,17 @@ public final class LibraryViewModel: ObservableObject {
 
     /// The open photo, the selection and the scroll position stay.
     private func showChanges(_ result: LibraryScanResult) async {
-        guard let services else { return }
-        libraries = await services.libraryService.knownLibraries()
-        guard result.libraryID == selectedLibraryID else { return }
+        await refreshFolder(result.libraryID)
+        guard !Task.isCancelled, result.libraryID == selectedLibraryID else { return }
         libraryQuery.replacePhotoIDs(newPhotoIDs)
         await reloadPhotos()
+    }
+
+    /// Only this one: the user may have added or removed others meanwhile.
+    private func refreshFolder(_ libraryID: LibraryID) async {
+        guard let updated = await services?.libraryService.library(id: libraryID),
+              let index = libraries.firstIndex(where: { $0.id == libraryID }) else { return }
+        libraries[index] = updated
     }
 
     // MARK: - Scanning
@@ -1361,7 +1367,8 @@ public final class LibraryViewModel: ObservableObject {
                     await self.updater.record(result)
                     guard !Task.isCancelled else { return }
                     if target == self.selectedLibraryID { self.libraryQuery.replacePhotoIDs(self.newPhotoIDs) }
-                    self.libraries = await services.libraryService.knownLibraries()
+                    await self.refreshFolder(target)
+                    guard !Task.isCancelled else { return }
                     await self.reloadPhotos()
                     if let failure = result.manifestWriteFailure {
                         // The specific reason (read-only vs. out of space vs.
