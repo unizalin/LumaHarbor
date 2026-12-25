@@ -325,7 +325,7 @@ final class PadLibraryCompositionContractTests: XCTestCase {
 
         let listing = try await documentStore.committedDocuments()
         XCTAssertTrue(listing.failures.isEmpty)
-        try await libraryService.refreshAppStorageProjection(from: listing.documents)
+        try await libraryService.refreshAppStorageProjection { listing.documents }
 
         let appStoragePhotos = try await libraryService.photos(inLibrary: .appStorage)
         XCTAssertEqual(appStoragePhotos.count, 1)

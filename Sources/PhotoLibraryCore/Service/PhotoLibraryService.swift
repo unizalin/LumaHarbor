@@ -196,8 +196,7 @@ public actor PhotoLibraryService {
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
     private let indexedEditStore: PhotoDocumentStore?
-    private var appCopyRefreshCount = 0
-    private var lastProjectedAppCopyRefresh = 0
+    private var lastAppCopyProjection: Task<AppCopyProjection, Error>?
     /// Shared with the document store, which writes edits to the same files on iPad.
     private let sidecarLocks: SidecarLocks
     private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
@@ -1383,31 +1382,49 @@ public actor PhotoLibraryService {
     ///
     /// Returns whether a list that was loaded before this call is out of date.
     @discardableResult
-    public func refreshAppStorageProjection(from documents: [PhotoDocument]) async throws -> Bool {
+    func refreshAppStorageProjection(from documents: [PhotoDocument]) async throws -> Bool {
+        try await finish(projectAppCopies(of: documents))
+    }
+
+    /// Reads the documents and projects them. Calls can overlap: each one
+    /// starts to read after the one before it was projected, so an older list
+    /// never replaces a newer one.
+    @discardableResult
+    public func refreshAppStorageProjection(
+        reading documents: @escaping @Sendable () async throws -> [PhotoDocument]
+    ) async throws -> Bool {
+        let previous = lastAppCopyProjection
+        let projection = Task {
+            _ = await previous?.result
+            return try await projectAppCopies(of: documents())
+        }
+        lastAppCopyProjection = projection
+        return try await finish(projection.value)
+    }
+
+    private struct AppCopyProjection {
+        let documents: [PhotoDocument]
+        let withoutDetails: Set<PhotoID>
+        let changesLists: Bool
+    }
+
+    /// Compares without a suspension. Changes that others save while the
+    /// details are read update the list themselves.
+    private func projectAppCopies(of documents: [PhotoDocument]) throws -> AppCopyProjection {
         let appCopies = documents.filter { $0.storageMode == .appCopy }
         let before = try index.photos(inLibrary: .appStorage)
         try projectAppCopies(appCopies, replacing: before)
-        // Compare before the first suspension. Changes that others save while
-        // the files are read update the list themselves.
         let after = try index.photos(inLibrary: .appStorage)
-        let hasNewDetails = await readMissingAppCopyMetadata(
-            of: appCopies, missing: Set(after.lazy.filter { $0.metadata == RawMetadata() }.map(\.id))
+        return AppCopyProjection(
+            documents: appCopies,
+            withoutDetails: Set(after.lazy.filter { $0.metadata == RawMetadata() }.map(\.id)),
+            changesLists: Self.listed(after) != Self.listed(before)
         )
-        return hasNewDetails || Self.listed(after) != Self.listed(before)
     }
 
-    /// Reads the documents and projects them. Calls can overlap and finish
-    /// reading in any order; an older one never replaces a newer one.
-    @discardableResult
-    public func refreshAppStorageProjection(
-        reading documents: @Sendable () async throws -> [PhotoDocument]
-    ) async throws -> Bool {
-        appCopyRefreshCount += 1
-        let number = appCopyRefreshCount
-        let current = try await documents()
-        guard number > lastProjectedAppCopyRefresh else { return false }
-        lastProjectedAppCopyRefresh = number
-        return try await refreshAppStorageProjection(from: current)
+    private func finish(_ projection: AppCopyProjection) async -> Bool {
+        let hasNewDetails = await readMissingAppCopyMetadata(of: projection.documents, missing: projection.withoutDetails)
+        return hasNewDetails || projection.changesLists
     }
 
     /// What a list shows and filters by. `lastSeenAt` changes with every call.

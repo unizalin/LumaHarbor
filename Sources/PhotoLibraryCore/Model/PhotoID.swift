@@ -79,7 +79,7 @@ public struct LibraryID: Hashable, Sendable, Codable, CustomStringConvertible {
 extension LibraryID {
     /// Fixed identity for the synthetic library that projects committed
     /// App-copy `PhotoDocument`s into the multi-source index (Task 4's
-    /// `PhotoLibraryService.refreshAppStorageProjection(from:)`). A fixed,
+    /// `PhotoLibraryService.refreshAppStorageProjection(reading:)`). A fixed,
     /// hardcoded UUID -- rather than one minted per launch or per store --
     /// is what lets `LibraryScope.appStorage` always find the same source
     /// row, on every device and every relaunch, instead of a fresh random

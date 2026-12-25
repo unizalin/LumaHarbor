@@ -1495,7 +1495,7 @@ public actor PhotoDocumentStore {
 
     /// Every committed, currently-readable document this store knows about
     /// (Task 4) — used to project App copies into the multi-source library
-    /// via `PhotoLibraryService.refreshAppStorageProjection(from:)`. Both
+    /// via `PhotoLibraryService.refreshAppStorageProjection(reading:)`. Both
     /// storage modes are included; the caller decides what to do with each
     /// (the app-storage projection itself only ever keeps the `.appCopy`
     /// ones — see that method).

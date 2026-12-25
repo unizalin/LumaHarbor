@@ -121,7 +121,7 @@ extension LibraryBrowserDependencies {
                 }
                 // A projected App copy (Task 4) always reuses its
                 // `PhotoDocumentStore` document UUID as its `PhotoID` --
-                // see `PhotoLibraryService.refreshAppStorageProjection(from:)`.
+                // see `PhotoLibraryService.refreshAppStorageProjection(reading:)`.
                 if folder.sourceKind == .appStorage {
                     return .appCopy(documentID: photoID.rawValue)
                 }

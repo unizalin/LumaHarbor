@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import PhotoLibraryCore
 import RawProcessingCore
@@ -383,7 +384,7 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(photos.map(\.metadata.captureDate), [DatedDecoder.captureDate, DatedDecoder.captureDate])
     }
 
-    func testADelayedOldListOfAppCopiesNeverReplacesANewerOne() async throws {
+    func testOverlappingAppCopyRefreshesReadAndProjectOneAfterAnother() async throws {
         let (store, _) = makeStore()
         let first = try await importAppCopy(named: "early.ARW", into: store)
         let second = try await importAppCopy(named: "late.ARW", into: store)
@@ -391,22 +392,45 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
             locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("DelayedIndex")), indexedEditStore: store
         )
         let started = expectation(description: "the older call is reading its list")
+        let olderHasEnded = OSAllocatedUnfairLock(initialState: false)
         let (answers, answer) = AsyncStream.makeStream(of: Void.self)
         let older = Task {
             try await service.refreshAppStorageProjection {
                 started.fulfill()
                 for await _ in answers { break }
+                olderHasEnded.withLock { $0 = true }
                 return [first]
             }
         }
         await fulfillment(of: [started], timeout: 5)
-        let newer = try await service.refreshAppStorageProjection { [first, second] }
-        XCTAssertTrue(newer)
+        let newer = Task {
+            try await service.refreshAppStorageProjection {
+                XCTAssertTrue(olderHasEnded.withLock { $0 }, "the newer call must wait for its turn")
+                return [first, second]
+            }
+        }
+        try await Task.sleep(for: .milliseconds(100))
         answer.finish()
-        let isOutOfDate = try await older.value
-        XCTAssertFalse(isOutOfDate)
+        let changes = try await [older.value, newer.value]
+        XCTAssertEqual(changes, [true, true])
         let photos = try await service.photos(inLibrary: .appStorage)
         XCTAssertEqual(Set(photos.map(\.id)), [PhotoID(first.id), PhotoID(second.id)])
+    }
+
+    func testAFailedListOfAppCopiesDoesNotStopTheNextRefresh() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "kept.ARW", into: store)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("FailedListIndex")), indexedEditStore: store
+        )
+        do {
+            try await service.refreshAppStorageProjection { throw CocoaError(.fileReadUnknown) }
+            XCTFail("the caller must learn that the list could not be read")
+        } catch {}
+        let isOutOfDate = try await service.refreshAppStorageProjection { [document] }
+        XCTAssertTrue(isOutOfDate)
+        let photos = try await service.photos(inLibrary: .appStorage)
+        XCTAssertEqual(photos.map(\.id), [PhotoID(document.id)])
     }
 
     func testAChangeSavedWhileDetailsAreReadDoesNotMakeTheListOutOfDate() async throws {

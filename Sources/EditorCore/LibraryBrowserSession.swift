@@ -565,7 +565,7 @@ public final class LibraryBrowserSession: ObservableObject {
     /// `.all` has, just triggered by edit-state rebuild instead of indexing.
     ///
     /// `.appStorage` is the one cross-source smart scope that does *not*
-    /// qualify: it's populated only by `refreshAppStorageProjection(from:)`
+    /// qualify: it's populated only by `refreshAppStorageProjection(reading:)`
     /// projecting App-copy commits out of `PhotoDocumentStore`, a path an
     /// external source's scan never touches -- so a scan completion must
     /// never force-reload it.

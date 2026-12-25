@@ -33,7 +33,7 @@ final class PadBatchExporterTests: XCTestCase {
             XCTAssertEqual(finalized, .committed)
             appCopies.append(copy.document)
         }
-        try await library.refreshAppStorageProjection(from: appCopies)
+        try await library.refreshAppStorageProjection { [appCopies] in appCopies }
 
         var picker = FolderPickerHandoff()
         XCTAssertNil(picker.receive(.dismissed))
@@ -105,7 +105,7 @@ final class PadBatchExporterTests: XCTestCase {
         let finalized = await documents.finalizeCreation(appCopy)
         XCTAssertEqual(finalized, .committed)
         try await documents.saveAdjustments(PhotoAdjustments(exposure: -1), documentID: appCopy.document.id)
-        try await library.refreshAppStorageProjection(from: [appCopy.document])
+        try await library.refreshAppStorageProjection { [appCopy.document] }
 
         let existingURL = destination.appendingPathComponent("Photo.png")
         let existing = Data("existing output".utf8)
