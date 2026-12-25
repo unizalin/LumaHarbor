@@ -38,6 +38,11 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             patch.basic?.temperature = nil
             patch.basic?.tint = nil
         }
+        // Lightroom writes a straight line for a curve that nobody changed.
+        for channel in [\AdvancedToneCurve.points, \.redPoints, \.greenPoints, \.bluePoints]
+        where patch.advancedToneCurve?[keyPath: channel].allSatisfy({ $0.x == $0.y }) == true {
+            patch.advancedToneCurve?[keyPath: channel] = []
+        }
         // Not applied by the renderer. `leftOut` names it instead.
         patch.rawCameraProfile = nil
 
@@ -86,6 +91,7 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
         }
         if result.vignette.isIdentity { result.vignette = .neutral }
         if result.grain.isIdentity { result.grain = .neutral }
+        if result.advancedToneCurve.isIdentity { result.advancedToneCurve = .neutral }
         if result.colorGrading.isIdentity { result.colorGrading = .neutral }
         if result.splitToning.shadowSaturation == 0, result.splitToning.highlightSaturation == 0 {
             result.splitToning = .neutral
