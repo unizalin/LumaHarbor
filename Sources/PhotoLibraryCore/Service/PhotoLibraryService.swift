@@ -1418,7 +1418,9 @@ public actor PhotoLibraryService {
         return AppCopyProjection(
             documents: appCopies,
             withoutDetails: Set(after.lazy.filter { $0.metadata == RawMetadata() }.map(\.id)),
-            changesLists: Self.listed(after) != Self.listed(before) || Self.editOrder(after) != Self.editOrder(before)
+            changesLists: try Self.listed(after) != Self.listed(before)
+                || Self.editOrder(after) != Self.editOrder(before)
+                || movesPastOtherEdits(from: before, to: after)
         )
     }
 
@@ -1447,6 +1449,15 @@ public actor PhotoLibraryService {
             }
             return firstDate > secondDate
         }.map(\.id)
+    }
+
+    /// "Recently edited" also holds photos of other sources.
+    private func movesPastOtherEdits(from before: [PhotoAsset], to after: [PhotoAsset]) throws -> Bool {
+        let known = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0) })
+        return try after.contains { photo in
+            guard let new = photo.lastEditAt, let old = known[photo.id]?.lastEditAt, new != old else { return false }
+            return try index.hasEdits(from: min(new, old), through: max(new, old), outside: .appStorage)
+        }
     }
 
     /// Reads capture time, camera and lens once for each file. Returns whether

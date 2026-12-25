@@ -778,6 +778,19 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    /// Whether a photo of another library was last edited in this time.
+    func hasEdits(from start: Date, through end: Date, outside libraryID: LibraryID) throws -> Bool {
+        try withLock {
+            try database.query("""
+                SELECT 1 FROM photo
+                WHERE last_edit_at >= ? AND last_edit_at <= ? AND library_id != ?
+                LIMIT 1;
+                """, [
+                    .real(start.timeIntervalSince1970), .real(end.timeIntervalSince1970), .text(libraryID.description)
+                ]) { _ in true }.first != nil
+        }
+    }
+
     /// Returns whether the local override table contains any record. A row
     /// whose label is NULL is still an intentional clear and must count.
     func hasInPlaceColorLabelOverrides() throws -> Bool {

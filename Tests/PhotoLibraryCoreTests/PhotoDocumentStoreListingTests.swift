@@ -274,6 +274,36 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(try index.page(matching: edited, after: nil, limit: 10).photos.map(\.id), order)
     }
 
+    /// "Recently edited" also shows the photos of folders.
+    func testARefreshThatMovesAnEditPastAFolderPhotoMakesTheListOutOfDate() async throws {
+        let (store, _) = makeStore()
+        let document = try await importAppCopy(named: "copy.ARW", into: store)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        try await store.saveAdjustments(adjustments, documentID: document.id)
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("MixedEditIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: [document])
+        let index = await service.indexStore
+        let id = PhotoID(document.id)
+        let savedAt = try XCTUnwrap(index.photo(id: id)?.lastEditAt)
+
+        let folder = LibraryFolder(displayName: "Folder", rootURL: try makeSubdirectory("Folder"))
+        try index.upsert(library: folder)
+        let other = PhotoAsset.stub(libraryID: folder.id, relativePath: "other.ARW", fingerprint: .stub("other"))
+        try index.upsert(photo: other)
+
+        for (age, isOutOfDate) in [(150.0, true), (250, false)] {
+            try index.setEditState(for: other.id, hasEdits: true, lastEditAt: savedAt.addingTimeInterval(-age))
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: savedAt.addingTimeInterval(-200))
+            let changed = try await service.refreshAppStorageProjection(from: [document])
+            XCTAssertEqual(changed, isOutOfDate, "\(age)")
+            XCTAssertEqual(try index.photo(id: id)?.lastEditAt, savedAt)
+        }
+    }
+
     func testAppCopyKeepsItsEditedMarkWhileTheEditFileCannotBeRead() async throws {
         let (store, root) = makeStore()
         let creation = try await store.importCopy(of: try makeSourceFile(named: "damaged.ARW"), bookmarkData: nil)
