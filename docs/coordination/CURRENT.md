@@ -9,8 +9,16 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-25 第 2 項新照片自動出現（[D-065](DECISIONS.md)）。撰寫者 Claude，分支 `claude/new-photos-appear`，基底 `8e57534`。行為與已知限制見[規格](../superpowers/specs/2026-12-25-new-photos.md)。
+  - 完整測試執行 3,958 項、跳過 44 項、0 失敗，其中新增 19 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - iPad 模擬器操作 `PASS`（Claude 自評）：放入 6 張，其中 1 張複製到一半停 12 秒，期間沒有顯示成損壞，完成後自動出現；捲動位置、正在編輯的照片不變；「只看新的」、✕、「+6」、移走檔案、資料夾變空時照片保留。RAW 沒有改變。
+  - Mac 隔離複本 `PASS`（Claude 自評）：同樣的 6 張、移走檔案、資料夾消失再回來。需要點擊的項目見下方 `BLOCKED`。
+  - 過程中發現並修正：Mac 對資料夾的真實路徑比對錯誤，收不到通知；iPad 格線在更新後左右偏移。
+  - `NOT RUN`：實體 iPad、真正的外接磁碟、網路磁碟、iOS 17 與 macOS 14。
 - 2026-12-25 使用者核准連續開發五項功能（[D-064](DECISIONS.md)）。第 1 項快速重掃：沒有變動的照片不再重新打開。撰寫者 Claude，分支 `claude/fast-rescan`，基底 `9856f2c`，產品程式碼 `fe782a0`。做法、數字與已知風險見[計畫與驗收結果](../superpowers/plans/2026-12-25-fast-rescan.md)。
   - 完整測試執行 3,934 項、跳過 44 項、0 失敗，其中新增 8 項。iPad 模擬器 Debug 與 Mac Release 建置 `PASS`。Mac 隔離複本與 iPad 模擬器操作 `PASS`（Claude 自評）。
+  - Gemini 第一次審查 `FAIL`，4 個問題都成立，在 `b0a4829d` 修正：很久以前的日期會讓掃描當掉；大型紀錄在主要流程上讀寫；硬碟中途離線時誤記為完整掃描；測試缺口。第二次審查 `PASS`。
+  - `b0a4829d` 的完整測試執行 3,939 項、跳過 44 項、0 失敗。兩端建置與重新掃描操作 `PASS`（Claude 自評），RAW 沒有改變。[PR #167](https://github.com/unizalin/LumaHarbor/pull/167) 已合併，`main` 為 `8e57534`。
   - `NOT RUN`：實體 iPad、真正的外接磁碟。
 - 2026-12-24 修正 iPad 的「已編輯」標示，並補上 App 內照片的拍攝時間與旗標。撰寫者 Claude，分支 `claude/in-app-edited-mark`，基底 `45fa69f` 加文件提交 `1c415c7`、`c1e79f0`，產品程式碼 `85a6cc4`（標示）與 `7f62f44`（拍攝時間、旗標）。已推送並開 [PR #164](https://github.com/unizalin/LumaHarbor/pull/164)，Gemini 審查六次，第六次 `PASS`。最後的產品程式碼 `2245287e`。2026-12-25 合併，`main` 為 `e80e02d`，產品內容與審查通過的版本相同。
   - 原因：App 內照片的清單會在啟動時與換開照片時重建。重建時有從修圖檔讀回評分，卻把「已編輯」與修圖日期重設。
