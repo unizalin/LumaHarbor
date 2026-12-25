@@ -348,6 +348,20 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
         } catch { XCTAssertTrue(error is CancellationError) }
         gate.release()
         XCTAssertEqual(decoder.decodes, 0)
+
+        // A tile that has a picture keeps it.
+        renderer.gate = nil
+        let old = try await self.load(photo)
+        await edits.save(exposure: 2)
+        let second = ThumbnailGate()
+        renderer.gate = second
+        let again = Task { try await self.load(photo, saves: 1) }
+        try await wait { second.started == 1 }
+        await provider.cancelAll()
+        let kept = try await again.value
+        XCTAssertEqual(kept, old)
+        second.release()
+        XCTAssertEqual(decoder.decodes, 0)
     }
 
     func testRemovingAPhotoRemovesBothPictures() async throws {

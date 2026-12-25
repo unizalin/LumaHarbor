@@ -194,8 +194,8 @@ public actor ThumbnailProvider {
             await show(try await thumbnailData(for: photo.id, sourceURL: url))
         } catch {
             try Task.checkCancellation()
-            if error is CancellationError { throw error }
-            // A drive that is away, or a file that is damaged now.
+            // The picture stays when the drive is away, the file is damaged
+            // now, or the render was stopped.
             if !hasPicture { throw error }
         }
     }
@@ -271,6 +271,9 @@ public actor ThumbnailProvider {
         // A slow render of older edits must not replace the newer picture.
         guard newestEdits[photoID]?.content == thumbnail.content else { return }
         try await cache.store(thumbnail.stored, for: editedKey(for: photoID))
+        // Newer edits came while this one waited for the cache, which may have
+        // stored their picture first.
+        if newestEdits[photoID]?.content != thumbnail.content { await cache.remove(editedKey(for: photoID)) }
     }
 
     // MARK: - Neutral thumbnails
