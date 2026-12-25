@@ -43,10 +43,11 @@ public struct LightroomImportView: View {
         return false
     }
 
-    private var isUndoing: Bool {
+    /// From the end of the import on, there is nothing left to choose.
+    private var isPastImport: Bool {
         switch model.phase {
-        case .undoing, .undone: return true
-        case .looking, .ready, .importing, .finished, .failed: return false
+        case .finished, .undoing, .undone: return true
+        case .looking, .ready, .importing, .failed: return false
         }
     }
 
@@ -64,7 +65,7 @@ public struct LightroomImportView: View {
                     .padding(.bottom, 12)
             }
             Divider()
-            if model.foundCount > 0, !isUndoing {
+            if model.foundCount > 0, !isPastImport {
                 // Outside the scroll view, so that nobody misses it.
                 Text(String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut)))
                     .font(.callout)
@@ -72,9 +73,9 @@ public struct LightroomImportView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 10)
             }
-            if !isUndoing { buttons.padding(.horizontal, 20).padding(.vertical, 12) }
+            if !isPastImport { buttons.padding(.horizontal, 20).padding(.vertical, 12) }
         }
-        .interactiveDismissDisabled(isImporting || isUndoing)
+        .interactiveDismissDisabled(isImporting || isPastImport)
         .task { await model.look() }
     }
 
@@ -89,6 +90,8 @@ public struct LightroomImportView: View {
             Text(L10n.t("The photos of this folder could not be read. Try again."))
         case .importing(let done, let total):
             progress(String(format: L10n.t("Bringing over %d of %d…"), done + 1, total), done, total)
+        case .finished:
+            progress(String(format: L10n.t("Brought over the edits of %d photos."), model.importedCount), 1, 1)
         case .undoing(let done, let total):
             progress(String(format: L10n.t("Undoing %d of %d…"), done + 1, total), done, total)
         case .undone:
@@ -96,7 +99,7 @@ public struct LightroomImportView: View {
         case .ready where model.foundCount == 0:
             Text(String(format: L10n.t("No Lightroom edits found in “%@”."), model.folderName))
             fileNote
-        case .ready, .finished:
+        case .ready:
             Text(String(
                 format: L10n.t("Photos with Lightroom edits in “%@”: %d. Look at the result first. Nothing changes until you bring them over."),
                 model.folderName, model.foundCount

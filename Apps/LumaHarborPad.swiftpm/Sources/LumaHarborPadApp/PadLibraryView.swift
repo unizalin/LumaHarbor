@@ -195,7 +195,8 @@ struct PadLibraryView: View {
                     model: model,
                     undo: {
                         Task {
-                            guard await batchWorkIsDone(), model.phase == .finished else { return }
+                            guard await dialogCanOpen(), finishedLightroomImport === model,
+                                  model.phase == .finished else { return }
                             // The dialog shows the progress and keeps every
                             // photo closed. `.disabled` on the library would
                             // also reach the toolbar, which then lays itself
@@ -262,17 +263,20 @@ struct PadLibraryView: View {
 
     private func presentLightroomImport(for source: LibraryFolder) {
         Task {
-            guard await batchWorkIsDone() else { return }
+            guard await dialogCanOpen() else { return }
+            // The folder can be gone, or read-only, after the wait.
+            guard let source = library.folder(for: source.id), source.isWritable else { return }
             lightroomImport = services.makeLightroomImport(for: source)
         }
     }
 
-    /// Batch edits must not write to the same photos. The dialog keeps new
-    /// ones from starting.
-    private func batchWorkIsDone() async -> Bool {
+    /// Waits for batch edits, which must not write to the same photos. The
+    /// dialog keeps new ones from starting. It cannot open over another sheet.
+    private func dialogCanOpen() async -> Bool {
         guard !services.batchCoordinator.isSyncing else { return false }
         await services.batchCoordinator.waitForPendingAutomaticSync()
-        return lightroomImport == nil && !services.batchCoordinator.isSyncing
+        return lightroomImport == nil && !isAddingSource && !isSidebarPresented
+            && !services.batchCoordinator.isSyncing
     }
 
     private func presentAddSourcePicker() {
