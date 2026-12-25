@@ -33,6 +33,15 @@ struct ScanStamp: Codable, Equatable, Sendable {
         modified = Time(info.st_mtimespec)
         changed = Time(info.st_ctimespec)
     }
+
+    /// Whether the file may still be on its way here from a card or another
+    /// drive. Dates in the future, such as those of a camera in another time
+    /// zone, say nothing about that.
+    func isArriving(opened: Bool, now: Date = Date()) -> Bool {
+        // A copy can pause for a while. Until it ends the file does not open.
+        let window = -1..<(opened ? 3.0 : 120)
+        return window.contains(modified.age(at: now)) || window.contains(changed.age(at: now))
+    }
 }
 
 /// What the last full check of each RAW file found, so that a rescan reads only
@@ -61,6 +70,7 @@ final class ScanStampStore: @unchecked Sendable {
     private let known: [String: CheckedFile]
     private let lock = NSLock()
     private var checked: [String: CheckedFile] = [:]
+    private var seenFiles: [String: ScanStamp] = [:]
 
     init(url: URL, environment: String) {
         self.url = url
@@ -73,6 +83,24 @@ final class ScanStampStore: @unchecked Sendable {
     static func currentEnvironment(decoder: DecoderIdentifier) -> String {
         "1|\(ProcessInfo.processInfo.operatingSystemVersionString)|\(decoder)"
     }
+
+    /// Every file this scan came to, also those that did not open.
+    var seen: [String: ScanStamp] { lock.withLock { seenFiles } }
+
+    func see(_ stamp: ScanStamp, at relativePath: String) {
+        lock.withLock { seenFiles[relativePath] = stamp }
+    }
+
+    /// The file is left for a later scan.
+    func forget(_ relativePath: String) {
+        lock.withLock {
+            seenFiles[relativePath] = nil
+            checked[relativePath] = nil
+        }
+    }
+
+    /// What the last scan before this one recorded.
+    var knownStamps: [String: ScanStamp] { known.mapValues(\.stamp) }
 
     func file(at relativePath: String, stamp: ScanStamp) -> CheckedFile? {
         guard let file = known[relativePath], file.stamp == stamp else { return nil }

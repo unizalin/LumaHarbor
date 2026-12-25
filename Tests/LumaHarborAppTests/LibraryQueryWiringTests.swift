@@ -325,6 +325,7 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
             visibleObservation.cancel()
         }
         try Data(repeating: 0xFF, count: 256).write(to: libraryRoot.appendingPathComponent("New.ARW"))
+        model.leavesArrivingFiles = false
         model.startScan()
         await waitUntilAppCondition("a scan refresh's second page to be held") { await gate.enteredCount > 0 }
         XCTAssertTrue(mergedScanBatch)

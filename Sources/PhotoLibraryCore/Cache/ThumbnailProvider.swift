@@ -2,6 +2,7 @@ import CoreImage
 import Localization
 import Foundation
 import RawProcessingCore
+import os
 
 public enum ThumbnailError: Error, Equatable, Sendable {
     /// Not cached and the drive holding the original isn't connected.
@@ -60,12 +61,9 @@ public struct ThumbnailDiagnostics: Sendable, Equatable {
 /// so the cache is checked before the drive is ever touched — that check is also
 /// what meets the 300 ms budget in spec §11.
 ///
-/// Addendum §3.2 fixes the MVP definition of a grid thumbnail: the **neutral**
-/// render of the source RAW, with no sidecar adjustments applied. Whether a
-/// photo has edits is shown by the badge, not by the pixels. That is why this
-/// type takes no `PhotoAdjustments` and owns no `AdjustmentPipeline` — an
-/// adjustment input with a cache key that ignores it is how one photo's edited
-/// thumbnail ends up permanently standing in for another's.
+/// There are two kinds: the **neutral** render of the source RAW, and the photo
+/// with its edits (D-067). Each has its own cache entry. An edited one also
+/// stores which edits it shows, so an old picture is noticed and made again.
 public actor ThumbnailProvider {
     public static let defaultPixelDimension = 512
 
@@ -79,11 +77,19 @@ public actor ThumbnailProvider {
     private let pixelDimension: Int
     private let jpegQuality: Double
     private let maximumConcurrentRenders: Int
+    private let edits: EditedThumbnailSource?
+    /// The edits whose thumbnail is known to be up to date, and what it shows.
+    private var checkedEdits: [PhotoID: (version: PhotoEditVersion, content: Data)] = [:]
+    /// The edits of a photo as the latest read found them. Reads can end in
+    /// another order than they began.
+    private var newestEdits: [PhotoID: (read: UInt64, file: FileFingerprint?, content: Data)] = [:]
+    private var readCounter: UInt64 = 0
 
     /// One render, shared by every caller that wants the same key.
     private struct Producer {
         let generation: UInt64
-        let sourceURL: URL
+        let render: @Sendable () async throws -> Data
+        let store: @Sendable (Data) async throws -> Void
         let priority: TaskPriority
         /// `nil` exactly while the key waits in `queue`.
         var task: Task<Void, Never>?
@@ -93,6 +99,10 @@ public actor ThumbnailProvider {
     private var producers: [CacheKey: Producer] = [:]
     /// Keys that wait for a place, oldest first.
     private var queue: [CacheKey] = []
+    /// Renders that only replace a picture. They run one at a time and only
+    /// while no tile is empty, so scrolling is as fast as without them.
+    private var replacements: Set<CacheKey> = []
+    private var isReplacing = false
     /// Renders that are really running, including cancelled ones that have not
     /// ended yet: a decode can't be interrupted, so it still uses the memory.
     private var activeRenders = 0
@@ -111,7 +121,8 @@ public actor ThumbnailProvider {
         renderService: ImageRenderService = ImageRenderService(),
         pixelDimension: Int = ThumbnailProvider.defaultPixelDimension,
         jpegQuality: Double = 0.8,
-        maximumConcurrentRenders: Int = ThumbnailProvider.defaultMaximumConcurrentRenders
+        maximumConcurrentRenders: Int = ThumbnailProvider.defaultMaximumConcurrentRenders,
+        edits: EditedThumbnailSource? = nil
     ) {
         self.cache = cache
         self.decoder = decoder
@@ -119,11 +130,153 @@ public actor ThumbnailProvider {
         self.pixelDimension = pixelDimension
         self.jpegQuality = jpegQuality
         self.maximumConcurrentRenders = max(1, maximumConcurrentRenders)
+        self.edits = edits
     }
 
     public nonisolated func cacheKey(for photoID: PhotoID) -> CacheKey {
         CacheKey.thumbnail(photoID: photoID, pixelDimension: pixelDimension)
     }
+
+    private nonisolated func editedKey(for photoID: PhotoID) -> CacheKey {
+        CacheKey.editedThumbnail(photoID: photoID, pixelDimension: pixelDimension)
+    }
+
+    // MARK: - For a tile
+
+    /// Hands over the picture of a tile. A picture that is at hand comes first,
+    /// so scrolling never waits for a render, and a better one may follow.
+    ///
+    /// - Parameters:
+    ///   - showsEdits: Shows the photo as it was edited, if it was.
+    ///   - sourceURL: Called only when the file is needed. It throws when the
+    ///     file cannot be reached.
+    public func load(
+        _ photo: PhotoAsset,
+        showsEdits: Bool,
+        version: PhotoEditVersion,
+        sourceURL: @Sendable () async throws -> URL,
+        show: @MainActor @Sendable (Data) -> Void
+    ) async throws {
+        let wantsEdits = showsEdits && photo.hasEdits && edits != nil
+        var shown: EditedThumbnail?
+        if wantsEdits, let cached = await cachedEditedThumbnail(for: photo.id) {
+            shown = cached
+            await show(cached.jpeg)
+            // The content too: the newer picture may not have been stored.
+            if let checked = checkedEdits[photo.id], checked.version == version, checked.content == cached.content {
+                return
+            }
+        }
+        var hasPicture = shown != nil
+        if !hasPicture, let neutral = await cachedThumbnailData(for: photo.id) {
+            hasPicture = true
+            await show(neutral)
+            if !wantsEdits { return }
+        }
+
+        do {
+            let url = try await sourceURL()
+            if wantsEdits {
+                do {
+                    let edited = try await editedThumbnail(
+                        for: photo, sourceURL: url, shown: shown, hasPicture: hasPicture
+                    )
+                    checkedEdits[photo.id] = (version, edited.content)
+                    if edited.content != shown?.content { await show(edited.jpeg) }
+                    return
+                } catch {
+                    try Task.checkCancellation()
+                    if error is CancellationError { throw error }
+                    if hasPicture, shown == nil { return }
+                    // The original is better than nothing, and than older edits.
+                }
+            }
+            await show(try await thumbnailData(for: photo.id, sourceURL: url))
+        } catch {
+            try Task.checkCancellation()
+            // The picture stays when the drive is away, the file is damaged
+            // now, or the render was stopped.
+            if !hasPicture { throw error }
+        }
+    }
+
+    /// The best picture of a photo, for a place that shows it only once.
+    public func bestThumbnailData(
+        for photo: PhotoAsset, showsEdits: Bool, version: PhotoEditVersion,
+        sourceURL: @Sendable () async throws -> URL
+    ) async -> Data? {
+        let best = OSAllocatedUnfairLock<Data?>(initialState: nil)
+        try? await load(photo, showsEdits: showsEdits, version: version, sourceURL: sourceURL) { data in
+            best.withLock { $0 = data }
+        }
+        return best.withLock { $0 }
+    }
+
+    private func cachedEditedThumbnail(for photoID: PhotoID) async -> EditedThumbnail? {
+        let thumbnail = await cache.data(for: editedKey(for: photoID)).flatMap(EditedThumbnail.init(stored:))
+        if thumbnail != nil { diagnostics.cacheHits += 1 }
+        return thumbnail
+    }
+
+    /// The photo with the edits that are saved now. Returns `shown` when it
+    /// already shows them.
+    private func editedThumbnail(
+        for photo: PhotoAsset, sourceURL: URL, shown: EditedThumbnail?, hasPicture: Bool
+    ) async throws -> EditedThumbnail {
+        guard let edits else { throw ThumbnailError.renderFailed }
+        readCounter += 1
+        let read = readCounter
+        let adjustments = try await edits.loadAdjustments(photo)
+        try Task.checkCancellation()
+        let content = try EditedThumbnail.content(of: adjustments, in: photo)
+        let isReplaced = { (newest: (read: UInt64, file: FileFingerprint?, content: Data)) in
+            // Not for another file: each caller would replace the other's forever.
+            newest.content != content && newest.file == photo.fingerprint
+        }
+        if let newest = newestEdits[photo.id], newest.read > read, isReplaced(newest) {
+            // Saved again meanwhile.
+            return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
+        }
+        if read >= newestEdits[photo.id]?.read ?? 0 {
+            newestEdits[photo.id] = (read, photo.fingerprint, content)
+        }
+        if let shown, shown.content == content { return shown }
+        if let stored = await cachedEditedThumbnail(for: photo.id), stored.content == content { return stored }
+
+        let renderService = renderService, jpegQuality = jpegQuality
+        // The crop is cut out of this size, and what is left should be sharp.
+        let crop = adjustments.geometry.crop.map { max($0.width, $0.height, 0.25) } ?? 1
+        let pixelDimension = Int(Double(pixelDimension) / min(1, crop))
+        // Two versions of a photo are two renders, but only one of them stays.
+        let key = CacheKey("\(editedKey(for: photo.id))-\(content.map { String(format: "%02x", $0) }.joined())")
+        let jpeg = try await jpegData(for: key, isReplacement: hasPicture) {
+            let image = try await edits.renderer.renderEdited(
+                subject: PreviewSubject(photo.id.rawValue), url: sourceURL, adjustments: adjustments,
+                targetPixelDimension: pixelDimension
+            )
+            return try await runOffActor(priority: .utility) {
+                try Task.checkCancellation()
+                return try renderService.jpegData(from: CIImage(cgImage: image.cgImage), quality: jpegQuality)
+            }
+        } store: { [weak self] jpeg in
+            try await self?.storeEdited(EditedThumbnail(content: content, jpeg: jpeg), for: photo.id)
+        }
+        if let newest = newestEdits[photo.id], isReplaced(newest) {
+            return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
+        }
+        return EditedThumbnail(content: content, jpeg: jpeg)
+    }
+
+    private func storeEdited(_ thumbnail: EditedThumbnail, for photoID: PhotoID) async throws {
+        // A slow render of older edits must not replace the newer picture.
+        guard newestEdits[photoID]?.content == thumbnail.content else { return }
+        try await cache.store(thumbnail.stored, for: editedKey(for: photoID))
+        // Newer edits came while this one waited for the cache, which may have
+        // stored their picture first.
+        if newestEdits[photoID]?.content != thumbnail.content { await cache.remove(editedKey(for: photoID)) }
+    }
+
+    // MARK: - Neutral thumbnails
 
     /// Cached JPEG bytes if present, without touching the source drive.
     public func cachedThumbnailData(for photoID: PhotoID) async -> Data? {
@@ -150,7 +303,33 @@ public actor ThumbnailProvider {
         guard isOnline else {
             throw ThumbnailError.unavailableOffline(photoID)
         }
+        let decoder = decoder, renderService = renderService
+        let pixelDimension = pixelDimension, jpegQuality = jpegQuality, cache = cache
+        return try await jpegData(for: key) {
+            // Spec §11: decoding never runs on the main thread. `runOffActor`
+            // rather than a bare `Task.detached` so cancellation actually
+            // reaches the decode.
+            try await runOffActor(priority: .utility) {
+                try Task.checkCancellation()
+                let decoded = try decoder.decode(RawDecodeRequest(
+                    url: sourceURL,
+                    quality: .thumbnail(maximumPixelDimension: pixelDimension)
+                ))
+                try Task.checkCancellation()
+                return try renderService.jpegData(from: decoded.image, quality: jpegQuality)
+            }
+        } store: { data in
+            try await cache.store(data, for: key)
+        }
+    }
 
+    /// The result of the one render for `key`, shared by everyone who waits.
+    private func jpegData(
+        for key: CacheKey,
+        isReplacement: Bool = false,
+        render: @escaping @Sendable () async throws -> Data,
+        store: @escaping @Sendable (Data) async throws -> Void
+    ) async throws -> Data {
         waiterCounter += 1
         let waiterID = waiterCounter
 
@@ -158,7 +337,10 @@ public actor ThumbnailProvider {
         do {
             let data = try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
-                    join(key: key, sourceURL: sourceURL, waiterID: waiterID, continuation: continuation)
+                    join(
+                        key: key, isReplacement: isReplacement, render: render, store: store,
+                        waiterID: waiterID, continuation: continuation
+                    )
                 }
             } onCancel: {
                 // Leaving is what decides whether the render carries on for the
@@ -190,7 +372,12 @@ public actor ThumbnailProvider {
         // `storeIfCurrent` accepting the result later, even if the decoder
         // ignores the cancel and returns normally.
         drop(key)
+        let editedKey = editedKey(for: photoID)
+        for other in Array(producers.keys) where other.rawValue.hasPrefix(editedKey.rawValue) { drop(other) }
+        checkedEdits[photoID] = nil
+        newestEdits[photoID] = nil
         await cache.remove(key)
+        await cache.remove(editedKey)
     }
 
     /// Stops every waiting and running render. For teardown, or when the library goes away.
@@ -223,10 +410,12 @@ public actor ThumbnailProvider {
     /// stored under the key later.
     public func pin(photoID: PhotoID) async {
         await cache.pin(cacheKey(for: photoID))
+        await cache.pin(editedKey(for: photoID))
     }
 
     public func unpin(photoID: PhotoID) async {
         await cache.unpin(cacheKey(for: photoID))
+        await cache.unpin(editedKey(for: photoID))
     }
 
     /// Whether `photoID`'s cache entry is currently protected from
@@ -268,6 +457,8 @@ public actor ThumbnailProvider {
     /// this.
     public func withVisiblePin(photoID: PhotoID, operation: @Sendable () async -> Void) async {
         await pin(photoID: photoID)
+        // A task that was replaced meanwhile must not touch its cell anymore.
+        guard !Task.isCancelled else { return await unpin(photoID: photoID) }
         await operation()
         // A cell is never visible for anywhere close to this long -- this
         // is just "effectively forever, until cancelled." Deliberately not
@@ -297,7 +488,9 @@ public actor ThumbnailProvider {
 
     private func join(
         key: CacheKey,
-        sourceURL: URL,
+        isReplacement: Bool,
+        render: @escaping @Sendable () async throws -> Data,
+        store: @escaping @Sendable (Data) async throws -> Void,
         waiterID: UInt64,
         continuation: CheckedContinuation<Data, Error>
     ) {
@@ -310,16 +503,20 @@ public actor ThumbnailProvider {
         if producers[key] != nil {
             // Spec addendum §3.3: many waiters, at most one decode.
             producers[key]?.waiters[waiterID] = continuation
+            // An empty tile wants it now, so it no longer waits for its turn.
+            if !isReplacement, replacements.remove(key) != nil { startRenders() }
             return
         }
         generationCounter += 1
         producers[key] = Producer(
             generation: generationCounter,
-            sourceURL: sourceURL,
+            render: render,
+            store: store,
             priority: Task.currentPriority,
             waiters: [waiterID: continuation]
         )
         queue.append(key)
+        if isReplacement { replacements.insert(key) }
         startRenders()
     }
 
@@ -335,6 +532,7 @@ public actor ThumbnailProvider {
     /// one is cancelled, and keeps its place until it has really ended.
     private func drop(_ key: CacheKey) {
         guard let producer = producers.removeValue(forKey: key) else { return }
+        replacements.remove(key)
         if let task = producer.task {
             task.cancel()
         } else {
@@ -344,50 +542,38 @@ public actor ThumbnailProvider {
     }
 
     private func startRenders() {
-        while activeRenders < maximumConcurrentRenders, !queue.isEmpty {
-            let key = queue.removeFirst()
+        while activeRenders < maximumConcurrentRenders,
+              let place = queue.firstIndex(where: { !replacements.contains($0) }) ?? (isReplacing ? nil : queue.indices.first) {
+            let key = queue.remove(at: place)
             guard let producer = producers[key] else { continue }
+            let isReplacement = replacements.remove(key) != nil
+            if isReplacement { isReplacing = true }
             activeRenders += 1
             unfinishedRenders += 1
             diagnostics.decodes += 1
             producers[key]?.task = Task(priority: producer.priority) {
-                await self.render(key: key, sourceURL: producer.sourceURL, generation: producer.generation)
+                await self.run(producer, for: key, isReplacement: isReplacement)
             }
         }
     }
 
-    private func render(key: CacheKey, sourceURL: URL, generation: UInt64) async {
-        let decoder = self.decoder
-        let renderService = self.renderService
-        let pixelDimension = self.pixelDimension
-        let jpegQuality = self.jpegQuality
-
+    private func run(_ producer: Producer, for key: CacheKey, isReplacement: Bool) async {
         defer { unfinishedRenders -= 1 }
         let result: Result<Data, Error>
         do {
-            // Spec §11: decoding never runs on the main thread. `runOffActor`
-            // rather than a bare `Task.detached` so cancellation actually
-            // reaches the decode.
-            result = .success(try await runOffActor(priority: .utility) { () -> Data in
-                try Task.checkCancellation()
-                let decoded = try decoder.decode(RawDecodeRequest(
-                    url: sourceURL,
-                    quality: .thumbnail(maximumPixelDimension: pixelDimension)
-                ))
-                try Task.checkCancellation()
-                return try renderService.jpegData(from: decoded.image, quality: jpegQuality)
-            })
+            result = .success(try await producer.render())
         } catch {
             result = .failure(error)
         }
         activeRenders -= 1
+        if isReplacement { isReplacing = false }
         startRenders()
 
         if case .success(let data) = result {
-            await storeIfCurrent(data, key: key, generation: generation)
+            await storeIfCurrent(data, of: producer, for: key)
         }
         // Checked again: the key may have been dropped, or replaced, meanwhile.
-        guard producers[key]?.generation == generation,
+        guard producers[key]?.generation == producer.generation,
               let producer = producers.removeValue(forKey: key) else { return }
         for waiter in producer.waiters.values { waiter.resume(with: result) }
     }
@@ -396,13 +582,13 @@ public actor ThumbnailProvider {
     /// is waiting on. An `invalidate` or a last-waiter cancel removes the
     /// producer entry, and that absence is what rejects a late result — no
     /// cooperation required from the decoder.
-    private func storeIfCurrent(_ data: Data, key: CacheKey, generation: UInt64) async {
-        guard producers[key]?.generation == generation else {
+    private func storeIfCurrent(_ data: Data, of producer: Producer, for key: CacheKey) async {
+        guard producers[key]?.generation == producer.generation else {
             diagnostics.staleResultsDiscarded += 1
             return
         }
         do {
-            try await cache.store(data, for: key)
+            try await producer.store(data)
             diagnostics.stores += 1
             diagnostics.lastCacheWriteFailure = nil
         } catch {

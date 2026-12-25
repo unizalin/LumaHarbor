@@ -11,6 +11,7 @@ struct LibraryGridView: View {
     @State private var isShowingAdvancedFilters = false
     @State private var editingKeywordsPhoto: PhotoAsset?
     @AppStorage("GroupBursts") private var groupsBursts = true
+    @AppStorage(EditedThumbnails.settingKey) private var showsEditedThumbnails = true
 
     private var columns: [GridItem] {
         [GridItem(
@@ -32,6 +33,12 @@ struct LibraryGridView: View {
                     LibraryGridTiles(grouping: model.burstGrouping, editingKeywordsPhoto: $editingKeywordsPhoto)
                 }
                 .padding(16)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            let count = model.newPhotoIDs.count
+            if count > 0 {
+                NewPhotosBanner(count: count, showsOnlyNew: $model.showsOnlyNewPhotos, dismiss: model.dismissNewPhotos)
             }
         }
     }
@@ -205,11 +212,13 @@ struct LibraryGridView: View {
                         Text(L10n.t("Default")).tag(MacGridDensity.standard)
                         Text(L10n.t("Large")).tag(MacGridDensity.large)
                     }
+                    Divider()
+                    Toggle(L10n.t("Show Photos as Edited"), isOn: $showsEditedThumbnails)
                 } label: {
                     CaptionedToolbarLabel(L10n.t("Thumbnail Size"), caption: L10n.t("Thumbnails"), systemImage: "square.grid.2x2")
                 }
                 .captionedToolbarControl()
-                .help(L10n.t("Change the size of the thumbnails"))
+                .help(L10n.t("Change how the thumbnails look"))
             }
 
             ToolbarItem(placement: .automatic) {
@@ -323,8 +332,10 @@ private struct LibraryGridTiles: View {
             isSelected: false,
             isBatchSelected: burst.photos.allSatisfy { model.selectedPhotoIDs.contains($0.id) },
             provider: model.thumbnailProvider,
+            saves: model.saveCounts,
             burst: burst,
-            toggleBurst: { grouping.setExpanded(true, burst) }
+            toggleBurst: { grouping.setExpanded(true, burst) },
+            isNew: burst.photos.contains(where: model.updater.isNew)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -354,9 +365,11 @@ private struct LibraryGridTiles: View {
             isSelected: model.selectedPhotoID == photo.id,
             isBatchSelected: model.selectedPhotoIDs.contains(photo.id),
             provider: model.thumbnailProvider,
+            saves: model.saveCounts,
             burst: burst,
             isInOpenBurst: burst != nil,
-            toggleBurst: { if let burst { grouping.setExpanded(false, burst) } }
+            toggleBurst: { if let burst { grouping.setExpanded(false, burst) } },
+            isNew: model.updater.isNew(photo)
         )
         .contentShape(Rectangle())
         .onTapGesture {

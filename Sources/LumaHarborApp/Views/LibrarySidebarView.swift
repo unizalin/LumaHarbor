@@ -1,3 +1,4 @@
+import AdjustmentUI
 import PhotoLibraryCore
 import Localization
 import SwiftUI
@@ -14,7 +15,7 @@ struct LibrarySidebarView: View {
                 Section(L10n.t("Photo Folders")) {
                     ForEach(model.libraries) { library in
                         HStack(spacing: 4) {
-                            LibraryRow(library: library)
+                            LibraryRow(library: library, newCount: model.updater.newPhotos[library.id]?.count ?? 0)
                             Menu { actions(for: library) } label: { Image(systemName: "ellipsis") }
                                 .menuStyle(.borderlessButton)
                                 .menuIndicator(.hidden)
@@ -82,6 +83,9 @@ struct LibrarySidebarView: View {
                     }
                 }
             }
+            if model.scanProgress?.isFinished ?? true, let id = model.selectedLibraryID {
+                LibraryUpdateLabel(model.updater.status[id])
+            }
 
             Button(L10n.t("Add Photo Folder…")) {
                 model.presentAddFolderPanel()
@@ -95,6 +99,7 @@ struct LibrarySidebarView: View {
 
 private struct LibraryRow: View {
     let library: LibraryFolder
+    let newCount: Int
 
     var body: some View {
         HStack(spacing: 8) {
@@ -111,6 +116,7 @@ private struct LibraryRow: View {
             }
 
             Spacer(minLength: 0)
+            NewPhotoCount(newCount)
 
             if library.availability == .readOnly {
                 Image(systemName: "lock.fill")

@@ -23,6 +23,7 @@ struct PadEditorFilmstrip: View {
                             sourceDisplayName: folder?.displayName ?? L10n.t("This iPad"),
                             sourceStatusMessage: filmstripStatus(for: folder),
                             provider: services.thumbnailProvider,
+                            saves: library.saveCounts,
                             compact: true,
                             resolveSourceURL: { photo in
                                 await services.thumbnailSourceURL(for: photo)

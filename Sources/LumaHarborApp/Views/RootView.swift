@@ -107,6 +107,7 @@ struct RootView: View {
                 picker: picker, grouping: model.burstGrouping,
                 load: model.loadComparisonPreview(for:targetPixelDimension:),
                 loadThumbnail: model.loadThumbnailData(for:),
+                loadFaceCheck: model.loadFaceCheck(for:),
                 edit: { model.requestSelectPhoto($0.id) }
             )
             .frame(minWidth: 720, idealWidth: max(720, size.width - 40),

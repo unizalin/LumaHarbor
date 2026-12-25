@@ -185,7 +185,7 @@ final class LibraryPipelineBenchmarkTests: AppViewModelTestCase {
                         }
                     ]
                     let main = MainThreadMonitor()
-                    model.startScan(libraryID: library.id)
+                    model.leavesArrivingFiles = false; model.startScan(libraryID: library.id)
                     let deadline = start.advanced(by: .seconds(1_800))
                     while ContinuousClock.now < deadline {
                         if clearsFilter, clearedAt == nil,

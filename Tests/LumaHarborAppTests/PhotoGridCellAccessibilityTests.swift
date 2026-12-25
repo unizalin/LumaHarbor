@@ -1,3 +1,4 @@
+import EditorCore
 @testable import AdjustmentUI
 @testable import Localization
 @testable import LumaHarborApp
@@ -26,7 +27,7 @@ final class PhotoGridCellAccessibilityTests: XCTestCase {
         XCTAssertEqual(photo.rating, 0)
         XCTAssertEqual(photo.flag, .none)
         let cell = PhotoGridCell(photo: photo, sourceURL: nil, isOnline: false, isSelected: false,
-                                 isBatchSelected: false, provider: nil)
+                                 isBatchSelected: false, provider: nil, saves: PhotoSaveCounts())
         let mark = try XCTUnwrap(cell.colorLabelMark)
         XCTAssertEqual(mark.helpText, String(format: L10n.t("Color Label: %@"), L10n.t("Green")))
     }

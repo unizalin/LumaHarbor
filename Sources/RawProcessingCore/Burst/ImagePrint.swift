@@ -37,16 +37,9 @@ public struct ImagePrint: @unchecked Sendable {
 
     public init?(image: CGImage) {
         let request = VNGenerateImageFeaturePrintRequest()
-        #if targetEnvironment(simulator)
-        // Vision has no result in the simulator unless it runs on the CPU, and
-        // then all pictures look the same. Judge groups on a device or a Mac.
-        if let cpu = (try? request.supportedComputeStageDevices)?[.main]?.first(where: {
-            if case .cpu = $0 { return true }
-            return false
-        }) {
-            request.setComputeDevice(cpu, for: .main)
-        }
-        #endif
+        // In the simulator all pictures look the same. Judge groups on a device
+        // or a Mac.
+        request.runsInSimulator()
         try? VNImageRequestHandler(cgImage: image).perform([request])
         guard let observation = request.results?.first as? VNFeaturePrintObservation else { return nil }
         self.observation = observation
