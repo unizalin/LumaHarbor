@@ -19,6 +19,7 @@ public final class LibraryQueryEngine: ObservableObject {
         case firstPage
         case nextPage(PhotoPageCursor)
         case restore(PhotoID)
+        case refresh(through: PhotoID)
     }
 
     static let windowPageSize = 100
@@ -26,6 +27,11 @@ public final class LibraryQueryEngine: ObservableObject {
     /// Whether the window has let go of its first rows to stay small.
     private var hasDroppedRows = false
     private static let maximumRestorationPages = 20
+    /// The photo that a running restore scrolls to.
+    private var restoringAnchor: PhotoID?
+    private var isRefreshingWindow = false
+    /// The end of the list was reached while the rows were read again.
+    private var needsNextPage = false
 
     @Published public private(set) var parameters = LibraryQuery(scope: .all, sort: .captureDateDescending)
     @Published public private(set) var photos: [PhotoAsset] = []
@@ -169,6 +175,9 @@ public final class LibraryQueryEngine: ObservableObject {
         task?.handle.cancel()
         task = nil
         needsRefresh = false
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        needsNextPage = false
         if pendingScrollAnchor != nil { pendingScrollAnchor = nil }
     }
 
@@ -205,7 +214,9 @@ public final class LibraryQueryEngine: ObservableObject {
             case .nextPage(let cursor):
                 await loadWindow(query, after: cursor, using: fetchPage, generation: generation)
             case .restore(let anchor):
-                await restoreWindow(query, anchor: anchor, using: fetchPage, generation: generation)
+                await restoreWindow(query, anchor: anchor, scrolls: true, using: fetchPage, generation: generation)
+            case .refresh(let last):
+                await restoreWindow(query, anchor: last, scrolls: false, using: fetchPage, generation: generation)
             }
         }
         task = (taskID, handle)
@@ -311,7 +322,26 @@ public final class LibraryQueryEngine: ObservableObject {
         loadState = .failed(alert)
     }
 
+    /// Reads the loaded rows again. They stay visible until the answer is
+    /// there, so the scroll position does not move.
+    func refreshWindow() {
+        if let anchor = restoringAnchor ?? pendingScrollAnchor {
+            invalidate()
+            restoringAnchor = anchor
+            startWindow(.restore(anchor))
+            return
+        }
+        guard let last = photos.last?.id, loadState != .loadingFirstPage else { return reload() }
+        let needsNextPage = isRefreshingWindow ? needsNextPage : loadState == .loadingNextPage
+        invalidate()
+        self.needsNextPage = needsNextPage
+        isRefreshingWindow = true
+        loadState = .loadingNextPage
+        schedule(.refresh(through: last))
+    }
+
     func loadNextPage() {
+        if isRefreshingWindow { needsNextPage = true }
         guard let nextCursor, loadState != .loadingFirstPage, loadState != .loadingNextPage else { return }
         loadState = .loadingNextPage
         schedule(.nextPage(nextCursor))
@@ -322,12 +352,14 @@ public final class LibraryQueryEngine: ObservableObject {
         photos.removeAll(where: isHidden)
         // Few or no rows are left to ask for the next page while scrolling.
         if photos.count < Self.windowPageSize { loadNextPage() }
+        if isRefreshingWindow { refreshWindow() }
     }
 
     func restoreGridPosition(_ state: GridRestorationState) {
         invalidate()
         // The next-page cursor must be used with this same saved query.
         parameters = state.query
+        restoringAnchor = state.anchorPhotoID
         startWindow(state.anchorPhotoID.map(Request.restore) ?? .firstPage)
     }
 
@@ -343,7 +375,7 @@ public final class LibraryQueryEngine: ObservableObject {
         }
     }
 
-    private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, using fetchPage: FetchPage, generation: UInt64) async {
+    private func restoreWindow(_ query: LibraryQuery, anchor: PhotoID, scrolls: Bool, using fetchPage: FetchPage, generation: UInt64) async {
         var cursor: PhotoPageCursor?
         var window: [PhotoAsset] = []
         hasDroppedRows = false
@@ -352,9 +384,10 @@ public final class LibraryQueryEngine: ObservableObject {
             for _ in 0..<Self.maximumRestorationPages {
                 let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
                 guard isCurrent(generation) else { return }
-                if page.photos.contains(where: { $0.id == anchor }) {
+                // A refresh whose last photo is gone ends where the list ends.
+                if page.photos.contains(where: { $0.id == anchor }) || (!scrolls && page.nextCursor == nil) {
                     publishWindow(window, appending: page)
-                    pendingScrollAnchor = anchor
+                    if scrolls { pendingScrollAnchor = anchor }
                     return
                 }
                 appendToWindow(page.photos, in: &window)
@@ -376,6 +409,12 @@ public final class LibraryQueryEngine: ObservableObject {
         photos = window
         nextCursor = page.nextCursor
         loadState = .loaded
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        if needsNextPage {
+            needsNextPage = false
+            loadNextPage()
+        }
     }
 
     private func appendToWindow(_ page: [PhotoAsset], in window: inout [PhotoAsset]) {
@@ -393,6 +432,9 @@ public final class LibraryQueryEngine: ObservableObject {
 
     private func handleWindowError(_ error: Error, generation: UInt64) {
         guard isCurrent(generation) else { return }
+        restoringAnchor = nil
+        isRefreshingWindow = false
+        needsNextPage = false
         loadState = .failed(SafeErrorPresentation.alert(title: L10n.t("Couldn't load photos"), for: error))
     }
 
@@ -401,6 +443,8 @@ public final class LibraryQueryEngine: ObservableObject {
         var photo = photos[index]
         update(&photo)
         if photo != photos[index] { photos[index] = photo }
+        // The running read may have started before this change was saved.
+        if isRefreshingWindow { refreshWindow() }
     }
 
     // MARK: - Selection and scroll request

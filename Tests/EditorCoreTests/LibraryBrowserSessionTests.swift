@@ -1857,6 +1857,118 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.selectedPhotoIDs, [photo.id], "new photos do not end a selection")
     }
 
+    /// Pages one by one, so the loaded rows span more than the first page.
+    private func loadAllPages(of session: LibraryBrowserSession, count: Int) async throws {
+        try await waitUntil { session.loadState == .loaded }
+        while session.photos.count < count {
+            let loaded = session.photos.count
+            session.loadNextPage()
+            try await waitUntil { session.loadState == .loaded && session.photos.count > loaded }
+        }
+    }
+
+    func testAppCopyChangesKeepTheLoadedRowsAndTheScrollPosition() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photos = (1...3).map { makePhoto(libraryID: .appStorage, name: "\($0).ARW") }
+        let added = makePhoto(libraryID: .appStorage, name: "New.ARW")
+        let all = LibraryQuery(scope: .all, sort: .captureDateDescending)
+        await environment.setPages(for: all, pages: photos.map { [$0] })
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await loadAllPages(of: session, count: 2)
+
+        var shown: [Int] = []
+        let observation = session.objectWillChange.sink { _ in shown.append(session.photos.count) }
+        await environment.setPages(for: all, pages: [[added, photos[0]], [photos[1]], [photos[2]]])
+        session.appCopiesDidChange()
+        // The end of the list is reached while the rows are read again.
+        session.loadNextPage()
+        try await waitUntil { session.photos.count == 4 && session.loadState == .loaded }
+        observation.cancel()
+        XCTAssertEqual(session.photos.map(\.id), [added.id] + photos.map(\.id))
+        XCTAssertFalse(shown.contains(0), "the rows stay visible")
+        XCTAssertNil(session.pendingScrollAnchor)
+
+        // The last row is gone: the list ends where the library ends.
+        await environment.setPages(for: all, pages: [[added, photos[0]], [photos[1]]])
+        session.appCopiesDidChange()
+        try await waitUntil { session.loadState == .loaded && session.photos.count == 3 }
+        XCTAssertEqual(session.photos.map(\.id), [added.id, photos[0].id, photos[1].id])
+    }
+
+    func testAChangeDuringAnAppCopyRefreshIsNotReplacedByOlderRows() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photo = makePhoto(libraryID: .appStorage, name: "Copy.ARW")
+        var picked = photo
+        picked.flag = .pick
+        let all = LibraryQuery(scope: .all, sort: .captureDateDescending)
+        await environment.setPages(for: all, pages: [[photo]])
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await waitUntil { session.loadState == .loaded }
+
+        await environment.setGated(true)
+        session.appCopiesDidChange()
+        try await waitUntilAsync { await environment.gatedEntryCount == 1 }
+        session.updatePhotoCuration(photoID: photo.id, flag: .pick)
+        try await waitUntilAsync { await environment.gatedEntryCount == 2 }
+        await environment.setPages(for: all, pages: [[picked]])
+        await environment.openGate()
+        try await waitUntil { session.loadState == .loaded }
+        XCTAssertEqual(session.photos.first?.flag, .pick)
+    }
+
+    func testAppCopyChangesDoNotDisturbTheReturnToTheOpenedPhoto() async throws {
+        let environment = FakeLibraryEnvironment()
+        let photos = (1...3).map { makePhoto(libraryID: .appStorage, name: "\($0).ARW") }
+        let all = LibraryQuery(scope: .all, sort: .captureDateDescending)
+        await environment.setPages(for: all, pages: photos.map { [$0] })
+        await environment.setResolveResult(for: photos[1].id, .success(.appCopy(documentID: UUID())))
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await loadAllPages(of: session, count: 2)
+        _ = await session.openAsset(for: photos[1])
+
+        // While the position is being restored, and before the grid used it.
+        session.restoreGridPosition()
+        session.appCopiesDidChange()
+        try await waitUntil { session.pendingScrollAnchor == photos[1].id }
+        XCTAssertEqual(session.photos.map(\.id), photos.prefix(2).map(\.id))
+        session.appCopiesDidChange()
+        try await waitUntil { session.loadState == .loaded && session.pendingScrollAnchor == photos[1].id }
+        XCTAssertEqual(session.photos.map(\.id), photos.prefix(2).map(\.id))
+    }
+
+    func testAppCopyChangesDoNotHideAStartupFailure() async throws {
+        let environment = FakeLibraryEnvironment()
+        await environment.setSourcesResult(.failure(FakeEnvironmentError.unconfigured))
+        await environment.setRestoreSourcesGated(true)
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        session.start()
+        try await waitUntilAsync { await environment.restoreSourcesEntryCount == 1 }
+        session.appCopiesDidChange()
+        await environment.openRestoreSourcesGate()
+        try await waitUntil { if case .failed = session.loadState { true } else { false } }
+        session.appCopiesDidChange()
+        guard case .failed = session.loadState else { return XCTFail("the failure must stay visible") }
+    }
+
+    func testAppCopyChangesReloadEveryListOfAppCopies() async throws {
+        for selection in [LibrarySelection.smart(.appStorage), .smart(.recentlyEdited), .source(.appStorage)] {
+            let environment = FakeLibraryEnvironment()
+            let copy = makePhoto(libraryID: .appStorage, name: "Copy.ARW")
+            let added = makePhoto(libraryID: .appStorage, name: "New.ARW")
+            let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+            session.select(selection)
+            await environment.setPages(for: session.currentQuery, pages: [[copy]])
+            session.refresh()
+            try await waitUntil { session.photos.map(\.id) == [copy.id] }
+            await environment.setPages(for: session.currentQuery, pages: [[copy, added]])
+            session.appCopiesDidChange()
+            try await waitUntil { session.photos.map(\.id) == [copy.id, added.id] }
+        }
+    }
+
     func testRefreshReloadsTheFilteredPageAndClearsSelection() async throws {
         let environment = FakeLibraryEnvironment()
         let libraryID = LibraryID()

@@ -309,7 +309,12 @@ public final class LibraryBrowserSession: ObservableObject {
         case .source(let id), .folder(let id, _): guard id == .appStorage else { return }
         case .smart: break
         }
-        query.reload()
+        switch loadState {
+        // The first load has not started yet and reads the new state itself.
+        // A failure stays visible until the user tries again.
+        case .idle, .failed: return
+        case .loadingFirstPage, .loadingNextPage, .loaded: query.refreshWindow()
+        }
     }
 
     /// Updates badges in place so a metadata write preserves the page window.

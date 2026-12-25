@@ -224,10 +224,10 @@ final class PadAppServices {
     /// next call succeeds.
     func refreshAppStorageProjection() async {
         do {
-            let listing = try await documentStore.committedDocuments()
-            if try await libraryService.refreshAppStorageProjection(from: listing.documents) {
-                library.appCopiesDidChange()
+            let isOutOfDate = try await libraryService.refreshAppStorageProjection { [documentStore] in
+                try await documentStore.committedDocuments().documents
             }
+            if isOutOfDate { library.appCopiesDidChange() }
         } catch {
             // Best-effort by design -- see the doc comment above.
         }

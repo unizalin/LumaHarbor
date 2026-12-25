@@ -196,6 +196,8 @@ public actor PhotoLibraryService {
     private let decoder: any RawDecoding
     private let scanner: FolderScanner
     private let indexedEditStore: PhotoDocumentStore?
+    private var appCopyRefreshCount = 0
+    private var lastProjectedAppCopyRefresh = 0
     /// Shared with the document store, which writes edits to the same files on iPad.
     private let sidecarLocks: SidecarLocks
     private let makeLabelFileCoordinator: @Sendable () -> NSFileCoordinator
@@ -1385,13 +1387,31 @@ public actor PhotoLibraryService {
         let appCopies = documents.filter { $0.storageMode == .appCopy }
         let before = try index.photos(inLibrary: .appStorage)
         try projectAppCopies(appCopies, replacing: before)
-        // The rows are complete before the first suspension, so an older call
-        // that is still reading files cannot remove a photo of a newer one.
-        try await readMissingAppCopyMetadata(of: appCopies)
-        return try Self.listed(index.photos(inLibrary: .appStorage)) != Self.listed(before)
+        // Compare before the first suspension. Changes that others save while
+        // the files are read update the list themselves.
+        let after = try index.photos(inLibrary: .appStorage)
+        let hasNewDetails = await readMissingAppCopyMetadata(
+            of: appCopies, missing: Set(after.lazy.filter { $0.metadata == RawMetadata() }.map(\.id))
+        )
+        return hasNewDetails || Self.listed(after) != Self.listed(before)
     }
 
-    /// What a list shows and filters by. The dates change with every call.
+    /// Reads the documents and projects them. Calls can overlap and finish
+    /// reading in any order; an older one never replaces a newer one.
+    @discardableResult
+    public func refreshAppStorageProjection(
+        reading documents: @Sendable () async throws -> [PhotoDocument]
+    ) async throws -> Bool {
+        appCopyRefreshCount += 1
+        let number = appCopyRefreshCount
+        let current = try await documents()
+        guard number > lastProjectedAppCopyRefresh else { return false }
+        lastProjectedAppCopyRefresh = number
+        return try await refreshAppStorageProjection(from: current)
+    }
+
+    /// What a list shows and filters by. `lastSeenAt` changes with every call.
+    /// The editor and the edit file date the same edit slightly differently.
     private static func listed(_ photos: [PhotoAsset]) -> [PhotoID: PhotoAsset] {
         Dictionary(uniqueKeysWithValues: photos.map { photo in
             var photo = photo
@@ -1401,20 +1421,25 @@ public actor PhotoLibraryService {
         })
     }
 
-    /// Reads capture time, camera and lens once for each file.
-    private func readMissingAppCopyMetadata(of documents: [PhotoDocument]) async throws {
+    /// Reads capture time, camera and lens once for each file. Returns whether
+    /// it saved any. What it cannot read or save waits for the next call.
+    private func readMissingAppCopyMetadata(of documents: [PhotoDocument], missing: Set<PhotoID>) async -> Bool {
         let decoder = decoder
-        for document in documents {
+        var hasNewDetails = false
+        for document in documents where missing.contains(PhotoID(document.id)) {
+            guard !Task.isCancelled else { break }
             let id = PhotoID(document.id)
-            guard try index.photo(id: id)?.metadata == RawMetadata() else { continue }
+            // An overlapping call may have read this file already.
+            guard (try? index.photo(id: id))?.metadata == RawMetadata() else { continue }
             let url = document.workingURL
-            let read = try? await runOffActor(priority: .utility) { try decoder.readMetadata(at: url) }
-            try Task.checkCancellation()
-            guard let read, var photo = try index.photo(id: id),
+            guard let read = try? await runOffActor(priority: .utility, { try decoder.readMetadata(at: url) }),
+                  read != RawMetadata(),
+                  var photo = try? index.photo(id: id),
                   photo.fingerprint == document.workingFingerprint else { continue }
             photo.metadata = read
-            try index.upsert(photo: photo)
+            if (try? index.upsert(photo: photo)) != nil { hasNewDetails = true }
         }
+        return hasNewDetails
     }
 
     private func projectAppCopies(_ appCopies: [PhotoDocument], replacing before: [PhotoAsset]) throws {
@@ -1462,8 +1487,9 @@ public actor PhotoLibraryService {
         for (offset, document) in appCopies.enumerated() {
             let sidecar = PhotoLabelSidecar(rawURL: document.workingURL)
             projectColorLabel(for: assets[offset].id, read: Self.inspectColorLabel(sidecar))
-            if let curation = curations[assets[offset].id] {
-                try projectAppCopyCuration(curation, for: assets[offset].id)
+            let id = assets[offset].id
+            if let curation = curations[id], known[id].map(Self.curation(of:)) != curation {
+                try projectAppCopyCuration(curation, for: id)
             }
         }
         // Anything not just re-seen above (a document rolled back, removed,
@@ -1478,6 +1504,10 @@ public actor PhotoLibraryService {
             libraries[.appStorage] = folder
             try index.upsert(library: folder)
         }
+    }
+
+    private static func curation(of photo: PhotoAsset) -> PhotoCuration {
+        PhotoCuration(rating: photo.rating, flag: photo.flag, keywords: photo.keywords)
     }
 
     private func projectAppCopyCuration(_ curation: PhotoCuration, for id: PhotoID) throws {
@@ -3033,6 +3063,13 @@ public actor PhotoLibraryService {
     /// Reads a photo's curation from its sidecar -- never from SQLite, which
     /// is only a rebuildable projection (spec §6.1 rule 1).
     public func curation(for photo: PhotoAsset) throws -> PhotoCuration {
+        if photo.libraryID == .appStorage, let indexedEditStore {
+            do {
+                return try indexedEditStore.appCopySidecar(documentID: photo.id.rawValue)?.curation ?? .neutral
+            } catch let error as SidecarError {
+                throw LibraryError.sidecar(error)
+            }
+        }
         try recoverPendingRegistryTransaction()
         guard let folder = libraries[photo.libraryID] else {
             throw LibraryError.notFound(photo.libraryID)
@@ -3048,13 +3085,7 @@ public actor PhotoLibraryService {
         }
     }
 
-    /// Sidecar-first curation mutation shared by `setRating`/`setFlag`/
-    /// `setKeywords` (spec §6.1 rule 5): load the existing sidecar (or start
-    /// from neutral), apply `transform`, write atomically, then best-effort
-    /// project the result into SQLite -- exactly the same tolerance
-    /// `saveAdjustments`'s own `index.setEditState` call already has. A
-    /// curation-only mutation never touches `adjustments`/`modifiedAt`'s own
-    /// "last edit" meaning used elsewhere (see `PhotoAsset.lastEditAt`).
+    /// App copies keep their curation in the document's own edit file.
     private func updateCuration(
         for photo: PhotoAsset,
         transform: @escaping @Sendable (inout PhotoCuration) -> Void
@@ -3063,12 +3094,21 @@ public actor PhotoLibraryService {
             return try mutateCuration(for: photo, transform: transform)
         }
         try await indexedEditStore.updateAppCopyCuration(of: photo, transform)
-        // Another change may have been saved since, so read what is there now.
-        if let saved = try indexedEditStore.appCopySidecar(documentID: photo.id.rawValue) {
-            try projectAppCopyCuration(saved.curation, for: photo.id)
+        // The change is saved. The index only copies it, and the next refresh
+        // repairs the copy. Another change may have been saved since, so read
+        // what is there now.
+        if let saved = try? indexedEditStore.appCopySidecar(documentID: photo.id.rawValue) {
+            try? projectAppCopyCuration(saved.curation, for: photo.id)
         }
     }
 
+    /// Sidecar-first curation mutation shared by `setRating`/`setFlag`/
+    /// `setKeywords` (spec §6.1 rule 5): load the existing sidecar (or start
+    /// from neutral), apply `transform`, write atomically, then best-effort
+    /// project the result into SQLite -- exactly the same tolerance
+    /// `saveAdjustments`'s own `index.setEditState` call already has. A
+    /// curation-only mutation never touches `adjustments`/`modifiedAt`'s own
+    /// "last edit" meaning used elsewhere (see `PhotoAsset.lastEditAt`).
     private func mutateCuration(
         for photo: PhotoAsset,
         transform: (inout PhotoCuration) -> Void
