@@ -72,7 +72,7 @@ public struct LibraryQuery: Sendable, Equatable {
         var query = self
         query.photoIDs = nil
         // Equal sets can list their members in a different order.
-        return "\(query) \(photoIDs?.map(\.description).sorted() ?? [])"
+        return "\(query) \(String(describing: photoIDs?.map(\.description).sorted()))"
     }
 }
 

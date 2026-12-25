@@ -1354,8 +1354,6 @@ public final class LibraryViewModel: ObservableObject {
                     self.scanProgress?.failedCount = result.failedCount
                     self.scanProgress?.isFinished = true
                     await self.updater.record(result)
-                    // Now, or after the last files have been copied.
-                    self.updater.check(target)
                     if target == self.selectedLibraryID { self.libraryQuery.replacePhotoIDs(self.newPhotoIDs) }
                     self.libraries = await services.libraryService.knownLibraries()
                     await self.reloadPhotos()
@@ -1384,8 +1382,10 @@ public final class LibraryViewModel: ObservableObject {
                 }
             }
             // A scan that stops on `.failed` sends no `.finished`.
-            guard !Task.isCancelled else { return }
-            self?.scanProgress?.isFinished = true
+            guard !Task.isCancelled, let self else { return }
+            self.scanProgress?.isFinished = true
+            // From here on, or after the last files have been copied.
+            if self.libraries.contains(where: { $0.id == target }) { self.updater.check(target) }
         }
     }
 

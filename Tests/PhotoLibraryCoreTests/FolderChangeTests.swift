@@ -166,6 +166,43 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(state, .unavailable, "The folder is empty now")
     }
 
+    /// A folder that the user empties before the next import.
+    func testPhotosInAFolderThatWasEmptiedAreNew() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        for name in ["A.ARW", "B.ARW"] { try FileManager.default.removeItem(at: root.appendingPathComponent(name)) }
+        _ = try await scan()
+        try write(3, "C.ARW")
+        try await waitUntilWritten()
+        let result = try await scan()
+        XCTAssertEqual(result.addedPhotoIDs.count, 1)
+    }
+
+    /// The decoder of a stopped scan can answer after the next one is done.
+    func testALateAnswerDoesNotMakeAPhotoNewAgain() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        try write(3, "C.ARW")
+        try await waitUntilWritten()
+        let gate = DispatchSemaphore(value: 0)
+        let isHeld = expectation(description: "the first scan reads the new photo")
+        decoder.whenRead = { isHeld.fulfill(); gate.wait() }
+        let service = service!, id = library.id
+        let first = Task { for await _ in service.scan(libraryID: id, leavesArrivingFiles: true) {} }
+        await fulfillment(of: [isHeld], timeout: 10)
+        decoder.whenRead = nil
+        first.cancel()
+        let result = try await scan()
+        XCTAssertEqual(result.addedPhotoIDs.count, 1)
+        gate.signal()
+        await first.value
+        try await Task.sleep(for: .milliseconds(200))
+        let again = try await scan()
+        XCTAssertEqual(again.addedPhotoIDs, [])
+    }
+
     /// The user can start a scan while a quiet one is running.
     func testPhotosOfAScanThatWasReplacedAreStillNew() async throws {
         try await makeLibrary()
@@ -234,6 +271,8 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
             return LibraryQuery(scope: .all, sort: .filenameAscending, photoIDs: set).fingerprint
         }
         XCTAssertEqual(Set(queries).count, 1)
+        let sorted = ([nil, []] as [Set<PhotoID>?]).map { LibraryQuery(scope: .all, sort: .filenameAscending, photoIDs: $0) }
+        XCTAssertNotEqual(sorted[0].fingerprint, sorted[1].fingerprint, "All photos, and none")
         XCTAssertNotEqual(queries[0], LibraryQuery(scope: .all, sort: .filenameAscending, photoIDs: [two[0]]).fingerprint)
     }
 

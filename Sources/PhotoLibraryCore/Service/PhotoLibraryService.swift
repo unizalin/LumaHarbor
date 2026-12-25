@@ -1659,7 +1659,9 @@ public actor PhotoLibraryService {
             try locations.removeRebuildableData()
             try locations.createDirectories()
             let freshIndex = try PhotoIndexStore(databaseURL: locations.databaseURL)
-            for folder in libraries.values {
+            for var folder in libraries.values {
+                // This index has not seen a scan, also after the next start.
+                folder.lastScanAt = nil
                 try freshIndex.upsert(library: folder)
             }
             index = freshIndex
@@ -1714,6 +1716,8 @@ public actor PhotoLibraryService {
         guard let (listing, change) = look, runningScans[libraryID] == nil, libraries[libraryID] != nil,
               folderListings[libraryID] == last, librariesToReindex.contains(libraryID) == mustReindex
         else { return .settling }
+        // An empty folder has no photos to index again.
+        if change == .none { librariesToReindex.remove(libraryID) }
         if let listing, !mustReindex { folderListings[libraryID] = listing }
         return change
     }
@@ -1968,7 +1972,6 @@ public actor PhotoLibraryService {
         var arriving: [String: FolderListing.ArrivingFile] = [:]
         // Nothing is new in the first scan, or when the index is built again.
         let marksAdded = folder.lastScanAt != nil && !librariesToReindex.contains(libraryID)
-            && (!indexedIDs.isEmpty || manifest.photos.isEmpty)
 
         // Breaking out of this loop releases the folder-scan iterator, whose
         // `deinit` cancels the walk. Equally, while this loop is suspended in
@@ -2037,7 +2040,6 @@ public actor PhotoLibraryService {
                         batch.append(asset)
                         inspectedLabels[asset.id] = label
                         indexed += 1
-                        if marksAdded, !indexedIDs.contains(asset.id) { unreportedPhotoIDs[libraryID, default: []].insert(asset.id) }
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
                         // discovered by the walk above (see
@@ -2111,6 +2113,11 @@ public actor PhotoLibraryService {
                         try recoverPendingRegistryTransaction()
                         for offset in batch.indices { applyProjectionDuringScan(to: &batch[offset]) }
                         try index.upsert(photos: batch)
+                        if marksAdded {
+                            for photo in batch where !photo.isVirtualCopy && !indexedIDs.contains(photo.id) {
+                                unreportedPhotoIDs[libraryID, default: []].insert(photo.id)
+                            }
+                        }
                         // Must run after the batch upsert above: `photo_keyword`
                         // has a foreign key onto `photo.photo_id` (enforced,
                         // `SQLiteDatabase` turns `PRAGMA foreign_keys` on), so
