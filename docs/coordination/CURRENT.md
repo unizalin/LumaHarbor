@@ -9,6 +9,11 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-26 第 5 項搬入 Lightroom 修圖（[D-068](DECISIONS.md)）。撰寫者 Claude，分支 `claude/lightroom-edits`，基底 `8e57534`。行為、搬與不搬的項目及已知限制見[規格](../superpowers/specs/2026-12-25-lightroom-edits.md)。
+  - 完整測試執行 3,953 項、跳過 44 項、0 失敗，其中新增 14 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - iPad 模擬器操作 `PASS`（Claude 自評），使用自製的 `.xmp`：分類、並排預覽、預設保留這裡的修圖、改用 Lightroom 的、搬入、復原。前後比對，照片檔與 `.xmp` 都沒有改變。
+  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
+  - `NOT RUN`：和 Lightroom 實際畫面比較（測試照片沒有真正由 Lightroom 寫出的檔案）、實體 iPad。
 - 2026-12-25 使用者核准連續開發五項功能（[D-064](DECISIONS.md)）。第 1 項快速重掃：沒有變動的照片不再重新打開。撰寫者 Claude，分支 `claude/fast-rescan`，基底 `9856f2c`，產品程式碼 `fe782a0`。做法、數字與已知風險見[計畫與驗收結果](../superpowers/plans/2026-12-25-fast-rescan.md)。
   - 完整測試執行 3,934 項、跳過 44 項、0 失敗，其中新增 8 項。iPad 模擬器 Debug 與 Mac Release 建置 `PASS`。Mac 隔離複本與 iPad 模擬器操作 `PASS`（Claude 自評）。
   - `NOT RUN`：實體 iPad、真正的外接磁碟。
