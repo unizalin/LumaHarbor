@@ -1418,7 +1418,7 @@ public actor PhotoLibraryService {
         return AppCopyProjection(
             documents: appCopies,
             withoutDetails: Set(after.lazy.filter { $0.metadata == RawMetadata() }.map(\.id)),
-            changesLists: Self.listed(after) != Self.listed(before)
+            changesLists: Self.listed(after) != Self.listed(before) || Self.editOrder(after) != Self.editOrder(before)
         )
     }
 
@@ -1436,6 +1436,17 @@ public actor PhotoLibraryService {
             photo.lastEditAt = nil
             return (photo.id, photo)
         })
+    }
+
+    /// The order in "Recently edited". The exact dates do not show.
+    private static func editOrder(_ photos: [PhotoAsset]) -> [PhotoID] {
+        let edited = photos.filter { $0.lastEditAt != nil }
+        return edited.sorted { first, second in
+            guard let firstDate = first.lastEditAt, let secondDate = second.lastEditAt, firstDate != secondDate else {
+                return first.id.description < second.id.description
+            }
+            return firstDate > secondDate
+        }.map(\.id)
     }
 
     /// Reads capture time, camera and lens once for each file. Returns whether

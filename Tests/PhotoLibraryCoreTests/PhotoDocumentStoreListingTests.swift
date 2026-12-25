@@ -240,6 +240,40 @@ final class PhotoDocumentStoreListingTests: TemporaryDirectoryTestCase {
         XCTAssertNil(try after.photo(id: id)?.lastEditAt)
     }
 
+    func testARefreshThatChangesTheEditOrderMakesTheListOutOfDate() async throws {
+        let (store, _) = makeStore()
+        let documents = [
+            try await importAppCopy(named: "one.ARW", into: store),
+            try await importAppCopy(named: "two.ARW", into: store)
+        ]
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1
+        for document in documents { try await store.saveAdjustments(adjustments, documentID: document.id) }
+        let service = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: try makeSubdirectory("EditOrderIndex")),
+            indexedEditStore: store
+        )
+        try await service.refreshAppStorageProjection(from: documents)
+        let index = await service.indexStore
+        let edited = LibraryQuery(scope: .recentlyEdited, sort: .captureDateDescending)
+        let order = try index.page(matching: edited, after: nil, limit: 10).photos.map(\.id)
+        XCTAssertEqual(order.count, 2)
+
+        // Other dates in the same order show the same list.
+        for (id, age) in zip(order, [100.0, 200]) {
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: Date(timeIntervalSinceNow: -age))
+        }
+        let sameOrder = try await service.refreshAppStorageProjection(from: documents)
+        XCTAssertFalse(sameOrder)
+
+        for (id, age) in zip(order, [200.0, 100]) {
+            try index.setEditState(for: id, hasEdits: true, lastEditAt: Date(timeIntervalSinceNow: -age))
+        }
+        let otherOrder = try await service.refreshAppStorageProjection(from: documents)
+        XCTAssertTrue(otherOrder)
+        XCTAssertEqual(try index.page(matching: edited, after: nil, limit: 10).photos.map(\.id), order)
+    }
+
     func testAppCopyKeepsItsEditedMarkWhileTheEditFileCannotBeRead() async throws {
         let (store, root) = makeStore()
         let creation = try await store.importCopy(of: try makeSourceFile(named: "damaged.ARW"), bookmarkData: nil)

@@ -2093,6 +2093,27 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(shown.count, 300)
     }
 
+    func testTheWindowNeverHoldsMoreThanOneExtraPage() async throws {
+        for (rows, total) in [(100, 1_000), (500, 500), (300, 300)] {
+            let environment = FakeLibraryEnvironment()
+            var photos = Array(makePages(10).flatMap { $0 }.prefix(total))
+            let session = try await scrolledSession(environment, photos, rows: rows)
+            for round in 0..<9 {
+                let added = (0..<50).map { makePhoto(libraryID: .appStorage, name: "New\(round)-\($0).ARW") }
+                photos.insert(contentsOf: added, at: rows == 500 ? photos.count : 0)
+                try await refresh(session, environment, with: photos)
+                let start = try XCTUnwrap(photos.firstIndex { $0.id == session.photos[0].id })
+                XCTAssertEqual(session.photos.map(\.id), photos[start...].prefix(session.photos.count).map(\.id))
+                XCTAssertLessThanOrEqual(session.photos.count, 400)
+            }
+            // The rest is one page away.
+            let last = session.photos.last?.id
+            session.loadNextPage()
+            try await waitUntil { session.loadState == .loaded && session.photos.last?.id != last }
+            XCTAssertEqual(session.photos.count, 300)
+        }
+    }
+
     func testARefreshShowsNewRowsAfterTheEndOfTheList() async throws {
         let environment = FakeLibraryEnvironment()
         let photos = makePages(2).flatMap { $0 }

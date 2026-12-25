@@ -464,10 +464,10 @@ public final class LibraryQueryEngine: ObservableObject {
         // It never gets shorter while there are enough rows. New rows between
         // the old ones make it longer, up to one page more than the limit.
         let start = dropped == 0 ? 0 : min(place, max(0, rows.count - shown.count))
-        let reach = place + max(shown.count, windowPageSize * (windowPageCount + 1))
-        let last = left.last { $0 < reach } ?? 0
-        let end = endsList ? rows.count : max(start + shown.count, last + 1)
-        return start..<min(end, rows.count)
+        let limit = min(rows.count, start + windowPageSize * (windowPageCount + 1))
+        let last = left.last { $0 < limit } ?? 0
+        let end = endsList ? limit : max(start + shown.count, last + 1)
+        return start..<min(end, limit)
     }
 
     private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {
