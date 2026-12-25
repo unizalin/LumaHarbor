@@ -134,12 +134,13 @@ final class PadAppServices {
         self.libraryService = libraryService
         self.documentStore = documentStore
         self.previewRenderer = previewRenderer
+        // Its own Core Image context, so that editor frames never wait for tiles.
+        let thumbnailRenderService = ImageRenderService()
         self.thumbnailProvider = ThumbnailProvider(
-            cache: thumbnailCache, decoder: decoder, renderService: renderService,
+            cache: thumbnailCache, decoder: decoder, renderService: thumbnailRenderService,
             edits: EditedThumbnailSource(
-                // Its own renderer, so that editor frames never wait for tiles.
                 renderer: CoreImagePreviewRenderer(
-                    decoder: decoder, pipeline: pipeline, renderService: ImageRenderService()
+                    decoder: decoder, pipeline: pipeline, renderService: thumbnailRenderService
                 ),
                 loadAdjustments: { [weak libraryModel] photo in
                     try await Self.loadAdjustments(

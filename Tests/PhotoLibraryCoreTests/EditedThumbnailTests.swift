@@ -36,14 +36,25 @@ private actor SavedEdits {
     var exposure = 1.0
     var crop: NormalizedCropRect?
 
+    /// Holds the next read back, after it has read.
+    var pause: CheckedContinuation<Void, Never>?
+    private var holdsNextRead = false
+
+    func holdNextRead() { holdsNextRead = true }
+    func letReadGo() { pause?.resume(); pause = nil }
+
     func save(exposure: Double) { self.exposure = exposure }
     func save(crop: NormalizedCropRect) { self.crop = crop }
 
-    func load() -> PhotoAdjustments {
+    func load() async -> PhotoAdjustments {
         reads += 1
         var adjustments = PhotoAdjustments()
         adjustments.exposure = exposure
         adjustments.geometry.crop = crop
+        if holdsNextRead {
+            holdsNextRead = false
+            await withCheckedContinuation { pause = $0 }
+        }
         return adjustments
     }
 }
@@ -214,6 +225,83 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
             XCTAssertEqual(count, 2)
         }
         XCTAssertEqual(renderer.renders.count, 3)
+    }
+
+    /// Edits that were read before a save, but arrive after it.
+    func testAnOldReadDoesNotReplaceTheNewerPicture() async throws {
+        for isCancelled in [false, true] {
+            let photo = photo()
+            await edits.save(exposure: 1)
+            _ = try await load(photo)
+            await edits.save(exposure: 2)
+            await edits.holdNextRead()
+            let old = Task { try await self.load(photo, saves: 1) }
+            try await wait { await edits.pause != nil }
+            await edits.save(exposure: 3)
+            let gate = ThumbnailGate()
+            renderer.gate = gate
+            let new = Task { try await self.load(photo, saves: 2) }
+            try await wait { gate.started == 1 }
+            if isCancelled { old.cancel() }
+            await edits.letReadGo()
+            if isCancelled { _ = await old.result }
+            gate.release()
+            renderer.gate = nil
+            _ = await old.result
+            let newest = try await new.value.last
+            let later = try await load(photo, saves: 2)
+            XCTAssertEqual(later, [newest])
+        }
+    }
+
+    func testAPictureThatCouldNotBeStoredIsMadeAgain() async throws {
+        let photo = photo()
+        _ = try await load(photo)
+        await edits.save(exposure: 3)
+        let folder = temporaryDirectory.appendingPathComponent("thumbnails").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        let unstored = try await load(photo, saves: 1)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        XCTAssertEqual(unstored.count, 2)
+        let failure = await provider.diagnostics.lastCacheWriteFailure
+        XCTAssertNotNil(failure)
+        let again = try await load(photo, saves: 1)
+        XCTAssertEqual(again, unstored)
+        let stored = try await load(photo, saves: 1)
+        XCTAssertEqual(stored, [unstored[1]])
+    }
+
+    func testAnEmptyTileStartsAWaitingReplacementAtOnce() async throws {
+        let provider = makeProvider(renders: 2), url = sourceURL!
+        let edited = [photo(), photo()]
+        for photo in edited { _ = try await provider.thumbnailData(for: photo.id, sourceURL: url) }
+        let gate = ThumbnailGate()
+        renderer.gate = gate
+        var loads: [Task<[Data], Error>] = []
+        for (index, photo) in edited.enumerated() {
+            loads.append(Task { try await self.load(photo, from: provider) })
+            try await wait { await provider.inFlightCount == index + 1 }
+        }
+        XCTAssertEqual(gate.started, 1)
+        // The original left the cache, so this tile has nothing to show.
+        await cache.remove(provider.cacheKey(for: edited[1].id))
+        loads.append(Task { try await self.load(edited[1], from: provider) })
+        try await wait { gate.started == 2 }
+        gate.release()
+        for load in loads { _ = try await load.value }
+        XCTAssertEqual(renderer.renders.count, 2)
+    }
+
+    func testATileThatBeginsAgainKeepsItsPicture() async throws {
+        let photo = photo()
+        await provider.pin(photoID: photo.id)
+        await provider.pin(photoID: photo.id)
+        await provider.unpin(photoID: photo.id)
+        var isPinned = await provider.isPinned(photoID: photo.id)
+        XCTAssertTrue(isPinned)
+        await provider.unpin(photoID: photo.id)
+        isPinned = await provider.isPinned(photoID: photo.id)
+        XCTAssertFalse(isPinned)
     }
 
     func testRemovingAPhotoRemovesBothPictures() async throws {

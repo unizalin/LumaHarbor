@@ -78,10 +78,12 @@ public actor ThumbnailProvider {
     private let jpegQuality: Double
     private let maximumConcurrentRenders: Int
     private let edits: EditedThumbnailSource?
-    /// The edits whose thumbnail is known to be up to date.
-    private var checkedEdits: [PhotoID: PhotoEditVersion] = [:]
-    /// What the newest render of an edited photo shows.
-    private var newestContent: [PhotoID: Data] = [:]
+    /// The edits whose thumbnail is known to be up to date, and what it shows.
+    private var checkedEdits: [PhotoID: (version: PhotoEditVersion, content: Data)] = [:]
+    /// The edits of a photo as the latest read found them. Reads can end in
+    /// another order than they began.
+    private var newestEdits: [PhotoID: (read: UInt64, content: Data)] = [:]
+    private var readCounter: UInt64 = 0
 
     /// One render, shared by every caller that wants the same key.
     private struct Producer {
@@ -160,7 +162,10 @@ public actor ThumbnailProvider {
         if wantsEdits, let cached = await cachedEditedThumbnail(for: photo.id) {
             shown = cached
             await show(cached.jpeg)
-            if checkedEdits[photo.id] == version { return }
+            // The content too: the newer picture may not have been stored.
+            if let checked = checkedEdits[photo.id], checked.version == version, checked.content == cached.content {
+                return
+            }
         }
         var hasPicture = shown != nil
         if !hasPicture, let neutral = await cachedThumbnailData(for: photo.id) {
@@ -176,7 +181,7 @@ public actor ThumbnailProvider {
                     let edited = try await editedThumbnail(
                         for: photo, sourceURL: url, shown: shown, hasPicture: hasPicture
                     )
-                    checkedEdits[photo.id] = version
+                    checkedEdits[photo.id] = (version, edited.content)
                     if edited.content != shown?.content { await show(edited.jpeg) }
                     return
                 } catch {
@@ -217,9 +222,12 @@ public actor ThumbnailProvider {
         for photo: PhotoAsset, sourceURL: URL, shown: EditedThumbnail?, hasPicture: Bool
     ) async throws -> EditedThumbnail {
         guard let edits else { throw ThumbnailError.renderFailed }
+        readCounter += 1
+        let read = readCounter
         let adjustments = try await edits.loadAdjustments(photo)
+        try Task.checkCancellation()
         let content = try EditedThumbnail.content(of: adjustments, in: photo)
-        newestContent[photo.id] = content
+        if read > newestEdits[photo.id]?.read ?? 0 { newestEdits[photo.id] = (read, content) }
         if let shown, shown.content == content { return shown }
 
         let renderService = renderService, jpegQuality = jpegQuality
@@ -245,7 +253,7 @@ public actor ThumbnailProvider {
 
     private func storeEdited(_ thumbnail: EditedThumbnail, for photoID: PhotoID) async throws {
         // A slow render of older edits must not replace the newer picture.
-        guard newestContent[photoID] == thumbnail.content else { return }
+        guard newestEdits[photoID]?.content == thumbnail.content else { return }
         try await cache.store(thumbnail.stored, for: editedKey(for: photoID))
     }
 
@@ -348,7 +356,7 @@ public actor ThumbnailProvider {
         let editedKey = editedKey(for: photoID)
         for other in Array(producers.keys) where other.rawValue.hasPrefix(editedKey.rawValue) { drop(other) }
         checkedEdits[photoID] = nil
-        newestContent[photoID] = nil
+        newestEdits[photoID] = nil
         await cache.remove(key)
         await cache.remove(editedKey)
     }
@@ -473,8 +481,9 @@ public actor ThumbnailProvider {
         }
         if producers[key] != nil {
             // Spec addendum §3.3: many waiters, at most one decode.
-            if !isReplacement { replacements.remove(key) }
             producers[key]?.waiters[waiterID] = continuation
+            // An empty tile wants it now, so it no longer waits for its turn.
+            if !isReplacement, replacements.remove(key) != nil { startRenders() }
             return
         }
         generationCounter += 1

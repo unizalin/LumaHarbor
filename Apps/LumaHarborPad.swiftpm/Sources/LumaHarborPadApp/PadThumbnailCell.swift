@@ -196,6 +196,8 @@ struct PadThumbnailCell: View {
             )
         } catch {
             guard !Task.isCancelled else { return }
+            // An older picture may show something else than the user wants.
+            image = nil
             failureKind = error as? FailureKind ?? .error
         }
     }

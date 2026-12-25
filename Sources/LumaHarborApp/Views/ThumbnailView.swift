@@ -73,9 +73,13 @@ struct ThumbnailView: View {
                 }
             )
         } catch is Unreachable {
+            guard !Task.isCancelled else { return }
+            // An older picture may show something else than the user wants.
+            image = nil
             didFail = photo.status == .unsupported || photo.status == .failed
         } catch {
             guard !Task.isCancelled else { return }
+            image = nil
             didFail = true
         }
     }
