@@ -340,6 +340,10 @@ public actor PhotoLibraryService {
         copyChangesDuringScan[photo.libraryID]?.deleted.contains(photo.id) == true
     }
 
+    private func scanStampsURL(for id: LibraryID) -> URL {
+        locations.scanStampsURL.appendingPathComponent("\(id).plist")
+    }
+
     private func isCurrentScan(libraryID: LibraryID, generation: UInt64) -> Bool {
         currentScanGeneration[libraryID] == generation
     }
@@ -1245,6 +1249,7 @@ public actor PhotoLibraryService {
         // after the library has been removed.
         currentScanGeneration[id] = nil
         copyChangesDuringScan[id] = nil
+        try? FileManager.default.removeItem(at: scanStampsURL(for: id))
         if let library = libraries[id], library.sourceKind != .appStorage {
             if library.isOnline, access[id] != nil {
                 do {
@@ -1874,6 +1879,9 @@ public actor PhotoLibraryService {
         }
         let decoderDescriptor = DecoderDescriptor(decoder.identifier)
         let scanManifest = ScanManifest(manifest, recovered: recovered)
+        let stamps = ScanStampStore(
+            url: scanStampsURL(for: libraryID), environment: ScanStampStore.currentEnvironment(decoder: decoder.identifier)
+        )
 
         // Phase 3 Task 3.5: a snapshot, taken once, of every virtual copy
         // record this manifest already knows about -- see
@@ -1925,6 +1933,7 @@ public actor PhotoLibraryService {
                     let outcome = await self.inspectWithTimeout(
                         file: file,
                         manifest: scanManifest,
+                        stamps: stamps,
                         root: folder.rootURL,
                         decoder: decoder,
                         libraryID: libraryID
@@ -2076,7 +2085,7 @@ public actor PhotoLibraryService {
         if taskWasCancelled || consumerHasGone { cancelled = true }
 
         let isSuperseded = !isCurrentScan(libraryID: libraryID, generation: generation)
-        if isSuperseded { cancelled = true }
+        if isSuperseded { cancelled = true } else { stamps.save(isComplete: !cancelled && failed == 0) }
 
         guard !isSuperseded else {
             // Everything below writes state derived from a snapshot taken before
@@ -2395,6 +2404,7 @@ public actor PhotoLibraryService {
     private func inspectWithTimeout(
         file: ScannedFile,
         manifest: ScanManifest,
+        stamps: ScanStampStore,
         root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
@@ -2407,7 +2417,8 @@ public actor PhotoLibraryService {
                     continuation: continuation,
                     inspect: {
                         await Self.inspect(
-                            file: file, manifest: manifest, root: root, decoder: decoder, libraryID: libraryID
+                            file: file, manifest: manifest, stamps: stamps, root: root,
+                            decoder: decoder, libraryID: libraryID
                         )
                     },
                     timeout: {
@@ -2439,6 +2450,7 @@ public actor PhotoLibraryService {
     private static func inspect(
         file: ScannedFile,
         manifest: ScanManifest,
+        stamps: ScanStampStore,
         root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
@@ -2450,7 +2462,7 @@ public actor PhotoLibraryService {
             outcome = try await runOffActor(priority: .utility) { () -> InspectionOutcome in
                 try Task.checkCancellation()
                 return Self.inspectSynchronously(
-                    file: file, url: url, manifest: manifest, root: root,
+                    file: file, url: url, manifest: manifest, stamps: stamps, root: root,
                     decoder: decoder, libraryID: libraryID
                 )
             }
@@ -2468,14 +2480,17 @@ public actor PhotoLibraryService {
         file: ScannedFile,
         url: URL,
         manifest: ScanManifest,
+        stamps: ScanStampStore,
         root: URL,
         decoder: any RawDecoding,
         libraryID: LibraryID
     ) -> InspectionOutcome {
         do {
+            let stamp = ScanStamp(of: url)
+            let known = stamp.flatMap { stamps.file(at: file.relativePath, stamp: $0) }
             let fingerprint: FileFingerprint
             do {
-                fingerprint = try FingerprintCalculator.fingerprint(forFileAt: url)
+                fingerprint = try known?.fingerprint ?? FingerprintCalculator.fingerprint(forFileAt: url)
             } catch is CancellationError {
                 return .cancelled
             } catch {
@@ -2513,11 +2528,19 @@ public actor PhotoLibraryService {
             var metadata = RawMetadata()
             var failureReason: String?
             do {
-                metadata = try decoder.readMetadata(at: url)
-                if !decoder.supportsFile(at: url) {
-                    status = .unsupported
-                    failureReason = RawDecodingError
-                        .unsupportedFormat(path: url.path).errorDescription
+                if let known {
+                    metadata = known.metadata
+                } else {
+                    metadata = try decoder.readMetadata(at: url)
+                    if !decoder.supportsFile(at: url) {
+                        status = .unsupported
+                        failureReason = RawDecodingError
+                            .unsupportedFormat(path: url.path).errorDescription
+                    } else if let stamp, stamp == ScanStamp(of: url) {
+                        stamps.record(
+                            .init(stamp: stamp, fingerprint: fingerprint, metadata: metadata), at: file.relativePath
+                        )
+                    }
                 }
             } catch RawDecodingError.cancelled {
                 return .cancelled
