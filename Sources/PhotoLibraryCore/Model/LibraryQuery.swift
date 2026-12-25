@@ -69,7 +69,10 @@ public struct LibraryQuery: Sendable, Equatable {
     /// Stable, human-independent identity for query coordination and stale
     /// result rejection. The value is intentionally opaque to UI callers.
     public var fingerprint: String {
-        String(describing: self)
+        var query = self
+        query.photoIDs = nil
+        // Equal sets can list their members in a different order.
+        return "\(query) \(photoIDs?.map(\.description).sorted() ?? [])"
     }
 }
 

@@ -242,6 +242,9 @@ private actor FakeLibraryEnvironment {
     private var folderChanges: [LibraryID: LibraryFolderChange] = [:]
     func setFolderChange(_ change: LibraryFolderChange, for id: LibraryID) { folderChanges[id] = change }
     func folderChange(_ id: LibraryID) -> LibraryFolderChange { folderChanges.removeValue(forKey: id) ?? .none }
+    private var existing: Set<PhotoID>?
+    func setExistingPhotos(_ ids: Set<PhotoID>) { existing = ids }
+    func existingPhotos(_ ids: Set<PhotoID>) -> Set<PhotoID> { existing ?? ids }
 
     func runScan(_ libraryID: LibraryID, _ handler: @Sendable (LibraryScanEvent) async -> Void) async {
         runScanCalls.append(libraryID)
@@ -284,6 +287,7 @@ private func makeDependencies(_ environment: FakeLibraryEnvironment) -> LibraryB
         relinkSource: { libraryID, url in try await environment.relinkSource(libraryID, url) },
         runScan: { libraryID, handler in await environment.runScan(libraryID, handler) },
         folderChange: { libraryID in await environment.folderChange(libraryID) },
+        existingPhotos: { ids, _ in await environment.existingPhotos(ids) },
         removeSource: { libraryID in try await environment.removeSource(libraryID) },
         resolveOpenAsset: { photoID in try await environment.resolveOpenAsset(photoID) }
     )
@@ -2067,9 +2071,45 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertEqual(session.newPhotoIDs, [])
         session.select(.source(folder.id))
         session.setShowsOnlyNewPhotos(true)
+        XCTAssertEqual(session.newPhotoCount, 1)
+        session.select(.folder(libraryID: folder.id, relativePath: "Trip"))
+        XCTAssertEqual(session.newPhotoCount, 0, "The photo can be somewhere else in the source")
+        session.dismissNewPhotos()
+        XCTAssertTrue(session.updater.isNew(new))
+        session.select(.source(folder.id))
         session.dismissNewPhotos()
         XCTAssertFalse(session.showsOnlyNewPhotos)
         XCTAssertFalse(session.updater.isNew(new))
+    }
+
+    /// Without this the grid would stay empty, and nothing on it leads back.
+    func testOnlyNewPhotosEndsWhenNoneAreLeft() async throws {
+        let environment = FakeLibraryEnvironment()
+        let folder = makeFolder(), other = makeFolder(name: "Other")
+        let old = makePhoto(libraryID: other.id), new = makePhoto(libraryID: folder.id)
+        for removesSource in [true, false] {
+            await environment.setSourcesResult(.success([folder, other]))
+            await environment.setFolderChange(.none, for: folder.id)
+            let session = try await scrolledSession(environment, [new, old], rows: 100)
+            var result = makeScanResult(libraryID: folder.id)
+            result.addedPhotoIDs = [new.id]
+            await session.updater.record(result)
+            session.setShowsOnlyNewPhotos(true)
+            try await waitUntil { session.loadState == .loaded }
+
+            await environment.setPages(for: Self.allPhotos, pages: [[old]])
+            if removesSource {
+                await session.removeSource(folder.id)
+            } else {
+                await environment.setExistingPhotos([])
+                await environment.setScanScript(for: folder.id, events: [.finished(makeScanResult(libraryID: folder.id))])
+                await environment.setFolderChange(.changed, for: folder.id)
+                await session.setActive(true)
+                try await waitUntil { session.updater.status[folder.id] == .updated }
+            }
+            XCTAssertFalse(session.showsOnlyNewPhotos)
+            try await waitUntil { session.photos.map(\.id) == [old.id] }
+        }
     }
 
     func testRepeatedRefreshesDoNotMakeTheWindowLonger() async throws {

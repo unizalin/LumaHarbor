@@ -249,6 +249,12 @@ public actor PhotoLibraryService {
     private var runningScans: [LibraryID: Int] = [:]
     /// What the last complete scan of a folder found, to notice later changes.
     private var folderListings: [LibraryID: FolderListing] = [:]
+    /// New photos since the last complete scan. A stopped scan leaves them here,
+    /// and the next complete one reports them.
+    private var unreportedPhotoIDs: [LibraryID: Set<PhotoID>] = [:]
+    /// Folders whose photos are not new, only missing from an index that was
+    /// built again.
+    private var librariesToReindex: Set<LibraryID> = []
 
     /// The scan each library is currently running. Anything older that comes
     /// back late is a ghost and must not write (addendum §3.5).
@@ -1261,6 +1267,8 @@ public actor PhotoLibraryService {
         currentScanGeneration[id] = nil
         copyChangesDuringScan[id] = nil
         folderListings[id] = nil
+        unreportedPhotoIDs[id] = nil
+        librariesToReindex.remove(id)
         try? FileManager.default.removeItem(at: scanStampsURL(for: id))
         if let library = libraries[id], library.sourceKind != .appStorage {
             if library.isOnline, access[id] != nil {
@@ -1656,6 +1664,8 @@ public actor PhotoLibraryService {
             }
             index = freshIndex
             folderListings.removeAll()
+            unreportedPhotoIDs.removeAll()
+            librariesToReindex = Set(libraries.keys)
         } catch {
             // The old connection is already closed and must not be mistaken for
             // usable. Leaving it as `index` here still surfaces every
@@ -1687,20 +1697,30 @@ public actor PhotoLibraryService {
     /// photo and writes nothing.
     public func folderChange(libraryID: LibraryID) async -> LibraryFolderChange {
         guard runningScans[libraryID] == nil else { return .settling }
-        guard let folder = libraries[libraryID], folder.isOnline,
-              FileSidecarRepository(libraryRootURL: folder.rootURL).isAvailable else { return .unavailable }
+        guard let folder = libraries[libraryID], folder.isOnline else { return .unavailable }
         guard folder.lastScanAt != nil else { return .changed }
         let last = folderListings[libraryID]
+        let mustReindex = librariesToReindex.contains(libraryID)
         let url = scanStampsURL(for: libraryID)
         let environment = ScanStampStore.currentEnvironment(decoder: decoder.identifier)
         let scanner = scanner
-        let change = try? await runOffActor(priority: .utility) {
-            try (last ?? FolderListing(files: ScanStampStore(url: url, environment: environment).knownStamps))
-                .change(in: folder.rootURL, scanner: scanner)
+        // A drive can take long to answer, so nothing here waits on the actor.
+        let look = try? await runOffActor(priority: .utility) { () -> (FolderListing?, LibraryFolderChange) in
+            guard FileSidecarRepository(libraryRootURL: folder.rootURL).isAvailable else { return (nil, .unavailable) }
+            let listing = last ?? FolderListing(files: ScanStampStore(url: url, environment: environment).knownStamps)
+            return (listing, try listing.change(in: folder.rootURL, scanner: scanner))
         }
-        // The listing is out of date when a scan ran meanwhile.
-        guard let change, runningScans[libraryID] == nil, folderListings[libraryID] == last else { return .settling }
+        // The listing is out of date when a scan, or a new index, came meanwhile.
+        guard let (listing, change) = look, runningScans[libraryID] == nil, libraries[libraryID] != nil,
+              folderListings[libraryID] == last, librariesToReindex.contains(libraryID) == mustReindex
+        else { return .settling }
+        if let listing, !mustReindex { folderListings[libraryID] = listing }
         return change
+    }
+
+    /// Which of these photos the folder still has.
+    public func existingPhotos(among ids: Set<PhotoID>, inLibrary libraryID: LibraryID) -> Set<PhotoID> {
+        (try? index.existingPhotos(among: ids, inLibrary: libraryID)) ?? ids
     }
 
     /// Runs bounded, coordinated scans across every listed source at once
@@ -1946,9 +1966,9 @@ public actor PhotoLibraryService {
         var cancelled = false
         var unreadPaths: [String] = []
         var arriving: [String: FolderListing.ArrivingFile] = [:]
-        var added: [PhotoID] = []
         // Nothing is new in the first scan, or when the index is built again.
-        let marksAdded = folder.lastScanAt != nil && (!indexedIDs.isEmpty || manifest.photos.isEmpty)
+        let marksAdded = folder.lastScanAt != nil && !librariesToReindex.contains(libraryID)
+            && (!indexedIDs.isEmpty || manifest.photos.isEmpty)
 
         // Breaking out of this loop releases the folder-scan iterator, whose
         // `deinit` cancels the walk. Equally, while this loop is suspended in
@@ -2017,7 +2037,7 @@ public actor PhotoLibraryService {
                         batch.append(asset)
                         inspectedLabels[asset.id] = label
                         indexed += 1
-                        if marksAdded, !indexedIDs.contains(asset.id) { added.append(asset.id) }
+                        if marksAdded, !indexedIDs.contains(asset.id) { unreportedPhotoIDs[libraryID, default: []].insert(asset.id) }
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
                         // discovered by the walk above (see
@@ -2205,7 +2225,14 @@ public actor PhotoLibraryService {
             )
         }
 
+        var added: Set<PhotoID> = []
         folderListings[libraryID] = cancelled ? nil : FolderListing(files: stamps.seen, arriving: arriving)
+        if !cancelled {
+            librariesToReindex.remove(libraryID)
+            if let found = unreportedPhotoIDs.removeValue(forKey: libraryID), marksAdded {
+                added = existingPhotos(among: found, inLibrary: libraryID)
+            }
+        }
 
         var manifestFailure: String?
         var manifestFailureRecoverySuggestion: String?
@@ -2263,7 +2290,7 @@ public actor PhotoLibraryService {
             manifestWriteFailure: manifestFailure,
             manifestWriteRecoverySuggestion: manifestFailureRecoverySuggestion,
             completedAt: Date(),
-            addedPhotoIDs: added,
+            addedPhotoIDs: Array(added),
             arrivingCount: arriving.count
         )))
     }

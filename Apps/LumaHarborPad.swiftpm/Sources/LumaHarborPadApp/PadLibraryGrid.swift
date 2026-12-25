@@ -87,7 +87,7 @@ struct PadLibraryGrid: View {
         let missingIDs = library.selectedPhotoIDs.subtracting(library.photos.lazy.map(\.id))
         innerContent
             .safeAreaInset(edge: .top, spacing: 0) {
-                let count = library.newPhotoIDs.count
+                let count = library.newPhotoCount
                 if count > 0 {
                     NewPhotosBanner(
                         count: count,

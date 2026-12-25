@@ -245,12 +245,20 @@ public final class LibraryBrowserSession: ObservableObject {
         for source in sources where source.isOnline { updater.check(source.id) }
     }
 
-    /// The new photos of the source, or the sources, on screen.
+    /// The new photos of the source, or the sources, on screen. None inside a
+    /// subfolder or another list, because it can hold just some of them.
     public var newPhotoIDs: Set<PhotoID> {
+        shownNewPhotos.reduce(into: []) { $0.formUnion($1) }
+    }
+
+    /// For views, which ask often.
+    public var newPhotoCount: Int { shownNewPhotos.reduce(0) { $0 + $1.count } }
+
+    private var shownNewPhotos: [Set<PhotoID>] {
         switch selection {
-        case .source(let id), .folder(let id, _): return updater.newPhotos[id] ?? []
-        case .smart(.all): return updater.newPhotos.values.reduce(into: []) { $0.formUnion($1) }
-        case .smart: return []
+        case .source(let id): return updater.newPhotos[id].map { [$0] } ?? []
+        case .smart(.all): return Array(updater.newPhotos.values)
+        case .folder, .smart: return []
         }
     }
 
@@ -264,8 +272,9 @@ public final class LibraryBrowserSession: ObservableObject {
     /// Removes the marks of the new photos on screen.
     public func dismissNewPhotos() {
         switch selection {
-        case .source(let id), .folder(let id, _): updater.clearNewPhotos(in: [id])
-        case .smart: updater.clearNewPhotos(in: Array(updater.newPhotos.keys))
+        case .source(let id): updater.clearNewPhotos(in: [id])
+        case .smart(.all): updater.clearNewPhotos(in: Array(updater.newPhotos.keys))
+        case .folder, .smart: break
         }
         setShowsOnlyNewPhotos(false)
     }
@@ -548,6 +557,9 @@ public final class LibraryBrowserSession: ObservableObject {
         scanTasks.removeValue(forKey: libraryID)?.cancel()
         if isSelectionWithin(libraryID) {
             select(.smart(.all))
+        } else if showsOnlyNewPhotos {
+            query.replacePhotoIDs(newPhotoIDs)
+            refreshLoadedPhotos()
         }
         clearOperationState(ifStill: .removingSource(libraryID))
     }
@@ -581,6 +593,7 @@ public final class LibraryBrowserSession: ObservableObject {
     /// don't sit behind a stale, already-fetched empty page.
     public func scanSource(_ libraryID: LibraryID) {
         guard scanTasks[libraryID] == nil else { return }
+        updater.resume(libraryID)
         sourceProgress[libraryID] = LibrarySourceScanProgress(phase: .scanning)
         operationState = .scanningSource(libraryID)
         scanTasks[libraryID] = Task { [weak self] in

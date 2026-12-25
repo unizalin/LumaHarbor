@@ -256,8 +256,7 @@ public final class LibraryViewModel: ObservableObject {
         change: { [weak self] in await self?.services?.libraryService.folderChange(libraryID: $0) ?? .unavailable },
         scan: { [weak self] in await self?.scanQuietly($0) },
         existingPhotos: { [weak self] ids, libraryID in
-            guard let index = await self?.services?.libraryService.indexStore else { return ids }
-            return (try? index.existingPhotos(among: ids, inLibrary: libraryID)) ?? ids
+            await self?.services?.libraryService.existingPhotos(among: ids, inLibrary: libraryID) ?? ids
         },
         didScan: { [weak self] in await self?.showChanges($0) }
     ))

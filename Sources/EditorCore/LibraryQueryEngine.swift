@@ -113,11 +113,11 @@ public final class LibraryQueryEngine: ObservableObject {
         restart()
     }
 
-    /// Changes which photos a running filter for single photos lets through. The
-    /// rows stay until the next refresh.
+    /// Changes which photos a running filter for single photos lets through, and
+    /// ends it when none are left. The rows stay until the next refresh.
     public func replacePhotoIDs(_ ids: Set<PhotoID>) {
         guard parameters.photoIDs != nil, parameters.photoIDs != ids else { return }
-        parameters.photoIDs = ids
+        parameters.photoIDs = ids.isEmpty ? nil : ids
     }
 
     public func clearCatalogFilters() {

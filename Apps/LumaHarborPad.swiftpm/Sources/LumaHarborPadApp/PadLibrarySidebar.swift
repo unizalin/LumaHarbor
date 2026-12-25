@@ -268,9 +268,12 @@ struct PadLibrarySidebar: View {
 
     /// Of the source on screen, or of all of them.
     private var updateStatus: LibraryUpdater.Status? {
-        if case .source(let id) = library.selection { return library.updater.status[id] }
-        let all = library.sources.compactMap { library.updater.status[$0.id] }
-        return [.updating, .updated, .upToDate].first(where: all.contains)
+        switch library.selection {
+        case .source(let id), .folder(let id, _): return library.updater.status[id]
+        case .smart:
+            let all = library.sources.compactMap { library.updater.status[$0.id] }
+            return [.updating, .updated, .upToDate].first(where: all.contains)
+        }
     }
 
     private func sourceNameLabel(_ source: LibraryFolder) -> some View {

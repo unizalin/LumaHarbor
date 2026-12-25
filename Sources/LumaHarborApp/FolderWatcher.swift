@@ -14,7 +14,8 @@ final class FolderWatcher {
 
     /// Only used on the main actor, and by `deinit` when nothing else can.
     private nonisolated(unsafe) var stream: FSEventStreamRef?
-    private var roots: [String] = []
+    private var folders: [URL] = []
+    private nonisolated static let queue = DispatchQueue(label: "LumaHarbor.FolderWatcher", qos: .utility)
     private let onChange: @MainActor (URL) -> Void
 
     init(onChange: @escaping @MainActor (URL) -> Void) {
@@ -24,19 +25,30 @@ final class FolderWatcher {
     deinit { Self.stop(stream) }
 
     func watch(_ folders: [URL]) {
-        // Events carry the real path, also of a folder behind a link. Foundation
-        // leaves out the `/private` that some of them start with.
-        let paths = folders.map { folder in
-            guard let path = realpath(folder.path, nil) else { return folder.path }
-            defer { free(path) }
-            return String(cString: path)
-        }
-        guard paths != roots else { return }
-        roots = paths
+        guard folders != self.folders else { return }
+        self.folders = folders
         Self.stop(stream)
         stream = nil
-        guard !paths.isEmpty else { return }
+        guard !folders.isEmpty else { return }
+        // A drive that has to wake up answers late.
+        Self.queue.async { [weak self] in
+            let paths = folders.map(Self.realPath)
+            Task { @MainActor [weak self] in
+                guard let self, self.folders == folders, stream == nil else { return }
+                start(folders, paths)
+            }
+        }
+    }
 
+    /// Events carry the real path, also of a folder behind a link. Foundation
+    /// leaves out the `/private` that some of them start with.
+    private nonisolated static func realPath(of folder: URL) -> String {
+        guard let path = realpath(folder.path, nil) else { return folder.path }
+        defer { free(path) }
+        return String(cString: path)
+    }
+
+    private func start(_ folders: [URL], _ paths: [String]) {
         let context = Context { [weak self] changed in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -45,8 +57,9 @@ final class FolderWatcher {
                 }
             }
         }
+        let info = Unmanaged.passRetained(context)
         var streamContext = FSEventStreamContext(
-            version: 0, info: Unmanaged.passRetained(context).toOpaque(), retain: nil,
+            version: 0, info: info.toOpaque(), retain: nil,
             release: { if let info = $0 { Unmanaged<Context>.fromOpaque(info).release() } }, copyDescription: nil
         )
         stream = FSEventStreamCreate(
@@ -60,8 +73,8 @@ final class FolderWatcher {
                 kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagIgnoreSelf
             )
         )
-        guard let stream else { return }
-        FSEventStreamSetDispatchQueue(stream, .global(qos: .utility))
+        guard let stream else { return info.release() }
+        FSEventStreamSetDispatchQueue(stream, Self.queue)
         FSEventStreamStart(stream)
     }
 

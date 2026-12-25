@@ -120,7 +120,7 @@ extension LibraryBrowserDependencies {
                 await service.folderChange(libraryID: libraryID)
             },
             existingPhotos: { ids, libraryID in
-                (try? await service.indexStore.existingPhotos(among: ids, inLibrary: libraryID)) ?? ids
+                await service.existingPhotos(among: ids, inLibrary: libraryID)
             },
             removeSource: { libraryID in
                 try await service.removeLibrary(id: libraryID)

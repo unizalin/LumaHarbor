@@ -145,6 +145,43 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         XCTAssertNotEqual(after["A.ARW"]?.fingerprint, before["A.ARW"]?.fingerprint)
     }
 
+    func testAPhotoThatDisappearsWhileItIsReplacedIsRemoved() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        decoder.failure = .corruptedFile(path: "")
+        try write(9, "A.ARW")
+        _ = try await scan()
+        try FileManager.default.removeItem(at: root.appendingPathComponent("A.ARW"))
+        var state = await change()
+        XCTAssertEqual(state, .changed)
+        _ = try await scan()
+        let shown = try await photos()
+        XCTAssertEqual(Array(shown.keys), ["B.ARW"])
+
+        try write(9, "B.ARW")
+        _ = try await scan()
+        try FileManager.default.removeItem(at: root.appendingPathComponent("B.ARW"))
+        state = await change()
+        XCTAssertEqual(state, .unavailable, "The folder is empty now")
+    }
+
+    /// The user can start a scan while a quiet one is running.
+    func testPhotosOfAScanThatWasReplacedAreStillNew() async throws {
+        try await makeLibrary()
+        try await waitUntilWritten()
+        _ = try await scan()
+        for number in 3..<203 { try write(UInt8(number), "N\(number).ARW") }
+        try await waitUntilWritten()
+        for await event in service.scan(libraryID: library.id, leavesArrivingFiles: true) {
+            if case .photosIndexed = event { break }
+        }
+        let result = try await scan()
+        XCTAssertEqual(result.addedPhotoIDs.count, 200)
+        let again = try await scan()
+        XCTAssertEqual(again.addedPhotoIDs, [])
+    }
+
     func testAnUnreachableFolderKeepsItsPhotos() async throws {
         try await makeLibrary()
         try await waitUntilWritten()
@@ -160,12 +197,19 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         try await makeLibrary()
         try await waitUntilWritten()
         _ = try await scan()
-        try await service.resetRebuildableLocalData()
-        let state = await change()
-        XCTAssertEqual(state, .changed)
-        let result = try await scan()
-        XCTAssertEqual(result.indexedCount, 2)
-        XCTAssertEqual(result.addedPhotoIDs, [])
+        // Also when the folder cannot keep a list of its photos, such as a
+        // locked card.
+        for removesManifest in [false, true] {
+            try await service.resetRebuildableLocalData()
+            if removesManifest {
+                try FileManager.default.removeItem(at: root.appendingPathComponent(".lumaharbor"))
+            }
+            let state = await change()
+            XCTAssertEqual(state, .changed)
+            let result = try await scan()
+            XCTAssertEqual(result.indexedCount, 2)
+            XCTAssertEqual(result.addedPhotoIDs, [])
+        }
     }
 
     func testOnlyThePhotosAskedForAreListed() async throws {
@@ -182,6 +226,15 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(page.photos.map(\.id), [one])
         XCTAssertEqual(try index.existingPhotos(among: ids.union([PhotoID()]), inLibrary: library.id), ids)
         XCTAssertEqual(try index.existingPhotos(among: ids, inLibrary: LibraryID()), [])
+        let two = [PhotoID(), PhotoID()]
+        let queries = (0..<20).map { count in
+            // Different capacities give different orders.
+            var set = Set<PhotoID>(minimumCapacity: 1 << (count % 10))
+            for id in count.isMultiple(of: 2) ? two : two.reversed() { set.insert(id) }
+            return LibraryQuery(scope: .all, sort: .filenameAscending, photoIDs: set).fingerprint
+        }
+        XCTAssertEqual(Set(queries).count, 1)
+        XCTAssertNotEqual(queries[0], LibraryQuery(scope: .all, sort: .filenameAscending, photoIDs: [two[0]]).fingerprint)
     }
 
     func testHowLongAFileCountsAsArriving() throws {

@@ -14,6 +14,7 @@ final class LibraryUpdaterTests: XCTestCase {
         var scans = 0
         var shown: [LibraryScanResult] = []
         var existing: Set<PhotoID>?
+        var whenAsked: () -> Void = {}
         var result: LibraryScanResult?
         var scanGate: AsyncStream<Void>.Continuation?
         var holdsScan = false
@@ -33,7 +34,10 @@ final class LibraryUpdaterTests: XCTestCase {
                     }
                     return self.result
                 },
-                existingPhotos: { ids, _ in self.existing ?? ids },
+                existingPhotos: { ids, _ in
+                    self.whenAsked()
+                    return self.existing ?? ids
+                },
                 didScan: { self.shown.append($0) }
             ))
             updater.settlingInterval = .milliseconds(10)
@@ -112,6 +116,25 @@ final class LibraryUpdaterTests: XCTestCase {
         XCTAssertEqual(folder.looks, 2)
     }
 
+    func testTheUsersScanTakesThePlaceOfAQuietOne() async throws {
+        for stops in [true, false] {
+            let folder = Folder()
+            folder.changes = [.changed]
+            folder.holdsScan = true
+            folder.result = folder.finished(added: [PhotoID()])
+            let updater = folder.updater()
+            updater.check(folder.id)
+            try await wait("the scan") { folder.scanGate != nil }
+            stops ? updater.pause(folder.id) : updater.resume(folder.id)
+            XCTAssertNil(updater.status[folder.id])
+            try await pause()
+            XCTAssertEqual(folder.shown.count, 0, "Its task was cancelled")
+            updater.check(folder.id)
+            try await pause()
+            XCTAssertEqual(folder.looks, stops ? 1 : 2)
+        }
+    }
+
     func testNothingRunsWhileInactiveOrPaused() async throws {
         let folder = Folder()
         let updater = folder.updater(pollInterval: .milliseconds(10))
@@ -151,6 +174,12 @@ final class LibraryUpdaterTests: XCTestCase {
         await updater.record(folder.finished(added: [second]))
         XCTAssertEqual(updater.newPhotos[folder.id], [second], "The first photo is gone")
         updater.clearNewPhotos(in: [folder.id])
+        XCTAssertTrue(updater.newPhotos.isEmpty)
+
+        // The folder is removed while the older marks are checked.
+        await updater.record(folder.finished(added: [first]))
+        folder.whenAsked = { updater.remove(folder.id) }
+        await updater.record(folder.finished(added: [second]))
         XCTAssertTrue(updater.newPhotos.isEmpty)
     }
 }

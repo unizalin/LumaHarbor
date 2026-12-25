@@ -46,6 +46,7 @@ public final class LibraryUpdater: ObservableObject {
     private let pollInterval: Duration?
     private let dependencies: Dependencies
     private var tasks: [LibraryID: Task<Void, Never>] = [:]
+    private var updatedTimers: [LibraryID: Task<Void, Never>] = [:]
     private var working: Set<LibraryID> = []
     private var needsAnotherLook: Set<LibraryID> = []
     private var paused: Set<LibraryID> = []
@@ -58,6 +59,7 @@ public final class LibraryUpdater: ObservableObject {
 
     deinit {
         for task in tasks.values { task.cancel() }
+        for timer in updatedTimers.values { timer.cancel() }
     }
 
     /// Looks at a folder now.
@@ -81,29 +83,43 @@ public final class LibraryUpdater: ObservableObject {
     }
 
     /// The user stopped a scan, so none starts on its own until they scan again.
-    public func pause(_ id: LibraryID) { paused.insert(id) }
+    public func pause(_ id: LibraryID) {
+        stop(id)
+        paused.insert(id)
+    }
 
-    /// The user started a scan.
-    public func resume(_ id: LibraryID) { paused.remove(id) }
+    /// The user started a scan, which takes the place of a quiet one.
+    public func resume(_ id: LibraryID) {
+        stop(id)
+        paused.remove(id)
+    }
 
     public func remove(_ id: LibraryID) {
+        stop(id)
+        paused.remove(id)
+        newPhotos[id] = nil
+        updatedTimers.removeValue(forKey: id)?.cancel()
+        status[id] = nil
+    }
+
+    private func stop(_ id: LibraryID) {
         tasks.removeValue(forKey: id)?.cancel()
         working.remove(id)
         needsAnotherLook.remove(id)
-        paused.remove(id)
-        newPhotos[id] = nil
-        status[id] = nil
+        if status[id] == .updating { status[id] = nil }
     }
 
     /// Call when any scan of the folder has completed.
     public func record(_ result: LibraryScanResult) async {
         let id = result.libraryID
         guard !result.wasCancelled else { return }
-        var ids = newPhotos[id] ?? []
-        if !ids.isEmpty { ids = await dependencies.existingPhotos(ids, id) }
-        // The marks can have been cleared meanwhile.
-        ids = ids.intersection(newPhotos[id] ?? []).union(result.addedPhotoIDs)
-        if (newPhotos[id] ?? []) != ids { newPhotos[id] = ids.isEmpty ? nil : ids }
+        let marked = newPhotos[id] ?? []
+        if !result.addedPhotoIDs.isEmpty { newPhotos[id] = marked.union(result.addedPhotoIDs) }
+        guard !marked.isEmpty else { return }
+        let gone = marked.subtracting(await dependencies.existingPhotos(marked, id))
+        // The marks can have been cleared, or the folder removed, meanwhile.
+        guard !gone.isEmpty, let left = newPhotos[id]?.subtracting(gone) else { return }
+        newPhotos[id] = left.isEmpty ? nil : left
     }
 
     public func clearNewPhotos(in ids: [LibraryID]) {
@@ -122,7 +138,7 @@ public final class LibraryUpdater: ObservableObject {
             working.insert(id)
             needsAnotherLook.remove(id)
             let next = await update(id)
-            // The folder was removed meanwhile.
+            // The folder was removed, or the user scans it, meanwhile.
             guard !Task.isCancelled else { return }
             working.remove(id)
             tasks[id] = nil
@@ -170,9 +186,12 @@ public final class LibraryUpdater: ObservableObject {
 
     private func showUpdated(_ id: LibraryID) {
         status[id] = .updated
-        Task { [weak self, updatedInterval] in
+        updatedTimers[id]?.cancel()
+        updatedTimers[id] = Task { [weak self, updatedInterval] in
             try? await Task.sleep(for: updatedInterval)
-            if self?.status[id] == .updated { self?.status[id] = .upToDate }
+            guard !Task.isCancelled, let self else { return }
+            updatedTimers[id] = nil
+            if status[id] == .updated { status[id] = .upToDate }
         }
     }
 }
