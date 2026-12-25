@@ -1236,6 +1236,8 @@ public final class LibraryViewModel: ObservableObject {
                 if folder.id == selectedLibraryID, folder.lastScanAt == nil { startScan(libraryID: folder.id) }
             }
         }
+        // Every folder, whatever happens to the selected one.
+        defer { lookForChanges() }
         guard let selectedLibraryID else { return }
         guard let updated = try? await services.libraryService
             .refreshAvailability(libraryID: selectedLibraryID) else { return }
@@ -1243,7 +1245,6 @@ public final class LibraryViewModel: ObservableObject {
             libraries[index] = updated
         }
         editor.retrySaveAfterReconnect(isReadOnly: !updated.isWritable)
-        lookForChanges()
     }
 
     /// Runs after `commitLibrarySelection` has already cleared the photo
