@@ -180,15 +180,16 @@ public final class LibraryUpdater: ObservableObject {
             guard !paused.contains(id) else { return nil }
             status[id] = .updating
             let result = await dependencies.scan(id)
-            // Its new photos count, also when the user stopped it just now.
-            if let result { await record(result) }
+            // A complete scan counts, also when its task was cancelled just now.
+            if let result, !result.wasCancelled, !removed.contains(id) {
+                await record(result)
+                await dependencies.didScan(result)
+            }
             guard !Task.isCancelled else { return nil }
             guard let result, !result.wasCancelled else {
                 status[id] = nil
                 return poll
             }
-            await dependencies.didScan(result)
-            guard !Task.isCancelled else { return nil }
             showUpdated(id)
             return result.arrivingCount > 0 ? settlingInterval : poll
         }

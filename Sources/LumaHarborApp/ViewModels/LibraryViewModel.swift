@@ -1305,19 +1305,21 @@ public final class LibraryViewModel: ObservableObject {
         return nil
     }
 
-    /// The open photo, the selection and the scroll position stay.
+    /// Shows what a complete scan found. The open photo, the selection and the
+    /// scroll position stay.
     private func showChanges(_ result: LibraryScanResult) async {
-        await refreshFolder(result.libraryID)
-        guard !Task.isCancelled, result.libraryID == selectedLibraryID else { return }
-        libraryQuery.replacePhotoIDs(newPhotoIDs)
-        await reloadPhotos()
-    }
-
-    /// Only this one: the user may have added or removed others meanwhile.
-    private func refreshFolder(_ libraryID: LibraryID) async {
-        guard let updated = await services?.libraryService.library(id: libraryID),
-              let index = libraries.firstIndex(where: { $0.id == libraryID }) else { return }
-        libraries[index] = updated
+        // A task of its own, because the scan's task can be cancelled now, and
+        // the new photos and the list on screen must still agree.
+        await Task {
+            // Only this folder: the user may have added or removed others meanwhile.
+            if let updated = await services?.libraryService.library(id: result.libraryID),
+               let index = libraries.firstIndex(where: { $0.id == updated.id }) {
+                libraries[index] = updated
+            }
+            guard result.libraryID == selectedLibraryID else { return }
+            libraryQuery.replacePhotoIDs(newPhotoIDs)
+            await reloadPhotos()
+        }.value
     }
 
     // MARK: - Scanning
@@ -1344,8 +1346,7 @@ public final class LibraryViewModel: ObservableObject {
                     // The library will not report these new photos again.
                     if case .finished(let result) = event {
                         await self.updater.record(result)
-                        // The setter takes the new photos that are left.
-                        if target == self.selectedLibraryID, self.showsOnlyNewPhotos { self.showsOnlyNewPhotos = true }
+                        await self.showChanges(result)
                     }
                     return
                 }
@@ -1369,11 +1370,8 @@ public final class LibraryViewModel: ObservableObject {
                     self.scanProgress?.failedCount = result.failedCount
                     self.scanProgress?.isFinished = true
                     await self.updater.record(result)
+                    await self.showChanges(result)
                     guard !Task.isCancelled else { return }
-                    if target == self.selectedLibraryID { self.libraryQuery.replacePhotoIDs(self.newPhotoIDs) }
-                    await self.refreshFolder(target)
-                    guard !Task.isCancelled else { return }
-                    await self.reloadPhotos()
                     if let failure = result.manifestWriteFailure {
                         // The specific reason (read-only vs. out of space vs.
                         // ...) determines the right next step -- "unlock the
