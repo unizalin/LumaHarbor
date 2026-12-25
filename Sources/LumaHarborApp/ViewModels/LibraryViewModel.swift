@@ -503,6 +503,10 @@ public final class LibraryViewModel: ObservableObject {
         return try? await source.thumbnails?.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
     }
 
+    func loadFaceCheck(for photo: PhotoAsset) async -> FaceCheck? {
+        await FaceCheck.load(rawAt: thumbnailSource(for: photo).url)
+    }
+
     func toggleMultiSelect(_ burst: PhotoBurst) {
         let ids = burst.photos.map(\.id)
         let selectsAll = !selectedPhotoIDs.isSuperset(of: ids)

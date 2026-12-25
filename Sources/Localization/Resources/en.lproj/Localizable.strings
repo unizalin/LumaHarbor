@@ -1129,3 +1129,15 @@
 "Close Group" = "Close Group";
 "Burst %d of %d" = "Burst %d of %d";
 "%d photos shown as %d tiles" = "%d photos shown as %d tiles";
+"Eyes may be closed" = "Eyes may be closed";
+"1 person may have closed eyes" = "1 person may have closed eyes";
+"%d people may have closed eyes" = "%d people may have closed eyes";
+"May be blurred" = "May be blurred";
+"Eyes closed" = "Eyes closed";
+"Eyes closed: %d" = "Eyes closed: %d";
+"Blurred" = "Blurred";
+"Small photos" = "Small photos";
+"Whole Photo" = "Whole Photo";
+"Faces Only" = "Faces Only";
+"Hints for closed eyes and blur (not verified)" = "Hints for closed eyes and blur (not verified)";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "Hints can be wrong. The app never picks or rejects a photo by itself.";

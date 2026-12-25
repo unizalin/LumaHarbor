@@ -1129,3 +1129,15 @@
 "Close Group" = "Zuklappen";
 "Burst %d of %d" = "Serie %d von %d";
 "%d photos shown as %d tiles" = "%d Fotos auf %d Kacheln";
+"Eyes may be closed" = "Augen evtl. geschlossen";
+"1 person may have closed eyes" = "1 Person evtl. mit geschlossenen Augen";
+"%d people may have closed eyes" = "%d Personen evtl. mit geschlossenen Augen";
+"May be blurred" = "Evtl. unscharf";
+"Eyes closed" = "Augen zu";
+"Eyes closed: %d" = "Augen zu: %d";
+"Blurred" = "Unscharf";
+"Small photos" = "Kleine Fotos";
+"Whole Photo" = "Ganzes Foto";
+"Faces Only" = "Nur Gesichter";
+"Hints for closed eyes and blur (not verified)" = "Hinweise auf geschlossene Augen und Unschärfe (nicht geprüft)";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "Hinweise können falsch sein. Die App wählt oder verwirft nie selbst ein Foto.";

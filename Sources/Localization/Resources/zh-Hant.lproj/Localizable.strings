@@ -1129,3 +1129,15 @@
 "Close Group" = "收起";
 "Burst %d of %d" = "第 %d 組，共 %d 組";
 "%d photos shown as %d tiles" = "%d 張照片，收成 %d 格";
+"Eyes may be closed" = "可能閉眼";
+"1 person may have closed eyes" = "1 人可能閉眼";
+"%d people may have closed eyes" = "%d 人可能閉眼";
+"May be blurred" = "可能模糊";
+"Eyes closed" = "閉眼";
+"Eyes closed: %d" = "%d 人閉眼";
+"Blurred" = "模糊";
+"Small photos" = "小圖顯示";
+"Whole Photo" = "整張";
+"Faces Only" = "只看臉";
+"Hints for closed eyes and blur (not verified)" = "閉眼與模糊提示（未驗證）";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "提示只供參考，App 不會自己挑選或拒絕。";

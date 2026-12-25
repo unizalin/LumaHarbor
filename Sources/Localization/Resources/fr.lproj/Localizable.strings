@@ -1129,3 +1129,15 @@
 "Close Group" = "Replier";
 "Burst %d of %d" = "Rafale %d sur %d";
 "%d photos shown as %d tiles" = "%d photos en %d vignettes";
+"Eyes may be closed" = "Yeux peut-être fermés";
+"1 person may have closed eyes" = "1 personne a peut-être les yeux fermés";
+"%d people may have closed eyes" = "%d personnes ont peut-être les yeux fermés";
+"May be blurred" = "Peut-être flou";
+"Eyes closed" = "Yeux fermés";
+"Eyes closed: %d" = "Yeux fermés : %d";
+"Blurred" = "Flou";
+"Small photos" = "Petites photos";
+"Whole Photo" = "Photo entière";
+"Faces Only" = "Visages seuls";
+"Hints for closed eyes and blur (not verified)" = "Indices yeux fermés et flou (non vérifiés)";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "Les indices peuvent être faux. L’app ne retient ni n’écarte jamais une photo d’elle-même.";

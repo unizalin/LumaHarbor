@@ -1129,3 +1129,15 @@
 "Close Group" = "折りたたむ";
 "Burst %d of %d" = "%d / %d 組目";
 "%d photos shown as %d tiles" = "写真%d枚を%dコマで表示";
+"Eyes may be closed" = "目を閉じている可能性";
+"1 person may have closed eyes" = "1人が目を閉じている可能性";
+"%d people may have closed eyes" = "%d人が目を閉じている可能性";
+"May be blurred" = "ぶれ・ぼけの可能性";
+"Eyes closed" = "目を閉じた顔";
+"Eyes closed: %d" = "目を閉じた顔 %d";
+"Blurred" = "ぼけ";
+"Small photos" = "小さい写真";
+"Whole Photo" = "全体";
+"Faces Only" = "顔のみ";
+"Hints for closed eyes and blur (not verified)" = "目閉じ・ぼけのヒント（未検証）";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "ヒントは参考です。Appが自動で採用・除外することはありません。";

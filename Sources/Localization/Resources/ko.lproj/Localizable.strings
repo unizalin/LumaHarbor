@@ -1129,3 +1129,15 @@
 "Close Group" = "접기";
 "Burst %d of %d" = "%d / %d 묶음";
 "%d photos shown as %d tiles" = "사진 %d장을 %d칸으로 표시";
+"Eyes may be closed" = "눈을 감았을 수 있음";
+"1 person may have closed eyes" = "1명이 눈을 감았을 수 있음";
+"%d people may have closed eyes" = "%d명이 눈을 감았을 수 있음";
+"May be blurred" = "흐릴 수 있음";
+"Eyes closed" = "눈 감음";
+"Eyes closed: %d" = "눈 감음 %d명";
+"Blurred" = "흐림";
+"Small photos" = "작은 사진";
+"Whole Photo" = "전체";
+"Faces Only" = "얼굴만";
+"Hints for closed eyes and blur (not verified)" = "눈 감음·흐림 힌트(미검증)";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "힌트는 참고용입니다. 앱이 스스로 선택하거나 거부하지 않습니다.";
