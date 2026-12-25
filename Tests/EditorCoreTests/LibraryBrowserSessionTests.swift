@@ -2108,6 +2108,8 @@ final class LibraryBrowserSessionTests: XCTestCase {
         session.dismissNewPhotos()
         XCTAssertFalse(session.showsOnlyNewPhotos)
         XCTAssertFalse(session.updater.isNew(new))
+        session.setShowsOnlyNewPhotos(true)
+        XCTAssertFalse(session.showsOnlyNewPhotos, "The last one was just seen")
     }
 
     /// Without this the grid would stay empty, and nothing on it leads back.

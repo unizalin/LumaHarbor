@@ -266,7 +266,7 @@ public final class LibraryBrowserSession: ObservableObject {
 
     public func setShowsOnlyNewPhotos(_ isOn: Bool) {
         let ids = newPhotoIDs
-        query.updateParameters { $0.photoIDs = isOn ? ids : nil }
+        query.updateParameters { $0.photoIDs = isOn && !ids.isEmpty ? ids : nil }
     }
 
     /// Removes the marks of the new photos on screen.

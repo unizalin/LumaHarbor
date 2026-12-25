@@ -283,6 +283,15 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(shown.count, 2)
     }
 
+    func testAFolderThatCannotBeListedIsNotUpToDate() throws {
+        let folder = try makeSubdirectory("Locked")
+        let listing = FolderListing(files: [:])
+        XCTAssertEqual(try listing.change(in: folder, scanner: FolderScanner()), .none)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        XCTAssertEqual(try listing.change(in: folder, scanner: FolderScanner()), .unavailable)
+    }
+
     func testARebuiltIndexHasNoNewPhotos() async throws {
         try await makeLibrary()
         try await waitUntilWritten()
@@ -296,6 +305,10 @@ final class FolderChangeTests: TemporaryDirectoryTestCase {
             }
             let state = await change()
             XCTAssertEqual(state, .changed)
+            // Writes the folder to the new index before it was scanned.
+            _ = try await service.refreshAvailability(libraryID: library.id)
+            let index = await service.indexStore
+            XCTAssertNil(try index.libraries().first { $0.id == library.id }?.lastScanAt)
             let result = try await scan()
             XCTAssertEqual(result.indexedCount, 2)
             XCTAssertEqual(result.addedPhotoIDs, [])

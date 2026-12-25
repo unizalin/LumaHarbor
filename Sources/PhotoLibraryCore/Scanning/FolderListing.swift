@@ -48,7 +48,7 @@ struct FolderListing: Equatable, Sendable {
         // An empty folder can also be a drive that is not there anymore, so
         // photos never disappear by themselves in that case.
         let last = [Set(files.keys), Set(arriving.keys)]
-        if found.isEmpty, last.contains(where: { !$0.isEmpty }) { return .unavailable }
+        if found.isEmpty, isUnreadable || last.contains(where: { !$0.isEmpty }) { return .unavailable }
         if hasNewFile || !isUnreadable && last.contains(where: { !$0.isSubset(of: found) }) { return .changed }
         return isSettling ? .settling : .none
     }

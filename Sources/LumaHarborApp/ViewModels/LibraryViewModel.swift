@@ -1288,7 +1288,7 @@ public final class LibraryViewModel: ObservableObject {
         get { libraryQuery.parameters.photoIDs != nil }
         set {
             let ids = newPhotoIDs
-            libraryQuery.updateParameters { $0.photoIDs = newValue ? ids : nil }
+            libraryQuery.updateParameters { $0.photoIDs = newValue && !ids.isEmpty ? ids : nil }
         }
     }
 
@@ -1333,8 +1333,12 @@ public final class LibraryViewModel: ObservableObject {
             for await event in services.libraryService.scan(
                 libraryID: target, leavesArrivingFiles: self?.leavesArrivingFiles ?? true
             ) {
-                guard !Task.isCancelled else { return }
                 guard let self else { return }
+                guard !Task.isCancelled else {
+                    // The library will not report these new photos again.
+                    if case .finished(let result) = event { await self.updater.record(result) }
+                    return
+                }
 
                 switch event {
                 case .started:

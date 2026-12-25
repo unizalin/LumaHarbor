@@ -252,9 +252,6 @@ public actor PhotoLibraryService {
     /// New photos since the last complete scan. A stopped scan leaves them here,
     /// and the next complete one reports them.
     private var unreportedPhotoIDs: [LibraryID: Set<PhotoID>] = [:]
-    /// Folders whose photos are not new, only missing from an index that was
-    /// built again.
-    private var librariesToReindex: Set<LibraryID> = []
 
     /// The scan each library is currently running. Anything older that comes
     /// back late is a ghost and must not write (addendum §3.5).
@@ -1268,7 +1265,6 @@ public actor PhotoLibraryService {
         copyChangesDuringScan[id] = nil
         folderListings[id] = nil
         unreportedPhotoIDs[id] = nil
-        librariesToReindex.remove(id)
         try? FileManager.default.removeItem(at: scanStampsURL(for: id))
         if let library = libraries[id], library.sourceKind != .appStorage {
             if library.isOnline, access[id] != nil {
@@ -1659,15 +1655,13 @@ public actor PhotoLibraryService {
             try locations.removeRebuildableData()
             try locations.createDirectories()
             let freshIndex = try PhotoIndexStore(databaseURL: locations.databaseURL)
-            for var folder in libraries.values {
-                // This index has not seen a scan, also after the next start.
-                folder.lastScanAt = nil
-                try freshIndex.upsert(library: folder)
-            }
+            // This index has not seen a scan, so the photos of the next one are
+            // not new.
+            for id in libraries.keys { libraries[id]?.lastScanAt = nil }
+            for folder in libraries.values { try freshIndex.upsert(library: folder) }
             index = freshIndex
             folderListings.removeAll()
             unreportedPhotoIDs.removeAll()
-            librariesToReindex = Set(libraries.keys)
         } catch {
             // The old connection is already closed and must not be mistaken for
             // usable. Leaving it as `index` here still surfaces every
@@ -1702,7 +1696,6 @@ public actor PhotoLibraryService {
         guard let folder = libraries[libraryID], folder.isOnline else { return .unavailable }
         guard folder.lastScanAt != nil else { return .changed }
         let last = folderListings[libraryID]
-        let mustReindex = librariesToReindex.contains(libraryID)
         let url = scanStampsURL(for: libraryID)
         let environment = ScanStampStore.currentEnvironment(decoder: decoder.identifier)
         let scanner = scanner
@@ -1713,12 +1706,10 @@ public actor PhotoLibraryService {
             return (listing, try listing.change(in: folder.rootURL, scanner: scanner))
         }
         // The listing is out of date when a scan, or a new index, came meanwhile.
-        guard let (listing, change) = look, runningScans[libraryID] == nil, libraries[libraryID] != nil,
-              folderListings[libraryID] == last, librariesToReindex.contains(libraryID) == mustReindex
+        guard let (listing, change) = look, runningScans[libraryID] == nil,
+              libraries[libraryID]?.lastScanAt == folder.lastScanAt, folderListings[libraryID] == last
         else { return .settling }
-        // An empty folder has no photos to index again.
-        if change == .none { librariesToReindex.remove(libraryID) }
-        if let listing, !mustReindex { folderListings[libraryID] = listing }
+        if let listing { folderListings[libraryID] = listing }
         // A scan that stopped halfway found photos that nobody was told about.
         return change == .none && unreportedPhotoIDs[libraryID] != nil ? .changed : change
     }
@@ -1972,7 +1963,7 @@ public actor PhotoLibraryService {
         var unreadPaths: [String] = []
         var arriving: [String: FolderListing.ArrivingFile] = [:]
         // Nothing is new in the first scan, or when the index is built again.
-        let marksAdded = folder.lastScanAt != nil && !librariesToReindex.contains(libraryID)
+        let marksAdded = folder.lastScanAt != nil
 
         // Breaking out of this loop releases the folder-scan iterator, whose
         // `deinit` cancels the walk. Equally, while this loop is suspended in
@@ -2236,7 +2227,6 @@ public actor PhotoLibraryService {
         var added: Set<PhotoID> = []
         folderListings[libraryID] = cancelled ? nil : FolderListing(files: stamps.seen, arriving: arriving)
         if !cancelled {
-            librariesToReindex.remove(libraryID)
             if let found = unreportedPhotoIDs.removeValue(forKey: libraryID), marksAdded {
                 added = existingPhotos(among: found, inLibrary: libraryID)
             }
