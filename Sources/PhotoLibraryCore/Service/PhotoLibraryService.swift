@@ -22,6 +22,10 @@ public struct LibraryScanResult: Sendable, Equatable {
     /// text alone.
     public var manifestWriteRecoverySuggestion: String?
     public var completedAt: Date
+    /// Photos the index did not have before. Empty for the first scan of a folder.
+    public var addedPhotoIDs: [PhotoID]
+    /// Files left for later because they may still be copied.
+    public var arrivingCount: Int
 
     public init(
         libraryID: LibraryID,
@@ -32,7 +36,9 @@ public struct LibraryScanResult: Sendable, Equatable {
         wasCancelled: Bool,
         manifestWriteFailure: String? = nil,
         manifestWriteRecoverySuggestion: String? = nil,
-        completedAt: Date
+        completedAt: Date,
+        addedPhotoIDs: [PhotoID] = [],
+        arrivingCount: Int = 0
     ) {
         self.libraryID = libraryID
         self.indexedCount = indexedCount
@@ -43,6 +49,8 @@ public struct LibraryScanResult: Sendable, Equatable {
         self.manifestWriteFailure = manifestWriteFailure
         self.manifestWriteRecoverySuggestion = manifestWriteRecoverySuggestion
         self.completedAt = completedAt
+        self.addedPhotoIDs = addedPhotoIDs
+        self.arrivingCount = arrivingCount
     }
 }
 
@@ -238,6 +246,9 @@ public actor PhotoLibraryService {
     /// `defer`, so every exit path — cancellation, early failure, normal
     /// completion — accounts for itself.
     private var activeScanCount = 0
+    private var runningScans: [LibraryID: Int] = [:]
+    /// What the last complete scan of a folder found, to notice later changes.
+    private var folderListings: [LibraryID: FolderListing] = [:]
 
     /// The scan each library is currently running. Anything older that comes
     /// back late is a ghost and must not write (addendum §3.5).
@@ -1249,6 +1260,7 @@ public actor PhotoLibraryService {
         // after the library has been removed.
         currentScanGeneration[id] = nil
         copyChangesDuringScan[id] = nil
+        folderListings[id] = nil
         try? FileManager.default.removeItem(at: scanStampsURL(for: id))
         if let library = libraries[id], library.sourceKind != .appStorage {
             if library.isOnline, access[id] != nil {
@@ -1643,6 +1655,7 @@ public actor PhotoLibraryService {
                 try freshIndex.upsert(library: folder)
             }
             index = freshIndex
+            folderListings.removeAll()
         } catch {
             // The old connection is already closed and must not be mistaken for
             // usable. Leaving it as `index` here still surfaces every
@@ -1662,8 +1675,32 @@ public actor PhotoLibraryService {
     ///
     /// Rebuilding a deleted SQLite database is the same code path: the manifest
     /// on the SSD supplies the `PhotoID`s, so photos keep their edits (spec §13.9).
-    public nonisolated func scan(libraryID: LibraryID) -> LibraryScanSequence {
-        LibraryScanSequence(service: self, libraryID: libraryID)
+    ///
+    /// - Parameter leavesArrivingFiles: Leaves out files that may still be
+    ///   copied into the folder, so that they do not show up as damaged. The
+    ///   result says how many there were.
+    public nonisolated func scan(libraryID: LibraryID, leavesArrivingFiles: Bool = false) -> LibraryScanSequence {
+        LibraryScanSequence(service: self, libraryID: libraryID, leavesArrivingFiles: leavesArrivingFiles)
+    }
+
+    /// Whether a scan of this folder would find something new. It opens no
+    /// photo and writes nothing.
+    public func folderChange(libraryID: LibraryID) async -> LibraryFolderChange {
+        guard runningScans[libraryID] == nil else { return .settling }
+        guard let folder = libraries[libraryID], folder.isOnline,
+              FileSidecarRepository(libraryRootURL: folder.rootURL).isAvailable else { return .unavailable }
+        guard folder.lastScanAt != nil else { return .changed }
+        let last = folderListings[libraryID]
+        let url = scanStampsURL(for: libraryID)
+        let environment = ScanStampStore.currentEnvironment(decoder: decoder.identifier)
+        let scanner = scanner
+        let change = try? await runOffActor(priority: .utility) {
+            try (last ?? FolderListing(files: ScanStampStore(url: url, environment: environment).knownStamps))
+                .change(in: folder.rootURL, scanner: scanner)
+        }
+        // The listing is out of date when a scan ran meanwhile.
+        guard let change, runningScans[libraryID] == nil, folderListings[libraryID] == last else { return .settling }
+        return change
     }
 
     /// Runs bounded, coordinated scans across every listed source at once
@@ -1739,10 +1776,15 @@ public actor PhotoLibraryService {
     /// model back to the directory cursor (bounded-pipeline spec §3.4).
     func performScan(
         libraryID: LibraryID,
+        leavesArrivingFiles: Bool = false,
         emitter: AcknowledgedAsyncChannel<LibraryScanEvent>
     ) async {
         activeScanCount += 1
-        defer { activeScanCount -= 1 }
+        runningScans[libraryID, default: 0] += 1
+        defer {
+            activeScanCount -= 1
+            runningScans[libraryID] = runningScans[libraryID].flatMap { $0 > 1 ? $0 - 1 : nil }
+        }
 
         // Delivery suspends until the consumer takes the event. The return
         // value matters: a `false` means nobody received it, and carrying on
@@ -1854,10 +1896,13 @@ public actor PhotoLibraryService {
         // projection over the last known state.
         let curationSnapshot: [PhotoID: PhotoCuration]
         let recovered: [PhotoRecord]
+        let indexedIDs: Set<PhotoID>
         do {
             curationSnapshot = try index.curationSnapshot(inLibrary: libraryID)
+            let rows = try index.originalIdentities(inLibrary: libraryID)
+            indexedIDs = Set(rows.lazy.map(\.photoID))
             recovered = Self.recordsMissing(
-                from: manifest, in: try index.originalIdentities(inLibrary: libraryID),
+                from: manifest, in: rows,
                 curation: curationSnapshot, repository: repository
             )
         } catch {
@@ -1900,6 +1945,10 @@ public actor PhotoLibraryService {
         var moved = 0
         var cancelled = false
         var unreadPaths: [String] = []
+        var arriving: [String: FolderListing.ArrivingFile] = [:]
+        var added: [PhotoID] = []
+        // Nothing is new in the first scan, or when the index is built again.
+        let marksAdded = folder.lastScanAt != nil && (!indexedIDs.isEmpty || manifest.photos.isEmpty)
 
         // Breaking out of this loop releases the folder-scan iterator, whose
         // `deinit` cancels the walk. Equally, while this loop is suspended in
@@ -1942,6 +1991,14 @@ public actor PhotoLibraryService {
                         libraryID: libraryID
                     )
 
+                    if leavesArrivingFiles, let stamp = stamps.seen[file.relativePath],
+                       outcome.mayBeArriving, stamp.isArriving(opened: outcome.hasOpened) {
+                        arriving[file.relativePath] = .init(stamp: stamp, opened: outcome.hasOpened)
+                        unreadPaths.append(file.relativePath)
+                        stamps.forget(file.relativePath)
+                        continue
+                    }
+
                     switch outcome {
                     case .cancelled:
                         // Addendum §3.5: giving up is not a damaged photo. A
@@ -1960,6 +2017,7 @@ public actor PhotoLibraryService {
                         batch.append(asset)
                         inspectedLabels[asset.id] = label
                         indexed += 1
+                        if marksAdded, !indexedIDs.contains(asset.id) { added.append(asset.id) }
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
                         // discovered by the walk above (see
@@ -2080,7 +2138,7 @@ public actor PhotoLibraryService {
 
         let hasStopped = await emitter.isCancelled || Task.isCancelled
         // A drive that is gone ends the walk early, without an error.
-        let isComplete = !cancelled && !hasStopped && failed == 0 && repository.isAvailable
+        let isComplete = !cancelled && !hasStopped && failed == 0 && arriving.isEmpty && repository.isAvailable
         let checkedFiles = await Task.detached(priority: .utility) { stamps.contents(isComplete: isComplete) }.value
 
         // The loop can end for reasons that never set `cancelled`: the walk
@@ -2147,6 +2205,8 @@ public actor PhotoLibraryService {
             )
         }
 
+        folderListings[libraryID] = cancelled ? nil : FolderListing(files: stamps.seen, arriving: arriving)
+
         var manifestFailure: String?
         var manifestFailureRecoverySuggestion: String?
         // A cancelled scan did not check every path, and its index rows stay.
@@ -2202,7 +2262,9 @@ public actor PhotoLibraryService {
             wasCancelled: cancelled,
             manifestWriteFailure: manifestFailure,
             manifestWriteRecoverySuggestion: manifestFailureRecoverySuggestion,
-            completedAt: Date()
+            completedAt: Date(),
+            addedPhotoIDs: added,
+            arrivingCount: arriving.count
         )))
     }
 
@@ -2279,6 +2341,19 @@ public actor PhotoLibraryService {
         /// The caller gave up. Explicitly not a `failure`: a cancelled scan must
         /// never leave the user looking at photos marked damaged (addendum §3.5).
         case cancelled
+
+        /// A photo that is known with this content was not copied just now.
+        var mayBeArriving: Bool {
+            switch self {
+            case .cancelled, .success(_, _, .unchanged, _), .success(_, _, .moved, _): return false
+            case .failure, .success: return true
+            }
+        }
+
+        var hasOpened: Bool {
+            if case .success(let photo, _, _, _) = self { return photo.status == .ready || photo.status == .needsConfirmation }
+            return false
+        }
     }
 
     /// A safe, path-free reason for a per-file inspection that never
@@ -2496,6 +2571,7 @@ public actor PhotoLibraryService {
     ) -> InspectionOutcome {
         do {
             let stamp = ScanStamp(of: url)
+            if let stamp { stamps.see(stamp, at: file.relativePath) }
             let known = stamp.flatMap { stamps.file(at: file.relativePath, stamp: $0) }
             let fingerprint: FileFingerprint
             do {

@@ -14,14 +14,18 @@ public struct LibraryScanSequence: AsyncSequence, Sendable {
 
     let service: PhotoLibraryService
     let libraryID: LibraryID
+    var leavesArrivingFiles = false
 
     public func makeAsyncIterator() -> Iterator {
         let channel = AcknowledgedAsyncChannel<LibraryScanEvent>()
         let service = self.service
         let libraryID = self.libraryID
+        let leavesArrivingFiles = self.leavesArrivingFiles
 
         let producer = Task {
-            await service.performScan(libraryID: libraryID, emitter: channel)
+            await service.performScan(
+                libraryID: libraryID, leavesArrivingFiles: leavesArrivingFiles, emitter: channel
+            )
             // `finish` rather than `cancel`: a last event still parked in the
             // channel stays drainable, so the terminal `.finished` is never
             // lost to the producer's own completion.

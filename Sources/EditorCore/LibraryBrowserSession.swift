@@ -146,6 +146,14 @@ public final class LibraryBrowserSession: ObservableObject {
     private let dependencies: LibraryBrowserDependencies
     private let query: LibraryQueryEngine
     private var queryForwarding: AnyCancellable?
+    private var updaterForwarding: AnyCancellable?
+    /// Finds photos that were added to a source while the app is open.
+    public private(set) lazy var updater = LibraryUpdater(pollInterval: .seconds(10), dependencies: .init(
+        change: { [dependencies] in await dependencies.folderChange($0) },
+        scan: { [weak self] in await self?.scanQuietly($0) },
+        existingPhotos: { [dependencies] in await dependencies.existingPhotos($0, $1) },
+        didScan: { [weak self] in self?.showChanges($0) }
+    ))
     private var startupTask: Task<Void, Never>?
     private var scanTasks: [LibraryID: Task<Void, Never>] = [:]
 
@@ -153,6 +161,9 @@ public final class LibraryBrowserSession: ObservableObject {
         self.dependencies = dependencies
         query = LibraryQueryEngine(paging: .windowed, fetchPage: dependencies.fetchPage)
         queryForwarding = query.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+        }
+        updaterForwarding = updater.objectWillChange.sink { [weak self] in
             self?.objectWillChange.send()
         }
     }
@@ -197,6 +208,7 @@ public final class LibraryBrowserSession: ObservableObject {
         do {
             // The source list is independent of any intervening query change.
             sources = try await dependencies.restoreSources()
+            lookForChanges()
         } catch {
             if startupGeneration == query.generation {
                 query.failStartup(with: SafeErrorPresentation.alert(title: L10n.t("Couldn't load your library"), for: error))
@@ -219,10 +231,82 @@ public final class LibraryBrowserSession: ObservableObject {
         }
     }
 
+    // MARK: - New photos
+
+    /// Call when the user returns to the app or leaves it.
+    public func setActive(_ isActive: Bool) async {
+        updater.setActive(isActive)
+        guard isActive else { return }
+        await reconnectReturnedSources()
+        lookForChanges()
+    }
+
+    private func lookForChanges() {
+        for source in sources where source.isOnline { updater.check(source.id) }
+    }
+
+    /// The new photos of the source, or the sources, on screen.
+    public var newPhotoIDs: Set<PhotoID> {
+        switch selection {
+        case .source(let id), .folder(let id, _): return updater.newPhotos[id] ?? []
+        case .smart(.all): return updater.newPhotos.values.reduce(into: []) { $0.formUnion($1) }
+        case .smart: return []
+        }
+    }
+
+    public var showsOnlyNewPhotos: Bool { query.parameters.photoIDs != nil }
+
+    public func setShowsOnlyNewPhotos(_ isOn: Bool) {
+        let ids = newPhotoIDs
+        query.updateParameters { $0.photoIDs = isOn ? ids : nil }
+    }
+
+    /// Removes the marks of the new photos on screen.
+    public func dismissNewPhotos() {
+        switch selection {
+        case .source(let id), .folder(let id, _): updater.clearNewPhotos(in: [id])
+        case .smart: updater.clearNewPhotos(in: Array(updater.newPhotos.keys))
+        }
+        setShowsOnlyNewPhotos(false)
+    }
+
+    private func scanQuietly(_ libraryID: LibraryID) async -> LibraryScanResult? {
+        guard scanTasks[libraryID] == nil else { return nil }
+        let result = ScanResultBox()
+        await dependencies.runScan(libraryID) { event in
+            if case .finished(let finished) = event { await result.set(finished) }
+        }
+        return await result.value
+    }
+
+    private actor ScanResultBox {
+        private(set) var value: LibraryScanResult?
+        func set(_ value: LibraryScanResult) { self.value = value }
+    }
+
+    /// The rows, the selection and the scroll position stay.
+    private func showChanges(_ result: LibraryScanResult) {
+        query.replacePhotoIDs(newPhotoIDs)
+        guard isSelectionAffected(byScanOf: result.libraryID) else { return }
+        refreshLoadedPhotos(adding: result.addedPhotoIDs.count)
+    }
+
+    private func refreshLoadedPhotos(adding count: Int = 0) {
+        switch loadState {
+        // The first load has not started yet and reads the new state itself.
+        // A failure stays visible until the user tries again.
+        case .idle, .failed: return
+        case .loadingFirstPage, .loadingNextPage, .loaded: query.refreshWindow(adding: count)
+        }
+    }
+
     // MARK: - Grid controls
 
     public func select(_ selection: LibrarySelection) {
-        query.updateParameters { $0.scope = selection.scope }
+        query.updateParameters {
+            if $0.scope != selection.scope { $0.photoIDs = nil }
+            $0.scope = selection.scope
+        }
     }
 
     public func setSort(_ sort: PhotoSort) {
@@ -309,12 +393,7 @@ public final class LibraryBrowserSession: ObservableObject {
         case .source(let id), .folder(let id, _): guard id == .appStorage else { return }
         case .smart: break
         }
-        switch loadState {
-        // The first load has not started yet and reads the new state itself.
-        // A failure stays visible until the user tries again.
-        case .idle, .failed: return
-        case .loadingFirstPage, .loadingNextPage, .loaded: query.refreshWindow()
-        }
+        refreshLoadedPhotos()
     }
 
     /// Updates badges in place so a metadata write preserves the page window.
@@ -447,6 +526,7 @@ public final class LibraryBrowserSession: ObservableObject {
             if let index = sources.firstIndex(where: { $0.id == libraryID }) {
                 sources[index] = folder
             }
+            updater.check(libraryID)
         } catch {
             alert = SafeErrorPresentation.alert(title: L10n.t("Couldn't reconnect this source"), for: error)
         }
@@ -464,6 +544,7 @@ public final class LibraryBrowserSession: ObservableObject {
         }
         sources.removeAll { $0.id == libraryID }
         sourceProgress.removeValue(forKey: libraryID)
+        updater.remove(libraryID)
         scanTasks.removeValue(forKey: libraryID)?.cancel()
         if isSelectionWithin(libraryID) {
             select(.smart(.all))
@@ -508,11 +589,14 @@ public final class LibraryBrowserSession: ObservableObject {
                 await self?.handle(event, for: libraryID)
             }
             self.scanTasks.removeValue(forKey: libraryID)
+            // From here on, or after the last files have been copied.
+            if self.sources.contains(where: { $0.id == libraryID }) { self.updater.check(libraryID) }
             self.clearOperationState(ifStill: .scanningSource(libraryID))
         }
     }
 
-    private func handle(_ event: LibraryScanEvent, for libraryID: LibraryID) {
+    private func handle(_ event: LibraryScanEvent, for libraryID: LibraryID) async {
+        if case .finished(let result) = event { await updater.record(result) }
         var progress = sourceProgress[libraryID] ?? LibrarySourceScanProgress(phase: .scanning)
         switch event {
         case .started:
@@ -545,6 +629,7 @@ public final class LibraryBrowserSession: ObservableObject {
         // `isSelectionAffected(byScanOf:)` for why `.recentlyEdited` also
         // qualifies, alongside `.all`/`.source`/`.folder`.
         if case .finished = event, isSelectionAffected(byScanOf: libraryID) {
+            query.replacePhotoIDs(newPhotoIDs)
             query.reload()
         }
     }

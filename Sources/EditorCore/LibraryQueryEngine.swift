@@ -30,6 +30,8 @@ public final class LibraryQueryEngine: ObservableObject {
     /// The photo that a running restore scrolls to.
     private var restoringAnchor: PhotoID?
     private var isRefreshingWindow = false
+    /// How many rows a refresh expects between the ones it shows.
+    private var expectedNewRows = 0
     /// The end of the list was reached while the rows were read again.
     private var needsNextPage = false
 
@@ -109,6 +111,13 @@ public final class LibraryQueryEngine: ObservableObject {
         guard updated != parameters else { return }
         parameters = updated
         restart()
+    }
+
+    /// Changes which photos a running filter for single photos lets through. The
+    /// rows stay until the next refresh.
+    public func replacePhotoIDs(_ ids: Set<PhotoID>) {
+        guard parameters.photoIDs != nil, parameters.photoIDs != ids else { return }
+        parameters.photoIDs = ids
     }
 
     public func clearCatalogFilters() {
@@ -324,7 +333,11 @@ public final class LibraryQueryEngine: ObservableObject {
 
     /// Reads the loaded rows again. They stay visible until the answer is
     /// there, so the scroll position does not move.
-    func refreshWindow() {
+    ///
+    /// - Parameter count: How many photos were added. The shown rows are found
+    ///   again behind that many new ones.
+    func refreshWindow(adding count: Int = 0) {
+        expectedNewRows = (isRefreshingWindow ? expectedNewRows : 0) + count
         if let anchor = restoringAnchor ?? pendingScrollAnchor {
             invalidate()
             restoringAnchor = anchor
@@ -408,6 +421,7 @@ public final class LibraryQueryEngine: ObservableObject {
         let shown = photos.map(\.id)
         let dropped = droppedRowCount
         let endsList = nextCursor == nil
+        let added = expectedNewRows
         var rows: [PhotoAsset] = []
         var cursor: PhotoPageCursor?
         var pageStarts: [(row: Int, cursor: PhotoPageCursor?)] = []
@@ -420,9 +434,9 @@ public final class LibraryQueryEngine: ObservableObject {
                 let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
                 rows += page.photos
                 cursor = page.nextCursor
-            } while cursor != nil && rows.count < dropped + shown.count + Self.windowPageSize
+            } while cursor != nil && rows.count < dropped + shown.count + added + Self.windowPageSize
 
-            window = Self.window(of: shown, after: dropped, endsList: endsList, in: rows.map(\.id))
+            window = Self.window(of: shown, after: dropped, adding: added, endsList: endsList, in: rows.map(\.id))
             // Only a read gives the cursor for a row, so read the last page
             // again up to the end of the window.
             if window.upperBound < rows.count, let start = pageStarts.last(where: { $0.row <= window.upperBound }) {
@@ -447,7 +461,7 @@ public final class LibraryQueryEngine: ObservableObject {
     /// Where the shown rows are now. Some photos can move far away, for example
     /// to the top after an edit. The window stays where most of them are.
     private static func window(
-        of shown: [PhotoID], after dropped: Int, endsList: Bool, in rows: [PhotoID]
+        of shown: [PhotoID], after dropped: Int, adding added: Int, endsList: Bool, in rows: [PhotoID]
     ) -> Range<Int> {
         let places = Dictionary(rows.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let left = shown.compactMap { places[$0] }.sorted()
@@ -462,9 +476,10 @@ public final class LibraryQueryEngine: ObservableObject {
             }
         }
         // It never gets shorter while there are enough rows. New rows between
-        // the old ones make it longer, up to one page more than the limit.
+        // the old ones make it longer, up to one page and the added photos more
+        // than the limit.
         let start = dropped == 0 ? 0 : min(place, max(0, rows.count - shown.count))
-        let limit = min(rows.count, start + windowPageSize * (windowPageCount + 1))
+        let limit = min(rows.count, start + windowPageSize * (windowPageCount + 1) + added)
         let last = left.last { $0 < limit } ?? 0
         let end = endsList ? limit : max(start + shown.count, last + 1)
         return start..<min(end, limit)

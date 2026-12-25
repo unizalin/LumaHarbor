@@ -33,6 +33,8 @@ public struct LibraryQuery: Sendable, Equatable {
     public var lens: String?
     public var captureDate: PhotoDateRange?
     public var keyword: String?
+    /// Only these photos, such as the ones that were just found.
+    public var photoIDs: Set<PhotoID>?
 
     public init(
         scope: LibraryScope,
@@ -46,7 +48,8 @@ public struct LibraryQuery: Sendable, Equatable {
         camera: String? = nil,
         lens: String? = nil,
         captureDate: PhotoDateRange? = nil,
-        keyword: String? = nil
+        keyword: String? = nil,
+        photoIDs: Set<PhotoID>? = nil
     ) {
         self.scope = scope
         self.filenameSearch = filenameSearch
@@ -60,6 +63,7 @@ public struct LibraryQuery: Sendable, Equatable {
         self.lens = lens
         self.captureDate = captureDate
         self.keyword = keyword
+        self.photoIDs = photoIDs
     }
 
     /// Stable, human-independent identity for query coordination and stale

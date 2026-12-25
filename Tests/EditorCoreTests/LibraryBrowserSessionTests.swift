@@ -239,6 +239,10 @@ private actor FakeLibraryEnvironment {
         scanGateWaiters = []
     }
 
+    private var folderChanges: [LibraryID: LibraryFolderChange] = [:]
+    func setFolderChange(_ change: LibraryFolderChange, for id: LibraryID) { folderChanges[id] = change }
+    func folderChange(_ id: LibraryID) -> LibraryFolderChange { folderChanges.removeValue(forKey: id) ?? .none }
+
     func runScan(_ libraryID: LibraryID, _ handler: @Sendable (LibraryScanEvent) async -> Void) async {
         runScanCalls.append(libraryID)
         if isScanGated, !isScanGateOpen {
@@ -279,6 +283,7 @@ private func makeDependencies(_ environment: FakeLibraryEnvironment) -> LibraryB
         addSource: { url, sourceKind, confirmedID in try await environment.addSource(url, sourceKind, confirmedID) },
         relinkSource: { libraryID, url in try await environment.relinkSource(libraryID, url) },
         runScan: { libraryID, handler in await environment.runScan(libraryID, handler) },
+        folderChange: { libraryID in await environment.folderChange(libraryID) },
         removeSource: { libraryID in try await environment.removeSource(libraryID) },
         resolveOpenAsset: { photoID in try await environment.resolveOpenAsset(photoID) }
     )
@@ -2011,6 +2016,60 @@ final class LibraryBrowserSessionTests: XCTestCase {
         await environment.setPages(for: Self.allPhotos, pages: [photos])
         session.appCopiesDidChange()
         try await waitUntil { session.loadState == .loaded }
+    }
+
+    func testNewPhotosAppearWithoutMovingTheGridOrTheSelection() async throws {
+        let environment = FakeLibraryEnvironment()
+        let folder = makeFolder()
+        await environment.setSourcesResult(.success([folder]))
+        let photos = (0..<800).map { makePhoto(libraryID: folder.id, name: "IMG_\($0).ARW") }
+        // At the top of the list, and after the window has let its first rows go.
+        for (rows, shown) in [(100, 0..<100), (500, 200..<500)] {
+            let session = try await scrolledSession(environment, photos, rows: rows)
+            try await waitUntil { session.updater.status[folder.id] == .upToDate }
+            session.togglePhotoSelection(photos[shown.lowerBound].id)
+
+            let new = (0..<700).map { makePhoto(libraryID: folder.id, name: "New\($0).ARW") }
+            var result = makeScanResult(libraryID: folder.id)
+            result.addedPhotoIDs = new.map(\.id)
+            await environment.setScanScript(for: folder.id, events: [.started(folder.id), .finished(result)])
+            await environment.setPages(for: Self.allPhotos, pages: [new + photos])
+            await environment.setFolderChange(.changed, for: folder.id)
+            await session.setActive(true)
+            try await waitUntil { session.updater.status[folder.id] == .updated && session.loadState == .loaded }
+
+            XCTAssertEqual(session.operationState, .idle, "Nothing covers the screen")
+            XCTAssertNil(session.sourceProgress[folder.id])
+            XCTAssertEqual(session.newPhotoIDs, Set(new.map(\.id)))
+            let ids = session.photos.map(\.id)
+            XCTAssertEqual(ids.suffix(shown.count), ArraySlice(photos[shown].map(\.id)))
+            XCTAssertEqual(ids.count, shown.lowerBound == 0 ? 800 : shown.count)
+            XCTAssertEqual(session.selectedPhotoIDs, [photos[shown.lowerBound].id])
+        }
+    }
+
+    func testOnlyNewPhotosCanBeShown() async throws {
+        let environment = FakeLibraryEnvironment()
+        let folder = makeFolder(), other = makeFolder(name: "Other")
+        await environment.setSourcesResult(.success([folder, other]))
+        let old = makePhoto(libraryID: folder.id), new = makePhoto(libraryID: folder.id)
+        let session = try await scrolledSession(environment, [new, old], rows: 100)
+        var result = makeScanResult(libraryID: folder.id)
+        result.addedPhotoIDs = [new.id]
+        await session.updater.record(result)
+        XCTAssertTrue(session.updater.isNew(new))
+        XCTAssertFalse(session.updater.isNew(old))
+
+        session.setShowsOnlyNewPhotos(true)
+        XCTAssertEqual(session.currentQuery.photoIDs, [new.id])
+        session.select(.source(other.id))
+        XCTAssertFalse(session.showsOnlyNewPhotos)
+        XCTAssertEqual(session.newPhotoIDs, [])
+        session.select(.source(folder.id))
+        session.setShowsOnlyNewPhotos(true)
+        session.dismissNewPhotos()
+        XCTAssertFalse(session.showsOnlyNewPhotos)
+        XCTAssertFalse(session.updater.isNew(new))
     }
 
     func testRepeatedRefreshesDoNotMakeTheWindowLonger() async throws {
