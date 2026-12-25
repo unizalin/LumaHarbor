@@ -48,7 +48,9 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             patch.basic?.tint = named.tint
         }
         // Both apps go from 0 to 150.
-        if let sharpness = settings.text("Sharpness").flatMap(Double.init) { patch.sharpening?.amount = sharpness }
+        if let sharpness = settings.text("Sharpness").flatMap(Double.init), sharpness.isFinite {
+            patch.sharpening?.amount = min(max(sharpness, 0), 150)
+        }
         // Lightroom writes a straight line for a curve that nobody changed.
         for channel in [\AdvancedToneCurve.points, \.redPoints, \.greenPoints, \.bluePoints]
         where patch.advancedToneCurve?[keyPath: channel].allSatisfy({ $0.x == $0.y }) == true {

@@ -59,8 +59,9 @@ struct PadLibraryView: View {
                 model: model, loadThumbnail: services.loadThumbnailData(for:),
                 start: {
                     Task {
-                        // Nil for the second tap of a double tap.
-                        guard await model.start() != nil else { return }
+                        // The dialog can be closed before this starts. Nil
+                        // is for the second tap of a double tap.
+                        guard lightroomImport === model, await model.start() != nil else { return }
                         lightroomImport = nil
                         finishedLightroomImport = model
                         library.editsDidChange()

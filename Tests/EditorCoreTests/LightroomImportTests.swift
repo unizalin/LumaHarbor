@@ -134,6 +134,7 @@ final class LightroomImportTests: XCTestCase {
             XCTAssertEqual(model.skippedCount, 0)
             var a = try await adjustments("A"), b = try await adjustments("B")
             XCTAssertEqual(a.exposure, 1)
+            XCTAssertEqual(a.sharpening.amount, 150)
             XCTAssertEqual(b.exposure, replaces ? 2 : 0)
             XCTAssertEqual(b.contrast, replaces ? 0 : 10)
             let photo = try await photo("A")

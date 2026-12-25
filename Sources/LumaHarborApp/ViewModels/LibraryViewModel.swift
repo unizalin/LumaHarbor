@@ -1264,7 +1264,7 @@ public final class LibraryViewModel: ObservableObject {
 
     func presentLightroomImport(for libraryID: LibraryID) async {
         // Checked after the wait, because the folder can be gone by then.
-        guard await finishEditing(), lightroomImport == nil, let services,
+        guard await finishEditing(), canShowLightroomDialog, let services,
               let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable else { return }
         let renderer = services.previewRenderer, service = services.libraryService
         @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
@@ -1284,26 +1284,32 @@ public final class LibraryViewModel: ObservableObject {
         ))
     }
 
+    /// It cannot open over another dialog.
+    private var canShowLightroomDialog: Bool {
+        !isReviewingPhotos && NSApplication.shared.windows.allSatisfy { $0.attachedSheet == nil }
+    }
+
     func runLightroomImport(_ model: LightroomImport) async {
+        // The dialog can be closed before this starts.
+        guard lightroomImport === model else { return }
         batchWorkCount += 1
         defer { batchWorkCount -= 1 }
         // Nil for the second click of a double click.
         guard let changed = await model.start() else { return }
+        await showLightroomChanges(changed)
         lightroomImport = nil
         finishedLightroomImport = model
-        await showLightroomChanges(changed)
     }
 
     func undoLightroomImport() async {
         batchWorkCount += 1
         defer { batchWorkCount -= 1 }
-        guard await finishEditing(), lightroomImport == nil,
+        guard await finishEditing(), canShowLightroomDialog,
               let model = finishedLightroomImport, model.phase == .finished else { return }
         // The dialog shows the progress and keeps every photo closed.
         lightroomImport = model
-        let changed = await model.undo()
+        await showLightroomChanges(await model.undo())
         lightroomImport = nil
-        await showLightroomChanges(changed)
     }
 
     /// Edits that are not saved yet would otherwise replace the result.
@@ -1312,10 +1318,13 @@ public final class LibraryViewModel: ObservableObject {
         return await editor.flushPendingEdits()
     }
 
+    /// The dialog stays open until this is done: the editor still has the
+    /// edits from before, and a change to them would replace the result.
     private func showLightroomChanges(_ changed: Set<PhotoID>) async {
         await reloadPhotos()
-        // The editor still has the edits from before.
-        if let photoID = editor.photo?.id, changed.contains(photoID) { handlePhotoSelectionChange() }
+        guard let photoID = editor.photo?.id, changed.contains(photoID) else { return }
+        handlePhotoSelectionChange()
+        await openTask?.value
     }
 
     /// Runs after `commitLibrarySelection` has already cleared the photo
