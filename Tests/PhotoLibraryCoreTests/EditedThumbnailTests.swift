@@ -294,7 +294,7 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
             loads.append(Task { try await self.load(photo, from: provider) })
             try await wait { await provider.inFlightCount == index + 1 }
         }
-        XCTAssertEqual(gate.started, 1)
+        try await wait { gate.started == 1 }
         // The original left the cache, so this tile has nothing to show.
         await cache.remove(provider.cacheKey(for: edited[1].id))
         loads.append(Task { try await self.load(edited[1], from: provider) })
@@ -314,6 +314,40 @@ final class EditedThumbnailTests: TemporaryDirectoryTestCase {
         await provider.unpin(photoID: photo.id)
         isPinned = await provider.isPinned(photoID: photo.id)
         XCTAssertFalse(isPinned)
+    }
+
+    /// The list can still hold the photo from before the file was replaced.
+    func testTwoFilesUnderTheSameNameDoNotReplaceEachOtherForever() async throws {
+        let older = photo()
+        var newer = older
+        newer.fingerprint = FileFingerprint(fileSize: 9, edgeDigest: "b")
+        let gate = ThumbnailGate()
+        renderer.gate = gate
+        let first = Task { try await self.load(older) }
+        try await wait { gate.started == 1 }
+        let second = Task { [newer] in try await self.load(newer) }
+        try await wait { gate.started == 2 }
+        gate.release()
+        _ = try await first.value
+        _ = try await second.value
+        XCTAssertEqual(renderer.renders.count, 2)
+        _ = try await load(newer, from: makeProvider())
+        XCTAssertEqual(renderer.renders.count, 2, "The newer file's picture is stored")
+    }
+
+    func testStoppingAllRendersDoesNotStartOthers() async throws {
+        let photo = photo(), provider = provider!
+        let gate = ThumbnailGate()
+        renderer.gate = gate
+        let load = Task { try await self.load(photo) }
+        try await wait { gate.started == 1 }
+        await provider.cancelAll()
+        do {
+            _ = try await load.value
+            XCTFail("The render was stopped")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        gate.release()
+        XCTAssertEqual(decoder.decodes, 0)
     }
 
     func testRemovingAPhotoRemovesBothPictures() async throws {

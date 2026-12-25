@@ -82,7 +82,7 @@ public actor ThumbnailProvider {
     private var checkedEdits: [PhotoID: (version: PhotoEditVersion, content: Data)] = [:]
     /// The edits of a photo as the latest read found them. Reads can end in
     /// another order than they began.
-    private var newestEdits: [PhotoID: (read: UInt64, content: Data)] = [:]
+    private var newestEdits: [PhotoID: (read: UInt64, file: FileFingerprint?, content: Data)] = [:]
     private var readCounter: UInt64 = 0
 
     /// One render, shared by every caller that wants the same key.
@@ -186,6 +186,7 @@ public actor ThumbnailProvider {
                     return
                 } catch {
                     try Task.checkCancellation()
+                    if error is CancellationError { throw error }
                     if hasPicture, shown == nil { return }
                     // The original is better than nothing, and than older edits.
                 }
@@ -193,6 +194,7 @@ public actor ThumbnailProvider {
             await show(try await thumbnailData(for: photo.id, sourceURL: url))
         } catch {
             try Task.checkCancellation()
+            if error is CancellationError { throw error }
             // A drive that is away, or a file that is damaged now.
             if !hasPicture { throw error }
         }
@@ -227,11 +229,17 @@ public actor ThumbnailProvider {
         let adjustments = try await edits.loadAdjustments(photo)
         try Task.checkCancellation()
         let content = try EditedThumbnail.content(of: adjustments, in: photo)
-        if let newest = newestEdits[photo.id], newest.read > read, newest.content != content {
+        let isReplaced = { (newest: (read: UInt64, file: FileFingerprint?, content: Data)) in
+            // Not for another file: each caller would replace the other's forever.
+            newest.content != content && newest.file == photo.fingerprint
+        }
+        if let newest = newestEdits[photo.id], newest.read > read, isReplaced(newest) {
             // Saved again meanwhile.
             return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
         }
-        newestEdits[photo.id] = (max(read, newestEdits[photo.id]?.read ?? 0), content)
+        if read >= newestEdits[photo.id]?.read ?? 0 {
+            newestEdits[photo.id] = (read, photo.fingerprint, content)
+        }
         if let shown, shown.content == content { return shown }
         if let stored = await cachedEditedThumbnail(for: photo.id), stored.content == content { return stored }
 
@@ -253,7 +261,7 @@ public actor ThumbnailProvider {
         } store: { [weak self] jpeg in
             try await self?.storeEdited(EditedThumbnail(content: content, jpeg: jpeg), for: photo.id)
         }
-        if let newest = newestEdits[photo.id], newest.content != content {
+        if let newest = newestEdits[photo.id], isReplaced(newest) {
             return try await editedThumbnail(for: photo, sourceURL: sourceURL, shown: shown, hasPicture: hasPicture)
         }
         return EditedThumbnail(content: content, jpeg: jpeg)

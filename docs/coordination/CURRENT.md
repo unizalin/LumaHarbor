@@ -10,7 +10,7 @@
 
 <!-- night-2026-12-23 -->
 - 2026-12-25 第 4 項縮圖顯示修圖後的樣子（[D-067](DECISIONS.md)）。撰寫者 Claude，分支 `claude/edited-thumbnails`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-edited-thumbnails.md)。
-  - 完整測試執行 3,955 項、跳過 44 項、0 失敗，其中新增 12 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - 完整測試執行 3,957 項、跳過 44 項、0 失敗，其中新增 12 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
   - iPad 模擬器操作 `PASS`（Claude 自評）：裁切過的照片縮圖是裁切後的樣子；調亮一張並關閉，縮圖跟著換；切回原始樣子與再切回來。
   - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
   - `NOT RUN`：實體 iPad。
