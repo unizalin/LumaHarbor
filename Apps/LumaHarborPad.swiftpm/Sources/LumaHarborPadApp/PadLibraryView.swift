@@ -2,6 +2,7 @@ import AdjustmentUI
 import EditorCore
 import Foundation
 import Localization
+import PhotoLibraryCore
 import SwiftUI
 
 /// The adaptive multi-source library container (Task 6): a permanently
@@ -31,6 +32,10 @@ struct PadLibraryView: View {
     @State private var isAddingSource = false
     @State private var sourcePicker = FolderPickerHandoff()
 
+    @State private var lightroomImport: LightroomImport?
+    /// The last import, until its message is closed.
+    @State private var finishedLightroomImport: LightroomImport?
+
     var body: some View {
         let sourcePickerID = sourcePicker.id
         GeometryReader { proxy in
@@ -48,6 +53,19 @@ struct PadLibraryView: View {
         .task {
             library.start()
             library.restoreGridPosition()
+        }
+        .sheet(item: $lightroomImport) { model in
+            LightroomImportView(
+                model: model, loadThumbnail: services.loadThumbnailData(for:),
+                start: {
+                    Task {
+                        await model.start()
+                        lightroomImport = nil
+                        finishedLightroomImport = model
+                        library.editsDidChange()
+                    }
+                }
+            )
         }
         .sheet(isPresented: $isAddingSource, onDismiss: {
             handleSourcePickerEvent(.dismissed, id: sourcePickerID)
@@ -90,6 +108,7 @@ struct PadLibraryView: View {
                 PadLibrarySidebar(
                     library: library,
                     onAddSource: presentAddSourcePicker,
+                    onBringOverLightroomEdits: presentLightroomImport,
                     showsOperationOverlay: false,
                     performAfterClosing: { $0() }
                 )
@@ -141,6 +160,7 @@ struct PadLibraryView: View {
             PadLibrarySidebar(
                 library: library,
                 onAddSource: presentAddSourcePicker,
+                onBringOverLightroomEdits: presentLightroomImport,
                 showsOperationOverlay: true,
                 performAfterClosing: { action in
                     // Without a sheet to close, `onDismiss` never fires.
@@ -168,6 +188,20 @@ struct PadLibraryView: View {
             library: library, editor: editor, services: services, onAddSource: presentAddSourcePicker,
             batchCoordinator: services.batchCoordinator
         )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let model = finishedLightroomImport {
+                LightroomImportBar(
+                    model: model,
+                    undo: {
+                        Task {
+                            await model.undo()
+                            library.editsDidChange()
+                        }
+                    },
+                    close: { finishedLightroomImport = nil }
+                )
+            }
+        }
     }
 
     private var hasActiveSourceScan: Bool {
@@ -216,6 +250,10 @@ struct PadLibraryView: View {
                 L10n.t("Refreshing the library index without changing your RAW files.")
             )
         }
+    }
+
+    private func presentLightroomImport(for source: LibraryFolder) {
+        lightroomImport = services.makeLightroomImport(for: source)
     }
 
     private func presentAddSourcePicker() {

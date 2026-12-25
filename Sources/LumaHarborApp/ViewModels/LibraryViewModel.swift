@@ -220,7 +220,11 @@ public final class LibraryViewModel: ObservableObject {
     @Published var comparisonSelection: PhotoComparisonSelection?
     @Published var burstPicker: PhotoBurstPicker?
     /// A sheet that has its own keys for rating and flags is open.
-    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil }
+    /// The dialog that shows Lightroom's edits.
+    @Published var lightroomImport: LightroomImport?
+    /// The last import, until its message is closed.
+    @Published var finishedLightroomImport: LightroomImport?
+    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil || lightroomImport != nil }
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -1218,6 +1222,59 @@ public final class LibraryViewModel: ObservableObject {
             libraries[index] = updated
         }
         editor.retrySaveAfterReconnect(isReadOnly: !updated.isWritable)
+    }
+
+    // MARK: - Lightroom
+
+    func presentLightroomImport(for libraryID: LibraryID) async {
+        guard let services, let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable,
+              await finishEditing() else { return }
+        let renderer = services.previewRenderer, service = services.libraryService
+        @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
+        lightroomImport = LightroomImport(folderName: folder.displayName, dependencies: LightroomImportDependencies(
+            photos: { try await service.photos(inLibrary: libraryID) },
+            sourceURL: url,
+            load: services.loadAdjustments,
+            save: services.saveAdjustments,
+            render: { photo, adjustments, pixels in
+                try await PhotoComparisonPreview.load(
+                    photo: photo, url: url(photo), adjustments: adjustments, targetPixelDimension: pixels, renderer: renderer
+                ).image.cgImage
+            },
+            didSave: { [weak self] photo, adjustments in
+                self?.updateEditBadge(photoID: photo.id, hasEdits: !adjustments.isNeutral)
+            }
+        ))
+    }
+
+    func runLightroomImport(_ model: LightroomImport) async {
+        batchWorkCount += 1
+        defer { batchWorkCount -= 1 }
+        await model.start()
+        lightroomImport = nil
+        finishedLightroomImport = model
+        await showLightroomChanges(includingOpenPhoto: model.changed(editor.photo?.id))
+    }
+
+    func undoLightroomImport() async {
+        guard let model = finishedLightroomImport, await finishEditing() else { return }
+        batchWorkCount += 1
+        defer { batchWorkCount -= 1 }
+        let includesOpenPhoto = model.changed(editor.photo?.id)
+        await model.undo()
+        await showLightroomChanges(includingOpenPhoto: includesOpenPhoto)
+    }
+
+    /// Edits that are not saved yet would otherwise replace the result.
+    private func finishEditing() async -> Bool {
+        await pendingBatchOperation?.value
+        return await editor.flushPendingEdits()
+    }
+
+    private func showLightroomChanges(includingOpenPhoto: Bool) async {
+        await reloadPhotos()
+        // The editor still has the edits from before.
+        if includingOpenPhoto { handlePhotoSelectionChange() }
     }
 
     /// Runs after `commitLibrarySelection` has already cleared the photo
