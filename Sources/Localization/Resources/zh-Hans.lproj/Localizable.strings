@@ -1066,7 +1066,7 @@
 "Clear the selection" = "取消选取所有照片";
 "Compare the two selected photos side by side" = "并排比较选取的两张照片";
 "Choose the order of the photos" = "选择照片的排列顺序";
-"Change the size of the thumbnails" = "调整缩略图的大小";
+"Change how the thumbnails look" = "调整缩略图的大小和样子";
 "Keep this section open when you switch tools" = "切换工具时，让这个区块保持打开";
 "Fit View" = "适合";
 "Choose how to compare before and after" = "选择修图前后的比较方式";
@@ -1129,3 +1129,4 @@
 "Close Group" = "收起";
 "Burst %d of %d" = "第 %d 组，共 %d 组";
 "%d photos shown as %d tiles" = "%d 张照片，收成 %d 格";
+"Show Photos as Edited" = "显示修图后的样子";

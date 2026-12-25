@@ -1,0 +1,237 @@
+import CoreGraphics
+import Foundation
+import XCTest
+@testable import PhotoLibraryCore
+@testable import RawProcessingCore
+
+/// Paints one colour for each exposure, and counts.
+private final class SpyRenderer: PreviewRendering, @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [PreviewRequest] = []
+    var gate: ThumbnailGate?
+    var failure: Error?
+
+    var renders: [PreviewRequest] { lock.withLock { requests } }
+
+    func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        let gate = lock.withLock { () -> ThumbnailGate? in
+            requests.append(request)
+            return self.gate
+        }
+        try await runOffActor(priority: .utility) { gate?.enterAndWait() }
+        if let failure { throw failure }
+        let context = CGContext(
+            data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.setFillColor(red: request.adjustments.exposure / 4, green: 0.5, blue: 0.5, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        return PreviewImage(cgImage: context.makeImage()!, pixelSize: CGSize(width: 4, height: 4))
+    }
+}
+
+/// The saved edits, which a test can change.
+private actor SavedEdits {
+    private(set) var reads = 0
+    var exposure = 1.0
+    var crop: NormalizedCropRect?
+
+    func save(exposure: Double) { self.exposure = exposure }
+    func save(crop: NormalizedCropRect) { self.crop = crop }
+
+    func load() -> PhotoAdjustments {
+        reads += 1
+        var adjustments = PhotoAdjustments()
+        adjustments.exposure = exposure
+        adjustments.geometry.crop = crop
+        return adjustments
+    }
+}
+
+/// D-067: thumbnails show the photo as it was edited.
+final class EditedThumbnailTests: TemporaryDirectoryTestCase {
+    private let renderer = SpyRenderer()
+    private let decoder = SpyRawDecoder()
+    private let edits = SavedEdits()
+    private var cache: DiskCache!
+    private var provider: ThumbnailProvider!
+    private var sourceURL: URL!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        cache = try DiskCache(directoryURL: makeSubdirectory("thumbnails"), byteBudget: 1_000_000)
+        provider = makeProvider()
+        sourceURL = try writeFile(Data(repeating: 1, count: 8), at: temporaryDirectory.appendingPathComponent("A.ARW"))
+    }
+
+    private func makeProvider(renders: Int = 2) -> ThumbnailProvider {
+        ThumbnailProvider(
+            cache: cache, decoder: decoder, pixelDimension: 128, maximumConcurrentRenders: renders,
+            edits: EditedThumbnailSource(renderer: renderer, loadAdjustments: { [edits] _ in await edits.load() })
+        )
+    }
+
+    private func photo(hasEdits: Bool = true) -> PhotoAsset {
+        PhotoAsset(
+            id: PhotoID(), libraryID: LibraryID(), relativePath: "A.ARW",
+            fingerprint: FileFingerprint(fileSize: 8, edgeDigest: "a"),
+            status: .ready, hasEdits: hasEdits
+        )
+    }
+
+    private struct Offline: Error {}
+
+    /// The pictures a tile gets, in order.
+    @MainActor
+    private func load(
+        _ photo: PhotoAsset, showsEdits: Bool = true, saves: Int = 0, isOnline: Bool = true, from other: ThumbnailProvider? = nil
+    ) async throws -> [Data] {
+        var pictures: [Data] = []
+        let url = sourceURL!
+        try await (other ?? provider).load(
+            photo, showsEdits: showsEdits, version: PhotoEditVersion(of: photo, saves: saves),
+            sourceURL: { if isOnline { return url } else { throw Offline() } },
+            show: { pictures.append($0) }
+        )
+        return pictures
+    }
+
+    func testAnEditedPhotoIsRenderedOnceAndKept() async throws {
+        let photo = photo()
+        let first = try await load(photo)
+        XCTAssertEqual(first.count, 1)
+        XCTAssertEqual(decoder.decodes, 0, "The original is not needed")
+        let again = try await load(photo)
+        XCTAssertEqual(again, first)
+        var reads = await edits.reads
+        XCTAssertEqual(reads, 1, "While scrolling, the edits are not read again")
+
+        // The next start reads the edits once, and renders nothing.
+        let next = makeProvider()
+        let later = try await load(photo, from: next)
+        XCTAssertEqual(later, first)
+        reads = await edits.reads
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(renderer.renders.count, 1)
+        XCTAssertEqual(renderer.renders.first?.quality, .high, "Like the editor")
+        XCTAssertEqual(renderer.renders.first?.adjustments.exposure, 1)
+    }
+
+    func testTheOldPictureStaysUntilTheNewOneIsReady() async throws {
+        let photo = photo()
+        let first = try await load(photo)
+        await edits.save(exposure: 3)
+        let second = try await load(photo, saves: 1)
+        XCTAssertEqual(second.count, 2)
+        XCTAssertEqual(second.first, first.first)
+        XCTAssertNotEqual(second.last, first.last)
+        let third = try await load(photo, saves: 1)
+        XCTAssertEqual(third, [second[1]])
+    }
+
+    func testACroppedPhotoIsRenderedLargerSoThatItStaysSharp() async throws {
+        let photo = photo()
+        _ = try await load(photo)
+        await edits.save(crop: NormalizedCropRect(x: 0, y: 0, width: 0.25, height: 0.5))
+        _ = try await load(photo, saves: 1)
+        await edits.save(crop: NormalizedCropRect(x: 0, y: 0, width: 0.1, height: 0.1))
+        _ = try await load(photo, saves: 2)
+        XCTAssertEqual(renderer.renders.map(\.targetPixelDimension), [128, 256, 512])
+    }
+
+    func testAnotherFileUnderTheSameNameIsRenderedAgain() async throws {
+        var photo = photo()
+        _ = try await load(photo)
+        photo.fingerprint = FileFingerprint(fileSize: 9, edgeDigest: "b")
+        _ = try await load(photo, from: makeProvider())
+        XCTAssertEqual(renderer.renders.count, 2)
+    }
+
+    func testTheOriginalIsShownWhenTheUserWantsItOrThereAreNoEdits() async throws {
+        let edited = photo(), plain = photo(hasEdits: false)
+        let withEdits = try await load(edited)
+        let original = try await load(edited, showsEdits: false)
+        XCTAssertNotEqual(original, withEdits)
+        _ = try await load(plain)
+        XCTAssertEqual(renderer.renders.count, 1)
+        XCTAssertEqual(decoder.decodes, 2)
+        // Both are kept, so going back is immediate.
+        let back = try await load(edited)
+        XCTAssertEqual(back, withEdits)
+        XCTAssertEqual(renderer.renders.count, 1)
+        // The burst comparison keeps the original.
+        let neutral = await provider.cachedThumbnailData(for: edited.id)
+        XCTAssertEqual(neutral, original.first)
+    }
+
+    func testWithoutTheDriveTheStoredPictureStays() async throws {
+        let photo = photo()
+        do {
+            _ = try await load(photo, isOnline: false)
+            XCTFail("There is nothing to show")
+        } catch { XCTAssertTrue(error is Offline) }
+
+        let original = try await load(photo, showsEdits: false)
+        let offline = try await load(photo, isOnline: false)
+        XCTAssertEqual(offline, original, "Better than an empty tile")
+        let edited = try await load(photo)
+        let away = try await load(photo, saves: 1, isOnline: false)
+        XCTAssertEqual(away, [edited.last])
+    }
+
+    func testAPhotoWhoseEditsCannotBeRenderedShowsTheOriginal() async throws {
+        renderer.failure = Offline()
+        let photo = photo()
+        let pictures = try await load(photo)
+        XCTAssertEqual(pictures.count, 1)
+        let neutral = await provider.cachedThumbnailData(for: photo.id)
+        XCTAssertEqual(pictures.first, neutral)
+        // It is tried again, and then it is right.
+        renderer.failure = nil
+        let later = try await load(photo)
+        XCTAssertEqual(later.count, 2)
+    }
+
+    /// Tiles that show nothing come first, so scrolling is as fast as before.
+    func testAnEmptyTileComesBeforeABetterPicture() async throws {
+        let provider = makeProvider(renders: 2)
+        let edited = [photo(), photo(), photo()], url = sourceURL!
+        for photo in edited { _ = try await provider.thumbnailData(for: photo.id, sourceURL: url) }
+        XCTAssertEqual(decoder.decodes, 3)
+        let gate = ThumbnailGate()
+        renderer.gate = gate
+        let replacements = edited.map { photo in Task { try await self.load(photo, from: provider) } }
+        try await wait { await provider.inFlightCount == 3 }
+        try await wait { gate.started == 1 }
+        // Only one of them takes a place, so the other one is free.
+        let plain = photo(hasEdits: false)
+        let pictures = try await load(plain, from: provider)
+        XCTAssertEqual(pictures.count, 1)
+        XCTAssertEqual(gate.started, 1)
+        gate.release()
+        for task in replacements {
+            let count = try await task.value.count
+            XCTAssertEqual(count, 2)
+        }
+        XCTAssertEqual(renderer.renders.count, 3)
+    }
+
+    func testRemovingAPhotoRemovesBothPictures() async throws {
+        let photo = photo()
+        _ = try await load(photo, showsEdits: false)
+        _ = try await load(photo)
+        await provider.invalidate(photoID: photo.id)
+        _ = try await load(photo)
+        XCTAssertEqual(renderer.renders.count, 2)
+        let neutral = await provider.cachedThumbnailData(for: photo.id)
+        XCTAssertNil(neutral)
+    }
+
+    private func wait(until condition: () async -> Bool) async throws {
+        for _ in 0..<500 {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Timed out")
+    }
+}

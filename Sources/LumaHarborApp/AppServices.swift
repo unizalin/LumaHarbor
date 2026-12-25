@@ -75,14 +75,18 @@ struct AppServices {
             locations: locations,
             libraryService: libraryService,
             myPresetsRepository: FilePresetRepository(scope: .myPresets(rootURL: locations.presetsDirectoryURL)),
-            // Grid thumbnails are the neutral source render (addendum §3.2), so
-            // the provider has no adjustment pipeline of its own.
             thumbnailProvider: ThumbnailProvider(
                 cache: thumbnailCache,
                 decoder: decoder,
                 // Its own Core Image context: in a shared one, every editor
                 // frame has to wait behind the thumbnails being rendered.
-                renderService: ImageRenderService()
+                renderService: ImageRenderService(),
+                edits: EditedThumbnailSource(
+                    renderer: CoreImagePreviewRenderer(
+                        decoder: decoder, pipeline: pipeline, renderService: ImageRenderService()
+                    ),
+                    loadAdjustments: { try await libraryService.adjustments(for: $0) }
+                )
             ),
             previewScheduler: PreviewScheduler(renderer: previewRenderer),
             exporter: PhotoExporter(

@@ -143,6 +143,7 @@ public final class LibraryBrowserSession: ObservableObject {
     public var selectedPhotoIDs: Set<PhotoID> { query.selectedPhotoIDs }
     public var currentQuery: LibraryQuery { query.currentQuery }
 
+    public let saveCounts = PhotoSaveCounts()
     private let dependencies: LibraryBrowserDependencies
     private let query: LibraryQueryEngine
     private var queryForwarding: AnyCancellable?
@@ -319,6 +320,7 @@ public final class LibraryBrowserSession: ObservableObject {
 
     /// Updates badges in place so a metadata write preserves the page window.
     public func markPhotoHasEdits(_ photoID: PhotoID, hasEdits: Bool) {
+        saveCounts.photoWasSaved(photoID)
         query.updatePhoto(photoID) { photo in
             guard photo.hasEdits != hasEdits else { return }
             photo.hasEdits = hasEdits

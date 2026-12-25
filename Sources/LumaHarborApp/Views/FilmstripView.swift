@@ -15,7 +15,8 @@ struct FilmstripView: View {
                             photo: photo,
                             sourceURL: sourceURL(for: photo),
                             isOnline: model.selectedLibrary?.isOnline ?? false,
-                            provider: model.thumbnailProvider
+                            provider: model.thumbnailProvider,
+                            saves: model.saveCounts
                         )
                         .frame(width: 120, height: 84)
                         .overlay {

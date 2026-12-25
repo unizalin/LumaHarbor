@@ -1066,7 +1066,7 @@
 "Clear the selection" = "선택을 모두 해제합니다";
 "Compare the two selected photos side by side" = "선택한 두 사진을 나란히 비교합니다";
 "Choose the order of the photos" = "사진 순서를 고릅니다";
-"Change the size of the thumbnails" = "썸네일 크기를 바꿉니다";
+"Change how the thumbnails look" = "썸네일의 크기와 모습을 바꿉니다";
 "Keep this section open when you switch tools" = "도구를 바꿔도 이 섹션을 열어 둡니다";
 "Fit View" = "맞춤";
 "Choose how to compare before and after" = "편집 전후를 비교하는 방법을 고릅니다";
@@ -1129,3 +1129,4 @@
 "Close Group" = "접기";
 "Burst %d of %d" = "%d / %d 묶음";
 "%d photos shown as %d tiles" = "사진 %d장을 %d칸으로 표시";
+"Show Photos as Edited" = "편집한 모습으로 표시";

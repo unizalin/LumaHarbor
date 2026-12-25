@@ -5,13 +5,12 @@ import PhotoLibraryCore
 import SwiftUI
 import UIKit
 
-/// One grid cell: neutral thumbnail, edited badge, filename, capture date —
+/// One grid cell: thumbnail, edited badge, filename, capture date —
 /// the iPad counterpart to the Mac app's `PhotoGridCell`/`ThumbnailView`
 /// (`Sources/LumaHarborApp/Views/ThumbnailView.swift`), using `UIImage`/
 /// `Image(uiImage:)` instead of AppKit's `NSImage`. Follows the same
-/// cached-then-live-fetch pattern: `provider.cachedThumbnailData(for:)`
-/// first (works even while offline), then `provider.thumbnailData(for:
-/// sourceURL:isOnline:)` only when a source URL actually resolves.
+/// cached-then-live-fetch pattern: `provider.load` answers from the cache first
+/// (works even while offline) and needs the file only after that.
 ///
 /// The fetch task runs only while the cell is part of the view tree --
 /// `.task(id:)` is cancelled by SwiftUI itself once a `LazyVGrid` scrolls
@@ -42,6 +41,7 @@ struct PadThumbnailCell: View {
     /// (e.g. "Offline", "Read-only", "Needs Access").
     let sourceStatusMessage: String?
     let provider: ThumbnailProvider
+    @ObservedObject var saves: PhotoSaveCounts
     /// Compact presentation used by the editor filmstrip. It keeps the same
     /// cache and offline semantics as the library grid while using a stable
     /// 72pt thumbnail slot.
@@ -57,10 +57,14 @@ struct PadThumbnailCell: View {
     /// already, not precomputed for every row up front.
     let resolveSourceURL: @Sendable (PhotoAsset) async -> URL?
 
+    @AppStorage(EditedThumbnails.settingKey) private var showsEdits = true
     @State private var image: UIImage?
     @State private var failureKind: FailureKind?
+    @State private var lastRequest: ThumbnailRequest?
 
-    private enum FailureKind {
+    private var request: ThumbnailRequest { ThumbnailRequest(photo, showsEdits: showsEdits, saves: saves) }
+
+    private enum FailureKind: Error {
         case offline
         case error
     }
@@ -127,9 +131,9 @@ struct PadThumbnailCell: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityValue(Text(isSelectionMode && isBatchSelected ? L10n.t("selected") : ""))
-        .task(id: photo.id) {
+        .task(id: request) {
             await provider.withVisiblePin(photoID: photo.id) {
-                await load()
+                await load(request)
             }
         }
     }
@@ -162,43 +166,37 @@ struct PadThumbnailCell: View {
         .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
-    private func load() async {
-        image = nil
+    private func load(_ request: ThumbnailRequest) async {
+        let last = lastRequest
+        lastRequest = request
+        if last?.photoID != photo.id { image = nil }
         failureKind = nil
-
-        // Spec §6.1: an offline source still shows whatever is already
-        // cached, and the cache always answers before the drive is ever
-        // touched.
-        if let cached = await provider.cachedThumbnailData(for: photo.id),
-           let decoded = UIImage(data: cached) {
-            image = decoded
-            return
-        }
-
-        if photo.status == .unsupported || photo.status == .failed {
-            failureKind = .error
-            return
-        }
-        guard isOnline else {
-            failureKind = .offline
-            return
-        }
-        guard let sourceURL = await resolveSourceURL(photo) else {
-            failureKind = .error
-            return
+        if image != nil, request.isNewEdit(after: last) {
+            try? await Task.sleep(for: ThumbnailRequest.pauseAfterEdit)
+            guard !Task.isCancelled else { return }
         }
 
         do {
-            let data = try await provider.thumbnailData(for: photo.id, sourceURL: sourceURL, isOnline: isOnline)
-            guard !Task.isCancelled else { return }
-            if let decoded = UIImage(data: data) {
-                image = decoded
-            } else {
-                failureKind = .error
-            }
+            // Spec §6.1: an offline source still shows whatever is already
+            // cached, and the cache always answers before the drive is ever
+            // touched.
+            try await provider.load(
+                photo, showsEdits: request.isEdited, version: request.version,
+                sourceURL: { [photo, isOnline, resolveSourceURL] in
+                    if photo.status == .unsupported || photo.status == .failed { throw FailureKind.error }
+                    guard isOnline else { throw FailureKind.offline }
+                    guard let url = await resolveSourceURL(photo) else { throw FailureKind.error }
+                    return url
+                },
+                show: { data in
+                    guard !Task.isCancelled else { return }
+                    image = UIImage(data: data)
+                    failureKind = image == nil ? .error : nil
+                }
+            )
         } catch {
             guard !Task.isCancelled else { return }
-            failureKind = .error
+            failureKind = error as? FailureKind ?? .error
         }
     }
 

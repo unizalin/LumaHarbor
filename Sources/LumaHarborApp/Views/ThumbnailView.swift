@@ -14,9 +14,12 @@ struct ThumbnailView: View {
     let sourceURL: URL?
     let isOnline: Bool
     let provider: ThumbnailProvider?
+    @ObservedObject var saves: PhotoSaveCounts
 
+    @AppStorage(EditedThumbnails.settingKey) private var showsEdits = true
     @State private var image: NSImage?
     @State private var didFail = false
+    @State private var lastRequest: ThumbnailRequest?
 
     var body: some View {
         ZStack {
@@ -35,36 +38,42 @@ struct ThumbnailView: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .task(id: photo.id) {
-            await load()
+        .task(id: request) {
+            await load(request)
         }
     }
 
-    private func load() async {
-        guard let provider else { return }
-        image = nil
-        didFail = false
+    private var request: ThumbnailRequest { ThumbnailRequest(photo, showsEdits: showsEdits, saves: saves) }
 
-        // Spec §6.1: an offline library still shows whatever is already cached.
-        if let cached = await provider.cachedThumbnailData(for: photo.id),
-           let decoded = NSImage(data: cached) {
-            image = decoded
-            return
-        }
-        guard isOnline, let sourceURL, photo.status != .unsupported else {
-            didFail = photo.status == .unsupported || photo.status == .failed
-            return
+    private struct Unreachable: Error {}
+
+    private func load(_ request: ThumbnailRequest) async {
+        guard let provider else { return }
+        let last = lastRequest
+        lastRequest = request
+        if last?.photoID != photo.id { image = nil }
+        didFail = false
+        if image != nil, request.isNewEdit(after: last) {
+            try? await Task.sleep(for: ThumbnailRequest.pauseAfterEdit)
+            guard !Task.isCancelled else { return }
         }
 
         do {
-            let data = try await provider.thumbnailData(
-                for: photo.id,
-                sourceURL: sourceURL,
-                isOnline: isOnline
+            // Spec §6.1: an offline library still shows whatever is already cached.
+            try await provider.load(
+                photo, showsEdits: request.isEdited, version: request.version,
+                sourceURL: { [isOnline, sourceURL, photo] in
+                    guard isOnline, let sourceURL, photo.status != .unsupported else { throw Unreachable() }
+                    return sourceURL
+                },
+                show: { data in
+                    guard !Task.isCancelled else { return }
+                    image = NSImage(data: data)
+                    didFail = image == nil
+                }
             )
-            guard !Task.isCancelled else { return }
-            image = NSImage(data: data)
-            didFail = image == nil
+        } catch is Unreachable {
+            didFail = photo.status == .unsupported || photo.status == .failed
         } catch {
             guard !Task.isCancelled else { return }
             didFail = true
@@ -83,6 +92,7 @@ struct PhotoGridCell: View {
     /// editor) -- a photo can be both at once.
     let isBatchSelected: Bool
     let provider: ThumbnailProvider?
+    let saves: PhotoSaveCounts
     var burst: PhotoBurst?
     /// The photo is one of several cells of an open burst.
     var isInOpenBurst = false
@@ -101,7 +111,8 @@ struct PhotoGridCell: View {
                 photo: photo,
                 sourceURL: sourceURL,
                 isOnline: isOnline,
-                provider: provider
+                provider: provider,
+                saves: saves
             )
             .opacity(isInOpenBurst && photo.flag == .reject ? 0.35 : 1)
             .frame(height: 150)

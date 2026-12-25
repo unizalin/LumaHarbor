@@ -1066,7 +1066,7 @@
 "Clear the selection" = "選択をすべて解除します";
 "Compare the two selected photos side by side" = "選択した2枚の写真を並べて比較します";
 "Choose the order of the photos" = "写真の並び順を選びます";
-"Change the size of the thumbnails" = "サムネイルの大きさを変えます";
+"Change how the thumbnails look" = "サムネイルの大きさと見え方を変えます";
 "Keep this section open when you switch tools" = "ツールを切り替えてもこのセクションを開いたままにします";
 "Fit View" = "全体";
 "Choose how to compare before and after" = "編集前後の比べ方を選びます";
@@ -1129,3 +1129,4 @@
 "Close Group" = "折りたたむ";
 "Burst %d of %d" = "%d / %d 組目";
 "%d photos shown as %d tiles" = "写真%d枚を%dコマで表示";
+"Show Photos as Edited" = "編集後の状態で表示";
