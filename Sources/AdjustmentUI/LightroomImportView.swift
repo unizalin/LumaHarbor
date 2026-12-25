@@ -56,6 +56,14 @@ public struct LightroomImportView: View {
                     .padding(.bottom, 12)
             }
             Divider()
+            if model.foundCount > 0 {
+                // Outside the scroll view, so that nobody misses it.
+                Text(String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut)))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+            }
             buttons.padding(.horizontal, 20).padding(.vertical, 12)
         }
         .interactiveDismissDisabled(isImporting)
@@ -87,7 +95,6 @@ public struct LightroomImportView: View {
             }
             rows
             Text(L10n.t("Comes over: exposure, white balance, tone, curves, color, sharpening and noise reduction. The photo looks similar, but not identical."))
-            Text(String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut)))
             fileNote
         }
     }
