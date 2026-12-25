@@ -1284,9 +1284,11 @@ public final class LibraryViewModel: ObservableObject {
         ))
     }
 
-    /// It cannot open over another dialog.
+    /// It cannot open over another dialog, or one that is about to open.
     private var canShowLightroomDialog: Bool {
-        !isReviewingPhotos && NSApplication.shared.windows.allSatisfy { $0.attachedSheet == nil }
+        !isReviewingPhotos && !isShowingExportSheet && !isShowingBatchExportSheet
+            && adjustmentTransferAction == nil && alert == nil && sourceAddConfirmation == nil
+            && NSApplication.shared.windows.allSatisfy { $0.attachedSheet == nil }
     }
 
     func runLightroomImport(_ model: LightroomImport) async {
