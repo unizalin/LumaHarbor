@@ -1129,3 +1129,12 @@
 "Close Group" = "Zuklappen";
 "Burst %d of %d" = "Serie %d von %d";
 "%d photos shown as %d tiles" = "%d Fotos auf %d Kacheln";
+"1 new photo" = "1 neues Foto";
+"%d new photos" = "%d neue Fotos";
+"Show Only New" = "Nur neue zeigen";
+"Show All" = "Alle zeigen";
+"Clear the marks of new photos" = "Hinweis schließen und Markierungen entfernen";
+"New photo mark" = "Neu";
+"Updating…" = "Wird aktualisiert …";
+"Just updated" = "Gerade aktualisiert";
+"Up to date" = "Aktuell";

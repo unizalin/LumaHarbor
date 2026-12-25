@@ -28,6 +28,7 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
         if indexedBefore { await runScan(services, libraryID: library.id) }
         let model = fetch.map { LibraryViewModel(fetchVisiblePage: $0) } ?? LibraryViewModel()
         model.minimumScanMergeInterval = mergeInterval
+        model.leavesArrivingFiles = false
         await model.attachForTesting(services: services)
         await model.selectForTesting(libraryID: library.id)
         await beforeScan(model)

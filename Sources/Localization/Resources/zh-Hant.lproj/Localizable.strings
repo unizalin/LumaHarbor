@@ -1129,3 +1129,12 @@
 "Close Group" = "收起";
 "Burst %d of %d" = "第 %d 組，共 %d 組";
 "%d photos shown as %d tiles" = "%d 張照片，收成 %d 格";
+"1 new photo" = "新增 1 張照片";
+"%d new photos" = "新增 %d 張照片";
+"Show Only New" = "只看新的";
+"Show All" = "看全部";
+"Clear the marks of new photos" = "關閉通知，清除「新」標記";
+"New photo mark" = "新";
+"Updating…" = "正在更新…";
+"Just updated" = "剛剛更新";
+"Up to date" = "已是最新";

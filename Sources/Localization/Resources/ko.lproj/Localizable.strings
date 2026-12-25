@@ -1129,3 +1129,12 @@
 "Close Group" = "접기";
 "Burst %d of %d" = "%d / %d 묶음";
 "%d photos shown as %d tiles" = "사진 %d장을 %d칸으로 표시";
+"1 new photo" = "새 사진 1장";
+"%d new photos" = "새 사진 %d장";
+"Show Only New" = "새 사진만 보기";
+"Show All" = "모두 보기";
+"Clear the marks of new photos" = "알림을 닫고 새 사진 표시 지우기";
+"New photo mark" = "새 사진";
+"Updating…" = "업데이트 중…";
+"Just updated" = "방금 업데이트됨";
+"Up to date" = "최신 상태";

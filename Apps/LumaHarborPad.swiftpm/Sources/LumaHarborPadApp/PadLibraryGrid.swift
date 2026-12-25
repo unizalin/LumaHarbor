@@ -86,6 +86,18 @@ struct PadLibraryGrid: View {
     var body: some View {
         let missingIDs = library.selectedPhotoIDs.subtracting(library.photos.lazy.map(\.id))
         innerContent
+            .safeAreaInset(edge: .top, spacing: 0) {
+                let count = library.newPhotoIDs.count
+                if count > 0 {
+                    NewPhotosBanner(
+                        count: count,
+                        showsOnlyNew: Binding(
+                            get: { library.showsOnlyNewPhotos }, set: { library.setShowsOnlyNewPhotos($0) }
+                        ),
+                        dismiss: library.dismissNewPhotos
+                    )
+                }
+            }
             .searchable(text: searchBinding, prompt: Text(L10n.t("Search by filename")))
             .task(id: missingIDs) {
                 await loadOffWindowColorLabels(for: missingIDs)
@@ -388,6 +400,7 @@ struct PadLibraryGrid: View {
             provider: services.thumbnailProvider,
             closedBurst: burst,
             showsBurstButton: true,
+            isNew: burst.photos.contains(where: library.updater.isNew),
             resolveSourceURL: { photo in await services.thumbnailSourceURL(for: photo) }
         )
         .contentShape(Rectangle())
@@ -446,6 +459,7 @@ struct PadLibraryGrid: View {
             provider: services.thumbnailProvider,
             isInOpenBurst: burst != nil,
             showsBurstButton: burst?.id == photo.id,
+            isNew: library.updater.isNew(photo),
             resolveSourceURL: { photo in await services.thumbnailSourceURL(for: photo) }
         )
         .contentShape(Rectangle())
