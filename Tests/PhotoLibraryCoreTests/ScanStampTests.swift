@@ -75,12 +75,86 @@ final class ScanStampTests: TemporaryDirectoryTestCase {
         XCTAssertNotEqual(second[0].fingerprint, first[0].fingerprint)
     }
 
-    func testAFileWrittenJustNowIsReadAgain() async throws {
+    private func checkedFile(at url: URL) throws -> ScanStampStore.CheckedFile {
+        .init(
+            stamp: try XCTUnwrap(ScanStamp(of: url)),
+            fingerprint: try FingerprintCalculator.fingerprint(forFileAt: url), metadata: RawMetadata()
+        )
+    }
+
+    private func save(_ store: ScanStampStore, isComplete: Bool) throws {
+        store.write(try XCTUnwrap(store.contents(isComplete: isComplete)))
+    }
+
+    func testAFileWrittenJustNowIsReadAgain() throws {
+        let photo = temporaryDirectory.appendingPathComponent("A.ARW")
+        try write(5, to: photo, ago: 0)
+        let file = try checkedFile(at: photo)
+        let written = Date(timeIntervalSinceNow: -file.stamp.modified.age(at: Date()))
+        let url = temporaryDirectory.appendingPathComponent("stamps.plist")
+        for (delay, isKept) in [(1.9, false), (2.1, true)] {
+            let store = ScanStampStore(url: url, environment: "")
+            store.record(file, at: "A.ARW", now: written.addingTimeInterval(delay))
+            try save(store, isComplete: true)
+            XCTAssertEqual(
+                ScanStampStore(url: url, environment: "").file(at: "A.ARW", stamp: file.stamp) != nil, isKept,
+                "Its date may not move when it changes again"
+            )
+        }
+    }
+
+    /// A drive from Windows can hold dates that do not fit into nanoseconds since 1970.
+    func testFarAwayDatesDoNotStopTheScan() async throws {
         let (service, library) = try await makeLibrary(files: 1)
-        try write(5, to: library.rootURL.appendingPathComponent("DSC0000.ARW"), ago: 0)
+        let url = library.rootURL.appendingPathComponent("DSC0000.ARW")
+        for seconds in [-11_644_473_600, -7_500_000_000, 0, 4_000_000_000, 32_503_680_000] {
+            var times = [timeval(tv_sec: seconds, tv_usec: 0), timeval(tv_sec: seconds, tv_usec: 0)]
+            guard utimes(url.path, &times) == 0 else { continue }
+            let photos = try await scan(service, library)
+            XCTAssertEqual(photos.map(\.status), [.ready], "\(seconds)")
+        }
+        for seconds in [Int.min, Int.max] {
+            XCTAssertTrue(ScanStamp.Time(timespec(tv_sec: seconds, tv_nsec: 0)).age(at: Date()).isFinite)
+        }
+    }
+
+    func testAnIncompleteScanKeepsWhatItDidNotReach() throws {
+        let photo = temporaryDirectory.appendingPathComponent("A.ARW")
+        try write(1, to: photo, ago: 60)
+        let file = try checkedFile(at: photo)
+        let url = temporaryDirectory.appendingPathComponent("stamps.plist")
+        let first = ScanStampStore(url: url, environment: "")
+        first.record(file, at: "A.ARW")
+        first.record(file, at: "B.ARW")
+        try save(first, isComplete: true)
+
+        for isComplete in [false, true] {
+            let next = ScanStampStore(url: url, environment: "")
+            XCTAssertNotNil(next.file(at: "A.ARW", stamp: file.stamp))
+            try save(next, isComplete: isComplete)
+            let reopened = ScanStampStore(url: url, environment: "")
+            XCTAssertNotNil(reopened.file(at: "A.ARW", stamp: file.stamp))
+            XCTAssertEqual(reopened.file(at: "B.ARW", stamp: file.stamp) == nil, isComplete)
+        }
+    }
+
+    func testAnUnsupportedPhotoIsCheckedAgain() async throws {
+        let (service, library) = try await makeLibrary(files: 1)
+        decoder.supports = false
+        let first = try await scan(service, library)
+        XCTAssertEqual(first.first?.status, .unsupported)
+        decoder.supports = true
+        let second = try await scan(service, library)
+        XCTAssertEqual(second.first?.status, .ready)
+    }
+
+    func testRemovingALibraryRemovesItsStamps() async throws {
+        let (service, library) = try await makeLibrary(files: 1)
         _ = try await scan(service, library)
-        _ = try await scan(service, library)
-        XCTAssertEqual(decoder.metadataReads, 2, "Its date may not move when it changes again")
+        let url = locations.scanStampsURL.appendingPathComponent("\(library.id).plist")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        try await service.removeLibrary(id: library.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testAPhotoThatDidNotOpenIsTriedAgain() async throws {
@@ -114,7 +188,7 @@ final class ScanStampTests: TemporaryDirectoryTestCase {
         let store = ScanStampStore(url: url, environment: "old")
         let fingerprint = try FingerprintCalculator.fingerprint(forFileAt: photo)
         store.record(.init(stamp: stamp, fingerprint: fingerprint, metadata: RawMetadata()), at: "A.ARW")
-        store.save(isComplete: true)
+        try save(store, isComplete: true)
         XCTAssertNotNil(ScanStampStore(url: url, environment: "old").file(at: "A.ARW", stamp: stamp))
         XCTAssertNil(ScanStampStore(url: url, environment: "new").file(at: "A.ARW", stamp: stamp))
     }

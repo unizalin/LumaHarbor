@@ -1879,9 +1879,12 @@ public actor PhotoLibraryService {
         }
         let decoderDescriptor = DecoderDescriptor(decoder.identifier)
         let scanManifest = ScanManifest(manifest, recovered: recovered)
-        let stamps = ScanStampStore(
-            url: scanStampsURL(for: libraryID), environment: ScanStampStore.currentEnvironment(decoder: decoder.identifier)
-        )
+        let stampsURL = scanStampsURL(for: libraryID)
+        let environment = ScanStampStore.currentEnvironment(decoder: decoder.identifier)
+        // Takes a while for a large library, so other work goes on meanwhile.
+        let stamps = await Task.detached(priority: .utility) {
+            ScanStampStore(url: stampsURL, environment: environment)
+        }.value
 
         // Phase 3 Task 3.5: a snapshot, taken once, of every virtual copy
         // record this manifest already knows about -- see
@@ -2075,6 +2078,11 @@ public actor PhotoLibraryService {
             }
         }
 
+        let hasStopped = await emitter.isCancelled || Task.isCancelled
+        // A drive that is gone ends the walk early, without an error.
+        let isComplete = !cancelled && !hasStopped && failed == 0 && repository.isAvailable
+        let checkedFiles = await Task.detached(priority: .utility) { stamps.contents(isComplete: isComplete) }.value
+
         // The loop can end for reasons that never set `cancelled`: the walk
         // finished normally while the consumer was already gone, or the folder
         // channel returned nil because this task was cancelled. Merge every
@@ -2085,7 +2093,8 @@ public actor PhotoLibraryService {
         if taskWasCancelled || consumerHasGone { cancelled = true }
 
         let isSuperseded = !isCurrentScan(libraryID: libraryID, generation: generation)
-        if isSuperseded { cancelled = true } else { stamps.save(isComplete: !cancelled && failed == 0) }
+        // Here, so that a removed library does not get its file back.
+        if isSuperseded { cancelled = true } else { checkedFiles.map(stamps.write) }
 
         guard !isSuperseded else {
             // Everything below writes state derived from a snapshot taken before

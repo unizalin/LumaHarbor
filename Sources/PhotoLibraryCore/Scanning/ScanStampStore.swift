@@ -4,19 +4,34 @@ import RawProcessingCore
 
 /// Size and dates of a file, which tell whether it has to be read again.
 struct ScanStamp: Codable, Equatable, Sendable {
+    /// A file date as the system stores it. Some volumes use dates that do not
+    /// fit into nanoseconds since 1970, for example the year 1601.
+    struct Time: Codable, Equatable, Sendable {
+        var seconds: Int
+        var nanoseconds: Int
+
+        init(_ time: timespec) {
+            seconds = time.tv_sec
+            nanoseconds = time.tv_nsec
+        }
+
+        func age(at now: Date) -> TimeInterval {
+            now.timeIntervalSince1970 - Double(seconds) - Double(nanoseconds) / 1_000_000_000
+        }
+    }
+
     var size: Int64
-    /// Nanoseconds since 1970.
-    var modified: Int64
+    var modified: Time
     /// APFS moves this on every write and nobody can set it back. On exFAT it
     /// only repeats `modified`.
-    var changed: Int64
+    var changed: Time
 
     init?(of url: URL) {
         var info = stat()
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
         size = info.st_size
-        modified = Int64(info.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(info.st_mtimespec.tv_nsec)
-        changed = Int64(info.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(info.st_ctimespec.tv_nsec)
+        modified = Time(info.st_mtimespec)
+        changed = Time(info.st_ctimespec)
     }
 }
 
@@ -39,7 +54,7 @@ final class ScanStampStore: @unchecked Sendable {
 
     /// exFAT counts in steps of 10 ms and some volumes in steps of 2 s. A file
     /// written so recently can change again without getting a new date.
-    static let settlingTime: Int64 = 2_000_000_000
+    static let settlingTime: TimeInterval = 2
 
     private let url: URL
     private let environment: String
@@ -66,17 +81,20 @@ final class ScanStampStore: @unchecked Sendable {
     }
 
     func record(_ file: CheckedFile, at relativePath: String, now: Date = Date()) {
-        guard Int64(now.timeIntervalSince1970 * 1_000_000_000) - file.stamp.modified >= Self.settlingTime else { return }
+        guard file.stamp.modified.age(at: now) >= Self.settlingTime else { return }
         lock.withLock { checked[relativePath] = file }
     }
 
     /// After an incomplete scan the files that it did not reach stay known.
-    func save(isComplete: Bool) {
+    func contents(isComplete: Bool) -> Data? {
         let files = lock.withLock { isComplete ? checked : known.merging(checked) { $1 } }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        guard let data = try? encoder.encode(Contents(environment: environment, files: files)) else { return }
+        return try? encoder.encode(Contents(environment: environment, files: files))
+    }
+
+    func write(_ contents: Data) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        try? contents.write(to: url, options: .atomic)
     }
 }

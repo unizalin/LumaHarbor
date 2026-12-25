@@ -97,7 +97,8 @@ final class SpyRawDecoder: RawDecoding, @unchecked Sendable {
         return metadataCount
     }
 
-    func supportsFile(at url: URL) -> Bool { failure == nil }
+    var supports = true
+    func supportsFile(at url: URL) -> Bool { supports && failure == nil }
 
     func readMetadata(at url: URL) throws -> RawMetadata {
         lock.lock()
