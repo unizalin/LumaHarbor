@@ -132,6 +132,18 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             return text.trimmingCharacters(in: .whitespaces)
         }
 
+        /// Lightroom writes a structure as child elements, or as attributes.
+        private func field(_ field: String, of name: String) -> XMPValue? {
+            let id = XMPPropertyID.cameraRaw(field)
+            switch value(name) {
+            case .structure(let fields)?: return fields[id]
+            case .qualified(let base, let attributes)?:
+                if case .structure(let fields) = base, let value = fields[id] { return value }
+                return attributes[id]
+            default: return nil
+            }
+        }
+
         /// Lightroom's own values, for a file that has only the name.
         var namedWhiteBalance: (temperature: Double, tint: Double)? {
             switch text("WhiteBalance") {
@@ -187,16 +199,14 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             case .pointColor: return hasItems("PointColors")
             case .defringe: return isSet("DefringePurpleAmount") || isSet("DefringeGreenAmount")
             case .lensBlur:
-                guard case .structure(let fields)? = value("LensBlur"),
-                      case .text(let active)? = fields[.cameraRaw("Active")] else { return false }
+                guard case .text(let active)? = field("Active", of: "LensBlur") else { return false }
                 return active.lowercased() == "true"
             case .hdr: return isSet("HDREditMode")
             }
         }
 
         private var lookName: String {
-            guard case .structure(let fields)? = value("Look"),
-                  case .text(let name)? = fields[.cameraRaw("Name")] else { return "" }
+            guard case .text(let name)? = field("Name", of: "Look") else { return "" }
             return name
         }
     }

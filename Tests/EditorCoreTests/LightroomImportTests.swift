@@ -27,7 +27,8 @@ final class LightroomImportTests: XCTestCase {
         for (index, name) in ["A", "B", "C", "D", "E", "F"].enumerated() {
             try Data(repeating: UInt8(index + 1), count: 4_096).write(to: root.appendingPathComponent("\(name).ARW"))
         }
-        try write("A", "crs:Exposure2012=\"+1.00\"")
+        // Also with values that are out of range or not round.
+        try write("A", "crs:Exposure2012=\"+1.00\" crs:Sharpness=\"400\" crs:Vibrance=\"+33.3\"")
         try write("B", "crs:Exposure2012=\"+2.00\"")
         try Data("<broken".utf8).write(to: root.appendingPathComponent("C.xmp"))
         try write("D", "crs:HasCrop=\"True\"")

@@ -136,10 +136,12 @@ final class LightroomPhotoEditsTests: XCTestCase {
             (.perspective, file(["PerspectiveScale": "110"])),
             (.profile, file(["CameraProfile": "Camera Vivid"])),
             (.profile, file(elements: "<crs:Look><rdf:Description crs:Name=\"Adobe Landscape\"/></crs:Look>")),
+            (.profile, file(elements: "<crs:Look crs:Name=\"Adobe Landscape\" crs:Amount=\"1\"/>")),
             (.calibration, file(["RedHue": "+10"])),
             (.pointColor, file(elements: "<crs:PointColors><rdf:Seq><rdf:li>1, 2</rdf:li></rdf:Seq></crs:PointColors>")),
             (.defringe, file(["DefringePurpleAmount": "3"])),
             (.lensBlur, file(elements: "<crs:LensBlur><rdf:Description crs:Active=\"true\"/></crs:LensBlur>")),
+            (.lensBlur, file(elements: "<crs:LensBlur crs:Version=\"1\" crs:Active=\"true\"/>")),
             (.hdr, file(["HDREditMode": "1"]))
         ]
         XCTAssertEqual(Set(cases.map(\.0)), Set(LightroomLeftOut.allCases).subtracting([.automaticWhiteBalance]))

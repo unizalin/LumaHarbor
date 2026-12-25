@@ -56,6 +56,7 @@ struct PadLibraryView: View {
             library.start()
             library.restoreGridPosition()
         }
+        .disabled(isUndoingLightroomImport)
         .sheet(item: $lightroomImport) { model in
             LightroomImportView(
                 model: model, loadThumbnail: services.loadThumbnailData(for:),
@@ -208,7 +209,6 @@ struct PadLibraryView: View {
                 )
             }
         }
-        .disabled(isUndoingLightroomImport)
     }
 
     private var hasActiveSourceScan: Bool {

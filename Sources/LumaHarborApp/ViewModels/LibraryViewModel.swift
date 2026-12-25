@@ -1229,9 +1229,9 @@ public final class LibraryViewModel: ObservableObject {
     // MARK: - Lightroom
 
     func presentLightroomImport(for libraryID: LibraryID) async {
-        guard let services, let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable,
-              !isUndoingLightroomImport,
-              await finishEditing() else { return }
+        // Checked after the wait, because the folder can be gone by then.
+        guard await finishEditing(), !isUndoingLightroomImport, lightroomImport == nil, let services,
+              let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable else { return }
         let renderer = services.previewRenderer, service = services.libraryService
         @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
         lightroomImport = LightroomImport(folderName: folder.displayName, dependencies: LightroomImportDependencies(
