@@ -402,30 +402,34 @@ public final class LibraryQueryEngine: ObservableObject {
         await loadWindow(query, after: nil, using: fetchPage, generation: generation)
     }
 
-    /// Reads as many rows as are loaded, from the start of the list, and
-    /// replaces the window in one step.
+    /// Reads the list again as far as it is loaded, and replaces the window in
+    /// one step with the rows around the ones it holds now.
     private func rereadWindow(_ query: LibraryQuery, using fetchPage: FetchPage, generation: UInt64) async {
-        guard let first = photos.first?.id, let last = photos.last?.id else { return }
+        let shown = photos.map(\.id)
         let dropped = droppedRowCount
-        let rowCount = dropped + photos.count
+        let endsList = nextCursor == nil
         var rows: [PhotoAsset] = []
         var cursor: PhotoPageCursor?
+        var pageStarts: [(row: Int, cursor: PhotoPageCursor?)] = []
+        let window: Range<Int>
 
         do {
+            // One page more than before finds the rows that new ones pushed on.
             repeat {
+                pageStarts.append((rows.count, cursor))
                 let page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
                 rows += page.photos
                 cursor = page.nextCursor
-            } while cursor != nil && rows.count < rowCount
+            } while cursor != nil && rows.count < dropped + shown.count + Self.windowPageSize
 
-            // New rows can push the last one onto the next page. The user may
-            // be looking at it, and no scrolling would ask for it again.
-            if cursor != nil, !rows.contains(where: { $0.id == last }) {
-                var page = try await page(matching: query, after: cursor, limit: Self.windowPageSize, using: fetchPage, generation: generation)
-                if let index = page.photos.firstIndex(where: { $0.id == last }) {
-                    if index + 1 < page.photos.count {
-                        page = try await self.page(matching: query, after: cursor, limit: index + 1, using: fetchPage, generation: generation)
-                    }
+            window = Self.window(of: shown, after: dropped, endsList: endsList, in: rows.map(\.id))
+            // Only a read gives the cursor for a row, so read the last page
+            // again up to the end of the window.
+            if window.upperBound < rows.count, let start = pageStarts.last(where: { $0.row <= window.upperBound }) {
+                rows.removeSubrange(start.row...)
+                cursor = start.cursor
+                if start.row < window.upperBound {
+                    let page = try await page(matching: query, after: cursor, limit: window.upperBound - start.row, using: fetchPage, generation: generation)
                     rows += page.photos
                     cursor = page.nextCursor
                 }
@@ -436,11 +440,34 @@ public final class LibraryQueryEngine: ObservableObject {
             return
         }
 
-        // Start at the same row, but never show fewer rows because that row
-        // moved down or many others are gone.
-        let start = dropped == 0 ? 0 : rows.firstIndex { $0.id == first } ?? dropped
-        droppedRowCount = min(start, max(0, rows.count - photos.count))
+        droppedRowCount = min(window.lowerBound, rows.count)
         publish(Array(rows.dropFirst(droppedRowCount)), nextCursor: cursor)
+    }
+
+    /// Where the shown rows are now. Some photos can move far away, for example
+    /// to the top after an edit. The window stays where most of them are.
+    private static func window(
+        of shown: [PhotoID], after dropped: Int, endsList: Bool, in rows: [PhotoID]
+    ) -> Range<Int> {
+        let places = Dictionary(rows.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let left = shown.compactMap { places[$0] }.sorted()
+        var place = dropped
+        var most = 0
+        var next = 0
+        for (index, candidate) in left.enumerated() {
+            while next < left.count, left[next] < candidate + shown.count { next += 1 }
+            if next - index > most {
+                most = next - index
+                place = candidate
+            }
+        }
+        // It never gets shorter while there are enough rows. New rows between
+        // the old ones make it longer, up to one page more than the limit.
+        let start = dropped == 0 ? 0 : min(place, max(0, rows.count - shown.count))
+        let reach = place + max(shown.count, windowPageSize * (windowPageCount + 1))
+        let last = left.last { $0 < reach } ?? 0
+        let end = endsList ? rows.count : max(start + shown.count, last + 1)
+        return start..<min(end, rows.count)
     }
 
     private func publishWindow(_ window: [PhotoAsset], appending page: PhotoPage) {
