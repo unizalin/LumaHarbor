@@ -32,8 +32,8 @@ public struct FaceCheck: @unchecked Sendable {
         self.sharpness = sharpness
     }
 
-    /// Reads the preview the camera stored in the RAW file. `nil` when there
-    /// is none.
+    /// Reads the preview the camera stored in the RAW file. Without one the
+    /// system makes a small picture of the photo itself, which takes longer.
     public init?(rawAt url: URL) {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
@@ -54,7 +54,7 @@ public struct FaceCheck: @unchecked Sendable {
     private static let maximumPixelSize = 2_048
     /// Smaller faces do not show enough of the eyes.
     private static let minimumFaceSize: CGFloat = 80
-    private static let facesImageHeight: CGFloat = 320
+    static let facesImageHeight: CGFloat = 320
 
     public init(image: CGImage) {
         let handler = VNImageRequestHandler(cgImage: image)
@@ -79,14 +79,13 @@ public struct FaceCheck: @unchecked Sendable {
                 width: box.width * size.width, height: box.height * size.height
             )
         }
-        let context = CIContext()
         faces = zip(people, boxes).map { person, box in
             guard box.width >= Self.minimumFaceSize else { return Face(hasClosedEyes: false, sharpness: nil) }
             let eyes = landmarks.results?.first { $0.uuid == person.uuid }?.landmarks
             return Face(
                 hasClosedEyes: abs(person.yaw?.doubleValue ?? 0) < 0.9
                     && Self.isNarrow(eyes?.leftEye, in: size) && Self.isNarrow(eyes?.rightEye, in: size)
-                    && Self.blinks(box, in: image, context: context),
+                    && Self.blinks(box, in: image),
                 sharpness: image.cropping(to: box.integral).flatMap(Self.sharpness(ofFace:))
             )
         }
@@ -108,7 +107,10 @@ public struct FaceCheck: @unchecked Sendable {
         return (distances.max()! - distances.min()!) / length < 0.2
     }
 
-    private static func blinks(_ box: CGRect, in image: CGImage, context: CIContext) -> Bool {
+    /// Safe to share between threads, and costly to make.
+    private static let context = CIContext()
+
+    private static func blinks(_ box: CGRect, in image: CGImage) -> Bool {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let area = box.insetBy(dx: -box.width * 0.6, dy: -box.height * 0.6).intersection(bounds).integral
         guard let crop = image.cropping(to: area),
@@ -118,15 +120,28 @@ public struct FaceCheck: @unchecked Sendable {
         let zoom = max(1, 400 / box.width)
         let enlarged = CIImage(cgImage: crop).transformed(by: CGAffineTransform(scaleX: zoom, y: zoom))
         let faces = detector.features(in: enlarged, options: [CIDetectorEyeBlink: true]).compactMap { $0 as? CIFaceFeature }
-        guard let face = faces.max(by: { $0.bounds.width < $1.bounds.width }) else { return false }
-        return face.leftEyeClosed && face.rightEyeClosed
+        // Somebody else can stand close enough to be in this part as well.
+        let place = CGRect(
+            x: (box.minX - area.minX) * zoom, y: (area.maxY - box.maxY) * zoom,
+            width: box.width * zoom, height: box.height * zoom
+        )
+        guard let index = nearest(to: place, in: faces.map(\.bounds)) else { return false }
+        return faces[index].leftEyeClosed && faces[index].rightEyeClosed
+    }
+
+    /// The face at this place. `nil` when none of them has its middle in it.
+    static func nearest(to place: CGRect, in faces: [CGRect]) -> Int? {
+        func distance(_ face: CGRect) -> CGFloat { hypot(face.midX - place.midX, face.midY - place.midY) }
+        return faces.indices
+            .filter { place.contains(CGPoint(x: faces[$0].midX, y: faces[$0].midY)) }
+            .min { distance(faces[$0]) < distance(faces[$1]) }
     }
 
     // MARK: - Sharpness
 
     /// All faces are brought to one size, so a face can be compared with the
     /// same face in the next photo.
-    private static func sharpness(ofFace image: CGImage) -> Double? {
+    static func sharpness(ofFace image: CGImage) -> Double? {
         Pixels(image, width: 128, height: 128).map { $0.detail(x: 0..<128, y: 0..<128) }
     }
 
@@ -191,7 +206,7 @@ public struct FaceCheck: @unchecked Sendable {
 
     // MARK: - Picture for the strip
 
-    private static func crop(_ image: CGImage, to boxes: [CGRect]) -> CGImage? {
+    static func crop(_ image: CGImage, to boxes: [CGRect]) -> CGImage? {
         guard let first = boxes.first else { return nil }
         let all = boxes.dropFirst().reduce(first) { $0.union($1) }
         let margin = first.width * 0.35

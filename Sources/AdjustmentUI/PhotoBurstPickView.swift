@@ -112,7 +112,7 @@ public struct PhotoBurstPickView: View {
         return showsHints ? L10n.t("Hints can be wrong. The app never picks or rejects a photo by itself.") + " " + reject : reject
     }
 
-    private var hints: [PhotoID: PhotoBurstHint] { showsHints ? PhotoBurstHint.hints(for: faceChecks) : [:] }
+    private var hints: [PhotoID: PhotoBurstHint] { showsHints ? PhotoBurstHint.hints(for: faceChecks.filter { picker.burst.contains($0.key) }) : [:] }
 
     // MARK: - Parts
 
@@ -223,23 +223,36 @@ public struct PhotoBurstPickView: View {
     }
 
     private var stripOptions: some View {
-        HStack(spacing: 16) {
-            Picker(L10n.t("Small photos"), selection: $showsFaces) {
-                Text(L10n.t("Whole Photo")).tag(false)
-                Text(L10n.t("Faces Only")).tag(true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                facesPicker
+                hintsToggle.fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Toggle(L10n.t("Hints for closed eyes and blur (not verified)"), isOn: $showsHints)
-                #if os(macOS)
-                .toggleStyle(.checkbox)
-                #endif
-                .fixedSize()
+            VStack(spacing: 8) {
+                facesPicker
+                hintsToggle
+            }
         }
         .font(.callout)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+    }
+
+    private var facesPicker: some View {
+        Picker(L10n.t("Small photos"), selection: $showsFaces) {
+            Text(L10n.t("Whole Photo")).tag(false)
+            Text(L10n.t("Faces Only")).tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private var hintsToggle: some View {
+        Toggle(L10n.t("Hints for closed eyes and blur (not verified)"), isOn: $showsHints)
+            #if os(macOS)
+            .toggleStyle(.checkbox)
+            #endif
     }
 
     private var strip: some View {
