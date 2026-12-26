@@ -207,6 +207,9 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(source.contains("batchKeywordsText = \"\"\n                replacesBatchKeywords = false"))
         XCTAssertTrue(source.contains(".disabled(batchKeywordInputs.isEmpty)"))
         XCTAssertTrue(source.contains("batchCoordinator.addKeywords(inputs, for: photoID)"))
+        // With a large title, the line that says what Replace removes falls
+        // below the sheet's edge in landscape.
+        XCTAssertTrue(source.contains(".navigationTitle(L10n.t(\"Keywords\"))\n                    .navigationBarTitleDisplayMode(.inline)"))
     }
 
     func testInfoDomainExposesDurableCurationControls() throws {

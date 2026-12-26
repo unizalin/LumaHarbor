@@ -196,6 +196,7 @@ struct PadLibraryGrid: View {
                         }
                     }
                     .navigationTitle(L10n.t("Keywords"))
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(L10n.t("Cancel")) { isShowingBatchKeywords = false }
