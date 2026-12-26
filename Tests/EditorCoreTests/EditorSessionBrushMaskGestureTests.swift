@@ -153,6 +153,63 @@ final class EditorSessionBrushMaskGestureTests: XCTestCase {
         XCTAssertFalse(editor.isBrushMaskPreviewVisible)
     }
 
+    func testUndoingANewBrushLeavesTheBrushTool() throws {
+        let editor = makeEditor()
+        _ = try XCTUnwrap(editor.addBrushMask(name: "Sky"))
+        editor.setToolMode(.brushMask)
+
+        editor.undo()
+
+        XCTAssertTrue(editor.adjustments.brushMasks.isEmpty)
+        XCTAssertEqual(editor.toolMode, .adjust, "the next drag on the photo would add a brush again and clear redo")
+        XCTAssertTrue(editor.canRedo)
+    }
+
+    func testUndoingAnEditOfTheBrushKeepsTheBrushTool() throws {
+        let editor = makeEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "Sky"))
+        editor.setToolMode(.brushMask)
+        XCTAssertTrue(editor.renameBrushMask(id: id, newName: "Sea"))
+
+        editor.undo()
+
+        XCTAssertEqual(editor.toolMode, .brushMask)
+    }
+
+    func testRedoingTheDeletionOfABrushLeavesTheBrushTool() throws {
+        let editor = makeEditor()
+        let id = try XCTUnwrap(editor.addBrushMask(name: "Sky"))
+        XCTAssertTrue(editor.deleteBrushMask(id: id))
+        editor.undo()
+        editor.selectBrushMask(id: id)
+        editor.setToolMode(.brushMask)
+
+        editor.redo()
+
+        XCTAssertEqual(editor.toolMode, .adjust)
+    }
+
+    func testUndoingANewMaskLeavesItsTool() {
+        for (kind, mode) in [
+            (LocalAdjustmentKind.linearGradient, EditorToolMode.linearGradient),
+            (.radialGradient, .radialGradient), (.brush, .brush), (.spotHeal, .spotHeal)
+        ] {
+            let editor = makeEditor()
+            editor.updateAdjustments { $0.exposure = 1 }
+            let mask = LocalAdjustment(kind: kind)
+            editor.updateAdjustments { $0.localAdjustments.append(mask) }
+            editor.selectLocalAdjustment(id: mask.id)
+            editor.setToolMode(mode)
+            editor.updateAdjustments { $0.contrast = 10 }
+
+            editor.undo()
+            XCTAssertEqual(editor.toolMode, mode, "the mask is still there")
+
+            editor.undo()
+            XCTAssertEqual(editor.toolMode, .adjust)
+        }
+    }
+
     func testActivatingBrushMaskAndEmptyOrOutsideReleaseDoNotCreateHistory() throws {
         let editor = makeEditor()
         editor.setToolMode(.brushMask)

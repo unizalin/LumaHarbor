@@ -123,12 +123,25 @@ struct PadExportOptionsSheet: View {
     }
 }
 
+/// Where the user has saved the current export.
+enum PadExportDestination: Hashable {
+    case files
+    case photos
+}
+
+/// What the user leaves: only the result card, or the whole editor.
+enum PadExportExit {
+    case card
+    case editor
+}
+
 struct PadSingleExportStatusCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let isExporting: Bool
     let exportedURL: URL?
     let isSavingToPhotos: Bool
+    let savedTo: Set<PadExportDestination>
     let onSaveToFiles: () -> Void
     let onSaveToPhotos: () -> Void
     let onDone: () -> Void
@@ -180,14 +193,17 @@ struct PadSingleExportStatusCard: View {
             .accessibilityLabel(Text(L10n.t("Exporting")))
         } else if let exportedURL {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(L10n.t("Exported"))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if savedTo.isEmpty {
+                        statusRow("Ready, not saved yet", symbol: "exclamationmark.circle.fill", tint: .orange)
+                    }
+                    if savedTo.contains(.files) {
+                        statusRow("Saved to Files", symbol: "checkmark.circle.fill", tint: .green)
+                    }
+                    if savedTo.contains(.photos) {
+                        statusRow("Saved to Photos", symbol: "checkmark.circle.fill", tint: .green)
+                    }
                 }
-                .accessibilityElement(children: .combine)
                 Text(exportedURL.lastPathComponent)
                     .font(.callout.monospaced())
                     .lineLimit(3)
@@ -204,6 +220,17 @@ struct PadSingleExportStatusCard: View {
                 }
             }
         }
+    }
+
+    private func statusRow(_ key: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+            Text(L10n.t(key))
+                .font(.headline)
+                .foregroundStyle(.primary)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

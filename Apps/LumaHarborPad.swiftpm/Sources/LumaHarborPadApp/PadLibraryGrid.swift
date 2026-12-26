@@ -64,6 +64,7 @@ struct PadLibraryGrid: View {
     @AppStorage(EditedThumbnails.settingKey) private var showsEditedThumbnails = true
     @State private var offWindowColorLabelPhotos: [PhotoID: PhotoAsset] = [:]
     @State private var batchKeywordsText = ""
+    @State private var replacesBatchKeywords = false
     @State private var batchMessage: String?
 
     /// How close to the end of `library.photos` a visible cell must be
@@ -100,12 +101,15 @@ struct PadLibraryGrid: View {
                 }
             }
             .searchable(text: searchBinding, prompt: Text(L10n.t("Search by filename")))
+            // The selection survives a visit to the editor. Show it again.
+            .onAppear { if !library.selectedPhotoIDs.isEmpty { isSelectMode = true } }
             .task(id: missingIDs) {
                 await loadOffWindowColorLabels(for: missingIDs)
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
+                        if isSelectMode { library.clearPhotoSelection() }
                         isSelectMode.toggle()
                     } label: {
                         CaptionedToolbarLabel(
@@ -179,6 +183,17 @@ struct PadLibraryGrid: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                        Section {
+                            Picker(L10n.t("Keywords"), selection: $replacesBatchKeywords) {
+                                Text(L10n.t("Add")).tag(false)
+                                Text(L10n.t("Replace")).tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        } footer: {
+                            Text(L10n.t(replacesBatchKeywords
+                                ? "Removes the keywords these photos already have."
+                                : "Keeps the keywords these photos already have."))
+                        }
                     }
                     .navigationTitle(L10n.t("Keywords"))
                     .toolbar {
@@ -190,6 +205,7 @@ struct PadLibraryGrid: View {
                                 isShowingBatchKeywords = false
                                 applyKeywordsToSelected()
                             }
+                            .disabled(batchKeywordInputs.isEmpty)
                         }
                     }
                 }
@@ -780,6 +796,11 @@ struct PadLibraryGrid: View {
             .disabled(library.selectedPhotoIDs.isEmpty)
 
             if library.selectedPhotoIDs.count > 1 {
+                Button(action: editSelected) {
+                    Label(L10n.t("Edit Selected"), systemImage: "slider.horizontal.3")
+                }
+                .disabled(batchCoordinator.isSyncing)
+
                 Button {
                     isShowingSyncSettings = true
                 } label: {
@@ -831,6 +852,8 @@ struct PadLibraryGrid: View {
             }
 
             Button {
+                batchKeywordsText = ""
+                replacesBatchKeywords = false
                 isShowingBatchKeywords = true
             } label: {
                 Label(L10n.t("Keywords"), systemImage: "tag")
@@ -849,6 +872,13 @@ struct PadLibraryGrid: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Batch actions")))
+    }
+
+    /// Opens the first selected photo and keeps the selection, so that its
+    /// adjustments also reach the other photos.
+    private func editSelected() {
+        guard let first = library.photos.first(where: { library.selectedPhotoIDs.contains($0.id) }) else { return }
+        Task { await open(first) }
     }
 
     private func presentBatchExport() {
@@ -934,13 +964,21 @@ struct PadLibraryGrid: View {
         }
     }
 
-    private func applyKeywordsToSelected() {
-        let inputs = batchKeywordsText
+    private var batchKeywordInputs: [String] {
+        batchKeywordsText
             .split(separator: ",", omittingEmptySubsequences: true)
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+    }
+
+    private func applyKeywordsToSelected() {
+        let inputs = batchKeywordInputs
+        guard !inputs.isEmpty else { return }
+        let replaces = replacesBatchKeywords
         applyToSelected { photoID in
-            await services.batchCoordinator.setKeywords(inputs, for: photoID)
+            replaces
+                ? await services.batchCoordinator.setKeywords(inputs, for: photoID)
+                : await services.batchCoordinator.addKeywords(inputs, for: photoID)
         }
     }
 

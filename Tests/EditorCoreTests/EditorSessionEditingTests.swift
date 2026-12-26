@@ -637,8 +637,8 @@ final class EditorSessionEditingTests: XCTestCase {
         editor.previewContinuousEdit { $0.exposure = 1 }
         try await waitForGestureTimeout(editor)
 
-        // Color grading does not take part in batch sync.
-        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        // Straightening does not take part in batch sync.
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 2 }
         editor.commitContinuousEdit()
         editor.previewContinuousEdit { $0.exposure = 2 }
 
@@ -662,9 +662,9 @@ final class EditorSessionEditingTests: XCTestCase {
     func testAControlOutsideBatchSyncNeverResumesAGesture() async throws {
         var resumed = 0
         let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
-        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 2 }
         try await waitForGestureTimeout(editor)
-        editor.previewContinuousEdit { $0.colorGrading.balance = 30 }
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 3 }
 
         XCTAssertEqual(resumed, 0)
     }
@@ -729,5 +729,23 @@ final class EditorSessionEditingTests: XCTestCase {
         editor.resetAll()
 
         XCTAssertFalse(fired, "resetting an already-neutral photo changes nothing -- there is nothing for a batch to sync")
+    }
+
+    func testAnEyedropperSampleFiresTheGestureHooksLikeADragOfTemperature() {
+        var began: PhotoAdjustments?
+        var ended: PhotoAdjustments?
+        let editor = makeOpenEditorWithGestureHooks(
+            onBeginAdjustmentGesture: { began = $0 },
+            onEndAdjustmentGesture: { ended = $0 }
+        )
+        editor.setWhiteBalanceBaselineForTesting(RawWhiteBalanceBaseline(temperatureKelvin: 5_500, tint: 0))
+        editor.previewEyedropper(sample: WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4))
+        XCTAssertNil(began, "a preview is not an edit yet")
+
+        editor.commitEyedropper()
+
+        XCTAssertEqual(began?.temperature, 0)
+        XCTAssertEqual(ended, editor.adjustments)
+        XCTAssertNotEqual(ended?.temperature, 0)
     }
 }

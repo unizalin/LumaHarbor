@@ -1,5 +1,9 @@
+import AppKit
 import Foundation
+import Localization
+import SwiftUI
 import XCTest
+@testable import AdjustmentUI
 @testable import EditorCore
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -101,6 +105,97 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
 
         let savedIDs = Set(await log.savedAdjustments.map(\.0))
         XCTAssertFalse(savedIDs.contains(source.id), "the source photo saves through its own normal autosave path, not the batch sync's writes")
+    }
+
+    /// Every way to change a global adjustment reaches the other selected
+    /// photos, not only a drag.
+    func testButtonsAndPageResetsReachTheOtherSelectedPhotos() async throws {
+        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = model.photos[0]
+        let target = model.photos[1]
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        model.toggleMultiSelect(target.id)
+
+        NSApplication.shared.accessibilitySetValue(
+            true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 900),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = NSHostingView(rootView: ScrollView {
+            BasicAdjustmentPanel(editor: model.editor)
+            ColorGradingAdjustmentPanel(editor: model.editor)
+        }.frame(width: 360, height: 900))
+        window.orderFront(nil)
+        defer { window.close() }
+
+        // Three quick taps: a later one must not get lost while an earlier
+        // one is still saving.
+        let increase = "\(L10n.t("Increase")) \(AdjustmentKind.exposure.displayName)"
+        for _ in 0..<3 { try await press(increase, in: window) }
+        await model.finishBatchWork()
+        var saved = await store.get(target.id)
+        XCTAssertGreaterThan(model.editor.adjustments.exposure, 0)
+        XCTAssertEqual(saved.exposure, model.editor.adjustments.exposure)
+
+        try await press("\(L10n.t("Increase")) \(L10n.t("Balance"))", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertNotEqual(saved.colorGrading.balance, PhotoAdjustments().colorGrading.balance)
+        XCTAssertEqual(saved.colorGrading.balance, model.editor.adjustments.colorGrading.balance)
+
+        model.editor.resetInspectorPage(.light)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(saved.exposure, 0)
+        XCTAssertNotEqual(saved.colorGrading.balance, PhotoAdjustments().colorGrading.balance, "another page")
+
+        model.editor.undo()
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertGreaterThan(saved.exposure, 0, "one undo restores the other photo too")
+        XCTAssertEqual(saved.exposure, model.editor.adjustments.exposure)
+        model.editor.close()
+    }
+
+    private func press(_ label: String, in window: NSWindow) async throws {
+        func find(_ root: Any) -> NSObject? {
+            guard let node = root as? NSObject else { return nil }
+            func value(_ key: String) -> Any? {
+                node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) : nil
+            }
+            if value("accessibilityLabel") as? String == label,
+               node.responds(to: NSSelectorFromString("accessibilityPerformPress")) { return node }
+            for child in value("accessibilityChildren") as? [Any] ?? [] {
+                if let match = find(child) { return match }
+            }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            window.contentView?.layoutSubtreeIfNeeded()
+            if let button = window.contentView.flatMap(find) {
+                _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                try await Task.sleep(for: .milliseconds(20))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("No button \(label)")
     }
 
     /// Without a genuine multi-selection (just the one open photo), a drag

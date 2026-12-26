@@ -1193,3 +1193,15 @@
 "Faces Only" = "只看脸";
 "Hints for closed eyes and blur (not verified)" = "闭眼与模糊提示（未验证）";
 "Hints can be wrong. The app never picks or rejects a photo by itself." = "提示仅供参考，App 不会自己挑选或拒绝。";
+"Editing %d photos together" = "同时修改 %d 张";
+"Crop, local adjustments, and presets change only this photo." = "裁切、局部调整和预设只改这张。";
+"Ready, not saved yet" = "已准备好，尚未存储";
+"Saved to Files" = "已存储到文件";
+"Saved to Photos" = "已存储到照片";
+"Close without saving?" = "尚未存储，要关闭吗？";
+"Close Without Saving" = "不存储，直接关闭";
+"The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "导出的照片还没有存储到“文件”或“照片”。如果已经分享出去，可以直接关闭。";
+"Keeps the keywords these photos already have." = "保留这些照片原有的关键词。";
+"Removes the keywords these photos already have." = "会移除这些照片原有的关键词。";
+"Reset the “%@” Page" = "重置“%@”这一页";
+"Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "确定要删除预设“%@”吗？此操作无法撤销。";

@@ -1778,6 +1778,23 @@ final class LibraryBrowserSessionTests: XCTestCase {
         XCTAssertTrue(session.selectedPhotoIDs.isEmpty)
     }
 
+    func testOnlyAPhotoInsideASelectionOfTwoOrMoreIsEditedTogether() async throws {
+        let environment = FakeLibraryEnvironment()
+        await environment.setSourcesResult(.success([]))
+        let session = LibraryBrowserSession(dependencies: makeDependencies(environment))
+        let (first, second, other) = (PhotoID(), PhotoID(), PhotoID())
+        session.togglePhotoSelection(first)
+        XCTAssertEqual(session.photosEditedTogether(with: first), [])
+
+        session.togglePhotoSelection(second)
+
+        XCTAssertEqual(session.photosEditedTogether(with: first), [first, second])
+        XCTAssertEqual(session.photosEditedTogether(with: other), [], "a photo outside the selection stays alone")
+        XCTAssertEqual(session.photosEditedTogether(with: nil), [])
+        session.clearPhotoSelection()
+        XCTAssertEqual(session.photosEditedTogether(with: first), [])
+    }
+
     func testMarkPhotoEditedUpdatesLoadedBadgeWithoutClearingSelection() async throws {
         let environment = FakeLibraryEnvironment()
         await environment.setSourcesResult(.success([]))

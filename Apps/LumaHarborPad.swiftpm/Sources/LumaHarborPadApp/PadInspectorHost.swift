@@ -460,15 +460,44 @@ struct PadInspectorHost: View {
         }
         InspectorPinButton(navigation: navigation, metrics: .touch)
         if let domain = currentResetDomain {
-            Button {
-                editor.resetInspectorDomain(domain)
+            // A menu, so that the button names what it clears before it does.
+            Menu {
+                Button(role: .destructive) {
+                    if domain == .adjust {
+                        editor.resetInspectorPage(inspector.adjustSubmode)
+                    } else {
+                        editor.resetInspectorDomain(domain)
+                    }
+                } label: {
+                    Label(resetTitle(for: domain), systemImage: "arrow.counterclockwise")
+                }
             } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(!editor.canResetInspectorDomain(domain))
-            .accessibilityLabel(Text(L10n.t("Reset")))
+            .disabled(
+                domain == .adjust
+                    ? !editor.canResetInspectorPage(inspector.adjustSubmode)
+                    : !editor.canResetInspectorDomain(domain)
+            )
+            .accessibilityLabel(Text(resetTitle(for: domain)))
+        }
+    }
+
+    private func resetTitle(for domain: PadInspectorDomain) -> String {
+        switch domain {
+        case .geometry: return L10n.t("Reset Geometry")
+        case .local: return L10n.t("Reset Local Adjustments")
+        default: return String(format: L10n.t("Reset the “%@” Page"), Self.title(of: inspector.adjustSubmode))
+        }
+    }
+
+    private static func title(of page: PadAdjustSubmode) -> String {
+        switch page {
+        case .light: return L10n.t("Light")
+        case .color: return L10n.t("Color")
+        case .detail: return L10n.t("Detail")
         }
     }
 
@@ -643,9 +672,9 @@ struct PadInspectorHost: View {
             get: { inspector.adjustSubmode },
             set: { inspector.selectAdjustSubmode($0) }
         )) {
-            Text(L10n.t("Light")).tag(PadAdjustSubmode.light)
-            Text(L10n.t("Color")).tag(PadAdjustSubmode.color)
-            Text(L10n.t("Detail")).tag(PadAdjustSubmode.detail)
+            ForEach(PadAdjustSubmode.allCases, id: \.self) { page in
+                Text(Self.title(of: page)).tag(page)
+            }
         }
     }
 

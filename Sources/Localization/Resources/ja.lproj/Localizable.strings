@@ -1193,3 +1193,15 @@
 "Faces Only" = "顔のみ";
 "Hints for closed eyes and blur (not verified)" = "目閉じ・ぼけのヒント（未検証）";
 "Hints can be wrong. The app never picks or rejects a photo by itself." = "ヒントは参考です。Appが自動で採用・除外することはありません。";
+"Editing %d photos together" = "%d枚をまとめて編集中";
+"Crop, local adjustments, and presets change only this photo." = "切り抜き、部分調整、プリセットはこの写真だけに適用されます。";
+"Ready, not saved yet" = "準備完了（未保存）";
+"Saved to Files" = "ファイルに保存しました";
+"Saved to Photos" = "写真に保存しました";
+"Close without saving?" = "保存せずに閉じますか？";
+"Close Without Saving" = "保存せずに閉じる";
+"The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "書き出した写真はまだ「ファイル」にも「写真」にも保存されていません。共有済みの場合は閉じてもかまいません。";
+"Keeps the keywords these photos already have." = "写真に付いているキーワードを残します。";
+"Removes the keywords these photos already have." = "写真に付いているキーワードを削除します。";
+"Reset the “%@” Page" = "「%@」ページをリセット";
+"Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "プリセット「%@」を削除してもよろしいですか？この操作は取り消せません。";

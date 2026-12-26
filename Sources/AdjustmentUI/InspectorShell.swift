@@ -154,19 +154,34 @@ public extension InspectorGroupSummary {
 }
 
 /// Section and domain resets shared by both inspector hosts. Each reset is
-/// one `updateAdjustments` call, so it is one undoable edit.
+/// one `updateAdjustments` call, so it is one undoable edit. A reset of global
+/// adjustments reaches the other selected photos like Reset All does.
 @MainActor
 public extension EditorSession {
     func resetInspectorSections(_ sections: [InspectorSectionID]) {
-        updateAdjustments { adjustments in
+        updateAdjustmentsWithAutoSync { adjustments in
             adjustments = InspectorCatalog.resetting(sections, in: adjustments)
         }
     }
 
     func resetInspectorDomain(_ domain: PadInspectorDomain) {
-        updateAdjustments { adjustments in
+        let transform: (inout PhotoAdjustments) -> Void = { adjustments in
             adjustments = InspectorCatalog.resetting(domain: domain, in: adjustments)
         }
+        if domain == .adjust {
+            updateAdjustmentsWithAutoSync(transform)
+        } else {
+            updateAdjustments(transform)
+        }
+    }
+
+    /// Resets one page of the iPad's Adjust tab and leaves the other two.
+    func resetInspectorPage(_ page: PadAdjustSubmode) {
+        resetInspectorSections(InspectorCatalog.sections(in: page).map(\.id))
+    }
+
+    func canResetInspectorPage(_ page: PadAdjustSubmode) -> Bool {
+        photo != nil && !InspectorCatalog.isNeutral(InspectorCatalog.sections(in: page).map(\.id), in: adjustments)
     }
 
     func canResetInspectorDomain(_ domain: PadInspectorDomain) -> Bool {

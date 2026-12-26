@@ -62,11 +62,10 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     func beginGesture(baseline: PhotoAdjustments) {
         gesture = nil
         gestureOrigin = nil
-        guard !isSyncing, let sourcePhotoID, library.selectedPhotoIDs.count > 1 else { return }
-        gesture = .init(
-            sourcePhotoID: sourcePhotoID, targetPhotoIDs: library.selectedPhotoIDs, sourceBaseline: baseline
-        )
-        gestureOrigin = (sourcePhotoID, library.selectedPhotoIDs)
+        let photoIDs = library.photosEditedTogether(with: sourcePhotoID)
+        guard !isSyncing, let sourcePhotoID, !photoIDs.isEmpty else { return }
+        gesture = .init(sourcePhotoID: sourcePhotoID, targetPhotoIDs: photoIDs, sourceBaseline: baseline)
+        gestureOrigin = (sourcePhotoID, photoIDs)
     }
 
     /// A drag that goes on after a long pause is a new batch step, but only
@@ -224,6 +223,14 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         } catch {
             return false
         }
+    }
+
+    /// Adds to the photo's own keywords instead of replacing them.
+    func addKeywords(_ inputs: [String], for photoID: PhotoID) async -> Bool {
+        guard let asset = library.photos.first(where: { $0.id == photoID }),
+              let keywords = try? await libraryService.addKeywords(inputs, for: asset) else { return false }
+        library.updatePhotoCuration(photoID: photoID, keywords: keywords)
+        return true
     }
 
     /// Reverts the most recent batch transaction. A partial failure keeps the

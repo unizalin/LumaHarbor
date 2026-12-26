@@ -187,6 +187,28 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(services.contains("libraryService: libraryService,\n            documentStore: documentStore"))
     }
 
+    /// Behavior of the rule itself: `LibraryBrowserSessionTests`.
+    func testASelectionIsNeverEditedOutOfSight() throws {
+        let pad = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/"
+        let grid = try Self.loadSource(pad + "PadLibraryGrid.swift")
+        XCTAssertTrue(grid.contains("if isSelectMode { library.clearPhotoSelection() }"), "Done ends the selection")
+        XCTAssertTrue(grid.contains(".onAppear { if !library.selectedPhotoIDs.isEmpty { isSelectMode = true } }"))
+        XCTAssertTrue(grid.contains("Button(action: editSelected)"))
+        let coordinator = try Self.loadSource(pad + "PadBatchAdjustmentCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("library.photosEditedTogether(with: sourcePhotoID)"))
+        let editor = try Self.loadSource(pad + "PadEditorView.swift")
+        XCTAssertEqual(editor.components(separatedBy: ".overlay(alignment: .top) { editingTogetherBanner }").count, 3)
+        XCTAssertTrue(editor.contains("library.photosEditedTogether(with: batchCoordinator.sourcePhotoID).count"))
+    }
+
+    func testBatchKeywordsAreAddedUnlessTheUserChoosesReplace() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
+        XCTAssertTrue(source.contains("@State private var replacesBatchKeywords = false"))
+        XCTAssertTrue(source.contains("batchKeywordsText = \"\"\n                replacesBatchKeywords = false"))
+        XCTAssertTrue(source.contains(".disabled(batchKeywordInputs.isEmpty)"))
+        XCTAssertTrue(source.contains("batchCoordinator.addKeywords(inputs, for: photoID)"))
+    }
+
     func testInfoDomainExposesDurableCurationControls() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
         XCTAssertTrue(source.contains("setRating"))

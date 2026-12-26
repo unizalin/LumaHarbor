@@ -3407,15 +3407,28 @@ public actor PhotoLibraryService {
     }
 
     public func setKeywords(_ inputs: [String], for photo: PhotoAsset) async throws {
-        var keywords: [PhotoKeyword] = []
-        for input in inputs {
-            guard let keyword = PhotoKeyword.make(from: input) else {
-                throw LibraryQueryError.invalidKeyword
-            }
-            keywords.append(keyword)
-        }
-        try await updateCuration(for: photo) { [keywords] in
+        let keywords = try Self.validatedKeywords(inputs)
+        try await updateCuration(for: photo) {
             $0 = PhotoCuration(rating: $0.rating, flag: $0.flag, keywords: keywords)
+        }
+    }
+
+    /// Keeps the photo's own keywords and returns the whole new set.
+    @discardableResult
+    public func addKeywords(_ inputs: [String], for photo: PhotoAsset) async throws -> [PhotoKeyword] {
+        let added = try Self.validatedKeywords(inputs)
+        var result: [PhotoKeyword] = []
+        try await updateCuration(for: photo) {
+            $0 = PhotoCuration(rating: $0.rating, flag: $0.flag, keywords: $0.keywords + added)
+            result = $0.keywords
+        }
+        return result
+    }
+
+    private static func validatedKeywords(_ inputs: [String]) throws -> [PhotoKeyword] {
+        try inputs.map {
+            guard let keyword = PhotoKeyword.make(from: $0) else { throw LibraryQueryError.invalidKeyword }
+            return keyword
         }
     }
 

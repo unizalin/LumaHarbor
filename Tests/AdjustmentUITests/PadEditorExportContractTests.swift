@@ -147,6 +147,20 @@ final class PadEditorExportContractTests: XCTestCase {
         XCTAssertTrue(toolbar.contains("ShareLink(item: exportedURL)"))
     }
 
+    func testAnUnsavedExportSaysSoAndAsksBeforeItIsLost() throws {
+        let view = try Self.loadSource("PadEditorView.swift")
+        let card = try Self.loadSource("PadEditorExportViews.swift")
+
+        XCTAssertTrue(view.contains("if exportedURL != nil { savedExport.insert(.files) }"))
+        XCTAssertTrue(view.contains("savedExport.insert(.photos)\n            } catch {"))
+        XCTAssertTrue(view.contains("onDone: { leaveExport(.card) }"))
+        XCTAssertTrue(view.contains("private func closeEditor() {\n        leaveExport(.editor)"))
+        XCTAssertTrue(view.contains("if exportedURL != nil, savedExport.isEmpty {\n            pendingExportExit = exit"))
+        for key in ["Ready, not saved yet", "Saved to Files", "Saved to Photos"] {
+            XCTAssertTrue(card.contains("statusRow(\"\(key)\""), key)
+        }
+    }
+
     func testSingleExportClearsStaleResultsAndRejectsReentryAndLateResults() throws {
         let source = try Self.loadSource("PadEditorView.swift")
 
