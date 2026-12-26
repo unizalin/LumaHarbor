@@ -22,6 +22,14 @@ final class PhotoRatingFilterPickerTests: XCTestCase {
         }
     }
 
+    func testTheSyncCountLeavesTheSourceOut() {
+        let source = PhotoID(), other = PhotoID()
+        XCTAssertEqual(AdjustmentSettingsSheet.changedPhotoCount(targets: [source, other], source: source), 1)
+        XCTAssertEqual(AdjustmentSettingsSheet.changedPhotoCount(targets: [other], source: source), 1)
+        XCTAssertEqual(AdjustmentSettingsSheet.changedPhotoCount(targets: [source], source: source), 0)
+        XCTAssertEqual(AdjustmentSettingsSheet.changedPhotoCount(targets: [source, other], source: nil), 0)
+    }
+
     /// Both apps tell the sheet which photos the sync changes.
     func testTheSyncSheetKnowsWhichPhotosChange() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -30,7 +38,6 @@ final class PhotoRatingFilterPickerTests: XCTestCase {
         )
         XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Photos That Will Change"))"#))
         XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Source Photo")) { picker }"#), "iOS hides the name of a bare picker")
-        XCTAssertTrue(sheet.contains("targetIDs.subtracting([sourceID].compactMap { $0 }).count"))
         for name in ["PadLibraryGrid", "PadEditorView"] {
             let path = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(name).swift"
             let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)

@@ -30,11 +30,17 @@ public struct PhotoRatingFilterPicker: View {
             Text(L10n.t("Any Rating")).tag(nil as PhotoRatingFilter?)
             choices(PhotoRatingFilter.minimums)
             choices([.unrated])
+            // A picker needs a row for the current choice, also for an exact one.
+            if let selection, case .exact = selection { choices([selection]) }
         }
-        Picker(L10n.t("Exact Rating"), selection: $selection) {
-            choices(PhotoRatingFilter.exactRatings)
+        Menu(L10n.t("Exact Rating")) {
+            ForEach(PhotoRatingFilter.exactRatings, id: \.self) { rating in
+                Toggle(rating.localizedName, isOn: Binding(
+                    get: { selection == rating },
+                    set: { _ in selection = rating }
+                ))
+            }
         }
-        .pickerStyle(.menu)
     }
 
     private func choices(_ filters: [PhotoRatingFilter]) -> some View {

@@ -141,9 +141,11 @@ public struct AdjustmentSettingsSheet: View {
         #endif
     }
 
-    /// The source is never one of the photos that change.
-    private var changedPhotoCount: Int {
-        targetIDs.subtracting([sourceID].compactMap { $0 }).count
+    private var changedPhotoCount: Int { Self.changedPhotoCount(targets: targetIDs, source: sourceID) }
+
+    /// The source never changes, and without a source nothing does.
+    static func changedPhotoCount(targets: Set<PhotoID>, source: PhotoID?) -> Int {
+        source.map { targets.subtracting([$0]).count } ?? 0
     }
 
     private func footerLabel(_ title: String) -> some View {

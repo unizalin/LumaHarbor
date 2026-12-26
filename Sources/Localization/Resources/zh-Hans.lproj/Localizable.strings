@@ -1211,7 +1211,7 @@
 "Portrait Orientation" = "竖向";
 "Rating %d or Higher" = "评分 %d 以上";
 "Exactly %d" = "正好 %d";
-"Exact Rating" = "正好几星";
+"Exact Rating" = "指定评分";
 "Photos That Will Change" = "将修改的照片数";
 "No Profile" = "不使用配置文件";
 "More" = "更多";

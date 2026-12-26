@@ -374,6 +374,47 @@ final class CropAspectRatioTests: XCTestCase {
         XCTAssertEqual(small.height, 0.2, accuracy: 0.0001)
     }
 
+    /// A side shorter than the smallest allowed length would change the ratio.
+    func testATinyCropKeepsTheChosenRatio() throws {
+        let sizes = [portraitPhoto, CGSize(width: 7008, height: 4672), CGSize(width: 12000, height: 3000)]
+        let ratios = CropAspectRatio.landscapeRatios + CropAspectRatio.portraitRatios + [.square]
+        for size in sizes {
+            for old in [CropAspectRatio.freeform, .original] {
+                for ratio in ratios {
+                    var geometry = GeometryAdjustments()
+                    geometry.cropAspectRatio = old
+                    geometry.crop = NormalizedCropRect(x: 0.98, y: 0.98, width: 0.02, height: 0.02)
+                    geometry = geometry.holdingCrop(to: ratio, frameSize: size)
+                    XCTAssertEqual(try pixelRatio(geometry, in: size), try XCTUnwrap(ratio.fixedRatio), accuracy: 0.0001)
+                    let crop = try XCTUnwrap(geometry.crop)
+                    XCTAssertLessThanOrEqual(crop.x + crop.width, 1 + 0.0001)
+                    XCTAssertLessThanOrEqual(crop.y + crop.height, 1 + 0.0001)
+                }
+            }
+        }
+    }
+
+    func testChoosingTheSameRatioAgainChangesNothing() {
+        var geometry = GeometryAdjustments()
+        for ratio in CropAspectRatio.portraitRatios + [.original, .freeform] {
+            geometry = geometry.holdingCrop(to: ratio, frameSize: portraitPhoto)
+            XCTAssertEqual(geometry.holdingCrop(to: ratio, frameSize: portraitPhoto), geometry)
+        }
+        XCTAssertEqual(
+            GeometryAdjustments().holdingCrop(to: GeometryAdjustments().cropAspectRatio, frameSize: portraitPhoto),
+            GeometryAdjustments()
+        )
+    }
+
+    func testARatioWaitsForAKnownFrameSize() {
+        var geometry = GeometryAdjustments()
+        geometry.cropAspectRatio = .square
+        geometry.crop = NormalizedCropRect(x: 0.2, y: 0.3, width: 0.3, height: 0.2)
+        for ratio in [CropAspectRatio.original, .custom(width: 3, height: 2)] {
+            XCTAssertEqual(geometry.holdingCrop(to: ratio, frameSize: .zero), geometry)
+        }
+    }
+
     func testARatioStaysInsideACropWithAFreeShape() throws {
         var geometry = GeometryAdjustments()
         geometry.crop = NormalizedCropRect(x: 0.2, y: 0.3, width: 0.5, height: 0.4)
