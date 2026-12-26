@@ -1129,3 +1129,12 @@
 "Close Group" = "Contraer";
 "Burst %d of %d" = "Ráfaga %d de %d";
 "%d photos shown as %d tiles" = "%d fotos en %d miniaturas";
+"1 new photo" = "1 foto nueva";
+"%d new photos" = "%d fotos nuevas";
+"Show Only New" = "Ver solo las nuevas";
+"Show All" = "Ver todas";
+"Clear the marks of new photos" = "Cerrar y quitar las marcas de nuevas";
+"New photo mark" = "Nueva";
+"Updating…" = "Actualizando…";
+"Just updated" = "Recién actualizado";
+"Up to date" = "Al día";

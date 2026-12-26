@@ -667,6 +667,20 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    private static func json(_ ids: Set<PhotoID>) -> String {
+        "[" + ids.map { "\"\($0)\"" }.joined(separator: ",") + "]"
+    }
+
+    /// Which of these photos the library still has.
+    public func existingPhotos(among ids: Set<PhotoID>, inLibrary libraryID: LibraryID) throws -> Set<PhotoID> {
+        try withLock {
+            Set(try database.query(
+                "SELECT photo_id FROM photo WHERE library_id = ? AND photo_id IN (SELECT value FROM json_each(?));",
+                [.text(libraryID.description), .text(Self.json(ids))]
+            ) { PhotoID(uuidString: $0.string(0)) }.compactMap { $0 })
+        }
+    }
+
     public func photoCount(inLibrary libraryID: LibraryID) throws -> Int {
         try withLock {
             let rows = try database.query(
@@ -1076,6 +1090,10 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 }
                 conditions.append("EXISTS (SELECT 1 FROM photo_keyword k WHERE k.photo_id = p.photo_id AND k.normalized = ?)")
                 parameters.append(.text(normalized))
+            }
+            if let ids = query.photoIDs {
+                conditions.append("p.photo_id IN (SELECT value FROM json_each(?))")
+                parameters.append(.text(Self.json(ids)))
             }
 
             let sortKey: EffectiveSortKey

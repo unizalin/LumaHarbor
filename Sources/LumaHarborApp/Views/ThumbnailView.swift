@@ -87,6 +87,7 @@ struct PhotoGridCell: View {
     /// The photo is one of several cells of an open burst.
     var isInOpenBurst = false
     var toggleBurst: () -> Void = {}
+    var isNew = false
 
     private var closedBurst: PhotoBurst? { isInOpenBurst ? nil : burst }
 
@@ -123,14 +124,17 @@ struct PhotoGridCell: View {
                 .padding(4)
             }
             .overlay(alignment: .topLeading) {
-                if isBatchSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.caption)
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Color.accentColor)
-                        .padding(4)
-                        .help(L10n.t("Included in the current batch selection"))
+                HStack(spacing: 4) {
+                    if isBatchSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .help(L10n.t("Included in the current batch selection"))
+                    }
+                    if isNew { NewPhotoMark() }
                 }
+                .padding(4)
             }
             .overlay(alignment: .bottomTrailing) {
                 // Phase 3 Task 3.5: distinct from the two badges above --

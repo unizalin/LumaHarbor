@@ -1129,3 +1129,12 @@
 "Close Group" = "Close Group";
 "Burst %d of %d" = "Burst %d of %d";
 "%d photos shown as %d tiles" = "%d photos shown as %d tiles";
+"1 new photo" = "1 new photo";
+"%d new photos" = "%d new photos";
+"Show Only New" = "Show Only New";
+"Show All" = "Show All";
+"Clear the marks of new photos" = "Clear the marks of new photos";
+"New photo mark" = "New";
+"Updating…" = "Updating…";
+"Just updated" = "Just updated";
+"Up to date" = "Up to date";

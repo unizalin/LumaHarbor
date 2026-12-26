@@ -1129,3 +1129,12 @@
 "Close Group" = "Replier";
 "Burst %d of %d" = "Rafale %d sur %d";
 "%d photos shown as %d tiles" = "%d photos en %d vignettes";
+"1 new photo" = "1 nouvelle photo";
+"%d new photos" = "%d nouvelles photos";
+"Show Only New" = "Nouvelles seulement";
+"Show All" = "Tout afficher";
+"Clear the marks of new photos" = "Fermer et retirer les marques « Nouveau »";
+"New photo mark" = "Nouveau";
+"Updating…" = "Mise à jour…";
+"Just updated" = "Mis à jour à l’instant";
+"Up to date" = "À jour";
