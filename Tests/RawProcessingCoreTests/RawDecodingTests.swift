@@ -245,20 +245,26 @@ final class RawDecodingTests: XCTestCase {
         var baseline = await reader.baseline(at: url)
         XCTAssertNil(baseline, "no file yet")
         try write(5, modified: 1)
-        baseline = await reader.baseline(at: url)
-        XCTAssertNil(baseline, "still being copied")
+        for _ in 0..<2 {
+            baseline = await reader.baseline(at: url)
+            XCTAssertNil(baseline, "still being copied")
+        }
+        XCTAssertEqual(reads.count, 3, "a damaged file is not remembered")
         try write(4500, modified: 2)
         for _ in 0..<3 {
             baseline = await reader.baseline(at: url)
             XCTAssertEqual(baseline?.temperatureKelvin, 4500)
         }
-        XCTAssertEqual(reads.count, 3)
+        XCTAssertEqual(reads.count, 4)
         try write(6200, modified: 2)
         baseline = await reader.baseline(at: url)
         XCTAssertEqual(baseline?.temperatureKelvin, 6200, "another size")
         try write(6200, modified: 3)
         _ = await reader.baseline(at: url)
-        XCTAssertEqual(reads.count, 5, "another date")
+        XCTAssertEqual(reads.count, 6, "another date")
+        try write(5, modified: 4)
+        baseline = await reader.baseline(at: url)
+        XCTAssertNil(baseline, "damaged later")
     }
 
     func testEveryUserFacingErrorOffersANextStep() {
