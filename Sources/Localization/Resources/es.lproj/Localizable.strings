@@ -1138,3 +1138,15 @@
 "Updating…" = "Actualizando…";
 "Just updated" = "Recién actualizado";
 "Up to date" = "Al día";
+"Eyes may be closed" = "Posibles ojos cerrados";
+"1 person may have closed eyes" = "1 persona con posibles ojos cerrados";
+"%d people may have closed eyes" = "%d personas con posibles ojos cerrados";
+"May be blurred" = "Posible desenfoque";
+"Eyes closed" = "Ojos cerrados";
+"Eyes closed: %d" = "Ojos cerrados: %d";
+"Blurred" = "Borrosa";
+"Small photos" = "Fotos pequeñas";
+"Whole Photo" = "Foto completa";
+"Faces Only" = "Solo caras";
+"Hints for closed eyes and blur (not verified)" = "Avisos de ojos cerrados y desenfoque (sin verificar)";
+"Hints can be wrong. The app never picks or rejects a photo by itself." = "Los avisos pueden fallar. La app nunca elige ni rechaza una foto por sí sola.";
