@@ -41,11 +41,18 @@ final class PadBatchContractTests: XCTestCase {
         // The iPad app target has no unit tests. The Mac tests cover the behavior.
         XCTAssertTrue(dependencies.contains("onResumeAdjustmentGesture: dependencies.onResumeAdjustmentGesture"))
         XCTAssertTrue(services.contains("batchCoordinator?.resumeGesture(baseline: baseline)"))
+        // Only the editor knows whether an edit was a reset.
+        XCTAssertTrue(services.contains("batchCoordinator?.endGesture(after: after, isReset: isReset)"))
 
         let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(coordinator.contains("beginGesture"))
         XCTAssertTrue(coordinator.contains("undoLastTransaction"))
         XCTAssertTrue(coordinator.contains("origin.selection == library.selectedPhotoIDs"))
+        XCTAssertTrue(coordinator.contains("commitGesture(gesture, sourceAfter: after, isReset: isReset)"))
+        // The same Kelvin value needs what each camera recorded. An App copy
+        // has its file in the document store, not in a folder.
+        XCTAssertTrue(coordinator.contains("documentStore.loadDocument(id: asset.id.rawValue).workingURL"))
+        XCTAssertTrue(coordinator.contains("cameraWhiteBalance.baseline(at: url)?.temperatureKelvin"))
     }
 
     func testEditorFileExporterUsesSelectedExportFormat() throws {
@@ -187,6 +194,31 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(services.contains("libraryService: libraryService,\n            documentStore: documentStore"))
     }
 
+    /// Behavior of the rule itself: `LibraryBrowserSessionTests`.
+    func testASelectionIsNeverEditedOutOfSight() throws {
+        let pad = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/"
+        let grid = try Self.loadSource(pad + "PadLibraryGrid.swift")
+        XCTAssertTrue(grid.contains("if isSelectMode { library.clearPhotoSelection() }"), "Done ends the selection")
+        XCTAssertTrue(grid.contains(".onAppear { if !library.selectedPhotoIDs.isEmpty { isSelectMode = true } }"))
+        XCTAssertTrue(grid.contains("Button(action: editSelected)"))
+        let coordinator = try Self.loadSource(pad + "PadBatchAdjustmentCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("library.photosEditedTogether(with: sourcePhotoID)"))
+        let editor = try Self.loadSource(pad + "PadEditorView.swift")
+        XCTAssertEqual(editor.components(separatedBy: ".overlay(alignment: .top) { editingTogetherBanner }").count, 3)
+        XCTAssertTrue(editor.contains("library.photosEditedTogether(with: batchCoordinator.sourcePhotoID).count"))
+    }
+
+    func testBatchKeywordsAreAddedUnlessTheUserChoosesReplace() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
+        XCTAssertTrue(source.contains("@State private var replacesBatchKeywords = false"))
+        XCTAssertTrue(source.contains("batchKeywordsText = \"\"\n                replacesBatchKeywords = false"))
+        XCTAssertTrue(source.contains(".disabled(batchKeywordInputs.isEmpty)"))
+        XCTAssertTrue(source.contains("batchCoordinator.addKeywords(inputs, for: photoID)"))
+        // With a large title, the line that says what Replace removes falls
+        // below the sheet's edge in landscape.
+        XCTAssertTrue(source.contains(".navigationTitle(L10n.t(\"Keywords\"))\n                    .navigationBarTitleDisplayMode(.inline)"))
+    }
+
     func testInfoDomainExposesDurableCurationControls() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
         XCTAssertTrue(source.contains("setRating"))
@@ -195,6 +227,37 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(source.contains("Keywords"))
         let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(coordinator.contains("updatePhotoCuration"))
+    }
+
+    /// A folder photo's document has an ID of its own. With that ID the Info
+    /// page found no rating, flag or keywords, and could not save them.
+    func testTheInfoPageUsesTheLibrarysOwnPhoto() throws {
+        let pad = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/"
+        let host = try Self.loadSource(pad + "PadInspectorHost.swift")
+        XCTAssertTrue(host.contains("let libraryPhotoID = batchCoordinator.sourcePhotoID"))
+        XCTAssertTrue(host.contains("photo: libraryPhoto,"))
+        XCTAssertFalse(host.contains("library.photos.first(where: { $0.id == photo.id })"))
+
+        // The photo can be missing from the grid's list: a filter, or a
+        // restored document whose page is not loaded.
+        XCTAssertTrue(host.contains("await batchCoordinator.loadUnlistedPhoto(libraryPhotoID)"))
+        let coordinator = try Self.loadSource(pad + "PadBatchAdjustmentCoordinator.swift")
+        XCTAssertEqual(coordinator.components(separatedBy: "guard let asset = libraryPhoto(photoID)").count, 5)
+        // Another photo can open, or a newer lookup can start, meanwhile.
+        XCTAssertTrue(coordinator.contains(
+            "guard lookup == unlistedPhotoLookup, id == sourcePhotoID, photo != unlistedPhoto else { return }"
+        ))
+        // Every change of rating, flag or keywords also refreshes that copy.
+        XCTAssertEqual(coordinator.components(separatedBy: "await loadUnlistedPhoto(photoID)").count, 5)
+    }
+
+    /// Saving replaces every keyword, so an empty field must never stand for a
+    /// photo whose keywords are not loaded yet.
+    func testKeywordsAreOnlySavedForAPhotoWhoseKeywordsAreShown() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
+        XCTAssertTrue(source.contains("let photo: PhotoAsset?"))
+        XCTAssertTrue(source.contains(".onChange(of: photo?.keywords)"))
+        XCTAssertTrue(source.contains("if let photo { await change(photo.id) } else { false }"))
     }
 
     /// Curation sidecar v3 plan Task 7: the iPad coordinator's own curation

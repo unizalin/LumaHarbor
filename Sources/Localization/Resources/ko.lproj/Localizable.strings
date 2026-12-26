@@ -1193,3 +1193,15 @@
 "Faces Only" = "얼굴만";
 "Hints for closed eyes and blur (not verified)" = "눈 감음·흐림 힌트(미검증)";
 "Hints can be wrong. The app never picks or rejects a photo by itself." = "힌트는 참고용입니다. 앱이 스스로 선택하거나 거부하지 않습니다.";
+"Editing %d photos together" = "사진 %d장 함께 편집 중";
+"Crop, local adjustments, and presets change only this photo." = "자르기, 부분 조정, 프리셋은 이 사진에만 적용됩니다.";
+"Ready, not saved yet" = "준비됨, 아직 저장 안 함";
+"Saved to Files" = "파일에 저장됨";
+"Saved to Photos" = "사진에 저장됨";
+"Close without saving?" = "저장하지 않고 닫을까요?";
+"Close Without Saving" = "저장하지 않고 닫기";
+"The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "내보낸 사진이 아직 파일이나 사진에 저장되지 않았습니다. 이미 공유했다면 닫아도 됩니다.";
+"Keeps the keywords these photos already have." = "사진에 이미 있는 키워드를 유지합니다.";
+"Removes the keywords these photos already have." = "사진에 이미 있는 키워드를 제거합니다.";
+"Reset the “%@” Page" = "“%@” 페이지 초기화";
+"Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "프리셋 \"%@\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.";

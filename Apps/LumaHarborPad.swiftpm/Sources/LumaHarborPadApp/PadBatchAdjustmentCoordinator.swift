@@ -15,6 +15,10 @@ import RawProcessingCore
 final class PadBatchAdjustmentCoordinator: ObservableObject {
     @Published private(set) var lastTransaction: BatchAdjustmentTransaction?
     @Published private(set) var isSyncing = false
+    /// The open photo while the grid's list does not contain it.
+    @Published private var unlistedPhoto: PhotoAsset?
+    /// The latest lookup of `unlistedPhoto`.
+    private var unlistedPhotoLookup = 0
 
     private let library: PadLibraryModel
     private let libraryService: PhotoLibraryService
@@ -29,6 +33,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         self.library = library
         self.libraryService = libraryService
         self.documentStore = documentStore
+        let cameraWhiteBalance = CameraWhiteBalanceReader()
         self.service = BatchAdjustmentSyncService(
             loadAdjustments: { id in
                 let asset = try await Self.indexedPhoto(id, libraryService: libraryService)
@@ -41,6 +46,14 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 } else {
                     try await libraryService.saveAdjustments(adjustments, for: asset)
                 }
+            },
+            cameraKelvin: { id in
+                guard let asset = try? await Self.indexedPhoto(id, libraryService: libraryService) else { return nil }
+                let url = asset.libraryID == .appStorage
+                    ? try? await documentStore.loadDocument(id: asset.id.rawValue).workingURL
+                    : await libraryService.sourceURL(for: asset)
+                guard let url else { return nil }
+                return await cameraWhiteBalance.baseline(at: url)?.temperatureKelvin
             }
         )
     }
@@ -62,11 +75,10 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     func beginGesture(baseline: PhotoAdjustments) {
         gesture = nil
         gestureOrigin = nil
-        guard !isSyncing, let sourcePhotoID, library.selectedPhotoIDs.count > 1 else { return }
-        gesture = .init(
-            sourcePhotoID: sourcePhotoID, targetPhotoIDs: library.selectedPhotoIDs, sourceBaseline: baseline
-        )
-        gestureOrigin = (sourcePhotoID, library.selectedPhotoIDs)
+        let photoIDs = library.photosEditedTogether(with: sourcePhotoID)
+        guard !isSyncing, let sourcePhotoID, !photoIDs.isEmpty else { return }
+        gesture = .init(sourcePhotoID: sourcePhotoID, targetPhotoIDs: photoIDs, sourceBaseline: baseline)
+        gestureOrigin = (sourcePhotoID, photoIDs)
     }
 
     /// A drag that goes on after a long pause is a new batch step, but only
@@ -80,7 +92,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         beginGesture(baseline: baseline)
     }
 
-    func endGesture(after: PhotoAdjustments) {
+    func endGesture(after: PhotoAdjustments, isReset: Bool) {
         guard let gesture else { return }
         self.gesture = nil
         guard let editor, sourcePhotoID == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
@@ -91,7 +103,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
             await previous?.value
             guard let self else { return nil }
-            var transaction = await service.commitGesture(gesture, sourceAfter: after)
+            var transaction = await service.commitGesture(gesture, sourceAfter: after, isReset: isReset)
             transaction.id = id
             lastTransaction = transaction
             await refreshSuccessfulTargets(in: transaction)
@@ -158,15 +170,35 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return transaction
     }
 
+    /// The library's own record of a photo. `EditorSession.photo` is not one:
+    /// for a folder photo it has the ID of the document.
+    func libraryPhoto(_ id: PhotoID?) -> PhotoAsset? {
+        library.photos.first { $0.id == id } ?? (unlistedPhoto?.id == id ? unlistedPhoto : nil)
+    }
+
+    /// Lets `libraryPhoto` answer for a photo that is missing from the grid's
+    /// list, because of a filter or because its page is not loaded.
+    func loadUnlistedPhoto(_ id: PhotoID?) async {
+        guard id == sourcePhotoID else { return }
+        unlistedPhotoLookup += 1
+        let lookup = unlistedPhotoLookup
+        var photo: PhotoAsset?
+        if let id, !library.photos.contains(where: { $0.id == id }) {
+            photo = try? await Self.indexedPhoto(id, libraryService: libraryService)
+        }
+        // Another photo can be open by now, or a later save has newer values.
+        guard lookup == unlistedPhotoLookup, id == sourcePhotoID, photo != unlistedPhoto else { return }
+        unlistedPhoto = photo
+    }
+
     /// Persists curation fields sidecar-first through `PhotoLibraryService`
     /// (spec §6.1 rule 1: the sidecar, not `PhotoIndexStore`, is
     /// authoritative). These methods do not touch RAW files.
     func setRating(_ rating: Int, for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await ratePhoto(rating, for: asset)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
@@ -198,12 +230,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     }
 
     func setFlag(_ flag: PhotoFlag, for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await libraryService.setFlag(flag, for: asset)
             library.updatePhotoCuration(photoID: photoID, flag: flag)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
@@ -211,19 +242,27 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     }
 
     func setKeywords(_ inputs: [String], for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await libraryService.setKeywords(inputs, for: asset)
             let keywords = PhotoCuration(
                 keywords: inputs.compactMap(PhotoKeyword.make(from:))
             ).keywords
             library.updatePhotoCuration(photoID: photoID, keywords: keywords)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
         }
+    }
+
+    /// Adds to the photo's own keywords instead of replacing them.
+    func addKeywords(_ inputs: [String], for photoID: PhotoID) async -> Bool {
+        guard let asset = libraryPhoto(photoID) else { return false }
+        guard let keywords = try? await libraryService.addKeywords(inputs, for: asset) else { return false }
+        library.updatePhotoCuration(photoID: photoID, keywords: keywords)
+        await loadUnlistedPhoto(photoID)
+        return true
     }
 
     /// Reverts the most recent batch transaction. A partial failure keeps the

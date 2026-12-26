@@ -221,6 +221,50 @@ final class RawDecodingTests: XCTestCase {
         try Data(repeating: 0x00, count: 128).write(to: broken)
         XCTAssertFalse(decoder.supportsFile(at: broken))
         XCTAssertFalse(decoder.supportsFile(at: directory.appendingPathComponent("absent.ARW")))
+        XCTAssertNil(CoreImageRawDecoder.whiteBalanceBaseline(at: broken))
+        XCTAssertNil(CoreImageRawDecoder.whiteBalanceBaseline(at: directory.appendingPathComponent("absent.ARW")))
+    }
+
+    func testCameraWhiteBalanceIsReadAgainOnlyWhenTheFileChanges() async throws {
+        final class Reads: @unchecked Sendable { var count = 0 }
+        let reads = Reads()
+        let url = directory.appendingPathComponent("camera.ARW")
+        // The size stands for what the camera recorded; a short file is damaged.
+        let reader = CameraWhiteBalanceReader { url in
+            reads.count += 1
+            guard let size = try? Data(contentsOf: url).count, size > 10 else { return nil }
+            return .init(temperatureKelvin: Double(size), tint: 0)
+        }
+        func write(_ size: Int, modified: TimeInterval) throws {
+            try Data(count: size).write(to: url)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: modified)], ofItemAtPath: url.path
+            )
+        }
+
+        var baseline = await reader.baseline(at: url)
+        XCTAssertNil(baseline, "no file yet")
+        try write(5, modified: 1)
+        for _ in 0..<2 {
+            baseline = await reader.baseline(at: url)
+            XCTAssertNil(baseline, "still being copied")
+        }
+        XCTAssertEqual(reads.count, 3, "a damaged file is not remembered")
+        try write(4500, modified: 2)
+        for _ in 0..<3 {
+            baseline = await reader.baseline(at: url)
+            XCTAssertEqual(baseline?.temperatureKelvin, 4500)
+        }
+        XCTAssertEqual(reads.count, 4)
+        try write(6200, modified: 2)
+        baseline = await reader.baseline(at: url)
+        XCTAssertEqual(baseline?.temperatureKelvin, 6200, "another size")
+        try write(6200, modified: 3)
+        _ = await reader.baseline(at: url)
+        XCTAssertEqual(reads.count, 6, "another date")
+        try write(5, modified: 4)
+        baseline = await reader.baseline(at: url)
+        XCTAssertNil(baseline, "damaged later")
     }
 
     func testEveryUserFacingErrorOffersANextStep() {

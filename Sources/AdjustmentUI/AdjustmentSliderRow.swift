@@ -68,7 +68,13 @@ struct AdjustmentSliderRow: View {
     private var valueInput: some View {
         AdjustmentValueInput(
             label: label,
-            value: .init(get: { value }, set: onChange),
+            // A tap on plus or minus and a typed value are whole gestures, so
+            // batch sync hears about them the same way as about a drag.
+            value: .init(get: { value }, set: { newValue in
+                onEditingChanged(true)
+                onChange(newValue)
+                onEditingChanged(false)
+            }),
             range: range,
             fractionDigits: fractionDigits,
             step: step,

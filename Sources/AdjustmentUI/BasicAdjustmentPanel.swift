@@ -84,7 +84,9 @@ public struct BasicAdjustmentPanel: View {
                     forKelvin: kelvin,
                     baselineKelvin: baselineKelvin
                 ) else { return }
+                editor.beginAdjustmentGesture()
                 editor.setAdjustment(.temperature, to: stored)
+                editor.endAdjustmentGesture()
             }
         )
         let sliderBinding = Binding<Double>(

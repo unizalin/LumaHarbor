@@ -69,7 +69,7 @@ public struct PhotoDocumentEditorDependencies {
     /// `EditorSession`. The app layer supplies these when it owns a
     /// multi-selection; document-only callers keep the default `nil` values.
     public let onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
-    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
+    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments, _ isReset: Bool) -> Void)?
     public let onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
 
     public init(
@@ -83,7 +83,7 @@ public struct PhotoDocumentEditorDependencies {
         resolveIndexedAsset: (@Sendable (URL, PhotoID?) async throws -> LibraryOpenAsset?)? = nil,
         projectEditState: (@Sendable (PhotoID, PhotoAdjustments) async -> Void)? = nil,
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments, _ isReset: Bool) -> Void)? = nil,
         onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil
     ) {
         self.store = store

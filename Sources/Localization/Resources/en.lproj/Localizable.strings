@@ -1193,3 +1193,15 @@
 "Faces Only" = "Faces Only";
 "Hints for closed eyes and blur (not verified)" = "Hints for closed eyes and blur (not verified)";
 "Hints can be wrong. The app never picks or rejects a photo by itself." = "Hints can be wrong. The app never picks or rejects a photo by itself.";
+"Editing %d photos together" = "Editing %d photos together";
+"Crop, local adjustments, and presets change only this photo." = "Crop, local adjustments, and presets change only this photo.";
+"Ready, not saved yet" = "Ready, not saved yet";
+"Saved to Files" = "Saved to Files";
+"Saved to Photos" = "Saved to Photos";
+"Close without saving?" = "Close without saving?";
+"Close Without Saving" = "Close Without Saving";
+"The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "The exported photo isn't in Files or Photos yet. If you already shared it, you can close.";
+"Keeps the keywords these photos already have." = "Keeps the keywords these photos already have.";
+"Removes the keywords these photos already have." = "Removes the keywords these photos already have.";
+"Reset the “%@” Page" = "Reset the “%@” Page";
+"Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Are you sure you want to delete preset \"%@\"? This action cannot be undone.";

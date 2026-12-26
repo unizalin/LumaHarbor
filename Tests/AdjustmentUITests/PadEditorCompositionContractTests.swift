@@ -64,7 +64,7 @@ final class PadEditorCompositionContractTests: XCTestCase {
         let inspector = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift")
 
         XCTAssertFalse(inspector.contains(#"L10n.t("Light")"#))
-        XCTAssertTrue(inspector.contains(#"Text(L10n.t("Tone")).tag(PadAdjustSubmode.light)"#))
+        XCTAssertTrue(inspector.contains(#"case .light: return L10n.t("Tone")"#))
     }
 
     func testAdjustmentClipboardLivesAcrossTheLibraryAndEditorRoutes() throws {

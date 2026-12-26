@@ -83,6 +83,9 @@ struct PadEditorView: View {
     @State private var isPresentingExportOptions = false
     @State private var exportOptions = PadExportOptions()
     @State private var isSavingToPhotos = false
+    @State private var savedExport: Set<PadExportDestination> = []
+    /// Set while the user has to confirm leaving an export that is not saved.
+    @State private var pendingExportExit: PadExportExit?
     @State private var adjustmentAction: AdjustmentTransferAction?
     @State private var batchMessage: String?
     @State private var colorLabelNotice: String?
@@ -150,12 +153,26 @@ struct PadEditorView: View {
                         isExporting: isExporting,
                         exportedURL: exportedURL,
                         isSavingToPhotos: isSavingToPhotos,
+                        savedTo: savedExport,
                         onSaveToFiles: { isPresentingFileExporter = true },
                         onSaveToPhotos: { if let exportedURL { saveToPhotos(exportedURL) } },
-                        onDone: clearExportResult
+                        onDone: { leaveExport(.card) }
                     )
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .alert(
+                    L10n.t("Close without saving?"),
+                    isPresented: Binding(
+                        get: { pendingExportExit != nil },
+                        set: { if !$0 { pendingExportExit = nil } }
+                    ),
+                    presenting: pendingExportExit
+                ) { exit in
+                    Button(L10n.t("Close Without Saving"), role: .destructive) { finishExport(exit) }
+                    Button(L10n.t("Cancel"), role: .cancel) { }
+                } message: { _ in
+                    Text(L10n.t("The exported photo isn't in Files or Photos yet. If you already shared it, you can close."))
+                }
             }
         }
         .prewarmSkyMask(for: editor)
@@ -221,7 +238,7 @@ struct PadEditorView: View {
                 ) { result in
                     switch result {
                     case .success:
-                        break
+                        if exportedURL != nil { savedExport.insert(.files) }
                     case .failure(let error):
                         // Spec §5.5.3/§5.5.4: the user dismissing the picker is
                         // `cancelled`, never shown as a failure alert.
@@ -404,6 +421,7 @@ struct PadEditorView: View {
                         onSelectFilmstripPhoto: openFilmstripPhoto,
                         focusZoomTrigger: focusZoomTrigger
                     )
+                    .overlay(alignment: .top) { editingTogetherBanner }
                     if !isInspectorMinimized {
                         Divider()
                         inspectorContainer(
@@ -427,6 +445,7 @@ struct PadEditorView: View {
                     onSelectFilmstripPhoto: openFilmstripPhoto,
                     focusZoomTrigger: focusZoomTrigger
                 )
+                .overlay(alignment: .top) { editingTogetherBanner }
                 .padding(.bottom, firstEditCanvasInset(for: size))
                 .background(Color.black, ignoresSafeAreaEdges: [])
                 if !isInspectorMinimized {
@@ -449,6 +468,40 @@ struct PadEditorView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
+        }
+    }
+
+    /// Shown the whole time the open photo's adjustments also change others.
+    @ViewBuilder
+    private var editingTogetherBanner: some View {
+        let count = library.photosEditedTogether(with: batchCoordinator.sourcePhotoID).count
+        if count > 1 {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(
+                        String(format: L10n.t("Editing %d photos together"), count),
+                        systemImage: "rectangle.stack"
+                    )
+                    .font(.callout.weight(.semibold))
+                    Text(L10n.t("Crop, local adjustments, and presets change only this photo."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                Button {
+                    library.clearPhotoSelection()
+                } label: {
+                    Text(L10n.t("Stop"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityHint(Text(L10n.t("Clear Selection")))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(8)
         }
     }
 
@@ -547,6 +600,7 @@ struct PadEditorView: View {
         exportGeneration = generation
         exportTask?.cancel()
         exportedURL = nil
+        savedExport = []
         isSavingToPhotos = false
         isExporting = true
 
@@ -593,13 +647,28 @@ struct PadEditorView: View {
         exportTask = nil
         isExporting = false
         exportedURL = nil
+        savedExport = []
+        pendingExportExit = nil
         isSavingToPhotos = false
         isPresentingFileExporter = false
     }
 
-    private func closeEditor() {
+    /// The exported file is only in a temporary folder until the user saves it.
+    private func leaveExport(_ exit: PadExportExit) {
+        if exportedURL != nil, savedExport.isEmpty {
+            pendingExportExit = exit
+        } else {
+            finishExport(exit)
+        }
+    }
+
+    private func finishExport(_ exit: PadExportExit) {
         clearExportResult()
-        Task { await model.closeCurrentDocument() }
+        if exit == .editor { Task { await model.closeCurrentDocument() } }
+    }
+
+    private func closeEditor() {
+        leaveExport(.editor)
     }
 
     private func saveToPhotos(_ url: URL) {
@@ -636,6 +705,7 @@ struct PadEditorView: View {
                       model.document?.id == documentID,
                       exportedURL == url,
                       isSavingToPhotos else { return }
+                savedExport.insert(.photos)
             } catch {
                 guard generation == exportGeneration,
                       model.document?.id == documentID,

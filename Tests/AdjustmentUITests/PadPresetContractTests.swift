@@ -213,6 +213,15 @@ final class PadPresetContractTests: XCTestCase {
         }
     }
 
+    func testDeletingAPresetAsksFirst() throws {
+        let source = try Self.loadPresetViewSource()
+        XCTAssertEqual(source.components(separatedBy: "presetLibrary.delete(").count, 2)
+        let alert = try XCTUnwrap(source.range(of: "presenting: presetToDelete"))
+        let delete = try XCTUnwrap(source.range(of: "presetLibrary.delete("))
+        XCTAssertLessThan(alert.lowerBound, delete.lowerBound, "only the confirmation may delete")
+        XCTAssertTrue(source.contains("presetToDelete = preset"))
+    }
+
     func testPresetPanelNeverModifiesAdjustmentsDirectly() throws {
         let source = try Self.loadAppSource("PadEditorView.swift")
         // Should not reach into editor.adjustments or PhotoAdjustments directly

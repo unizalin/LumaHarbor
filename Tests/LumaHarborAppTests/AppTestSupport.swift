@@ -306,6 +306,7 @@ class AppViewModelTestCase: XCTestCase {
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil,
         previewRenderer: (any PreviewRendering)? = nil,
         decoder: (any RawDecoding)? = nil,
+        cameraKelvin: @escaping @Sendable (URL) -> Double? = { _ in 5500 },
         scanner: FolderScanner = FolderScanner(batchSize: 1),
         folderAccessResolver: any FolderAccessResolving = SystemFolderAccessResolver()
     ) throws -> AppServices {
@@ -347,7 +348,8 @@ class AppViewModelTestCase: XCTestCase {
             },
             saveSnapshots: saveSnapshots ?? { snapshots, photo in
                 try await libraryService.saveSnapshots(snapshots, for: photo)
-            }
+            },
+            cameraWhiteBalance: .init { url in cameraKelvin(url).map { .init(temperatureKelvin: $0, tint: 0) } }
         )
     }
 

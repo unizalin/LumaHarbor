@@ -23,6 +23,7 @@ struct PadPresetPanel: View {
     @State private var previewingPresetID: UUID?
     @State private var isCreatingPreset = false
     @State private var editingPreset: PresetDocument?
+    @State private var presetToDelete: PresetDocument?
     @State private var isImportingFiles = false
     @State private var importResult: PresetImportResult?
     @State private var isRestoringBackup = false
@@ -138,6 +139,24 @@ struct PadPresetPanel: View {
             Button(L10n.t("OK"), role: .cancel) { presetLibrary.message = nil }
         } message: {
             Text(presetLibrary.message ?? "")
+        }
+        .alert(
+            L10n.t("Delete preset"),
+            isPresented: Binding(
+                get: { presetToDelete != nil },
+                set: { if !$0 { presetToDelete = nil } }
+            ),
+            presenting: presetToDelete
+        ) { preset in
+            Button(L10n.t("Delete"), role: .destructive) {
+                Task { await presetLibrary.delete(preset) }
+            }
+            Button(L10n.t("Cancel"), role: .cancel) { }
+        } message: { preset in
+            Text(String(
+                format: L10n.t("Are you sure you want to delete preset \"%@\"? This action cannot be undone."),
+                preset.name
+            ))
         }
     }
 
@@ -415,7 +434,7 @@ struct PadPresetPanel: View {
                     Label(L10n.t("Edit preset"), systemImage: "pencil")
                 }
                 Button(role: .destructive) {
-                    Task { await presetLibrary.delete(preset) }
+                    presetToDelete = preset
                 } label: {
                     Label(L10n.t("Delete preset"), systemImage: "trash")
                 }

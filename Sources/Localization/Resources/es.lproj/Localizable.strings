@@ -1193,3 +1193,15 @@
 "Faces Only" = "Solo caras";
 "Hints for closed eyes and blur (not verified)" = "Avisos de ojos cerrados y desenfoque (sin verificar)";
 "Hints can be wrong. The app never picks or rejects a photo by itself." = "Los avisos pueden fallar. La app nunca elige ni rechaza una foto por sí sola.";
+"Editing %d photos together" = "Editando %d fotos a la vez";
+"Crop, local adjustments, and presets change only this photo." = "El recorte, los ajustes locales y los ajustes preestablecidos solo cambian esta foto.";
+"Ready, not saved yet" = "Lista, aún sin guardar";
+"Saved to Files" = "Guardada en Archivos";
+"Saved to Photos" = "Guardada en Fotos";
+"Close without saving?" = "¿Cerrar sin guardar?";
+"Close Without Saving" = "Cerrar sin guardar";
+"The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "La foto exportada aún no está en Archivos ni en Fotos. Si ya la compartiste, puedes cerrar.";
+"Keeps the keywords these photos already have." = "Conserva las palabras clave que ya tienen estas fotos.";
+"Removes the keywords these photos already have." = "Elimina las palabras clave que ya tienen estas fotos.";
+"Reset the “%@” Page" = "Restablecer la página «%@»";
+"Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "¿Seguro que deseas eliminar el ajuste preestablecido \"%@\"? Esta acción no se puede deshacer.";

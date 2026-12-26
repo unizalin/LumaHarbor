@@ -40,6 +40,9 @@ struct AppServices {
     let loadSnapshots: @Sendable (PhotoAsset) async throws -> [EditSnapshot]
     let saveSnapshots: @Sendable ([EditSnapshot], PhotoAsset) async throws -> Void
 
+    /// The white balance that the camera recorded. A test has no real RAW files.
+    var cameraWhiteBalance = CameraWhiteBalanceReader()
+
     var editorDependencies: EditorDependencies {
         EditorDependencies(
             previewScheduler: previewScheduler,

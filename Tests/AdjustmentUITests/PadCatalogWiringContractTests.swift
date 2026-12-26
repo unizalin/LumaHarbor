@@ -71,6 +71,9 @@ final class PadCatalogWiringContractTests: XCTestCase {
         XCTAssertTrue(source.contains("toggleFavorite"))
         XCTAssertTrue(source.contains("InspectorPinButton(navigation: navigation"))
         XCTAssertTrue(source.contains("editor.resetInspectorDomain(domain)"))
+        // On the Adjust tab the button clears the open page, and says which.
+        XCTAssertTrue(source.contains("editor.resetInspectorPage(inspector.adjustSubmode)"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(Text(resetTitle(for: domain)))"))
     }
 
     func testPadEditorViewFollowsCanvasToolModeChanges() throws {

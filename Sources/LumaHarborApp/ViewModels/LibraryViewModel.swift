@@ -379,6 +379,11 @@ public final class LibraryViewModel: ObservableObject {
                 throw BatchSyncPhotoUnavailable()
             }
             try await services.saveAdjustments(adjustments, asset)
+        },
+        cameraKelvin: { [weak self] id in
+            guard let self, let (services, asset) = await self.batchSyncTarget(for: id),
+                  let url = await services.libraryService.sourceURL(for: asset) else { return nil }
+            return await services.cameraWhiteBalance.baseline(at: url)?.temperatureKelvin
         }
     )
 
@@ -436,8 +441,8 @@ public final class LibraryViewModel: ObservableObject {
             onBegin: { [weak self] baseline in
                 self?.beginBatchGesture(baseline: baseline)
             },
-            onEnd: { [weak self] after in
-                self?.endBatchGesture(after: after)
+            onEnd: { [weak self] after, isReset in
+                self?.endBatchGesture(after: after, isReset: isReset)
             },
             onResume: { [weak self] baseline in
                 self?.resumeBatchGesture(baseline: baseline)
@@ -776,7 +781,7 @@ public final class LibraryViewModel: ObservableObject {
         beginBatchGesture(baseline: baseline)
     }
 
-    private func endBatchGesture(after: PhotoAdjustments) {
+    private func endBatchGesture(after: PhotoAdjustments, isReset: Bool) {
         guard let gesture = batchGesture else { return }
         batchGesture = nil
         guard editor.photo?.id == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
@@ -787,7 +792,7 @@ public final class LibraryViewModel: ObservableObject {
         let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
             await previous?.value
             guard let self else { return nil }
-            var transaction = await batchSyncService.commitGesture(gesture, sourceAfter: after)
+            var transaction = await batchSyncService.commitGesture(gesture, sourceAfter: after, isReset: isReset)
             transaction.id = id
             lastBatchTransaction = transaction
             await refreshBatchEditBadges(for: transaction)

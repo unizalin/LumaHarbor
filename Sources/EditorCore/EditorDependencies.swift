@@ -28,8 +28,10 @@ public struct EditorDependencies: Sendable {
     /// `nil` (the default) everywhere that doesn't support batch sync.
     public let onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
     /// Fires with `history.current` the instant `EditorSession.endAdjustmentGesture()`
-    /// is called -- the counterpart to `onBeginAdjustmentGesture` above.
-    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)?
+    /// is called -- the counterpart to `onBeginAdjustmentGesture` above. `isReset`
+    /// says that the edit put values back to their defaults, which the values
+    /// alone cannot tell: a slider can also stop there.
+    public let onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments, _ isReset: Bool) -> Void)?
     /// Fires with `history.current` when a drag goes on after a pause long
     /// enough for the session to have ended its gesture. The receiver decides
     /// whether the gesture it saw end may still continue.
@@ -52,7 +54,7 @@ public struct EditorDependencies: Sendable {
             (try? await runOffActor(priority: .utility) { VectorscopeComputer.vectorscope(for: image) }) ?? nil
         },
         onBeginAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
-        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments, _ isReset: Bool) -> Void)? = nil,
         onResumeAdjustmentGesture: (@MainActor @Sendable (PhotoAdjustments) -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil,
@@ -80,7 +82,7 @@ public struct EditorDependencies: Sendable {
     /// "other selected photos" (`AppServices.editorDependencies`).
     public func addingBatchGestureHooks(
         onBegin: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void,
-        onEnd: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void,
+        onEnd: @escaping @MainActor @Sendable (PhotoAdjustments, _ isReset: Bool) -> Void,
         onResume: @escaping @MainActor @Sendable (PhotoAdjustments) -> Void
     ) -> EditorDependencies {
         EditorDependencies(
