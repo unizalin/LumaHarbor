@@ -824,7 +824,6 @@
 "Filmstrip" = "Tira de película";
 "Group (optional)" = "Grupo (opcional)";
 "Hide Inspector" = "Ocultar el inspector";
-"Hold Before" = "Mantén pulsado para ver el original";
 "Import preset files" = "Importar archivos de ajustes preestablecidos";
 "Imported %d presets." = "Se importaron %d ajustes preestablecidos.";
 "Included adjustments" = "Ajustes incluidos";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "Elimina las palabras clave que ya tienen estas fotos.";
 "Reset the “%@” Page" = "Restablecer la página «%@»";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "¿Seguro que deseas eliminar el ajuste preestablecido \"%@\"? Esta acción no se puede deshacer.";
+"No photos match these filters" = "Ninguna foto coincide con estos filtros";
+"Clear the filters to see every photo here." = "Borra los filtros para ver todas las fotos de aquí.";
+"Try a different filename, or clear the search or the filters." = "Prueba con otro nombre de archivo, o borra la búsqueda o los filtros.";
+"Landscape Orientation" = "Horizontal";
+"Portrait Orientation" = "Vertical";

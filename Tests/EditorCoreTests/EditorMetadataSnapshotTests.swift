@@ -109,9 +109,22 @@ final class EditorMetadataSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.apertureDescription, "f/2.8")
         XCTAssertEqual(snapshot.shutterSpeedDescription, "1/125 s")
         XCTAssertEqual(snapshot.focalLengthDescription, "50 mm")
-        XCTAssertEqual(snapshot.orientationDescription, "1")
+        XCTAssertEqual(snapshot.orientationDescription, L10n.t("Landscape Orientation"))
         XCTAssertNotNil(snapshot.captureDateDescription)
         XCTAssertNotNil(snapshot.fileSizeDescription)
+    }
+
+    func testAPhotoTakenUprightShowsItsUprightSize() {
+        func snapshot(_ width: Int, _ height: Int, _ orientation: Int?) -> EditorMetadataSnapshot {
+            EditorMetadataSnapshot(photo: makePhoto(
+                metadata: RawMetadata(pixelWidth: width, pixelHeight: height, orientation: orientation)
+            ))
+        }
+        let upright = snapshot(7008, 4672, 8)
+        XCTAssertEqual(upright.pixelDimensions, "4672 × 7008")
+        XCTAssertEqual(upright.orientationDescription, L10n.t("Portrait Orientation"))
+        XCTAssertEqual(snapshot(4000, 4000, 1).orientationDescription, L10n.t("Square"))
+        XCTAssertNil(snapshot(0, 0, 6).orientationDescription)
     }
 
     func testLongExposureShutterSpeedFormatsInWholeSecondsNotAFraction() {

@@ -824,7 +824,6 @@
 "Filmstrip" = "フィルムストリップ";
 "Group (optional)" = "グループ（任意）";
 "Hide Inspector" = "インスペクタを非表示";
-"Hold Before" = "長押しで編集前を表示";
 "Import preset files" = "プリセットファイルを読み込む";
 "Imported %d presets." = "プリセットを %d 件読み込みました。";
 "Included adjustments" = "含まれる調整";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "写真に付いているキーワードを削除します。";
 "Reset the “%@” Page" = "「%@」ページをリセット";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "プリセット「%@」を削除してもよろしいですか？この操作は取り消せません。";
+"No photos match these filters" = "現在のフィルターに一致する写真はありません";
+"Clear the filters to see every photo here." = "フィルターをクリアすると、ここにあるすべての写真が表示されます。";
+"Try a different filename, or clear the search or the filters." = "別のファイル名を試すか、検索またはフィルターをクリアしてください。";
+"Landscape Orientation" = "横向き";
+"Portrait Orientation" = "縦向き";

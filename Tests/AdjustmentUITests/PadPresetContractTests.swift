@@ -1,5 +1,7 @@
 import Foundation
 import XCTest
+@testable import AdjustmentUI
+import PresetCore
 
 /// Contract tests for the iPad Preset domain vertical slice (spec §7.3, §9.1, §5.3).
 /// Source-parsed only — no device, network, or private paths required.
@@ -37,6 +39,18 @@ final class PadPresetContractTests: XCTestCase {
             source.contains("\"PresetCore\""),
             "LumaHarborPad/Package.swift must list PresetCore as a product dependency"
         )
+    }
+
+    // MARK: - Names of the adjustments in a preset
+
+    func testPresetFieldsShowTheirNamesAndOnlyThoseThatCanBeSaved() throws {
+        let source = try Self.loadPresetViewSource()
+        XCTAssertFalse(source.contains("field.rawValue"), "internal names such as basic.exposure are not for people")
+        XCTAssertTrue(source.contains("Toggle(field.displayName, isOn: binding(for: field))"))
+        XCTAssertTrue(source.contains("available: fieldsInPreset"), "an edit can only remove fields")
+        let shown = AdjustmentSyncGroup.allCases.map(\.fields)
+        XCTAssertEqual(shown.reduce(Set()) { $0.union($1) }, Set(AdjustmentFieldID.allCases))
+        XCTAssertEqual(shown.map(\.count).reduce(0, +), AdjustmentFieldID.allCases.count, "each one is listed once")
     }
 
     // MARK: - File pickers

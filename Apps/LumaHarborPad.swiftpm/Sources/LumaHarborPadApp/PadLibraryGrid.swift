@@ -676,7 +676,7 @@ struct PadLibraryGrid: View {
             )
         }
         .frame(minWidth: 44, minHeight: 44)
-        .accessibilityValue(library.currentQuery.hasFilters ? L10n.t("On") : "")
+        .accessibilityAddTraits(library.currentQuery.hasFilters ? .isSelected : [])
         .accessibilityHint(Text(L10n.t("Filter photos by curation state")))
     }
 

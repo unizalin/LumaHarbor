@@ -190,6 +190,8 @@ final class PadLibraryCompositionContractTests: XCTestCase {
         XCTAssertTrue(source.contains("This source needs access"))
         XCTAssertTrue(source.contains("No photos match this search"))
         XCTAssertTrue(source.contains("No supported RAW files found"))
+        XCTAssertTrue(source.contains("No photos match these filters"))
+        XCTAssertTrue(source.contains(#"Button(L10n.t("Clear Filters")) { library.clearCatalogFilters() }"#))
         XCTAssertTrue(source.contains("Connect the drive again"))
         XCTAssertTrue(source.contains("Choose the original folder again"))
     }

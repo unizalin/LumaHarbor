@@ -824,7 +824,6 @@
 "Filmstrip" = "縮圖列";
 "Group (optional)" = "群組（選填）";
 "Hide Inspector" = "隱藏檢閱器";
-"Hold Before" = "按住查看原圖";
 "Import preset files" = "匯入預設集檔案";
 "Imported %d presets." = "已匯入 %d 個預設集。";
 "Included adjustments" = "包含的調整";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "會移除這些照片原有的關鍵字。";
 "Reset the “%@” Page" = "重設「%@」這一頁";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "確定要刪除預設集「%@」嗎？此動作無法復原。";
+"No photos match these filters" = "沒有照片符合目前的篩選";
+"Clear the filters to see every photo here." = "清除篩選，就能看到這裡的所有照片。";
+"Try a different filename, or clear the search or the filters." = "請換一個檔名，或清除搜尋或篩選。";
+"Landscape Orientation" = "橫式";
+"Portrait Orientation" = "直式";

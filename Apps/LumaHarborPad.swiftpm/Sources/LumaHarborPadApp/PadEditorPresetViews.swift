@@ -665,13 +665,24 @@ struct PadPresetFieldSelection: View {
         } header: {
             Text(L10n.t("Included adjustments"))
         }
-        ForEach(PresetFieldSection.sections(of: available)) { section in
-            Section {
-                ForEach(section.fields, id: \.self) { field in
+        Section {
+            ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+                let fields = AdjustmentFieldID.allCases.filter { available.contains($0) && group.fields.contains($0) }
+                if fields.count == 1, let field = fields.first {
                     Toggle(field.displayName, isOn: binding(for: field))
+                } else if !fields.isEmpty {
+                    DisclosureGroup {
+                        ForEach(fields, id: \.self) { field in
+                            Toggle(field.displayName, isOn: binding(for: field))
+                        }
+                    } label: {
+                        LabeledContent(group.label) {
+                            Text(verbatim: "\(selectedFields.intersection(fields).count) / \(fields.count)")
+                                .monospacedDigit()
+                        }
+                        .frame(minHeight: 44)
+                    }
                 }
-            } header: {
-                Text(section.title)
             }
         }
     }

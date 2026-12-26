@@ -824,7 +824,6 @@
 "Filmstrip" = "Pellicule";
 "Group (optional)" = "Groupe (facultatif)";
 "Hide Inspector" = "Masquer l’inspecteur";
-"Hold Before" = "Maintenir pour voir l’original";
 "Import preset files" = "Importer des fichiers de préréglages";
 "Imported %d presets." = "%d préréglages importés.";
 "Included adjustments" = "Réglages inclus";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "Supprime les mots-clés déjà présents sur ces photos.";
 "Reset the “%@” Page" = "Réinitialiser la page « %@ »";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Voulez-vous vraiment supprimer le préréglage « %@ » ? Cette action est irréversible.";
+"No photos match these filters" = "Aucune photo ne correspond à ces filtres";
+"Clear the filters to see every photo here." = "Effacez les filtres pour voir toutes les photos présentes ici.";
+"Try a different filename, or clear the search or the filters." = "Essayez un autre nom de fichier, ou effacez la recherche ou les filtres.";
+"Landscape Orientation" = "Paysage";
+"Portrait Orientation" = "Portrait";

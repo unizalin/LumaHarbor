@@ -1,6 +1,7 @@
 import AdjustmentUI
 import EditorCore
 import Localization
+import PhotoLibraryCore
 import PresetCore
 import RawProcessingCore
 import SwiftUI
