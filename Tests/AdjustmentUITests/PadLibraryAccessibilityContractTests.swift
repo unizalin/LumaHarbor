@@ -813,6 +813,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("let isBatchSelected: Bool"))
         XCTAssertTrue(source.contains("isBatchSelected ? L10n.t(\"selected\")"))
+        XCTAssertTrue(source.contains(".foregroundStyle(.white, isBatchSelected ? Color.accentColor : .white)"), "a selected photo must stand out from the rest")
         XCTAssertTrue(source.contains(".accessibilityValue("))
     }
 }

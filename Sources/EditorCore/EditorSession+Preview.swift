@@ -190,8 +190,12 @@ extension EditorSession {
     /// Keeps the untouched half of a split comparison in the crop of the frame
     /// on screen. One render runs at a time, and the newest crop follows it.
     internal func renderCroppedOriginalIfNeeded() {
+        guard let geometry = displayedFrameContext?.recipe.geometry, !geometry.isIdentity else {
+            // A later crop must not start with the picture of this one.
+            dropCroppedOriginal()
+            return
+        }
         guard compareMode != .single, originalImage != nil, croppedOriginalTask == nil,
-              let geometry = displayedFrameContext?.recipe.geometry, !geometry.isIdentity,
               croppedOriginal?.geometry != geometry,
               let photo, let sourceURL, let services else { return }
         var adjustments = PhotoAdjustments.neutral
@@ -208,9 +212,12 @@ extension EditorSession {
             let rendered = try? await renderer.render(request)
             guard let self, !Task.isCancelled else { return }
             self.croppedOriginalTask = nil
-            // The whole photo is still better than no comparison at all.
-            guard let image = rendered?.cgImage ?? self.originalImage else { return }
-            self.croppedOriginal = (geometry, image)
+            if let image = rendered?.cgImage {
+                self.croppedOriginal = (geometry, image)
+            } else if self.displayedFrameContext?.recipe.geometry == geometry, let whole = self.originalImage {
+                // The whole photo is still better than no comparison at all.
+                self.croppedOriginal = (geometry, whole)
+            }
             self.renderCroppedOriginalIfNeeded()
         }
     }

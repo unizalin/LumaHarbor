@@ -118,8 +118,8 @@ struct PadThumbnailCell: View {
                         if isSelectionMode {
                             Image(systemName: isBatchSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
-                                .symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(.white)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, isBatchSelected ? Color.accentColor : .white)
                                 .padding(6)
                                 .background(.black.opacity(0.45), in: Circle())
                         }

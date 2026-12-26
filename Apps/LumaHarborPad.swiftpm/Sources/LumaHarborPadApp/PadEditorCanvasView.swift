@@ -173,8 +173,8 @@ struct PadEditorCanvasView: View {
     /// size when the photo is enlarged.
     private func halfLabel(_ text: String, at corner: Alignment, viewportScale: CGFloat) -> some View {
         canvasLabel(text)
-            .scaleEffect(1 / max(viewportScale, 0.01), anchor: corner == .topLeading ? .topLeading : .topTrailing)
             .padding(8)
+            .scaleEffect(1 / max(viewportScale, 0.01), anchor: corner == .topLeading ? .topLeading : .topTrailing)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
             .allowsHitTesting(false)
     }

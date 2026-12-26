@@ -94,7 +94,8 @@ extension RawMetadata {
             // The camera wrote the size of the photo itself here.
             if let width = (exif[kCGImagePropertyExifPixelXDimension] as? NSNumber)?.intValue,
                let height = (exif[kCGImagePropertyExifPixelYDimension] as? NSNumber)?.intValue,
-               width > metadata.pixelWidth, height > metadata.pixelHeight {
+               width > 0, height > 0,
+               Double(width) * Double(height) > Double(metadata.pixelWidth) * Double(metadata.pixelHeight) {
                 metadata.pixelWidth = width
                 metadata.pixelHeight = height
             }

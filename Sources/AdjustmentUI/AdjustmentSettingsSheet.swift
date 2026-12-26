@@ -73,11 +73,18 @@ public struct AdjustmentSettingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if sources.count > 1 {
-                        Picker(L10n.t("Source Photo"), selection: $sourceID) {
+                        let picker = Picker(L10n.t("Source Photo"), selection: $sourceID) {
                             ForEach(sources) { photo in
                                 Text(photo.variantName ?? photo.filename).tag(Optional(photo.id))
                             }
                         }
+                        #if os(macOS)
+                        picker
+                        #else
+                        // Outside a form, iOS shows a picker without its name.
+                        LabeledContent(L10n.t("Source Photo")) { picker }
+                            .frame(minHeight: 44)
+                        #endif
                     } else if let source = sources.first {
                         LabeledContent(L10n.t("Source Photo"), value: source.variantName ?? source.filename)
                     }

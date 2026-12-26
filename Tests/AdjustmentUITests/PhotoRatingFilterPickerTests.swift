@@ -29,6 +29,7 @@ final class PhotoRatingFilterPickerTests: XCTestCase {
             contentsOf: root.appendingPathComponent("Sources/AdjustmentUI/AdjustmentSettingsSheet.swift"), encoding: .utf8
         )
         XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Photos That Will Change"))"#))
+        XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Source Photo")) { picker }"#), "iOS hides the name of a bare picker")
         XCTAssertTrue(sheet.contains("targetIDs.subtracting([sourceID].compactMap { $0 }).count"))
         for name in ["PadLibraryGrid", "PadEditorView"] {
             let path = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(name).swift"
