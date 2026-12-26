@@ -1207,5 +1207,5 @@
 "No photos match these filters" = "No photos match these filters";
 "Clear the filters to see every photo here." = "Clear the filters to see every photo here.";
 "Try a different filename, or clear the search or the filters." = "Try a different filename, or clear the search or the filters.";
-"Landscape Orientation" = "Landscape Orientation";
-"Portrait Orientation" = "Portrait Orientation";
+"Landscape Orientation" = "Landscape";
+"Portrait Orientation" = "Portrait";

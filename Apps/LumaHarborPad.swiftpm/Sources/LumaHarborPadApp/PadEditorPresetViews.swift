@@ -656,7 +656,7 @@ struct PadPresetFieldSelection: View {
                 Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
                     .disabled(available.isDisjoint(with: selectedFields))
                 Spacer(minLength: 0)
-                Text(verbatim: "\(selectedFields.count) / \(available.count)")
+                Text(verbatim: "\(selectedFields.intersection(available).count) / \(available.count)")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }

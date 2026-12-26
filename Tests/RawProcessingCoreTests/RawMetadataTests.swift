@@ -67,6 +67,7 @@ final class RawMetadataTests: XCTestCase {
         XCTAssertEqual(size(7008, 4672, exif: (1616, 1080)), [7008, 4672])
         XCTAssertEqual(size(7008, 4672, exif: nil), [7008, 4672])
         XCTAssertEqual(size(0, 0, exif: (7008, 4672)), [7008, 4672])
+        XCTAssertEqual(size(4000, 0, exif: (7008, 4672)), [7008, 4672], "one side can be missing")
     }
 
     func testTheUprightSizeFollowsTheTurnOfTheCamera() {
