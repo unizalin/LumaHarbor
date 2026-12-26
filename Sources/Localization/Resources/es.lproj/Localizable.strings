@@ -1066,7 +1066,7 @@
 "Clear the selection" = "Quitar la selección";
 "Compare the two selected photos side by side" = "Comparar lado a lado las dos fotos seleccionadas";
 "Choose the order of the photos" = "Elegir el orden de las fotos";
-"Change the size of the thumbnails" = "Cambiar el tamaño de las miniaturas";
+"Change how the thumbnails look" = "Cambiar el tamaño y el aspecto de las miniaturas";
 "Keep this section open when you switch tools" = "Mantener esta sección abierta al cambiar de herramienta";
 "Fit View" = "Ajustar";
 "Choose how to compare before and after" = "Elegir cómo comparar el antes y el después";
@@ -1129,6 +1129,7 @@
 "Close Group" = "Contraer";
 "Burst %d of %d" = "Ráfaga %d de %d";
 "%d photos shown as %d tiles" = "%d fotos en %d miniaturas";
+"Show Photos as Edited" = "Mostrar las fotos editadas";
 "1 new photo" = "1 foto nueva";
 "%d new photos" = "%d fotos nuevas";
 "Show Only New" = "Ver solo las nuevas";

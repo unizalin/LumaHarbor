@@ -134,8 +134,20 @@ final class PadAppServices {
         self.libraryService = libraryService
         self.documentStore = documentStore
         self.previewRenderer = previewRenderer
+        // Its own Core Image context, so that editor frames never wait for tiles.
+        let thumbnailRenderService = ImageRenderService()
         self.thumbnailProvider = ThumbnailProvider(
-            cache: thumbnailCache, decoder: decoder, renderService: renderService
+            cache: thumbnailCache, decoder: decoder, renderService: thumbnailRenderService,
+            edits: EditedThumbnailSource(
+                renderer: CoreImagePreviewRenderer(
+                    decoder: decoder, pipeline: pipeline, renderService: thumbnailRenderService
+                ),
+                loadAdjustments: { [weak libraryModel] photo in
+                    try await Self.loadAdjustments(
+                        of: photo, sourceRoot: libraryModel?.folder(for: photo.libraryID)?.rootURL, from: documentStore
+                    )
+                }
+            )
         )
         self.exporter = PhotoExporter(decoder: decoder, renderService: renderService)
         self.library = libraryModel
@@ -154,9 +166,12 @@ final class PadAppServices {
     }
 
     func loadThumbnailData(for photo: PhotoAsset) async -> Data? {
-        if let data = await thumbnailProvider.cachedThumbnailData(for: photo.id) { return data }
-        guard let url = await onlineURL(for: photo) else { return nil }
-        return try? await thumbnailProvider.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
+        await thumbnailProvider.bestThumbnailData(
+            for: photo, showsEdits: EditedThumbnails.isOn, version: library.saveCounts.version(of: photo)
+        ) {
+            guard let url = await self.onlineURL(for: photo) else { throw ThumbnailError.unavailableOffline(photo.id) }
+            return url
+        }
     }
 
     func loadFaceCheck(for photo: PhotoAsset) async -> FaceCheck? {
@@ -175,21 +190,31 @@ final class PadAppServices {
     ///
     func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
         let url: URL
-        let adjustments: PhotoAdjustments
+        var sourceRoot: URL?
         if photo.libraryID == .appStorage {
             url = try await documentStore.loadDocument(id: photo.id.rawValue).workingURL
-            adjustments = try await documentStore.loadAdjustments(documentID: photo.id.rawValue)
         } else {
             guard let source = library.folder(for: photo.libraryID), source.isOnline else {
                 throw LibraryBrowserResolutionError.sourceUnavailable
             }
             url = photo.url(inLibraryRootedAt: source.rootURL)
-            adjustments = try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: source.rootURL)
+            sourceRoot = source.rootURL
         }
+        let adjustments = try await Self.loadAdjustments(of: photo, sourceRoot: sourceRoot, from: documentStore)
         return try await .load(
             photo: photo, url: url, adjustments: adjustments,
             targetPixelDimension: targetPixelDimension, renderer: previewRenderer
         )
+    }
+
+    private nonisolated static func loadAdjustments(
+        of photo: PhotoAsset, sourceRoot: URL?, from documentStore: PhotoDocumentStore
+    ) async throws -> PhotoAdjustments {
+        if photo.libraryID == .appStorage {
+            return try await documentStore.loadAdjustments(documentID: photo.id.rawValue)
+        }
+        guard let sourceRoot else { throw LibraryBrowserResolutionError.sourceUnavailable }
+        return try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: sourceRoot)
     }
 
     /// Deliberately does **not** use `PhotoLibraryService.sourceURL(for:)`

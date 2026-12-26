@@ -9,6 +9,19 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-25 第 4 項縮圖顯示修圖後的樣子（[D-067](DECISIONS.md)）。撰寫者 Claude，分支 `claude/edited-thumbnails`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-edited-thumbnails.md)。
+  - 完整測試執行 3,957 項、跳過 44 項、0 失敗，其中新增 12 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - iPad 模擬器操作 `PASS`（Claude 自評）：裁切過的照片縮圖是裁切後的樣子；調亮一張並關閉，縮圖跟著換；切回原始樣子與再切回來。
+  - Gemini 第一次到第五次審查 `FAIL`，逐次修正，主要是連續存檔時舊畫面蓋掉新畫面。第六次審查 `e7a9063`：`PASS`。這一版在 iPad 模擬器再次確認修圖後與原始樣子的切換，`PASS`（Claude 自評）。
+  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
+  - `NOT RUN`：實體 iPad。
+- 2026-12-25 第 3 項閉眼與模糊提示（[D-066](DECISIONS.md)）。撰寫者 Claude，分支 `claude/burst-hints`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-burst-hints.md)。
+  - 提示的正確率 80%（5 個中 4 個），沒有達到 90%，所以預設關閉並標示「未驗證」。
+  - 完整測試執行 3,949 項、跳過 44 項、0 失敗。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。iPad 模擬器操作 `PASS`（Claude 自評）。
+  - Gemini 第一次審查 `FAIL`，4 點成立，已修正，包括兩人靠很近時看錯人的眼睛。第二次審查 `PASS`，附一個小問題，也已修正。修正後照片上的 5 個提示都沒有改變。最後的結果寫在 [PR #169](https://github.com/unizalin/LumaHarbor/pull/169)。
+  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
+  - `NOT RUN`：實體 iPad。
+  - 2026-12-26 把第 2 項（PR #168）併進這個分支，合併順序是先 #168 再 #169。完整測試執行 3,980 項、跳過 44 項、0 失敗，兩端建置 `PASS`。
 - 2026-12-25 第 2 項新照片自動出現（[D-065](DECISIONS.md)）。撰寫者 Claude，分支 `claude/new-photos-appear`，基底 `8e57534`。行為與已知限制見[規格](../superpowers/specs/2026-12-25-new-photos.md)。
   - 完整測試執行 3,958 項、跳過 44 項、0 失敗，其中新增 19 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
   - iPad 模擬器操作 `PASS`（Claude 自評）：放入 6 張，其中 1 張複製到一半停 12 秒，期間沒有顯示成損壞，完成後自動出現；捲動位置、正在編輯的照片不變；「只看新的」、✕、「+6」、移走檔案、資料夾變空時照片保留。RAW 沒有改變。
@@ -19,13 +32,6 @@
   - Gemini 第二次到第八次審查 `FAIL`，逐次修正，主要是掃描被停止或硬碟離線的瞬間，畫面和紀錄不一致。第九次審查 `abd37889`：`PASS`。這一版的測試與建置數字同上，iPad 模擬器再放入 6 張照片也 `PASS`（Claude 自評）。
   - `BLOCKED`：Mac 螢幕鎖定，不能點擊。還缺捲動位置、選取與正在編輯的照片、「只看新的」、✕、側邊欄數字。
   - `NOT RUN`：實體 iPad、真正的外接磁碟、網路磁碟、iOS 17 與 macOS 14。
-- 2026-12-25 第 3 項閉眼與模糊提示（[D-066](DECISIONS.md)）。撰寫者 Claude，分支 `claude/burst-hints`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-burst-hints.md)。
-  - 提示的正確率 80%（5 個中 4 個），沒有達到 90%，所以預設關閉並標示「未驗證」。
-  - 完整測試執行 3,949 項、跳過 44 項、0 失敗。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。iPad 模擬器操作 `PASS`（Claude 自評）。
-  - Gemini 第一次審查 `FAIL`，4 點成立，已修正，包括兩人靠很近時看錯人的眼睛。第二次審查 `PASS`，附一個小問題，也已修正。修正後照片上的 5 個提示都沒有改變。最後的結果寫在 [PR #169](https://github.com/unizalin/LumaHarbor/pull/169)。
-  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
-  - `NOT RUN`：實體 iPad。
-  - 2026-12-26 把第 2 項（PR #168）併進這個分支，合併順序是先 #168 再 #169。完整測試執行 3,980 項、跳過 44 項、0 失敗，兩端建置 `PASS`。
 - 2026-12-25 使用者核准連續開發五項功能（[D-064](DECISIONS.md)）。第 1 項快速重掃：沒有變動的照片不再重新打開。撰寫者 Claude，分支 `claude/fast-rescan`，基底 `9856f2c`，產品程式碼 `fe782a0`。做法、數字與已知風險見[計畫與驗收結果](../superpowers/plans/2026-12-25-fast-rescan.md)。
   - 完整測試執行 3,934 項、跳過 44 項、0 失敗，其中新增 8 項。iPad 模擬器 Debug 與 Mac Release 建置 `PASS`。Mac 隔離複本與 iPad 模擬器操作 `PASS`（Claude 自評）。
   - Gemini 第一次審查 `FAIL`，4 個問題都成立，在 `b0a4829d` 修正：很久以前的日期會讓掃描當掉；大型紀錄在主要流程上讀寫；硬碟中途離線時誤記為完整掃描；測試缺口。第二次審查 `PASS`。

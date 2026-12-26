@@ -198,6 +198,7 @@ public final class LibraryViewModel: ObservableObject {
     /// opts in explicitly for a deliberate reject-inclusive export.
     @Published var includeRejectedInBatchExport = false
     @Published var gridDensity: MacGridDensity = .standard
+    let saveCounts = PhotoSaveCounts()
     /// Phase 3 Task 3.4: the most recent batch sync that actually changed
     /// something, kept around for exactly one "Undo Batch Sync" -- `nil`
     /// whenever there's nothing to undo (no batch sync has happened yet, a
@@ -521,9 +522,12 @@ public final class LibraryViewModel: ObservableObject {
 
     func loadThumbnailData(for photo: PhotoAsset) async -> Data? {
         let source = thumbnailSource(for: photo)
-        if let data = await source.thumbnails?.cachedThumbnailData(for: photo.id) { return data }
-        guard let url = source.url else { return nil }
-        return try? await source.thumbnails?.thumbnailData(for: photo.id, sourceURL: url, isOnline: true)
+        return await source.thumbnails?.bestThumbnailData(
+            for: photo, showsEdits: EditedThumbnails.isOn, version: saveCounts.version(of: photo)
+        ) {
+            guard let url = source.url else { throw ThumbnailError.unavailableOffline(photo.id) }
+            return url
+        }
     }
 
     func loadFaceCheck(for photo: PhotoAsset) async -> FaceCheck? {
@@ -1022,6 +1026,7 @@ public final class LibraryViewModel: ObservableObject {
     /// photo back to neutral clears it again, which is why this takes the flag
     /// rather than only ever setting it.
     private func updateEditBadge(photoID: PhotoID, hasEdits: Bool) {
+        saveCounts.photoWasSaved(photoID)
         userChangedPhotoIDs.insert(photoID)
         pendingScanPhotos[photoID]?.hasEdits = hasEdits
         guard let index = photos.firstIndex(where: { $0.id == photoID }),

@@ -1066,7 +1066,7 @@
 "Clear the selection" = "Clear the selection";
 "Compare the two selected photos side by side" = "Compare the two selected photos side by side";
 "Choose the order of the photos" = "Choose the order of the photos";
-"Change the size of the thumbnails" = "Change the size of the thumbnails";
+"Change how the thumbnails look" = "Change how the thumbnails look";
 "Keep this section open when you switch tools" = "Keep this section open when you switch tools";
 "Fit View" = "Fit";
 "Choose how to compare before and after" = "Choose how to compare before and after";
@@ -1129,6 +1129,7 @@
 "Close Group" = "Close Group";
 "Burst %d of %d" = "Burst %d of %d";
 "%d photos shown as %d tiles" = "%d photos shown as %d tiles";
+"Show Photos as Edited" = "Show Photos as Edited";
 "1 new photo" = "1 new photo";
 "%d new photos" = "%d new photos";
 "Show Only New" = "Show Only New";

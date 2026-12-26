@@ -32,7 +32,9 @@ public actor DiskCache {
     public private(set) var byteBudget: Int64
 
     private var entries: [CacheKey: CacheEntryMetadata] = [:]
-    private var pinnedKeys: Set<CacheKey> = []
+    /// How many cells keep each entry. One cell can begin again before its last
+    /// task has ended.
+    private var pinnedKeys: [CacheKey: Int] = [:]
     private let fileManager: FileManager
 
     public init(
@@ -65,15 +67,16 @@ public actor DiskCache {
 
     /// Protects an entry while it is on screen or being exported (spec §8.3).
     public func pin(_ key: CacheKey) {
-        pinnedKeys.insert(key)
+        pinnedKeys[key, default: 0] += 1
     }
 
     public func unpin(_ key: CacheKey) {
-        pinnedKeys.remove(key)
+        guard let count = pinnedKeys[key] else { return }
+        pinnedKeys[key] = count > 1 ? count - 1 : nil
     }
 
     public func isPinned(_ key: CacheKey) -> Bool {
-        pinnedKeys.contains(key)
+        pinnedKeys[key] != nil
     }
 
     // MARK: - Access
@@ -138,7 +141,7 @@ public actor DiskCache {
         let plan = LRUEvictionPlanner.keysToEvict(
             entries: Array(entries.values),
             byteBudget: byteBudget,
-            pinned: pinnedKeys
+            pinned: Set(pinnedKeys.keys)
         )
         for key in plan {
             try? fileManager.removeItem(at: url(for: key))

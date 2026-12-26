@@ -61,6 +61,7 @@ struct PadLibraryGrid: View {
     @State private var comparisonSelection: PhotoComparisonSelection?
     @State private var burstPicker: PhotoBurstPicker?
     @AppStorage("GroupBursts") private var groupsBursts = true
+    @AppStorage(EditedThumbnails.settingKey) private var showsEditedThumbnails = true
     @State private var offWindowColorLabelPhotos: [PhotoID: PhotoAsset] = [:]
     @State private var batchKeywordsText = ""
     @State private var batchMessage: String?
@@ -399,6 +400,7 @@ struct PadLibraryGrid: View {
             sourceDisplayName: context.displayName,
             sourceStatusMessage: context.statusMessage,
             provider: services.thumbnailProvider,
+            saves: library.saveCounts,
             closedBurst: burst,
             showsBurstButton: true,
             isNew: burst.photos.contains(where: library.updater.isNew),
@@ -458,6 +460,7 @@ struct PadLibraryGrid: View {
             sourceDisplayName: context.displayName,
             sourceStatusMessage: context.statusMessage,
             provider: services.thumbnailProvider,
+            saves: library.saveCounts,
             isInOpenBurst: burst != nil,
             showsBurstButton: burst?.id == photo.id,
             isNew: library.updater.isNew(photo),
@@ -991,6 +994,8 @@ struct PadLibraryGrid: View {
                     }
                 }
             }
+            Divider()
+            Toggle(L10n.t("Show Photos as Edited"), isOn: $showsEditedThumbnails)
         } label: {
             CaptionedToolbarLabel(L10n.t("Thumbnail Size"), caption: L10n.t("Thumbnails"), systemImage: "square.grid.2x2")
         }

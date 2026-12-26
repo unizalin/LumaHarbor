@@ -225,27 +225,10 @@ public struct PhotoComparisonPreview: Sendable {
             let orientation = photo.metadata.orientation ?? (try? CoreImageRawDecoder().readMetadata(at: url))?.orientation
             return (location, orientation)
         }
-        var request = PreviewRequest(
-            subject: PreviewSubject(photo.id.rawValue),
-            url: url,
-            adjustments: adjustments,
-            targetPixelDimension: targetPixelDimension,
-            quality: .high,
-            cameraProfileRequest: adjustments.rawCameraProfile.requestedName.map {
-                RawCameraProfileRequest(sourceName: $0)
-            }
+        let image = try await renderer.renderEdited(
+            subject: PreviewSubject(photo.id.rawValue), url: url, adjustments: adjustments,
+            targetPixelDimension: targetPixelDimension
         )
-        let skyStore = (renderer as? CoreImagePreviewRenderer)?.skyMaskStore
-        request.capturesSkyMaskInput = skyStore != nil && LocalAdjustmentRenderer.usesSkyMask(adjustments.localAdjustments)
-        var image = try await renderer.render(request)
-        if let input = image.skyMaskInput, let skyStore {
-            let sky = try await skyStore.resolve(input)
-            if sky.availability == .detected {
-                request.capturesSkyMaskInput = false
-                request.skyMask = sky
-                image = try await renderer.render(request)
-            }
-        }
         let (location, orientation) = try await focusMetadata
         return Self(image: image, geometry: adjustments.geometry, focusLocation: location, orientation: orientation)
     }
