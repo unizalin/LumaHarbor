@@ -221,6 +221,8 @@ final class RawDecodingTests: XCTestCase {
         try Data(repeating: 0x00, count: 128).write(to: broken)
         XCTAssertFalse(decoder.supportsFile(at: broken))
         XCTAssertFalse(decoder.supportsFile(at: directory.appendingPathComponent("absent.ARW")))
+        XCTAssertNil(CoreImageRawDecoder.whiteBalanceBaseline(at: broken))
+        XCTAssertNil(CoreImageRawDecoder.whiteBalanceBaseline(at: directory.appendingPathComponent("absent.ARW")))
     }
 
     func testEveryUserFacingErrorOffersANextStep() {

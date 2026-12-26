@@ -107,6 +107,9 @@ public struct BatchAdjustmentTransaction: Sendable, Equatable {
 public actor BatchAdjustmentSyncService {
     public typealias Loader = @Sendable (PhotoID) async throws -> PhotoAdjustments
     public typealias Saver = @Sendable (PhotoAdjustments, PhotoID) async throws -> Void
+    /// The color temperature that the camera recorded for a photo, or `nil`
+    /// if its file cannot be read.
+    public typealias CameraKelvinLoader = @Sendable (PhotoID) async -> Double?
 
     public struct Gesture: Sendable {
         public let sourcePhotoID: PhotoID
@@ -122,6 +125,7 @@ public actor BatchAdjustmentSyncService {
 
     private let loadAdjustments: Loader
     private let saveAdjustments: Saver
+    private let loadCameraKelvin: CameraKelvinLoader
     private let applicator = PresetApplicator()
     private var activeGesture: Gesture?
     /// Independent review of Task 3.4: a target's own `load → merge → save`
@@ -134,10 +138,16 @@ public actor BatchAdjustmentSyncService {
     /// already present is left alone by whichever call finds it that way,
     /// rather than racing.
     private var targetsInFlight: Set<PhotoID> = []
+    /// A step of a few Kelvin should not open every RAW file again.
+    private var knownCameraKelvin: [PhotoID: Double] = [:]
 
-    public init(loadAdjustments: @escaping Loader, saveAdjustments: @escaping Saver) {
+    public init(
+        loadAdjustments: @escaping Loader, saveAdjustments: @escaping Saver,
+        cameraKelvin: @escaping CameraKelvinLoader
+    ) {
         self.loadAdjustments = loadAdjustments
         self.saveAdjustments = saveAdjustments
+        loadCameraKelvin = cameraKelvin
     }
 
     public var hasActiveGesture: Bool { activeGesture != nil }
@@ -189,7 +199,8 @@ public actor BatchAdjustmentSyncService {
         return await syncPatch(
             .extracting(modifiedFields, from: sourceAfter),
             sourcePhotoID: gesture.sourcePhotoID,
-            targetPhotoIDs: gesture.targetPhotoIDs
+            targetPhotoIDs: gesture.targetPhotoIDs,
+            resetsTemperature: sourceAfter.temperature == 0
         )
     }
 
@@ -272,6 +283,9 @@ public actor BatchAdjustmentSyncService {
                     continue
                 }
                 var reverted = applicator.apply(priorPatch, to: current, mode: .merge, context: .none).adjustments
+                // Without a camera value the applicator leaves temperature out,
+                // but this is the photo's own stored value.
+                if let temperature = priorPatch.basic?.temperature { reverted.temperature = temperature }
                 transaction.priorSpatial[targetID]?.apply(to: &reverted)
                 if transaction.brushMasksChanged, let priorBrushMasks = transaction.brushMasksBefore[targetID] {
                     reverted.brushMasks = priorBrushMasks
@@ -299,6 +313,11 @@ public actor BatchAdjustmentSyncService {
     /// `LibraryViewModel.beginBatchGesture` uses) -- this method also
     /// excludes `sourcePhotoID` from it as a defensive second guarantee, the
     /// same as `beginGesture` does for the gesture path.
+    ///
+    /// Every target gets the same Kelvin value as the source. The stored value
+    /// is relative to what each camera recorded, so a photo whose file cannot
+    /// be read fails and keeps all its values. With `resetsTemperature`, every
+    /// target returns to its own camera value instead.
     @discardableResult
     public func syncPatch(
         _ patch: AdjustmentPatch,
@@ -306,7 +325,8 @@ public actor BatchAdjustmentSyncService {
         targetPhotoIDs: Set<PhotoID>,
         brushMasks: [BrushMask]? = nil,
         geometry: GeometryAdjustments? = nil,
-        localAdjustments: [LocalAdjustment]? = nil
+        localAdjustments: [LocalAdjustment]? = nil,
+        resetsTemperature: Bool = false
     ) async -> BatchAdjustmentTransaction {
         let fields = Set(AdjustmentFieldID.allCases.filter(patch.contains))
         let brushMasksChanged = brushMasks != nil
@@ -330,6 +350,14 @@ public actor BatchAdjustmentSyncService {
         var priorSpatial: [PhotoID: BatchSpatialPatch] = [:]
         var results: [PhotoID: BatchWriteResult] = [:]
 
+        var sourceKelvin: Double?
+        if !resetsTemperature, let temperature = patch.basic?.temperature,
+           let camera = await cameraKelvin(of: sourcePhotoID) {
+            sourceKelvin = WhiteBalancePresentation.kelvinIfResolvable(
+                forStoredOffset: temperature, baselineKelvin: camera
+            )
+        }
+
         for targetID in targets {
             guard !targetsInFlight.contains(targetID) else {
                 results[targetID] = .failure(Self.conflictingOperationMessage)
@@ -341,6 +369,10 @@ public actor BatchAdjustmentSyncService {
                 let current = try await loadAdjustments(targetID)
                 before[targetID] = AdjustmentPatch.extracting(fields, from: current)
                 var merged = applicator.apply(patch, to: current, mode: .merge, context: .none).adjustments
+                if patch.basic?.temperature != nil {
+                    merged.temperature = resetsTemperature
+                        ? 0 : try await storedTemperature(forKelvin: sourceKelvin, on: targetID)
+                }
                 spatial.apply(to: &merged)
                 if let brushMasks {
                     brushMasksBefore[targetID] = current.brushMasks
@@ -372,6 +404,23 @@ public actor BatchAdjustmentSyncService {
         return transaction
     }
 
+    private struct CameraKelvinUnavailable: Error {}
+
+    private func storedTemperature(forKelvin kelvin: Double?, on id: PhotoID) async throws -> Double {
+        guard let kelvin, let camera = await cameraKelvin(of: id),
+              let stored = WhiteBalancePresentation.storedOffsetIfResolvable(
+                  forKelvin: kelvin, baselineKelvin: camera
+              ) else { throw CameraKelvinUnavailable() }
+        return stored
+    }
+
+    private func cameraKelvin(of id: PhotoID) async -> Double? {
+        if let known = knownCameraKelvin[id] { return known }
+        let kelvin = await loadCameraKelvin(id)
+        knownCameraKelvin[id] = kelvin
+        return kelvin
+    }
+
     /// Drops the noise reduction source, which also changes when a field that
     /// the sync did not touch is edited.
     private static func fieldValues(_ patch: AdjustmentPatch) -> AdjustmentPatch {
@@ -386,6 +435,7 @@ public actor BatchAdjustmentSyncService {
         if let presetError = error as? PresetError, let description = presetError.errorDescription {
             return description
         }
+        if error is CameraKelvinUnavailable { return "the white balance in the photo file could not be read" }
         return "unknown error"
     }
 }

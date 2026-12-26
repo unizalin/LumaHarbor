@@ -364,6 +364,11 @@ public final class LibraryViewModel: ObservableObject {
                 throw BatchSyncPhotoUnavailable()
             }
             try await services.saveAdjustments(adjustments, asset)
+        },
+        cameraKelvin: { [weak self] id in
+            guard let self, let (services, asset) = await self.batchSyncTarget(for: id),
+                  let url = await services.libraryService.sourceURL(for: asset) else { return nil }
+            return services.cameraWhiteBalance(url)?.temperatureKelvin
         }
     )
 

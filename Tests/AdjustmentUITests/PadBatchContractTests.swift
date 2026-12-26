@@ -46,6 +46,10 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(coordinator.contains("beginGesture"))
         XCTAssertTrue(coordinator.contains("undoLastTransaction"))
         XCTAssertTrue(coordinator.contains("origin.selection == library.selectedPhotoIDs"))
+        // The same Kelvin value needs what each camera recorded. An App copy
+        // has its file in the document store, not in a folder.
+        XCTAssertTrue(coordinator.contains("documentStore.loadDocument(id: asset.id.rawValue).workingURL"))
+        XCTAssertTrue(coordinator.contains("CoreImageRawDecoder.whiteBalanceBaseline(at:))?.temperatureKelvin"))
     }
 
     func testEditorFileExporterUsesSelectedExportFormat() throws {

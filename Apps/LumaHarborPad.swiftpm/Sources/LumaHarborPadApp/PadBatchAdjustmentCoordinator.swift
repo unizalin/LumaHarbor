@@ -45,6 +45,13 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 } else {
                     try await libraryService.saveAdjustments(adjustments, for: asset)
                 }
+            },
+            cameraKelvin: { id in
+                guard let asset = try? await Self.indexedPhoto(id, libraryService: libraryService) else { return nil }
+                let url = asset.libraryID == .appStorage
+                    ? try? await documentStore.loadDocument(id: asset.id.rawValue).workingURL
+                    : await libraryService.sourceURL(for: asset)
+                return url.flatMap(CoreImageRawDecoder.whiteBalanceBaseline(at:))?.temperatureKelvin
             }
         )
     }

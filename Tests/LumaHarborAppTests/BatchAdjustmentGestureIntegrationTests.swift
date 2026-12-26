@@ -241,11 +241,14 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         saved = await store.get(target.id)
         XCTAssertNotEqual(model.editor.adjustments.temperature, 0)
         XCTAssertEqual(model.lastBatchTransaction?.modifiedFieldIDs, [.basicTemperature])
-        // The panel sends the edit, but the sync service has no white-balance
-        // baseline for the other photo and leaves its temperature alone.
-        XCTExpectFailure("Batch sync does not write temperature yet") {
-            XCTAssertEqual(saved.temperature, model.editor.adjustments.temperature)
-        }
+        // The cameras recorded 5500 K and 4500 K; the panel now shows 5550 K.
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5550, accuracy: 0.001)
+
+        try await press("\(L10n.t("Reset")) \(AdjustmentKind.temperature.displayName)", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.temperature, 0)
+        XCTAssertEqual(saved.temperature, 0, "back to its own camera value")
 
         let curve = AdvancedToneCurve(points: [.init(x: 0, y: 0), .init(x: 0.5, y: 0.6), .init(x: 1, y: 1)])
         for button in ["Reset Channel", "Reset All"] {
@@ -269,7 +272,8 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         let store = AdjustmentStore()
         let services = try makeServices(
             loadAdjustments: { photo in await store.get(photo.id) },
-            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) }
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) },
+            cameraKelvin: { $0.lastPathComponent == "DSC0001.ARW" ? 5500 : 4500 }
         )
         let library = try await addLibrary(services)
         await runScan(services, libraryID: library.id)
