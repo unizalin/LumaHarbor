@@ -52,7 +52,7 @@ extension EditorSession {
         timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, true)
     }
 
     public func resetAll() {
@@ -69,7 +69,7 @@ extension EditorSession {
         timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, true)
     }
 
     /// General entry point for editing fields `setAdjustment(_:to:)` can't
@@ -202,10 +202,14 @@ extension EditorSession {
     /// `beginAdjustmentGesture` and syncing only the fields that actually
     /// changed (Task 3.3: "only modified field IDs are synchronized").
     public func endAdjustmentGesture() {
+        endAdjustmentGesture(isReset: false)
+    }
+
+    private func endAdjustmentGesture(isReset: Bool) {
         guard photo != nil else { return }
         isAdjustmentGestureOpen = false
         timedOutGestureFields = nil
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, isReset)
     }
 
     /// The slider row commits the preview before reporting the end.
@@ -214,10 +218,13 @@ extension EditorSession {
         else { endAdjustmentGesture() }
     }
 
-    public func updateAdjustmentsWithAutoSync(_ transform: (inout PhotoAdjustments) -> Void) {
+    /// `isReset` is for an edit that puts values back to their defaults.
+    public func updateAdjustmentsWithAutoSync(
+        isReset: Bool = false, _ transform: (inout PhotoAdjustments) -> Void
+    ) {
         beginAdjustmentGesture()
         updateAdjustments(transform)
-        endAdjustmentGesture()
+        endAdjustmentGesture(isReset: isReset)
     }
 
     /// Switches the on-canvas interaction mode and clears the transient

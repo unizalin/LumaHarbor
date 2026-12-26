@@ -349,7 +349,7 @@ class AppViewModelTestCase: XCTestCase {
             saveSnapshots: saveSnapshots ?? { snapshots, photo in
                 try await libraryService.saveSnapshots(snapshots, for: photo)
             },
-            cameraWhiteBalance: { url in cameraKelvin(url).map { .init(temperatureKelvin: $0, tint: 0) } }
+            cameraWhiteBalance: .init { url in cameraKelvin(url).map { .init(temperatureKelvin: $0, tint: 0) } }
         )
     }
 

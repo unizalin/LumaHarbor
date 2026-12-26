@@ -244,6 +244,18 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         // The cameras recorded 5500 K and 4500 K; the panel now shows 5550 K.
         XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5550, accuracy: 0.001)
 
+        // Back at 5500 K the open photo has no temperature edit left, but this
+        // is a step and not a reset, so the other photo also becomes 5500 K.
+        try await press("\(L10n.t("Decrease")) \(AdjustmentKind.temperature.displayName)", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.temperature, 0)
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5500, accuracy: 0.001)
+        model.editor.undo()
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5550, accuracy: 0.001)
+
         try await press("\(L10n.t("Reset")) \(AdjustmentKind.temperature.displayName)", in: window)
         await model.finishBatchWork()
         saved = await store.get(target.id)

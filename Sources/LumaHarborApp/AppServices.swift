@@ -41,8 +41,7 @@ struct AppServices {
     let saveSnapshots: @Sendable ([EditSnapshot], PhotoAsset) async throws -> Void
 
     /// The white balance that the camera recorded. A test has no real RAW files.
-    var cameraWhiteBalance: @Sendable (URL) -> RawWhiteBalanceBaseline?
-        = CoreImageRawDecoder.whiteBalanceBaseline(at:)
+    var cameraWhiteBalance = CameraWhiteBalanceReader()
 
     var editorDependencies: EditorDependencies {
         EditorDependencies(

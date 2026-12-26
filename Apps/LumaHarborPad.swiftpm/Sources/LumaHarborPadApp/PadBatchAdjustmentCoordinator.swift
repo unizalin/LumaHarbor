@@ -33,6 +33,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         self.library = library
         self.libraryService = libraryService
         self.documentStore = documentStore
+        let cameraWhiteBalance = CameraWhiteBalanceReader()
         self.service = BatchAdjustmentSyncService(
             loadAdjustments: { id in
                 let asset = try await Self.indexedPhoto(id, libraryService: libraryService)
@@ -51,7 +52,8 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 let url = asset.libraryID == .appStorage
                     ? try? await documentStore.loadDocument(id: asset.id.rawValue).workingURL
                     : await libraryService.sourceURL(for: asset)
-                return url.flatMap(CoreImageRawDecoder.whiteBalanceBaseline(at:))?.temperatureKelvin
+                guard let url else { return nil }
+                return await cameraWhiteBalance.baseline(at: url)?.temperatureKelvin
             }
         )
     }
@@ -90,7 +92,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         beginGesture(baseline: baseline)
     }
 
-    func endGesture(after: PhotoAdjustments) {
+    func endGesture(after: PhotoAdjustments, isReset: Bool) {
         guard let gesture else { return }
         self.gesture = nil
         guard let editor, sourcePhotoID == gesture.sourcePhotoID, !gesture.targetPhotoIDs.isEmpty,
@@ -101,7 +103,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         let commit = Task { [weak self] () -> BatchAdjustmentTransaction? in
             await previous?.value
             guard let self else { return nil }
-            var transaction = await service.commitGesture(gesture, sourceAfter: after)
+            var transaction = await service.commitGesture(gesture, sourceAfter: after, isReset: isReset)
             transaction.id = id
             lastTransaction = transaction
             await refreshSuccessfulTargets(in: transaction)

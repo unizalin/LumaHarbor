@@ -41,15 +41,18 @@ final class PadBatchContractTests: XCTestCase {
         // The iPad app target has no unit tests. The Mac tests cover the behavior.
         XCTAssertTrue(dependencies.contains("onResumeAdjustmentGesture: dependencies.onResumeAdjustmentGesture"))
         XCTAssertTrue(services.contains("batchCoordinator?.resumeGesture(baseline: baseline)"))
+        // Only the editor knows whether an edit was a reset.
+        XCTAssertTrue(services.contains("batchCoordinator?.endGesture(after: after, isReset: isReset)"))
 
         let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(coordinator.contains("beginGesture"))
         XCTAssertTrue(coordinator.contains("undoLastTransaction"))
         XCTAssertTrue(coordinator.contains("origin.selection == library.selectedPhotoIDs"))
+        XCTAssertTrue(coordinator.contains("commitGesture(gesture, sourceAfter: after, isReset: isReset)"))
         // The same Kelvin value needs what each camera recorded. An App copy
         // has its file in the document store, not in a folder.
         XCTAssertTrue(coordinator.contains("documentStore.loadDocument(id: asset.id.rawValue).workingURL"))
-        XCTAssertTrue(coordinator.contains("CoreImageRawDecoder.whiteBalanceBaseline(at:))?.temperatureKelvin"))
+        XCTAssertTrue(coordinator.contains("cameraWhiteBalance.baseline(at: url)?.temperatureKelvin"))
     }
 
     func testEditorFileExporterUsesSelectedExportFormat() throws {

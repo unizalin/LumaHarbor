@@ -520,6 +520,7 @@ final class EditorSessionEditingTests: XCTestCase {
     private func makeOpenEditorWithGestureHooks(
         onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
         onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndReset: (@Sendable (Bool) -> Void)? = nil,
         onResumeAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil
     ) -> EditorSession {
         let renderer = NoOpPreviewRenderer()
@@ -530,7 +531,10 @@ final class EditorSessionEditingTests: XCTestCase {
             loadAdjustments: { _ in .neutral },
             saveAdjustments: { _, _ in },
             onBeginAdjustmentGesture: onBeginAdjustmentGesture,
-            onEndAdjustmentGesture: onEndAdjustmentGesture,
+            onEndAdjustmentGesture: { adjustments, isReset in
+                onEndAdjustmentGesture?(adjustments)
+                onEndReset?(isReset)
+            },
             onResumeAdjustmentGesture: onResumeAdjustmentGesture
         ))
         editor.open(
@@ -720,6 +724,28 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertEqual(began?.contrast, 30)
         XCTAssertEqual(ended?.exposure, 0, "end must capture every field's value after resetAll")
         XCTAssertEqual(ended?.contrast, 0)
+    }
+
+    /// A step back to the camera's own temperature stores the same value as a
+    /// reset, but the other selected photos must not treat it as one.
+    func testOnlyResetsAreReportedAsResets() {
+        var reported: [Bool] = []
+        let editor = makeOpenEditorWithGestureHooks(onEndReset: { reported.append($0) })
+        editor.setWhiteBalanceBaselineForTesting(RawWhiteBalanceBaseline(temperatureKelvin: 5_500, tint: 0))
+        for value in [2.0, 0] {
+            editor.beginAdjustmentGesture()
+            editor.setAdjustment(.temperature, to: value)
+            editor.endAdjustmentGesture()
+        }
+        editor.updateAdjustmentsWithAutoSync { $0.temperature = 2 }
+        XCTAssertEqual(reported, [false, false, false])
+
+        reported = []
+        editor.resetAdjustment(.temperature)
+        editor.setAdjustment(.temperature, to: 2)
+        editor.resetAll()
+        editor.updateAdjustmentsWithAutoSync(isReset: true) { $0.exposure = 0 }
+        XCTAssertEqual(reported, [true, true, true])
     }
 
     func testResetAllDoesNotFireGestureHooksWhenAlreadyNeutral() {

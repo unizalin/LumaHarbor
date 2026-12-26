@@ -43,6 +43,36 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         )
     }
 
+    private actor Interleaver {
+        private var hasArrived = false
+        private var arrivedContinuation: CheckedContinuation<Void, Never>?
+        private var isReleased = false
+        private var releaseContinuation: CheckedContinuation<Void, Never>?
+
+        /// Called from inside the paused operation: signals arrival,
+        /// then suspends until `release()`.
+        func arriveAndWaitForRelease() async {
+            hasArrived = true
+            arrivedContinuation?.resume()
+            arrivedContinuation = nil
+            guard !isReleased else { return }
+            await withCheckedContinuation { releaseContinuation = $0 }
+        }
+
+        /// Called from the test: suspends until `arriveAndWaitForRelease()`
+        /// has actually been entered by the other task.
+        func waitForArrival() async {
+            guard !hasArrived else { return }
+            await withCheckedContinuation { arrivedContinuation = $0 }
+        }
+
+        func release() {
+            isReleased = true
+            releaseContinuation?.resume()
+            releaseContinuation = nil
+        }
+    }
+
     // MARK: - Temperature
 
     /// The stored value is relative to what each camera recorded, so the same
@@ -63,7 +93,8 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         after.tint = 4
 
         let transaction = await service.commitGesture(
-            .init(sourcePhotoID: source, targetPhotoIDs: [edited, untouched], sourceBaseline: .neutral), sourceAfter: after
+            .init(sourcePhotoID: source, targetPhotoIDs: [edited, untouched], sourceBaseline: .neutral), sourceAfter: after,
+            isReset: false
         )
 
         XCTAssertEqual(transaction.results, [edited: .success, untouched: .success])
@@ -88,7 +119,8 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         let service = makeService(store)
 
         let transaction = await service.commitGesture(
-            .init(sourcePhotoID: source, targetPhotoIDs: [target], sourceBaseline: warm), sourceAfter: .neutral
+            .init(sourcePhotoID: source, targetPhotoIDs: [target], sourceBaseline: warm), sourceAfter: .neutral,
+            isReset: true
         )
 
         XCTAssertEqual(transaction.results[target], .success)
@@ -111,6 +143,84 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
         XCTAssertEqual(transaction.results[target], .success)
         let synced = await store.current(target)
         XCTAssertEqual(kelvin(synced, camera: 4612), 6237, accuracy: 0.001)
+    }
+
+    /// While the source file is read for its Kelvin value, a newer operation
+    /// must not write to a target that the older one overwrites afterwards.
+    func testReadingTheSourceFileAlreadyReservesTheTargets() async throws {
+        let source = PhotoID(), target = PhotoID()
+        let store = Store([:])
+        var exposed = PhotoAdjustments.neutral
+        exposed.exposure = 1
+        let earlier = await makeService(store).syncPatch(
+            .extracting([.basicExposure], from: exposed), sourcePhotoID: source, targetPhotoIDs: [target]
+        )
+        let interleaver = Interleaver()
+        let service = BatchAdjustmentSyncService(
+            loadAdjustments: { try await store.load($0) },
+            saveAdjustments: { try await store.save($0, $1) },
+            cameraKelvin: { id in
+                if id == source { await interleaver.arriveAndWaitForRelease() }
+                return 5500
+            }
+        )
+        var warm = exposed
+        warm.temperature = 2
+        let sync = Task { [warm] in
+            await service.syncPatch(
+                .extracting([.basicTemperature], from: warm), sourcePhotoID: source, targetPhotoIDs: [target]
+            )
+        }
+        await interleaver.waitForArrival()
+        let undo = await service.undo(earlier)
+        await interleaver.release()
+        let synced = await sync.value
+
+        XCTAssertEqual(undo.failed, 1, "it backs off, so it can be tried again")
+        XCTAssertEqual(synced.results[target], .success)
+        let retried = await service.undo(earlier)
+        XCTAssertEqual(retried.affected, 1, "the target is free again")
+        let current = await store.current(target)
+        XCTAssertEqual([current.exposure, current.temperature], [0, 2])
+    }
+
+    func testUndoSkipsATargetWhoseTemperatureWasEditedAfterTheSync() async throws {
+        let source = PhotoID(), later = PhotoID(), plain = PhotoID(), unselected = PhotoID()
+        var own = PhotoAdjustments.neutral
+        own.temperature = 7
+        let store = Store([unselected: own, plain: own])
+        let service = makeService(store, cameraKelvin: [source: 5500, later: 5000, plain: 4500, unselected: 4000])
+        var warm = PhotoAdjustments.neutral
+        warm.temperature = 1_000 / WhiteBalancePresentation.kelvinPerStoredUnit
+        let transaction = await service.syncPatch(
+            .extracting([.basicTemperature], from: warm), sourcePhotoID: source, targetPhotoIDs: [later, plain]
+        )
+        var edited = await store.current(later)
+        XCTAssertEqual(kelvin(edited, camera: 5000), 6500, accuracy: 0.001)
+        edited.temperature += 1
+        try await store.save(edited, later)
+
+        let summary = await service.undo(transaction)
+
+        XCTAssertEqual([summary.affected, summary.skipped, summary.failed], [1, 1, 0])
+        let result = [await store.current(later), await store.current(plain), await store.current(unselected)]
+        XCTAssertEqual(result, [edited, own, own])
+    }
+
+    /// The panel stops at 2000 K and 50000 K. So do the other photos.
+    func testTheEndsOfTheKelvinRangeReachEveryTarget() async {
+        let source = PhotoID(), target = PhotoID()
+        let store = Store([:])
+        let service = makeService(store, cameraKelvin: [source: 6237, target: 4612])
+        for end in [WhiteBalancePresentation.minimumKelvin, WhiteBalancePresentation.maximumKelvin] {
+            var after = PhotoAdjustments.neutral
+            after.temperature = (end - 6237) / WhiteBalancePresentation.kelvinPerStoredUnit
+            _ = await service.syncPatch(
+                .extracting([.basicTemperature], from: after), sourcePhotoID: source, targetPhotoIDs: [target]
+            )
+            let synced = await store.current(target)
+            XCTAssertEqual(kelvin(synced, camera: 4612), end, accuracy: 0.001)
+        }
     }
 
     func testAPhotoWhoseCameraValueCannotBeReadFailsWithoutAPartialWrite() async {
@@ -606,36 +716,6 @@ final class BatchAdjustmentSyncServiceTests: XCTestCase {
     /// the pre-T2 value, and its later `saveAdjustments` would have landed
     /// *after* T2's own save -- silently erasing T2's result.
     func testUndoDoesNotRaceAConcurrentCommitGestureOnTheSameTarget() async throws {
-        actor Interleaver {
-            private var hasArrived = false
-            private var arrivedContinuation: CheckedContinuation<Void, Never>?
-            private var isReleased = false
-            private var releaseContinuation: CheckedContinuation<Void, Never>?
-
-            /// Called from inside the paused operation: signals arrival,
-            /// then suspends until `release()`.
-            func arriveAndWaitForRelease() async {
-                hasArrived = true
-                arrivedContinuation?.resume()
-                arrivedContinuation = nil
-                guard !isReleased else { return }
-                await withCheckedContinuation { releaseContinuation = $0 }
-            }
-
-            /// Called from the test: suspends until `arriveAndWaitForRelease()`
-            /// has actually been entered by the other task.
-            func waitForArrival() async {
-                guard !hasArrived else { return }
-                await withCheckedContinuation { arrivedContinuation = $0 }
-            }
-
-            func release() {
-                isReleased = true
-                releaseContinuation?.resume()
-                releaseContinuation = nil
-            }
-        }
-
         let source = PhotoID()
         let target = PhotoID()
         let store = Store([target: .neutral])

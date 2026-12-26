@@ -180,7 +180,7 @@ extension EditorSession {
             timedOutGestureFields = nil
             services?.onBeginAdjustmentGesture?(baseline)
             didChangeAdjustments()
-            services?.onEndAdjustmentGesture?(history.current)
+            services?.onEndAdjustmentGesture?(history.current, false)
         } else {
             restoreAuthoritativePreview()
         }

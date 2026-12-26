@@ -138,8 +138,6 @@ public actor BatchAdjustmentSyncService {
     /// already present is left alone by whichever call finds it that way,
     /// rather than racing.
     private var targetsInFlight: Set<PhotoID> = []
-    /// A step of a few Kelvin should not open every RAW file again.
-    private var knownCameraKelvin: [PhotoID: Double] = [:]
 
     public init(
         loadAdjustments: @escaping Loader, saveAdjustments: @escaping Saver,
@@ -189,18 +187,21 @@ public actor BatchAdjustmentSyncService {
         guard let gesture = activeGesture else { return nil }
         activeGesture = nil
 
-        return await commitGesture(gesture, sourceAfter: sourceAfter)
+        return await commitGesture(gesture, sourceAfter: sourceAfter, isReset: false)
     }
 
     /// Commits a gesture whose baseline and selection were captured on the
-    /// main actor before the first slider tick.
-    public func commitGesture(_ gesture: Gesture, sourceAfter: PhotoAdjustments) async -> BatchAdjustmentTransaction {
+    /// main actor before the first slider tick. Only the caller knows whether
+    /// it was a reset: a step can also end at the source's own camera value.
+    public func commitGesture(
+        _ gesture: Gesture, sourceAfter: PhotoAdjustments, isReset: Bool
+    ) async -> BatchAdjustmentTransaction {
         let modifiedFields = AdjustmentPatch.modifiedFields(in: sourceAfter, comparedTo: gesture.sourceBaseline)
         return await syncPatch(
             .extracting(modifiedFields, from: sourceAfter),
             sourcePhotoID: gesture.sourcePhotoID,
             targetPhotoIDs: gesture.targetPhotoIDs,
-            resetsTemperature: sourceAfter.temperature == 0
+            resetsTemperature: isReset
         )
     }
 
@@ -350,20 +351,24 @@ public actor BatchAdjustmentSyncService {
         var priorSpatial: [PhotoID: BatchSpatialPatch] = [:]
         var results: [PhotoID: BatchWriteResult] = [:]
 
+        // Reserved before the first wait. A newer operation backs off instead
+        // of writing to a target that this one would overwrite afterwards.
+        let reserved = Set(targets).subtracting(targetsInFlight)
+        targetsInFlight.formUnion(reserved)
+
         var sourceKelvin: Double?
         if !resetsTemperature, let temperature = patch.basic?.temperature,
-           let camera = await cameraKelvin(of: sourcePhotoID) {
+           let camera = await loadCameraKelvin(sourcePhotoID) {
             sourceKelvin = WhiteBalancePresentation.kelvinIfResolvable(
                 forStoredOffset: temperature, baselineKelvin: camera
             )
         }
 
         for targetID in targets {
-            guard !targetsInFlight.contains(targetID) else {
+            guard reserved.contains(targetID) else {
                 results[targetID] = .failure(Self.conflictingOperationMessage)
                 continue
             }
-            targetsInFlight.insert(targetID)
             defer { targetsInFlight.remove(targetID) }
             do {
                 let current = try await loadAdjustments(targetID)
@@ -407,18 +412,11 @@ public actor BatchAdjustmentSyncService {
     private struct CameraKelvinUnavailable: Error {}
 
     private func storedTemperature(forKelvin kelvin: Double?, on id: PhotoID) async throws -> Double {
-        guard let kelvin, let camera = await cameraKelvin(of: id),
+        guard let kelvin, let camera = await loadCameraKelvin(id),
               let stored = WhiteBalancePresentation.storedOffsetIfResolvable(
                   forKelvin: kelvin, baselineKelvin: camera
               ) else { throw CameraKelvinUnavailable() }
         return stored
-    }
-
-    private func cameraKelvin(of id: PhotoID) async -> Double? {
-        if let known = knownCameraKelvin[id] { return known }
-        let kelvin = await loadCameraKelvin(id)
-        knownCameraKelvin[id] = kelvin
-        return kelvin
     }
 
     /// Drops the noise reduction source, which also changes when a field that

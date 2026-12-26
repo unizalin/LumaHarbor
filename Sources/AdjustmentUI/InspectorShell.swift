@@ -159,7 +159,7 @@ public extension InspectorGroupSummary {
 @MainActor
 public extension EditorSession {
     func resetInspectorSections(_ sections: [InspectorSectionID]) {
-        updateAdjustmentsWithAutoSync { adjustments in
+        updateAdjustmentsWithAutoSync(isReset: true) { adjustments in
             adjustments = InspectorCatalog.resetting(sections, in: adjustments)
         }
     }
@@ -167,7 +167,7 @@ public extension EditorSession {
     /// The sync leaves out crops and masks, but Geometry also resets lens
     /// correction, which it does carry.
     func resetInspectorDomain(_ domain: PadInspectorDomain) {
-        updateAdjustmentsWithAutoSync { adjustments in
+        updateAdjustmentsWithAutoSync(isReset: true) { adjustments in
             adjustments = InspectorCatalog.resetting(domain: domain, in: adjustments)
         }
     }
