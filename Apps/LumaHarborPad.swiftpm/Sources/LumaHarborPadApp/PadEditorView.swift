@@ -399,6 +399,7 @@ struct PadEditorView: View {
                         canvasViewport: $workspaceState.canvasViewport,
                         size: size,
                         filmstripPhotos: filmstripPhotos,
+                        filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID,
                         showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
                         onSelectFilmstripPhoto: openFilmstripPhoto,
                         focusZoomTrigger: focusZoomTrigger
@@ -421,6 +422,7 @@ struct PadEditorView: View {
                     canvasViewport: $workspaceState.canvasViewport,
                     size: size,
                     filmstripPhotos: filmstripPhotos,
+                    filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID,
                     showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
                     onSelectFilmstripPhoto: openFilmstripPhoto,
                     focusZoomTrigger: focusZoomTrigger

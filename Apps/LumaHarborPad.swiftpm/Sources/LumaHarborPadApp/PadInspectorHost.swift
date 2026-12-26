@@ -643,7 +643,8 @@ struct PadInspectorHost: View {
             get: { inspector.adjustSubmode },
             set: { inspector.selectAdjustSubmode($0) }
         )) {
-            Text(L10n.t("Light")).tag(PadAdjustSubmode.light)
+            // Not "Light": that text names the light appearance in Settings.
+            Text(L10n.t("Tone")).tag(PadAdjustSubmode.light)
             Text(L10n.t("Color")).tag(PadAdjustSubmode.color)
             Text(L10n.t("Detail")).tag(PadAdjustSubmode.detail)
         }

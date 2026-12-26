@@ -303,11 +303,16 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
     }
 
     func testNextPhotoMovesOnFromAPhotoThatWasStillWaiting() async throws {
-        let (model, _, library) = try await looseModel()
-        model.receiveScanBatch([scanned("D.ARW", in: library)])
+        let (model, services, library) = try await looseModel()
+        let first = scanned("D.ARW", in: library)
         let waiting = scanned("B.ARW", in: library), next = scanned("C.ARW", in: library)
+        // A scan writes the index before it reports its photos, and the grid reads the index.
+        try await services.libraryService.indexStore.upsert(photos: [first, waiting, next])
+        model.sort = .filenameAscending
+        model.receiveScanBatch([first])
         model.receiveScanBatch([waiting, next])
         XCTAssertEqual(model.photos.count, 2)
+        await waitUntil("the scanned photos in the grid") { model.visiblePhotos.count == 4 }
         model.requestSelectPhoto(waiting.id)
         await waitUntil("the waiting photo") { model.selectedPhotoID == waiting.id }
         model.selectNextPhoto()

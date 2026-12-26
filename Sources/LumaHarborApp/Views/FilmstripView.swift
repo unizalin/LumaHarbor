@@ -6,11 +6,19 @@ import SwiftUI
 struct FilmstripView: View {
     @EnvironmentObject private var model: LibraryViewModel
 
+    /// The open photo and its place, which changes when photos before it come or go.
+    private struct OpenPhoto: Equatable {
+        var id: PhotoID
+        var place: Int
+    }
+
     var body: some View {
+        let photos = model.filmstripPhotos
+        let openPhoto = photos.firstIndex { $0.id == model.selectedPhotoID }.map { OpenPhoto(id: photos[$0].id, place: $0) }
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: true) {
                 LazyHStack(spacing: 8) {
-                    ForEach(model.photos) { photo in
+                    ForEach(photos) { photo in
                         ThumbnailView(
                             photo: photo,
                             sourceURL: sourceURL(for: photo),
@@ -38,10 +46,10 @@ struct FilmstripView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
-            .onChange(of: model.selectedPhotoID) { _, newValue in
+            .onChange(of: openPhoto, initial: true) { oldValue, newValue in
                 guard let newValue else { return }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(newValue, anchor: .center)
+                withAnimation(oldValue?.id == newValue.id ? nil : .easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(newValue.id, anchor: .center)
                 }
             }
         }

@@ -130,6 +130,21 @@ public final class LibraryViewModel: ObservableObject {
     @Published private(set) var selectedPhotoID: PhotoID?
     var selectedPhotoIDs: Set<PhotoID> { libraryQuery.selectedPhotoIDs }
     var visiblePhotos: [PhotoAsset] { libraryQuery.photos }
+    /// The photos of the grid, for the filmstrip and the next and previous photo.
+    /// The open photo keeps its place when a change, such as a flag, hides it
+    /// from the grid, so that moving on continues from there.
+    var filmstripPhotos: [PhotoAsset] {
+        var result = visiblePhotos
+        guard let selectedPhotoID, !result.contains(where: { $0.id == selectedPhotoID }),
+              let selectedPhoto else { return result }
+        var place = result.startIndex, end = result.endIndex
+        while place < end {
+            let middle = (place + end) / 2
+            if sort.places(result[middle], before: selectedPhoto) { place = middle + 1 } else { end = middle }
+        }
+        result.insert(selectedPhoto, at: place)
+        return result
+    }
     var pendingScrollAnchor: PhotoID? { libraryQuery.pendingScrollAnchor }
     var isSelecting: Bool { libraryQuery.isSelecting }
     var selectionAnchor: PhotoID? { libraryQuery.selectionAnchor }
@@ -1752,12 +1767,10 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func movePhotoSelection(by offset: Int) {
-        // The open photo needs its place in the order before moving from it.
-        if let selectedPhotoID, pendingScanPhotos[selectedPhotoID] != nil { mergePendingScanPhotos() }
-        guard !photos.isEmpty else { return }
+        let photos = filmstripPhotos
         guard let current = selectedPhotoID,
               let index = photos.firstIndex(where: { $0.id == current }) else {
-            requestSelectPhoto(photos.first?.id)
+            if let first = photos.first { requestSelectPhoto(first.id) }
             return
         }
         let next = index + offset

@@ -164,6 +164,9 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
                                 let page = try store.page(matching: query, after: cursor, limit: limit)
                                 XCTAssertEqual(page.photos.map(\.id.description), expected.ids, label)
                                 XCTAssertEqual(page.nextCursor, expected.next, label)
+                                XCTAssertTrue(zip(page.photos, page.photos.dropFirst()).allSatisfy {
+                                    sort.places($0, before: $1) && !sort.places($1, before: $0)
+                                }, label)
                                 if (testRun?.failureCount ?? 0) > 0 { return }
                                 cursor = page.nextCursor
                                 pages += 1

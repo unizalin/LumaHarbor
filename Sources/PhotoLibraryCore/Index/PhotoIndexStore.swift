@@ -1221,6 +1221,11 @@ public final class PhotoIndexStore: @unchecked Sendable {
         }
     }
 
+    /// The name that a filename sort compares.
+    fileprivate static func filenameSortKey(of photo: PhotoAsset) -> String {
+        normalizeForSearch(filenameComponent(of: photo.relativePath))
+    }
+
     /// Whether one library's filename pages should walk the filename index,
     /// which spans all libraries, instead of sorting the library on every page.
     ///
@@ -1428,5 +1433,27 @@ public final class PhotoIndexStore: @unchecked Sendable {
             flag: PhotoFlag(rawValue: row.string(24)) ?? .none,
             curationMigrationPending: row.bool(25)
         )
+    }
+}
+
+extension PhotoSort {
+    /// Whether `PhotoIndexStore.page(matching:after:limit:)` lists `lhs` before
+    /// `rhs`. Only for finding the place of one photo among rows already read;
+    /// the index does the sorting.
+    public func places(_ lhs: PhotoAsset, before rhs: PhotoAsset) -> Bool {
+        switch self {
+        case .captureDateDescending, .captureDateAscending:
+            switch (lhs.metadata.captureDate, rhs.metadata.captureDate) {
+            case (let left?, let right?) where left != right:
+                return self == .captureDateAscending ? left < right : left > right
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+        case .filenameAscending, .filenameDescending:
+            let left = PhotoIndexStore.filenameSortKey(of: lhs), right = PhotoIndexStore.filenameSortKey(of: rhs)
+            if left != right { return self == .filenameAscending ? left < right : left > right }
+        }
+        return lhs.id.description < rhs.id.description
     }
 }

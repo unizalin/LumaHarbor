@@ -19,6 +19,8 @@ struct PadEditorCanvasView: View {
     @Binding var canvasViewport: PadCanvasViewport
     let size: CGSize
     let filmstripPhotos: [PhotoAsset]
+    /// The open photo's ID in the library. `editor.photo` has the ID of its document.
+    let filmstripCurrentPhotoID: PhotoID?
     let showsFilmstrip: Bool
     let onSelectFilmstripPhoto: (PhotoAsset) -> Void
     var focusZoomTrigger: Int = 0
@@ -67,7 +69,7 @@ struct PadEditorCanvasView: View {
             if showsFilmstrip {
                 PadEditorFilmstrip(
                     photos: filmstripPhotos,
-                    currentPhotoID: editor.photo?.id,
+                    currentPhotoID: filmstripCurrentPhotoID,
                     library: library,
                     services: services,
                     onSelect: onSelectFilmstripPhoto
