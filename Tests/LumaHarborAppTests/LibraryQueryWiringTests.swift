@@ -625,6 +625,35 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         }
     }
 
+    /// The first page is enough to place a hidden photo that belongs inside it.
+    func testAHiddenPhotoKeepsItsPlaceOnTheFirstPage() async throws {
+        let (services, library, photoIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, query.flag != nil { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        model.sort = .filenameAscending
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == photoIDs.count }
+        let names = model.visiblePhotos.map(\.filename)
+        // The one photo of this library that has a file.
+        let row = try XCTUnwrap(names.firstIndex(of: "IMG_195.ARW"))
+        XCTAssertLessThan(row, 199)
+        await openPhoto(model.visiblePhotos[row].id, in: model)
+        model.setFlagForSelectedPhoto(.pick)
+        await waitForVisiblePhotos(model, toSatisfy: "the flag") { $0[row].flag == .pick }
+
+        model.flagFilter = PhotoFlag.none
+        await waitUntilAppCondition("the filter's second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertFalse(model.visiblePhotos.contains { $0.filename == names[row] })
+        XCTAssertTrue(model.filmstripPhotos.map(\.filename) == Array(names.prefix(201)))
+        model.selectNextPhoto()
+        await waitForOpenPhoto(names[row + 1], in: model)
+    }
+
     /// The rows still follow the old order until the first page of the new one arrives.
     func testAHiddenPhotoKeepsItsPlaceWhileANewOrderIsRead() async throws {
         try seedPhotos(["A.ARW", "B.ARW", "C.ARW", "D.ARW"])
