@@ -42,8 +42,9 @@ public struct CoreImageRawDecoder: RawDecoding {
     }
 
     /// The white balance that the camera recorded, without decoding the photo.
+    /// A damaged file has a made-up value but no size.
     public static func whiteBalanceBaseline(at url: URL) -> RawWhiteBalanceBaseline? {
-        guard let filter = CIRAWFilter(imageURL: url) else { return nil }
+        guard let filter = CIRAWFilter(imageURL: url), filter.nativeSize.width > 0 else { return nil }
         return RawWhiteBalanceBaseline(
             temperatureKelvin: Double(filter.neutralTemperature), tint: Double(filter.neutralTint)
         )

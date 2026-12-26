@@ -383,6 +383,14 @@ public final class LibraryBrowserSession: ObservableObject {
         query.clearPhotoSelection()
     }
 
+    /// The photos that change together with the open photo. Empty unless that
+    /// photo is part of a selection of two or more: a selection left in the
+    /// grid must not change while the user edits some other photo.
+    public func photosEditedTogether(with openPhotoID: PhotoID?) -> Set<PhotoID> {
+        guard let openPhotoID, selectedPhotoIDs.count > 1, selectedPhotoIDs.contains(openPhotoID) else { return [] }
+        return selectedPhotoIDs
+    }
+
     public func acknowledgeScrollToAnchor() {
         query.acknowledgeScrollToAnchor()
     }

@@ -52,7 +52,7 @@ extension EditorSession {
         timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, true)
     }
 
     public func resetAll() {
@@ -69,7 +69,7 @@ extension EditorSession {
         timedOutGestureFields = nil
         services?.onBeginAdjustmentGesture?(baseline)
         didChangeAdjustments()
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, true)
     }
 
     /// General entry point for editing fields `setAdjustment(_:to:)` can't
@@ -167,9 +167,11 @@ extension EditorSession {
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
         let editID = history.currentEditID
+        let previous = history.current
         guard history.undo() != nil else { return }
         let batch = batchUndoActions.removeValue(forKey: editID)
         didChangeAdjustments()
+        leaveMaskToolIfItsMaskIsGone(since: previous)
         if revertBatchTargets { batch?.action() }
     }
 
@@ -200,10 +202,14 @@ extension EditorSession {
     /// `beginAdjustmentGesture` and syncing only the fields that actually
     /// changed (Task 3.3: "only modified field IDs are synchronized").
     public func endAdjustmentGesture() {
+        endAdjustmentGesture(isReset: false)
+    }
+
+    private func endAdjustmentGesture(isReset: Bool) {
         guard photo != nil else { return }
         isAdjustmentGestureOpen = false
         timedOutGestureFields = nil
-        services?.onEndAdjustmentGesture?(history.current)
+        services?.onEndAdjustmentGesture?(history.current, isReset)
     }
 
     /// The slider row commits the preview before reporting the end.
@@ -212,10 +218,13 @@ extension EditorSession {
         else { endAdjustmentGesture() }
     }
 
-    public func updateAdjustmentsWithAutoSync(_ transform: (inout PhotoAdjustments) -> Void) {
+    /// `isReset` is for an edit that puts values back to their defaults.
+    public func updateAdjustmentsWithAutoSync(
+        isReset: Bool = false, _ transform: (inout PhotoAdjustments) -> Void
+    ) {
         beginAdjustmentGesture()
         updateAdjustments(transform)
-        endAdjustmentGesture()
+        endAdjustmentGesture(isReset: isReset)
     }
 
     /// Switches the on-canvas interaction mode and clears the transient
@@ -238,6 +247,27 @@ extension EditorSession {
         guard photo != nil, displayedAdjustments != previouslyDisplayed else { return }
         previewIntentVersion &+= 1
         refreshPreview(settleImmediately: false)
+    }
+
+    /// Undo and redo can take away the mask the active tool works on. The next
+    /// drag on the photo would then add a mask again and clear redo.
+    internal func leaveMaskToolIfItsMaskIsGone(since previous: PhotoAdjustments) {
+        let masks: (PhotoAdjustments) -> Set<UUID>
+        switch toolMode {
+        case .brushMask:
+            masks = { [selectedBrushMaskID] in
+                Set($0.brushMasks.map(\.id).filter { $0 == selectedBrushMaskID })
+            }
+        case .linearGradient, .radialGradient, .brush, .spotHeal:
+            masks = { [selectedLocalAdjustmentID, selectedLocalMaskComponentID] in
+                let selected = $0.localAdjustments.first { $0.id == selectedLocalAdjustmentID }
+                let component = selected?.components?.first { $0.id == selectedLocalMaskComponentID }
+                return Set([selected?.id, component?.id].compactMap { $0 })
+            }
+        default:
+            return
+        }
+        if !masks(previous).isSubset(of: masks(history.current)) { setToolMode(.adjust) }
     }
 
     /// Selects one legacy local adjustment.  The explicit discriminator keeps

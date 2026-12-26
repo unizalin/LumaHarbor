@@ -460,15 +460,44 @@ struct PadInspectorHost: View {
         }
         InspectorPinButton(navigation: navigation, metrics: .touch)
         if let domain = currentResetDomain {
-            Button {
-                editor.resetInspectorDomain(domain)
+            // A menu, so that the button names what it clears before it does.
+            Menu {
+                Button(role: .destructive) {
+                    if domain == .adjust {
+                        editor.resetInspectorPage(inspector.adjustSubmode)
+                    } else {
+                        editor.resetInspectorDomain(domain)
+                    }
+                } label: {
+                    Label(resetTitle(for: domain), systemImage: "arrow.counterclockwise")
+                }
             } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(!editor.canResetInspectorDomain(domain))
-            .accessibilityLabel(Text(L10n.t("Reset")))
+            .disabled(
+                domain == .adjust
+                    ? !editor.canResetInspectorPage(inspector.adjustSubmode)
+                    : !editor.canResetInspectorDomain(domain)
+            )
+            .accessibilityLabel(Text(resetTitle(for: domain)))
+        }
+    }
+
+    private func resetTitle(for domain: PadInspectorDomain) -> String {
+        switch domain {
+        case .geometry: return L10n.t("Reset Geometry")
+        case .local: return L10n.t("Reset Local Adjustments")
+        default: return String(format: L10n.t("Reset the “%@” Page"), Self.title(of: inspector.adjustSubmode))
+        }
+    }
+
+    private static func title(of page: PadAdjustSubmode) -> String {
+        switch page {
+        case .light: return L10n.t("Light")
+        case .color: return L10n.t("Color")
+        case .detail: return L10n.t("Detail")
         }
     }
 
@@ -643,9 +672,9 @@ struct PadInspectorHost: View {
             get: { inspector.adjustSubmode },
             set: { inspector.selectAdjustSubmode($0) }
         )) {
-            Text(L10n.t("Light")).tag(PadAdjustSubmode.light)
-            Text(L10n.t("Color")).tag(PadAdjustSubmode.color)
-            Text(L10n.t("Detail")).tag(PadAdjustSubmode.detail)
+            ForEach(PadAdjustSubmode.allCases, id: \.self) { page in
+                Text(Self.title(of: page)).tag(page)
+            }
         }
     }
 
@@ -722,6 +751,8 @@ struct PadInspectorHost: View {
 
     @ViewBuilder
     private var infoPanel: some View {
+        let libraryPhotoID = batchCoordinator.sourcePhotoID
+        let libraryPhoto = batchCoordinator.libraryPhoto(libraryPhotoID)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 EditorRenderObservedContent(renderState: editor.renderState) {
@@ -729,15 +760,18 @@ struct PadInspectorHost: View {
                 }
                 Divider()
                 if let photo = editor.photo {
-                    let curationPhoto = library.photos.first(where: { $0.id == photo.id }) ?? photo
+                    // The open file knows more about a folder photo, such as
+                    // its focal length, than the library does.
+                    let details = libraryPhoto.flatMap { $0.id == photo.id ? $0 : nil } ?? photo
                     EditorRenderObservedContent(renderState: editor.renderState) {
                         PadMetadataBlock(
-                            snapshot: EditorMetadataSnapshot(photo: curationPhoto),
-                            photo: curationPhoto,
+                            snapshot: EditorMetadataSnapshot(photo: details),
+                            photo: libraryPhoto,
                             batchCoordinator: batchCoordinator,
                             recipe: editor.latestRawRenderRecipe
                         )
                     }
+                    .id(libraryPhotoID ?? photo.id)
                 } else {
                     Text(L10n.t("Photo not yet loaded."))
                         .font(.caption)
@@ -755,6 +789,9 @@ struct PadInspectorHost: View {
                 }
             }
             .padding()
+        }
+        .task(id: library.photos.contains { $0.id == libraryPhotoID } ? nil : libraryPhotoID) {
+            await batchCoordinator.loadUnlistedPhoto(libraryPhotoID)
         }
     }
 }

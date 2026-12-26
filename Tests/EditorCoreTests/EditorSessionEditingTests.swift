@@ -520,6 +520,7 @@ final class EditorSessionEditingTests: XCTestCase {
     private func makeOpenEditorWithGestureHooks(
         onBeginAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
         onEndAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil,
+        onEndReset: (@Sendable (Bool) -> Void)? = nil,
         onResumeAdjustmentGesture: (@Sendable (PhotoAdjustments) -> Void)? = nil
     ) -> EditorSession {
         let renderer = NoOpPreviewRenderer()
@@ -530,7 +531,10 @@ final class EditorSessionEditingTests: XCTestCase {
             loadAdjustments: { _ in .neutral },
             saveAdjustments: { _, _ in },
             onBeginAdjustmentGesture: onBeginAdjustmentGesture,
-            onEndAdjustmentGesture: onEndAdjustmentGesture,
+            onEndAdjustmentGesture: { adjustments, isReset in
+                onEndAdjustmentGesture?(adjustments)
+                onEndReset?(isReset)
+            },
             onResumeAdjustmentGesture: onResumeAdjustmentGesture
         ))
         editor.open(
@@ -637,8 +641,8 @@ final class EditorSessionEditingTests: XCTestCase {
         editor.previewContinuousEdit { $0.exposure = 1 }
         try await waitForGestureTimeout(editor)
 
-        // Color grading does not take part in batch sync.
-        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        // Straightening does not take part in batch sync.
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 2 }
         editor.commitContinuousEdit()
         editor.previewContinuousEdit { $0.exposure = 2 }
 
@@ -662,9 +666,9 @@ final class EditorSessionEditingTests: XCTestCase {
     func testAControlOutsideBatchSyncNeverResumesAGesture() async throws {
         var resumed = 0
         let editor = makeOpenEditorWithGestureHooks(onResumeAdjustmentGesture: { _ in resumed += 1 })
-        editor.previewContinuousEdit { $0.colorGrading.balance = 20 }
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 2 }
         try await waitForGestureTimeout(editor)
-        editor.previewContinuousEdit { $0.colorGrading.balance = 30 }
+        editor.previewContinuousEdit { $0.geometry.straightenDegrees = 3 }
 
         XCTAssertEqual(resumed, 0)
     }
@@ -722,6 +726,28 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertEqual(ended?.contrast, 0)
     }
 
+    /// A step back to the camera's own temperature stores the same value as a
+    /// reset, but the other selected photos must not treat it as one.
+    func testOnlyResetsAreReportedAsResets() {
+        var reported: [Bool] = []
+        let editor = makeOpenEditorWithGestureHooks(onEndReset: { reported.append($0) })
+        editor.setWhiteBalanceBaselineForTesting(RawWhiteBalanceBaseline(temperatureKelvin: 5_500, tint: 0))
+        for value in [2.0, 0] {
+            editor.beginAdjustmentGesture()
+            editor.setAdjustment(.temperature, to: value)
+            editor.endAdjustmentGesture()
+        }
+        editor.updateAdjustmentsWithAutoSync { $0.temperature = 2 }
+        XCTAssertEqual(reported, [false, false, false])
+
+        reported = []
+        editor.resetAdjustment(.temperature)
+        editor.setAdjustment(.temperature, to: 2)
+        editor.resetAll()
+        editor.updateAdjustmentsWithAutoSync(isReset: true) { $0.exposure = 0 }
+        XCTAssertEqual(reported, [true, true, true])
+    }
+
     func testResetAllDoesNotFireGestureHooksWhenAlreadyNeutral() {
         var fired = false
         let editor = makeOpenEditorWithGestureHooks(onBeginAdjustmentGesture: { _ in fired = true })
@@ -729,5 +755,23 @@ final class EditorSessionEditingTests: XCTestCase {
         editor.resetAll()
 
         XCTAssertFalse(fired, "resetting an already-neutral photo changes nothing -- there is nothing for a batch to sync")
+    }
+
+    func testAnEyedropperSampleFiresTheGestureHooksLikeADragOfTemperature() {
+        var began: PhotoAdjustments?
+        var ended: PhotoAdjustments?
+        let editor = makeOpenEditorWithGestureHooks(
+            onBeginAdjustmentGesture: { began = $0 },
+            onEndAdjustmentGesture: { ended = $0 }
+        )
+        editor.setWhiteBalanceBaselineForTesting(RawWhiteBalanceBaseline(temperatureKelvin: 5_500, tint: 0))
+        editor.previewEyedropper(sample: WhiteBalanceEyedropper.Sample(red: 0.6, green: 0.5, blue: 0.4))
+        XCTAssertNil(began, "a preview is not an edit yet")
+
+        editor.commitEyedropper()
+
+        XCTAssertEqual(began?.temperature, 0)
+        XCTAssertEqual(ended, editor.adjustments)
+        XCTAssertNotEqual(ended?.temperature, 0)
     }
 }

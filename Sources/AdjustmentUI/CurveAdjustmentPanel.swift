@@ -251,14 +251,14 @@ public struct CurveAdjustmentPanel: View {
     private var resetButtons: some View {
         Group {
             Button(L10n.t("Reset Channel")) {
-                editor.updateAdjustments { $0.advancedToneCurve = $0.advancedToneCurve.resetting(selectedChannel) }
+                editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = $0.advancedToneCurve.resetting(selectedChannel) }
             }
             .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity(for: selectedChannel))
             .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
 
             Button(L10n.t("Reset All")) {
-                editor.updateAdjustments { $0.advancedToneCurve = .neutral }
+                editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = .neutral }
             }
             .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity)

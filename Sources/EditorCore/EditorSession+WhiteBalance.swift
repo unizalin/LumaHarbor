@@ -175,8 +175,12 @@ extension EditorSession {
         eyedropperCandidatePhotoID = nil
         previewIntentVersion += 1
         let diagnostic = eyedropperCandidateDiagnostic
+        let baseline = history.current
         if history.record(previewed.clamped()) {
+            timedOutGestureFields = nil
+            services?.onBeginAdjustmentGesture?(baseline)
             didChangeAdjustments()
+            services?.onEndAdjustmentGesture?(history.current, false)
         } else {
             restoreAuthoritativePreview()
         }

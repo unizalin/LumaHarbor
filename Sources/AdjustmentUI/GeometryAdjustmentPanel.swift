@@ -192,10 +192,7 @@ public struct GeometryAdjustmentPanel: View {
             .foregroundStyle(.secondary)
 
             Button(L10n.t("Reset")) {
-                editor.updateAdjustments {
-                    $0.geometry = .neutral
-                    $0.lensCorrection = .neutral
-                }
+                editor.resetInspectorDomain(.geometry)
             }
             .controlSize(.small)
             .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)

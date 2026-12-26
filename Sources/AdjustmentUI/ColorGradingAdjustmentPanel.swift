@@ -33,7 +33,12 @@ public struct ColorGradingAdjustmentPanel: View {
             label: L10n.t("Balance"), value: editor.displayedAdjustments.colorGrading.balance,
             range: -100...100, fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0.colorGrading.balance = newValue } },
-            onReset: { editor.updateAdjustments { $0.colorGrading.balance = ColorGradingAdjustments.neutral.balance } },
+            onReset: {
+                editor.updateAdjustmentsWithAutoSync {
+                    $0.colorGrading.balance = ColorGradingAdjustments.neutral.balance
+                }
+            },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.balance = newValue } },
             onCommitPreview: { editor.commitContinuousEdit() }
         )
@@ -41,7 +46,12 @@ public struct ColorGradingAdjustmentPanel: View {
             label: L10n.t("Blending"), value: editor.displayedAdjustments.colorGrading.blending,
             range: 0...100, fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0.colorGrading.blending = newValue } },
-            onReset: { editor.updateAdjustments { $0.colorGrading.blending = ColorGradingAdjustments.neutral.blending } },
+            onReset: {
+                editor.updateAdjustmentsWithAutoSync {
+                    $0.colorGrading.blending = ColorGradingAdjustments.neutral.blending
+                }
+            },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.blending = newValue } },
             onCommitPreview: { editor.commitContinuousEdit() }
         )
@@ -64,10 +74,11 @@ public struct ColorGradingAdjustmentPanel: View {
                 }
             },
             onReset: {
-                editor.updateAdjustments { adjustments in
+                editor.updateAdjustmentsWithAutoSync { adjustments in
                     Self.set(fieldKey, on: &adjustments.colorGrading[keyPath: keyPath], to: 0)
                 }
             },
+            onEditingChanged: editor.adjustmentSliderEditingChanged,
             onPreview: { newValue in
                 editor.previewContinuousEdit { adjustments in
                     Self.set(fieldKey, on: &adjustments.colorGrading[keyPath: keyPath], to: newValue)

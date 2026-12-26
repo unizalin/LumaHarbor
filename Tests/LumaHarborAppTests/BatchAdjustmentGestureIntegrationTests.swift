@@ -1,8 +1,13 @@
+import AppKit
 import Foundation
+import Localization
+import SwiftUI
 import XCTest
+@testable import AdjustmentUI
 @testable import EditorCore
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
+import PresetCore
 @testable import RawProcessingCore
 
 /// Phase 3 Task 3.3, end to end: multi-select in the grid, drag a slider on
@@ -101,6 +106,252 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
 
         let savedIDs = Set(await log.savedAdjustments.map(\.0))
         XCTAssertFalse(savedIDs.contains(source.id), "the source photo saves through its own normal autosave path, not the batch sync's writes")
+    }
+
+    /// Every way to change a global adjustment reaches the other selected
+    /// photos, not only a drag.
+    func testButtonsAndPageResetsReachTheOtherSelectedPhotos() async throws {
+        let (model, store, target) = try await openSelectionOfTwo()
+        let window = showPanels {
+            BasicAdjustmentPanel(editor: model.editor)
+            ColorGradingAdjustmentPanel(editor: model.editor)
+        }
+        defer { window.close() }
+
+        // Three quick taps: a later one must not get lost while an earlier
+        // one is still saving.
+        let increase = "\(L10n.t("Increase")) \(AdjustmentKind.exposure.displayName)"
+        for _ in 0..<3 { try await press(increase, in: window) }
+        await model.finishBatchWork()
+        var saved = await store.get(target.id)
+        XCTAssertGreaterThan(model.editor.adjustments.exposure, 0)
+        XCTAssertEqual(saved.exposure, model.editor.adjustments.exposure)
+
+        try await press("\(L10n.t("Increase")) \(L10n.t("Balance"))", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertNotEqual(saved.colorGrading.balance, PhotoAdjustments().colorGrading.balance)
+        XCTAssertEqual(saved.colorGrading.balance, model.editor.adjustments.colorGrading.balance)
+
+        model.editor.resetInspectorPage(.light)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(saved.exposure, 0)
+        XCTAssertNotEqual(saved.colorGrading.balance, PhotoAdjustments().colorGrading.balance, "another page")
+
+        model.editor.undo()
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertGreaterThan(saved.exposure, 0, "one undo restores the other photo too")
+        XCTAssertEqual(saved.exposure, model.editor.adjustments.exposure)
+        model.editor.close()
+    }
+
+    /// A crop belongs to one photo, but lens correction is synced. So both
+    /// geometry resets must clear it on the other selected photos too.
+    func testGeometryResetsClearLensCorrectionOnTheOtherSelectedPhotos() async throws {
+        let (model, store, target) = try await openSelectionOfTwo()
+        let window = showPanels { GeometryAdjustmentPanel(editor: model.editor) }
+        defer { window.close() }
+        var ownGeometry = PhotoAdjustments.neutral
+        ownGeometry.geometry.flipHorizontal = true
+        await store.set(target.id, ownGeometry)
+
+        let resets: [(name: String, run: () async throws -> Void)] = [
+            ("domain", { model.editor.resetInspectorDomain(.geometry) }),
+            ("panel", { try await self.press(L10n.t("Reset"), in: window) })
+        ]
+        for reset in resets {
+            model.editor.updateAdjustments { $0.geometry.flipVertical = true }
+            model.editor.updateAdjustmentsWithAutoSync {
+                $0.lensCorrection.mode = .manual
+                $0.lensCorrection.distortionAmount = 20
+            }
+            await model.finishBatchWork()
+            var saved = await store.get(target.id)
+            XCTAssertEqual(saved.lensCorrection.distortionAmount, 20, reset.name)
+
+            try await reset.run()
+            await model.finishBatchWork()
+            saved = await store.get(target.id)
+            XCTAssertTrue(model.editor.adjustments.lensCorrection.isIdentity, reset.name)
+            XCTAssertTrue(model.editor.adjustments.geometry.isIdentity, reset.name)
+            XCTAssertTrue(saved.lensCorrection.isIdentity, reset.name)
+            XCTAssertEqual(saved.geometry, ownGeometry.geometry, "\(reset.name): its own flip stays")
+
+            model.editor.undo()
+            await model.finishBatchWork()
+            saved = await store.get(target.id)
+            XCTAssertEqual(model.editor.adjustments.lensCorrection.distortionAmount, 20, reset.name)
+            XCTAssertTrue(model.editor.adjustments.geometry.flipVertical, reset.name)
+            XCTAssertEqual(saved.lensCorrection.distortionAmount, 20, "\(reset.name): one undo restores both photos")
+            model.editor.undo()
+            model.editor.undo()
+            await model.finishBatchWork()
+        }
+        model.editor.close()
+    }
+
+    /// Reset of the Local tab changes masks, and masks belong to one photo.
+    func testLocalResetLeavesTheOtherSelectedPhotosAlone() async throws {
+        let (model, store, target) = try await openSelectionOfTwo()
+        var own = PhotoAdjustments.neutral
+        own.exposure = 0.5
+        own.localAdjustments = [LocalAdjustment(kind: .radialGradient)]
+        await store.set(target.id, own)
+        model.editor.updateAdjustments { $0.localAdjustments = own.localAdjustments }
+
+        model.editor.resetInspectorDomain(.local)
+        await model.finishBatchWork()
+
+        XCTAssertTrue(model.editor.adjustments.localAdjustments.isEmpty)
+        let saved = await store.get(target.id)
+        XCTAssertEqual(saved, own)
+        XCTAssertNil(model.lastBatchTransaction)
+        model.editor.close()
+    }
+
+    /// Switches, menus, Kelvin steps and the curve resets reach the other
+    /// selected photos like a drag does.
+    func testPanelControlsThatAreNotSlidersReachTheOtherSelectedPhotos() async throws {
+        let (model, store, target) = try await openSelectionOfTwo()
+        model.editor.setWhiteBalanceBaselineForTesting(.init(temperatureKelvin: 5500, tint: 0))
+        let window = showPanels {
+            RenderingProfilePanel(editor: model.editor)
+            BasicAdjustmentPanel(editor: model.editor)
+            CurveAdjustmentPanel(editor: model.editor)
+            ColorAdjustmentPanel(editor: model.editor)
+        }
+        defer { window.close() }
+
+        try await press(role: .checkBox, in: window)
+        await model.finishBatchWork()
+        var saved = await store.get(target.id)
+        XCTAssertTrue(model.editor.adjustments.monochrome.isEnabled)
+        XCTAssertTrue(saved.monochrome.isEnabled)
+
+        try await chooseMenuItem(L10n.t("Vivid"), in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.renderingProfile.profileID, "lumaharbor.vivid")
+        XCTAssertEqual(saved.renderingProfile, model.editor.adjustments.renderingProfile)
+
+        try await press("\(L10n.t("Increase")) \(AdjustmentKind.temperature.displayName)", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertNotEqual(model.editor.adjustments.temperature, 0)
+        XCTAssertEqual(model.lastBatchTransaction?.modifiedFieldIDs, [.basicTemperature])
+        // The cameras recorded 5500 K and 4500 K; the panel now shows 5550 K.
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5550, accuracy: 0.001)
+
+        // Back at 5500 K the open photo has no temperature edit left, but this
+        // is a step and not a reset, so the other photo also becomes 5500 K.
+        try await press("\(L10n.t("Decrease")) \(AdjustmentKind.temperature.displayName)", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.temperature, 0)
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5500, accuracy: 0.001)
+        model.editor.undo()
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(4500 + saved.temperature * WhiteBalancePresentation.kelvinPerStoredUnit, 5550, accuracy: 0.001)
+
+        try await press("\(L10n.t("Reset")) \(AdjustmentKind.temperature.displayName)", in: window)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.temperature, 0)
+        XCTAssertEqual(saved.temperature, 0, "back to its own camera value")
+
+        let curve = AdvancedToneCurve(points: [.init(x: 0, y: 0), .init(x: 0.5, y: 0.6), .init(x: 1, y: 1)])
+        for button in ["Reset Channel", "Reset All"] {
+            model.editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = curve }
+            await model.finishBatchWork()
+            saved = await store.get(target.id)
+            XCTAssertEqual(saved.advancedToneCurve, curve, button)
+            try await press(L10n.t(button), in: window)
+            await model.finishBatchWork()
+            saved = await store.get(target.id)
+            XCTAssertTrue(model.editor.adjustments.advancedToneCurve.isIdentity, button)
+            XCTAssertTrue(saved.advancedToneCurve.isIdentity, button)
+        }
+        XCTAssertTrue(saved.monochrome.isEnabled, "the other controls stay as they were")
+        model.editor.close()
+    }
+
+    /// Two photos are selected and the first one is open.
+    private func openSelectionOfTwo() async throws -> (LibraryViewModel, AdjustmentStore, PhotoAsset) {
+        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+        let store = AdjustmentStore()
+        let services = try makeServices(
+            loadAdjustments: { photo in await store.get(photo.id) },
+            saveAdjustments: { adjustments, photo in await store.set(photo.id, adjustments) },
+            cameraKelvin: { $0.lastPathComponent == "DSC0001.ARW" ? 5500 : 4500 }
+        )
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let source = model.photos[0]
+        model.requestSelectPhoto(source.id)
+        await waitUntilAppCondition("the source photo to open") {
+            await MainActor.run { model.editor.photo?.id == source.id }
+        }
+        model.toggleMultiSelect(model.photos[1].id)
+        return (model, store, model.photos[1])
+    }
+
+    private func showPanels<Panels: View>(@ViewBuilder _ panels: () -> Panels) -> NSWindow {
+        NSApplication.shared.accessibilitySetValue(
+            true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 900),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = NSHostingView(rootView: ScrollView(content: panels).frame(width: 360, height: 900))
+        window.orderFront(nil)
+        return window
+    }
+
+    private func chooseMenuItem(_ title: String, in window: NSWindow) async throws {
+        func find(_ view: NSView) -> NSPopUpButton? {
+            if let menu = view as? NSPopUpButton, menu.itemTitles.contains(title) { return menu }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        let menu = try XCTUnwrap(window.contentView.flatMap(find), "No menu with \(title)")
+        menu.menu?.performActionForItem(at: menu.indexOfItem(withTitle: title))
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    private func press(
+        _ label: String? = nil, role: NSAccessibility.Role? = nil, in window: NSWindow
+    ) async throws {
+        func find(_ root: Any) -> NSObject? {
+            guard let node = root as? NSObject else { return nil }
+            func value(_ key: String) -> Any? {
+                node.responds(to: NSSelectorFromString(key)) ? node.value(forKey: key) : nil
+            }
+            if label == nil || value("accessibilityLabel") as? String == label
+                || value("accessibilityTitle") as? String == label,
+               role == nil || value("accessibilityRole") as? String == role?.rawValue,
+               node.responds(to: NSSelectorFromString("accessibilityPerformPress")) { return node }
+            for child in value("accessibilityChildren") as? [Any] ?? [] {
+                if let match = find(child) { return match }
+            }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            window.contentView?.layoutSubtreeIfNeeded()
+            if let button = window.contentView.flatMap(find) {
+                _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                try await Task.sleep(for: .milliseconds(20))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("No button \(label ?? role?.rawValue ?? "")")
     }
 
     /// Without a genuine multi-selection (just the one open photo), a drag

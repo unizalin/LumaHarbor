@@ -131,6 +131,38 @@ final class InspectorShellTests: XCTestCase {
         XCTAssertEqual(editor.adjustments, adjustments)
     }
 
+    func testPageResetClearsOnlyThatPageAsOneUndoableEdit() {
+        var adjustments = PhotoAdjustments()
+        adjustments.exposure = 1
+        adjustments.presence.clarity = 10
+        adjustments.hsl.red.hue = 10
+        adjustments.colorGrading.balance = 20
+        adjustments.sharpening.amount = 80
+        adjustments.vignette.amount = -20
+        adjustments.geometry.flipHorizontal = true
+
+        for page in PadAdjustSubmode.allCases {
+            let editor = makeOpenEditor(adjustments)
+            XCTAssertTrue(editor.canResetInspectorPage(page))
+
+            editor.resetInspectorPage(page)
+
+            let neutral = PhotoAdjustments()
+            let result = editor.adjustments
+            XCTAssertEqual(result.exposure, page == .light ? neutral.exposure : 1, "\(page)")
+            XCTAssertEqual(result.presence.clarity, page == .light ? neutral.presence.clarity : 10, "\(page)")
+            XCTAssertEqual(result.hsl.red.hue, page == .color ? 0 : 10, "\(page)")
+            XCTAssertEqual(result.colorGrading.balance, page == .color ? neutral.colorGrading.balance : 20, "\(page)")
+            XCTAssertEqual(result.sharpening.amount, page == .detail ? neutral.sharpening.amount : 80, "\(page)")
+            XCTAssertEqual(result.vignette.amount, page == .detail ? neutral.vignette.amount : -20, "\(page)")
+            XCTAssertTrue(result.geometry.flipHorizontal, "\(page)")
+            XCTAssertFalse(editor.canResetInspectorPage(page))
+
+            editor.undo()
+            XCTAssertEqual(editor.adjustments, adjustments)
+        }
+    }
+
     func testDomainResetClearsTheWholeDomainAndLeavesOtherDomains() {
         var adjustments = PhotoAdjustments()
         adjustments.exposure = 1

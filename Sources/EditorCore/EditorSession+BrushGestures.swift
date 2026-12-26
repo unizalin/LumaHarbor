@@ -298,7 +298,9 @@ extension EditorSession {
         previewedEyedropperAdjustments = nil
         eyedropperCandidateRevision = nil
         eyedropperCandidatePhotoID = nil
+        let previous = history.current
         guard history.redo() != nil else { return }
         didChangeAdjustments()
+        leaveMaskToolIfItsMaskIsGone(since: previous)
     }
 }

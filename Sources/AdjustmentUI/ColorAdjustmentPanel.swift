@@ -47,7 +47,7 @@ public struct ColorAdjustmentPanel: View {
     private var monochromeEnabledBinding: Binding<Bool> {
         Binding(
             get: { editor.adjustments.monochrome.isEnabled },
-            set: { newValue in editor.updateAdjustments { $0.monochrome.isEnabled = newValue } }
+            set: { newValue in editor.updateAdjustmentsWithAutoSync { $0.monochrome.isEnabled = newValue } }
         )
     }
 

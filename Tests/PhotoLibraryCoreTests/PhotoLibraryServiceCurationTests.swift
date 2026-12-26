@@ -197,6 +197,36 @@ final class PhotoLibraryServiceCurationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(projected?.keywords.map(\.displayValue), ["Sunset"])
     }
 
+    func testAddKeywordsKeepsThePreviousSetRatingAndFlag() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        try await service.setKeywords(["Dog", "Beach"], for: photo)
+        try await service.setRating(4, for: photo)
+        try await service.setFlag(.pick, for: photo)
+
+        // `photo` is the copy from before the other changes.
+        try await service.addKeywords(["Sunset", "DOG"], for: photo)
+
+        let sidecar = try FileSidecarRepository(libraryRootURL: root).loadSidecar(for: photo.id)
+        XCTAssertEqual(sidecar?.curation.keywords.map(\.displayValue), ["Beach", "Dog", "Sunset"])
+        XCTAssertEqual(sidecar?.curation.rating, 4)
+        XCTAssertEqual(sidecar?.curation.flag, .pick)
+        let projected = try await service.indexStore.photo(id: photo.id)
+        XCTAssertEqual(projected?.keywords.map(\.displayValue), ["Beach", "Dog", "Sunset"])
+    }
+
+    func testAddKeywordsRejectsABlankKeyword() async throws {
+        let (service, _, photo) = try await makeLibraryWithOnePhoto()
+        try await service.setKeywords(["Dog"], for: photo)
+
+        do {
+            try await service.addKeywords(["Sea", " "], for: photo)
+            XCTFail("must reject a blank keyword")
+        } catch LibraryQueryError.invalidKeyword {
+            let projected = try await service.indexStore.photo(id: photo.id)
+            XCTAssertEqual(projected?.keywords.map(\.displayValue), ["Dog"])
+        }
+    }
+
     func testSetKeywordsDeduplicatesAndSortsThePersistedCuration() async throws {
         let (service, root, photo) = try await makeLibraryWithOnePhoto()
 
