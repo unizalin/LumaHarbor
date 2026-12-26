@@ -210,6 +210,7 @@ struct PadEditorCanvasView: View {
                         }
                 }
             }
+            .frame(maxHeight: .infinity)
             .padding()
         case .verticalWipe:
             verticalWipeCanvas(viewportScale: viewportScale)

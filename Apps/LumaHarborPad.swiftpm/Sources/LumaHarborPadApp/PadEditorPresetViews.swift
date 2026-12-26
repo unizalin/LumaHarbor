@@ -651,9 +651,9 @@ struct PadPresetFieldSelection: View {
     var body: some View {
         Section {
             HStack(spacing: 16) {
-                Button(L10n.t("Check All")) { selectedFields.formUnion(available) }
+                Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
                     .disabled(available.isSubset(of: selectedFields))
-                Button(L10n.t("Check None")) { selectedFields.subtract(available) }
+                Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
                     .disabled(available.isDisjoint(with: selectedFields))
                 Spacer(minLength: 0)
                 Text(verbatim: "\(selectedFields.count) / \(available.count)")
@@ -661,7 +661,7 @@ struct PadPresetFieldSelection: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .frame(minHeight: 44)
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
         } header: {
             Text(L10n.t("Included adjustments"))
         }
@@ -680,11 +680,16 @@ struct PadPresetFieldSelection: View {
                             Text(verbatim: "\(selectedFields.intersection(fields).count) / \(fields.count)")
                                 .monospacedDigit()
                         }
-                        .frame(minHeight: 44)
                     }
                 }
             }
         }
+    }
+
+    private func largeLabel(_ title: String) -> some View {
+        Text(title)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func binding(for field: AdjustmentFieldID) -> Binding<Bool> {

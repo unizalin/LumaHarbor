@@ -82,7 +82,7 @@ final class CropOverlayContractTests: XCTestCase {
             "the wipe gesture must capture and clear its starting position per drag"
         )
         XCTAssertTrue(
-            source.contains("private var verticalWipeCanvas: some View") &&
+            source.contains("private func verticalWipeCanvas(viewportScale: CGFloat) -> some View") &&
                 source.contains("GeometryReader { wipeProxy in"),
             "the wipe divider must calculate its geometry from the padded viewport, not the outer canvas"
         )
@@ -108,7 +108,7 @@ final class CropOverlayContractTests: XCTestCase {
     /// the before side shrank and exposed the edited image above and below.
     func testIPadVerticalWipeFitsBothImagesToTheFullViewport() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
-        let start = try XCTUnwrap(source.range(of: "private var verticalWipeCanvas: some View"))
+        let start = try XCTUnwrap(source.range(of: "private func verticalWipeCanvas(viewportScale: CGFloat) -> some View"))
         let end = try XCTUnwrap(source.range(of: ".fill(.white.opacity(0.9))", range: start.upperBound..<source.endIndex))
         let images = String(source[start.upperBound..<end.lowerBound])
 
@@ -129,7 +129,7 @@ final class CropOverlayContractTests: XCTestCase {
 
     func testIPadVerticalWipeMasksImagesOnOppositeSidesOfTheDivider() throws {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
-        let start = try XCTUnwrap(source.range(of: "private var verticalWipeCanvas: some View"))
+        let start = try XCTUnwrap(source.range(of: "private func verticalWipeCanvas(viewportScale: CGFloat) -> some View"))
         let end = try XCTUnwrap(source.range(of: ".fill(.white.opacity(0.9))", range: start.upperBound..<source.endIndex))
         let wipe = source[start.upperBound..<end.lowerBound]
         let edited = try XCTUnwrap(wipe.range(of: "canvasImage(edited)"))
