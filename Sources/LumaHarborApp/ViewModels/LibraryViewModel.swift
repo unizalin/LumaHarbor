@@ -225,7 +225,11 @@ public final class LibraryViewModel: ObservableObject {
     @Published var comparisonSelection: PhotoComparisonSelection?
     @Published var burstPicker: PhotoBurstPicker?
     /// A sheet that has its own keys for rating and flags is open.
-    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil }
+    /// The dialog that shows Lightroom's edits.
+    @Published var lightroomImport: LightroomImport?
+    /// The last import, until its message is closed.
+    @Published var finishedLightroomImport: LightroomImport?
+    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil || lightroomImport != nil }
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -1254,6 +1258,75 @@ public final class LibraryViewModel: ObservableObject {
             libraries[index] = updated
         }
         editor.retrySaveAfterReconnect(isReadOnly: !updated.isWritable)
+    }
+
+    // MARK: - Lightroom
+
+    func presentLightroomImport(for libraryID: LibraryID) async {
+        // Checked after the wait, because the folder can be gone by then.
+        guard await finishEditing(), canShowLightroomDialog, let services,
+              let folder = libraries.first(where: { $0.id == libraryID }), folder.isWritable else { return }
+        let renderer = services.previewRenderer, service = services.libraryService
+        @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: folder.rootURL) }
+        lightroomImport = LightroomImport(folderName: folder.displayName, dependencies: LightroomImportDependencies(
+            photos: { try await service.photos(inLibrary: libraryID) },
+            sourceURL: url,
+            load: services.loadAdjustments,
+            save: services.saveAdjustments,
+            render: { photo, adjustments, pixels in
+                try await PhotoComparisonPreview.load(
+                    photo: photo, url: url(photo), adjustments: adjustments, targetPixelDimension: pixels, renderer: renderer
+                ).image.cgImage
+            },
+            didSave: { [weak self] photo, adjustments in
+                self?.updateEditBadge(photoID: photo.id, hasEdits: !adjustments.isNeutral)
+            }
+        ))
+    }
+
+    /// It cannot open over another dialog, or one that is about to open.
+    private var canShowLightroomDialog: Bool {
+        !isReviewingPhotos && !isShowingExportSheet && !isShowingBatchExportSheet
+            && adjustmentTransferAction == nil && alert == nil && sourceAddConfirmation == nil
+            && NSApplication.shared.windows.allSatisfy { $0.attachedSheet == nil }
+    }
+
+    func runLightroomImport(_ model: LightroomImport) async {
+        // The dialog can be closed before this starts.
+        guard lightroomImport === model else { return }
+        batchWorkCount += 1
+        defer { batchWorkCount -= 1 }
+        // Nil for the second click of a double click.
+        guard let changed = await model.start() else { return }
+        await showLightroomChanges(changed)
+        lightroomImport = nil
+        finishedLightroomImport = model
+    }
+
+    func undoLightroomImport() async {
+        batchWorkCount += 1
+        defer { batchWorkCount -= 1 }
+        guard await finishEditing(), canShowLightroomDialog,
+              let model = finishedLightroomImport, model.phase == .finished else { return }
+        // The dialog shows the progress and keeps every photo closed.
+        lightroomImport = model
+        await showLightroomChanges(await model.undo())
+        lightroomImport = nil
+    }
+
+    /// Edits that are not saved yet would otherwise replace the result.
+    private func finishEditing() async -> Bool {
+        await pendingBatchOperation?.value
+        return await editor.flushPendingEdits()
+    }
+
+    /// The dialog stays open until this is done: the editor still has the
+    /// edits from before, and a change to them would replace the result.
+    private func showLightroomChanges(_ changed: Set<PhotoID>) async {
+        await reloadPhotos()
+        guard let photoID = editor.photo?.id, changed.contains(photoID) else { return }
+        handlePhotoSelectionChange()
+        await openTask?.value
     }
 
     /// Runs after `commitLibrarySelection` has already cleared the photo

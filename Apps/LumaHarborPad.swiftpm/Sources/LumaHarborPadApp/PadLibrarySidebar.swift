@@ -24,6 +24,7 @@ import UniformTypeIdentifiers
 struct PadLibrarySidebar: View {
     @ObservedObject var library: PadLibraryModel
     let onAddSource: () -> Void
+    let onBringOverLightroomEdits: (LibraryFolder) -> Void
     /// Whether this instance mounts its own operation-state overlay. Both
     /// call sites share `library.operationState` as their single data
     /// source (Codex review P1 fix) -- this flag only controls *where*
@@ -62,7 +63,18 @@ struct PadLibrarySidebar: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(library.sources) { source in
-                        sourceRow(source)
+                        HStack(spacing: 0) {
+                            sourceRow(source)
+                            Menu { sourceContextMenuItems(for: source) } label: {
+                                Image(systemName: "ellipsis")
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(Text(L10n.t("More Actions for This Folder")))
+                        }
+                            .listRowBackground(
+                                library.selection == .source(source.id) ? Color.accentColor.opacity(0.15) : Color.clear
+                            )
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
                                     pendingRemoval = source
@@ -200,6 +212,13 @@ struct PadLibrarySidebar: View {
         } label: {
             Label(L10n.t("Rescan"), systemImage: "arrow.clockwise")
         }
+        if source.isWritable {
+            Button {
+                performAfterClosing { onBringOverLightroomEdits(source) }
+            } label: {
+                Label(L10n.t("Bring Over Lightroom Edits…"), systemImage: "square.and.arrow.down")
+            }
+        }
         if needsReconnection(source) {
             Button {
                 relinkTarget = source
@@ -260,7 +279,6 @@ struct PadLibrarySidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(library.selection == selection ? Color.accentColor.opacity(0.15) : Color.clear)
         .accessibilityLabel(Text(accessibilityLabel(for: source)))
     }
 

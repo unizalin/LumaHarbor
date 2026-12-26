@@ -14,21 +14,17 @@ struct LibrarySidebarView: View {
             List(selection: model.librarySelection) {
                 Section(L10n.t("Photo Folders")) {
                     ForEach(model.libraries) { library in
-                        LibraryRow(library: library, newCount: model.updater.newPhotos[library.id]?.count ?? 0)
-                            .tag(library.id)
-                            .contextMenu {
-                                if !library.isOnline {
-                                    Button(L10n.t("Reconnect…")) {
-                                        model.presentRelinkPanel(for: library.id)
-                                    }
-                                }
-                                Button(L10n.t("Rescan")) { model.startScan(libraryID: library.id) }
-                                    .disabled(!library.isOnline)
-                                Divider()
-                                Button(L10n.t("Remove from LumaHarbor"), role: .destructive) {
-                                    Task { await model.removeLibrary(library.id) }
-                                }
-                            }
+                        HStack(spacing: 4) {
+                            LibraryRow(library: library, newCount: model.updater.newPhotos[library.id]?.count ?? 0)
+                            Menu { actions(for: library) } label: { Image(systemName: "ellipsis") }
+                                .menuStyle(.borderlessButton)
+                                .menuIndicator(.hidden)
+                                .fixedSize()
+                                .help(L10n.t("More Actions for This Folder"))
+                                .accessibilityLabel(Text(L10n.t("More Actions for This Folder")))
+                        }
+                        .tag(library.id)
+                        .contextMenu { actions(for: library) }
                     }
                 }
             }
@@ -36,6 +32,23 @@ struct LibrarySidebarView: View {
 
             Divider()
             statusFooter
+        }
+    }
+
+    @ViewBuilder
+    private func actions(for library: LibraryFolder) -> some View {
+        if !library.isOnline {
+            Button(L10n.t("Reconnect…")) { model.presentRelinkPanel(for: library.id) }
+        }
+        Button(L10n.t("Rescan")) { model.startScan(libraryID: library.id) }
+            .disabled(!library.isOnline)
+        Button(L10n.t("Bring Over Lightroom Edits…")) {
+            Task { await model.presentLightroomImport(for: library.id) }
+        }
+        .disabled(!library.isWritable)
+        Divider()
+        Button(L10n.t("Remove from LumaHarbor"), role: .destructive) {
+            Task { await model.removeLibrary(library.id) }
         }
     }
 

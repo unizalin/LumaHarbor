@@ -9,6 +9,18 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-26 五項功能的整體狀態。第 1 項已合併（`8e57534d`）。第 2 到第 5 項是 PR #168、#169、#170、#171，後面的分支包含前面的，要照順序合併。
+  - 四個 PR 的完整測試、兩端建置、iPad 模擬器操作與 Gemini 審查都是 `PASS`。第 5 項最後審查的版本是 `b73f5342`，共七次審查。
+  - `BLOCKED`：Mac 螢幕鎖定，隔離複本不能點擊。依合併條件，四個 PR 都先不合併，兩端也還沒安裝。
+  - 解鎖後要做：捲動位置、選取與正在編輯的照片、「只看新的」、✕、側邊欄數字；連拍「只看臉」與提示；縮圖選單；Lightroom 搬入、停止與復原。通過後依序合併，再安裝一次。
+- 2026-12-26 第 5 項搬入 Lightroom 修圖（[D-068](DECISIONS.md)）。撰寫者 Claude，分支 `claude/lightroom-edits`，基底 `8e57534`。行為、搬與不搬的項目及已知限制見[規格](../superpowers/specs/2026-12-25-lightroom-edits.md)。
+  - 完整測試執行 3,953 項、跳過 44 項、0 失敗，其中新增 14 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
+  - iPad 模擬器操作 `PASS`（Claude 自評），使用自製的 `.xmp`：分類、並排預覽、預設保留這裡的修圖、改用 Lightroom 的、搬入、復原。前後比對，照片檔與 `.xmp` 都沒有改變。
+  - Gemini 第一次審查 `FAIL`（8 點）、第二次 `FAIL`（2 點），都已修正，包括白平衡只寫名稱、銳化刻度、Lightroom 的另一種 `.xmp` 寫法，以及復原時的競爭。
+  - 2026-12-26 併入第 2 到第 4 項後，完整測試執行 4,012 項、跳過 44 項、0 失敗，兩端建置 `PASS`。
+  - 模擬器重測時發現：復原會讓 iPad 畫面凍結，照片與修圖不受影響。原因是停用整個圖庫時，工具列會不停重排。改成復原時顯示有進度的視窗，重測 `PASS`（Claude 自評）。最後一次審查的結果寫在 [PR #171](https://github.com/unizalin/LumaHarbor/pull/171)。
+  - `BLOCKED`：Mac 螢幕鎖定，不能點擊，Mac 操作還沒做。
+  - `NOT RUN`：和 Lightroom 實際畫面比較（測試照片沒有真正由 Lightroom 寫出的檔案）、實體 iPad。
 - 2026-12-25 第 4 項縮圖顯示修圖後的樣子（[D-067](DECISIONS.md)）。撰寫者 Claude，分支 `claude/edited-thumbnails`，基底 `8e57534`。行為、數字與已知限制見[規格](../superpowers/specs/2026-12-25-edited-thumbnails.md)。
   - 完整測試執行 3,957 項、跳過 44 項、0 失敗，其中新增 12 項。Mac Release 與 iPad 模擬器 Debug 建置 `PASS`。
   - iPad 模擬器操作 `PASS`（Claude 自評）：裁切過的照片縮圖是裁切後的樣子；調亮一張並關閉，縮圖跟著換；切回原始樣子與再切回來。

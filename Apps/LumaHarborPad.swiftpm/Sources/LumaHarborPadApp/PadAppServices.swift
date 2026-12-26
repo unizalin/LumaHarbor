@@ -188,6 +188,25 @@ final class PadAppServices {
     /// `LibraryBrowserDependencies.live(service:)`'s own `resolveOpenAsset`
     /// split between an indexed external photo and a projected App copy.
     ///
+    func makeLightroomImport(for source: LibraryFolder) -> LightroomImport {
+        let service = libraryService, renderer = previewRenderer
+        @Sendable func url(_ photo: PhotoAsset) -> URL { photo.url(inLibraryRootedAt: source.rootURL) }
+        return LightroomImport(folderName: source.displayName, dependencies: LightroomImportDependencies(
+            photos: { try await service.photos(inLibrary: source.id) },
+            sourceURL: url,
+            load: { try await service.adjustments(for: $0) },
+            save: { try await service.saveAdjustments($0, for: $1) },
+            render: { photo, adjustments, pixels in
+                try await PhotoComparisonPreview.load(
+                    photo: photo, url: url(photo), adjustments: adjustments, targetPixelDimension: pixels, renderer: renderer
+                ).image.cgImage
+            },
+            didSave: { [weak library] photo, adjustments in
+                library?.markPhotoHasEdits(photo.id, hasEdits: !adjustments.isNeutral)
+            }
+        ))
+    }
+
     func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {
         let url: URL
         var sourceRoot: URL?

@@ -447,7 +447,7 @@ public struct PhotoBurstPickView: View {
         }
     }
 
-    private static func image(from data: Data) -> CGImage? {
+    static func image(from data: Data) -> CGImage? {
         CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     }
 }

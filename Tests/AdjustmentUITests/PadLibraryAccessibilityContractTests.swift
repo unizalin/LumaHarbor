@@ -250,7 +250,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
             "only the picker's completion may clear the relink target"
         )
         // The root alert cannot show while the sidebar sheet covers it.
-        XCTAssertEqual(source.components(separatedBy: "performAfterClosing {").count - 1, 2)
+        XCTAssertEqual(source.components(separatedBy: "performAfterClosing {").count - 1, 3)
         let library = try Self.loadSource("PadLibraryView.swift")
         try Self.assertInOrder([
             ".sheet(isPresented: $isSidebarPresented, onDismiss: {",

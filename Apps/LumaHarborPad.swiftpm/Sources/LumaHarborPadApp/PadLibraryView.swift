@@ -2,6 +2,7 @@ import AdjustmentUI
 import EditorCore
 import Foundation
 import Localization
+import PhotoLibraryCore
 import SwiftUI
 
 /// The adaptive multi-source library container (Task 6): a permanently
@@ -31,6 +32,10 @@ struct PadLibraryView: View {
     @State private var isAddingSource = false
     @State private var sourcePicker = FolderPickerHandoff()
 
+    @State private var lightroomImport: LightroomImport?
+    /// The last import, until its message is closed.
+    @State private var finishedLightroomImport: LightroomImport?
+
     var body: some View {
         let sourcePickerID = sourcePicker.id
         GeometryReader { proxy in
@@ -48,6 +53,21 @@ struct PadLibraryView: View {
         .task {
             library.start()
             library.restoreGridPosition()
+        }
+        .sheet(item: $lightroomImport) { model in
+            LightroomImportView(
+                model: model, loadThumbnail: services.loadThumbnailData(for:),
+                start: {
+                    Task {
+                        // The dialog can be closed before this starts. Nil
+                        // is for the second tap of a double tap.
+                        guard lightroomImport === model, await model.start() != nil else { return }
+                        lightroomImport = nil
+                        finishedLightroomImport = model
+                        library.editsDidChange()
+                    }
+                }
+            )
         }
         .sheet(isPresented: $isAddingSource, onDismiss: {
             handleSourcePickerEvent(.dismissed, id: sourcePickerID)
@@ -90,6 +110,7 @@ struct PadLibraryView: View {
                 PadLibrarySidebar(
                     library: library,
                     onAddSource: presentAddSourcePicker,
+                    onBringOverLightroomEdits: presentLightroomImport,
                     showsOperationOverlay: false,
                     performAfterClosing: { $0() }
                 )
@@ -141,6 +162,7 @@ struct PadLibraryView: View {
             PadLibrarySidebar(
                 library: library,
                 onAddSource: presentAddSourcePicker,
+                onBringOverLightroomEdits: presentLightroomImport,
                 showsOperationOverlay: true,
                 performAfterClosing: { action in
                     // Without a sheet to close, `onDismiss` never fires.
@@ -168,6 +190,28 @@ struct PadLibraryView: View {
             library: library, editor: editor, services: services, onAddSource: presentAddSourcePicker,
             batchCoordinator: services.batchCoordinator
         )
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let model = finishedLightroomImport {
+                LightroomImportBar(
+                    model: model,
+                    undo: {
+                        Task {
+                            guard await dialogCanOpen(), finishedLightroomImport === model,
+                                  model.phase == .finished else { return }
+                            // The dialog shows the progress and keeps every
+                            // photo closed. `.disabled` on the library would
+                            // also reach the toolbar, which then lays itself
+                            // out forever.
+                            lightroomImport = model
+                            _ = await model.undo()
+                            lightroomImport = nil
+                            library.editsDidChange()
+                        }
+                    },
+                    close: { finishedLightroomImport = nil }
+                )
+            }
+        }
     }
 
     private var hasActiveSourceScan: Bool {
@@ -216,6 +260,24 @@ struct PadLibraryView: View {
                 L10n.t("Refreshing the library index without changing your RAW files.")
             )
         }
+    }
+
+    private func presentLightroomImport(for source: LibraryFolder) {
+        Task {
+            guard await dialogCanOpen() else { return }
+            // The folder can be gone, or read-only, after the wait.
+            guard let source = library.folder(for: source.id), source.isWritable else { return }
+            lightroomImport = services.makeLightroomImport(for: source)
+        }
+    }
+
+    /// Waits for batch edits, which must not write to the same photos. The
+    /// dialog keeps new ones from starting. It cannot open over another sheet.
+    private func dialogCanOpen() async -> Bool {
+        guard !services.batchCoordinator.isSyncing else { return false }
+        await services.batchCoordinator.waitForPendingAutomaticSync()
+        return lightroomImport == nil && !isAddingSource && !isSidebarPresented
+            && !services.batchCoordinator.isSyncing
     }
 
     private func presentAddSourcePicker() {

@@ -112,6 +112,14 @@ struct RootView: View {
             .frame(minWidth: 720, idealWidth: max(720, size.width - 40),
                    minHeight: 520, idealHeight: max(520, size.height - 20))
         }
+        .sheet(item: $model.lightroomImport) { lightroom in
+            LightroomImportView(
+                model: lightroom, loadThumbnail: model.loadThumbnailData(for:),
+                start: { Task { await model.runLightroomImport(lightroom) } }
+            )
+            .frame(width: 620, height: 680)
+            .preferredColorScheme(theme.colorScheme)
+        }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet()
                 .environmentObject(model)
@@ -222,6 +230,15 @@ struct RootView: View {
                 PhotoDigitShortcuts(isEnabled: { model.canApplyPhotoDigitShortcut },
                                     handle: model.applyPhotoDigitShortcut)
                 .allowsHitTesting(false)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let lightroom = model.finishedLightroomImport {
+                    LightroomImportBar(
+                        model: lightroom,
+                        undo: { Task { await model.undoLightroomImport() } },
+                        close: { model.finishedLightroomImport = nil }
+                    )
+                }
             }
         }
     }
