@@ -10,7 +10,14 @@ struct PadEditorFilmstrip: View {
         let services: PadAppServices
         let onSelect: (PhotoAsset) -> Void
 
+        /// The open photo and its place, which changes when photos before it come or go.
+        private struct OpenPhoto: Equatable {
+            var id: PhotoID
+            var place: Int
+        }
+
         var body: some View {
+            let openPhoto = photos.firstIndex { $0.id == currentPhotoID }.map { OpenPhoto(id: photos[$0].id, place: $0) }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 8) {
@@ -46,8 +53,8 @@ struct PadEditorFilmstrip: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 }
-                .onChange(of: currentPhotoID, initial: true) { _, photoID in
-                    if let photoID { proxy.scrollTo(photoID, anchor: .center) }
+                .onChange(of: openPhoto, initial: true) { _, photo in
+                    if let photo { proxy.scrollTo(photo.id, anchor: .center) }
                 }
             }
             .frame(height: 116)

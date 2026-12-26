@@ -57,6 +57,11 @@ final class PadEditorCompositionContractTests: XCTestCase {
         XCTAssertEqual(root.components(separatedBy: "PadEditorCanvasView(").count,
                        root.components(separatedBy: "filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID").count)
         XCTAssertTrue(canvas.contains("currentPhotoID: filmstripCurrentPhotoID"))
+
+        let filmstrip = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorFilmstrip.swift")
+        XCTAssertTrue(filmstrip.contains("photos.firstIndex { $0.id == currentPhotoID }"))
+        XCTAssertTrue(filmstrip.contains(".onChange(of: openPhoto, initial: true)"), "also when the photos arrive later")
+        XCTAssertTrue(filmstrip.contains("proxy.scrollTo(photo.id, anchor: .center)"))
     }
 
     /// "Light" is the light appearance in Settings, for example 淺色 in Chinese.

@@ -591,6 +591,71 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["D.ARW", "B.ARW", "A.ARW"])
     }
 
+    /// A partial list ends before the open photo, so its neighbors are not known yet.
+    func testTheOpenPhotoWaitsUntilTheGridIsReadThatFar() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, query.filenameSearch == "IMG_" { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == expectedIDs.count }
+        let row = 300
+        model.requestSelectPhoto(expectedIDs[row])
+        await waitUntilAppCondition("the selection") {
+            await MainActor.run { model.selectedPhotoID == expectedIDs[row] }
+        }
+
+        model.searchText = "IMG_"
+        await waitUntilAppCondition("the search's second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.filmstripPhotos.map(\.id), Array(expectedIDs.prefix(200)))
+        model.selectPreviousPhoto()
+        model.selectNextPhoto()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.selectedPhotoID, expectedIDs[row], "neither neighbor is known yet")
+
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the full search result") { $0.count == expectedIDs.count }
+        model.selectNextPhoto()
+        await waitUntilAppCondition("the next photo") {
+            await MainActor.run { model.selectedPhotoID == expectedIDs[row + 1] }
+        }
+    }
+
+    /// The rows still follow the old order until the first page of the new one arrives.
+    func testAHiddenPhotoKeepsItsPlaceWhileANewOrderIsRead() async throws {
+        try seedPhotos(["A.ARW", "B.ARW", "C.ARW", "D.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if query.sort == .filenameAscending { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        model.sort = .filenameDescending
+        model.flagFilter = PhotoFlag.none
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == 4 }
+        await openPhoto(try XCTUnwrap(model.visiblePhotos.first { $0.filename == "C.ARW" }).id, in: model)
+        model.setFlagForSelectedPhoto(.pick)
+        await waitForVisiblePhotos(model, toSatisfy: "the flagged photo to leave the grid") { $0.count == 3 }
+
+        model.sort = .filenameAscending
+        await waitUntilAppCondition("the new order to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["D.ARW", "C.ARW", "B.ARW", "A.ARW"])
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the new order") { $0.first?.filename == "A.ARW" }
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["A.ARW", "B.ARW", "C.ARW", "D.ARW"])
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+    }
+
     func testTheFilmstripStartsAtTheOpenPhoto() async throws {
         let (services, library, expectedIDs) = try await makePagedLibrary()
         let model = LibraryViewModel()

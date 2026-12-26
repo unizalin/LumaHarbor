@@ -132,16 +132,19 @@ public final class LibraryViewModel: ObservableObject {
     var visiblePhotos: [PhotoAsset] { libraryQuery.photos }
     /// The photos of the grid, for the filmstrip and the next and previous photo.
     /// The open photo keeps its place when a change, such as a flag, hides it
-    /// from the grid, so that moving on continues from there.
+    /// from the grid, so that moving on continues from there. It is missing while
+    /// the grid is still being read and has not reached it.
     var filmstripPhotos: [PhotoAsset] {
         var result = visiblePhotos
         guard let selectedPhotoID, !result.contains(where: { $0.id == selectedPhotoID }),
               let selectedPhoto else { return result }
+        let sort = libraryQuery.photosSort
         var place = result.startIndex, end = result.endIndex
         while place < end {
             let middle = (place + end) / 2
             if sort.places(result[middle], before: selectedPhoto) { place = middle + 1 } else { end = middle }
         }
+        guard place < result.endIndex || libraryQuery.holdsEveryPhoto else { return result }
         result.insert(selectedPhoto, at: place)
         return result
     }
@@ -1773,9 +1776,8 @@ public final class LibraryViewModel: ObservableObject {
 
     private func movePhotoSelection(by offset: Int) {
         let photos = filmstripPhotos
-        guard let current = selectedPhotoID,
-              let index = photos.firstIndex(where: { $0.id == current }) else {
-            if let first = photos.first { requestSelectPhoto(first.id) }
+        guard let index = photos.firstIndex(where: { $0.id == selectedPhotoID }) else {
+            if selectedPhoto == nil, let first = photos.first { requestSelectPhoto(first.id) }
             return
         }
         let next = index + offset
