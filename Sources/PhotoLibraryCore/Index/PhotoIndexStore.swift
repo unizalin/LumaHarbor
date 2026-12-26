@@ -1451,8 +1451,12 @@ extension PhotoSort {
             default: break
             }
         case .filenameAscending, .filenameDescending:
-            let left = PhotoIndexStore.filenameSortKey(of: lhs), right = PhotoIndexStore.filenameSortKey(of: rhs)
-            if left != right { return self == .filenameAscending ? left < right : left > right }
+            // The index compares the bytes of the names.
+            let left = PhotoIndexStore.filenameSortKey(of: lhs).utf8, right = PhotoIndexStore.filenameSortKey(of: rhs).utf8
+            if !left.elementsEqual(right) {
+                return self == .filenameAscending
+                    ? left.lexicographicallyPrecedes(right) : right.lexicographicallyPrecedes(left)
+            }
         }
         return lhs.id.description < rhs.id.description
     }

@@ -79,7 +79,8 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
     }
 
     private let names = [
-        "a.arw", "A.ARW", "ab.arw", "b.nef", "\u{E9}.arw", "e\u{301}.arw", "z.arw", "_x.arw", "10.arw", "9.arw", "照.arw", "📷.arw"
+        "a.arw", "A.ARW", "ab.arw", "b.nef", "\u{E9}.arw", "e\u{301}.arw", "z.arw", "_x.arw", "10.arw", "9.arw", "照.arw", "📷.arw",
+        "\u{C4}.arw", "b\u{E4}r.arw", "bz.arw", "가.arw", "一.arw", "\u{130}\u{323}.arw", "i\u{307}.arw"
     ]
 
     /// Many equal dates and names, so that ties cross page boundaries.
