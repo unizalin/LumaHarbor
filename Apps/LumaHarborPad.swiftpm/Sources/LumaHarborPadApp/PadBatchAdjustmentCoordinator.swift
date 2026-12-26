@@ -17,6 +17,8 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     @Published private(set) var isSyncing = false
     /// The open photo while the grid's list does not contain it.
     @Published private var unlistedPhoto: PhotoAsset?
+    /// The latest lookup of `unlistedPhoto`.
+    private var unlistedPhotoLookup = 0
 
     private let library: PadLibraryModel
     private let libraryService: PhotoLibraryService
@@ -168,12 +170,16 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     /// Lets `libraryPhoto` answer for a photo that is missing from the grid's
     /// list, because of a filter or because its page is not loaded.
     func loadUnlistedPhoto(_ id: PhotoID?) async {
+        guard id == sourcePhotoID else { return }
+        unlistedPhotoLookup += 1
+        let lookup = unlistedPhotoLookup
         var photo: PhotoAsset?
         if let id, !library.photos.contains(where: { $0.id == id }) {
             photo = try? await Self.indexedPhoto(id, libraryService: libraryService)
         }
-        // Another photo can be open by now.
-        if id == sourcePhotoID, photo != unlistedPhoto { unlistedPhoto = photo }
+        // Another photo can be open by now, or a later save has newer values.
+        guard lookup == unlistedPhotoLookup, id == sourcePhotoID, photo != unlistedPhoto else { return }
+        unlistedPhoto = photo
     }
 
     /// Persists curation fields sidecar-first through `PhotoLibraryService`
@@ -246,6 +252,7 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         guard let asset = libraryPhoto(photoID) else { return false }
         guard let keywords = try? await libraryService.addKeywords(inputs, for: asset) else { return false }
         library.updatePhotoCuration(photoID: photoID, keywords: keywords)
+        await loadUnlistedPhoto(photoID)
         return true
     }
 

@@ -164,14 +164,11 @@ public extension EditorSession {
         }
     }
 
+    /// The sync leaves out crops and masks, but Geometry also resets lens
+    /// correction, which it does carry.
     func resetInspectorDomain(_ domain: PadInspectorDomain) {
-        let transform: (inout PhotoAdjustments) -> Void = { adjustments in
+        updateAdjustmentsWithAutoSync { adjustments in
             adjustments = InspectorCatalog.resetting(domain: domain, in: adjustments)
-        }
-        if domain == .adjust {
-            updateAdjustmentsWithAutoSync(transform)
-        } else {
-            updateAdjustments(transform)
         }
     }
 

@@ -236,7 +236,12 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(host.contains("await batchCoordinator.loadUnlistedPhoto(libraryPhotoID)"))
         let coordinator = try Self.loadSource(pad + "PadBatchAdjustmentCoordinator.swift")
         XCTAssertEqual(coordinator.components(separatedBy: "guard let asset = libraryPhoto(photoID)").count, 5)
-        XCTAssertTrue(coordinator.contains("if id == sourcePhotoID, photo != unlistedPhoto { unlistedPhoto = photo }"))
+        // Another photo can open, or a newer lookup can start, meanwhile.
+        XCTAssertTrue(coordinator.contains(
+            "guard lookup == unlistedPhotoLookup, id == sourcePhotoID, photo != unlistedPhoto else { return }"
+        ))
+        // Every change of rating, flag or keywords also refreshes that copy.
+        XCTAssertEqual(coordinator.components(separatedBy: "await loadUnlistedPhoto(photoID)").count, 5)
     }
 
     /// Saving replaces every keyword, so an empty field must never stand for a
