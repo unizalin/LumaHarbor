@@ -751,6 +751,8 @@ struct PadInspectorHost: View {
 
     @ViewBuilder
     private var infoPanel: some View {
+        let libraryPhotoID = batchCoordinator.sourcePhotoID
+        let libraryPhoto = batchCoordinator.libraryPhoto(libraryPhotoID)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 EditorRenderObservedContent(renderState: editor.renderState) {
@@ -758,15 +760,18 @@ struct PadInspectorHost: View {
                 }
                 Divider()
                 if let photo = editor.photo {
-                    let curationPhoto = library.photos.first(where: { $0.id == photo.id }) ?? photo
+                    // The open file knows more about a folder photo, such as
+                    // its focal length, than the library does.
+                    let details = libraryPhoto.flatMap { $0.id == photo.id ? $0 : nil } ?? photo
                     EditorRenderObservedContent(renderState: editor.renderState) {
                         PadMetadataBlock(
-                            snapshot: EditorMetadataSnapshot(photo: curationPhoto),
-                            photo: curationPhoto,
+                            snapshot: EditorMetadataSnapshot(photo: details),
+                            photo: libraryPhoto,
                             batchCoordinator: batchCoordinator,
                             recipe: editor.latestRawRenderRecipe
                         )
                     }
+                    .id(libraryPhotoID ?? photo.id)
                 } else {
                     Text(L10n.t("Photo not yet loaded."))
                         .font(.caption)
@@ -784,6 +789,9 @@ struct PadInspectorHost: View {
                 }
             }
             .padding()
+        }
+        .task(id: library.photos.contains { $0.id == libraryPhotoID } ? nil : libraryPhotoID) {
+            await batchCoordinator.loadUnlistedPhoto(libraryPhotoID)
         }
     }
 }

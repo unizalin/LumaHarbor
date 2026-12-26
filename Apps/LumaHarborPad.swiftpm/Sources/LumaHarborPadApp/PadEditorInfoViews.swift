@@ -55,17 +55,19 @@ struct PadSaveStateBlock: View {
 /// Displays safe EditorMetadataSnapshot fields (no path, bookmark, or signing info).
 struct PadMetadataBlock: View {
     let snapshot: EditorMetadataSnapshot
-    let photo: PhotoAsset
+    /// `nil` for a file outside the library, and until the library found it.
+    let photo: PhotoAsset?
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
     let recipe: ResolvedRawRenderRecipe?
 
     @State private var keywordText: String
+    @State private var shownKeywords: [PhotoKeyword]?
     @State private var isSavingKeywords = false
     @State private var message: String?
 
     init(
         snapshot: EditorMetadataSnapshot,
-        photo: PhotoAsset,
+        photo: PhotoAsset?,
         batchCoordinator: PadBatchAdjustmentCoordinator,
         recipe: ResolvedRawRenderRecipe?
     ) {
@@ -73,7 +75,8 @@ struct PadMetadataBlock: View {
         self.photo = photo
         self.batchCoordinator = batchCoordinator
         self.recipe = recipe
-        _keywordText = State(initialValue: photo.keywords.map(\.displayValue).joined(separator: ", "))
+        _keywordText = State(initialValue: Self.text(of: photo?.keywords ?? []))
+        _shownKeywords = State(initialValue: photo?.keywords)
     }
 
     private struct Row: View {
@@ -148,9 +151,23 @@ struct PadMetadataBlock: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .onChange(of: photo.id) { _, _ in
-            keywordText = photo.keywords.map(\.displayValue).joined(separator: ", ")
+        .onChange(of: photo?.keywords) { _, keywords in
+            // While the photo is being looked up again, keep what was typed.
+            guard let keywords, keywords != shownKeywords else { return }
+            shownKeywords = keywords
+            keywordText = Self.text(of: keywords)
         }
+    }
+
+    private static func text(of keywords: [PhotoKeyword]) -> String {
+        keywords.map(\.displayValue).joined(separator: ", ")
+    }
+
+    @discardableResult
+    private func save(orSay failure: String, _ change: (PhotoID) async -> Bool) async -> Bool {
+        let succeeded = if let photo { await change(photo.id) } else { false }
+        message = succeeded ? nil : failure
+        return succeeded
     }
 
     private var keywordEditor: some View {
@@ -221,12 +238,13 @@ struct PadMetadataBlock: View {
             ForEach(0...5, id: \.self) { value in
                 Button {
                     Task {
-                        let succeeded = await batchCoordinator.setRating(value, for: photo.id)
-                        if !succeeded { message = L10n.t("Couldn't save rating") }
+                        await save(orSay: L10n.t("Couldn't save rating")) {
+                            await batchCoordinator.setRating(value, for: $0)
+                        }
                     }
                 } label: {
                     Image(systemName: value == 0 ? "xmark.circle" : "star.fill")
-                        .foregroundStyle(value > photo.rating ? Color.secondary : Color.yellow)
+                        .foregroundStyle(value > (photo?.rating ?? 0) ? Color.secondary : Color.yellow)
                 }
                 .buttonStyle(.plain)
                 .frame(minWidth: 44, minHeight: 44)
@@ -257,20 +275,23 @@ struct PadMetadataBlock: View {
             .foregroundStyle(.secondary)
     }
 
+    private var shownFlag: PhotoFlag { photo?.flag ?? .none }
+
     private var flagMenu: some View {
         Menu {
             ForEach(PhotoFlag.allCases, id: \.self) { flag in
                 Button {
                     Task {
-                        let succeeded = await batchCoordinator.setFlag(flag, for: photo.id)
-                        if !succeeded { message = L10n.t("Couldn't save flag") }
+                        await save(orSay: L10n.t("Couldn't save flag")) {
+                            await batchCoordinator.setFlag(flag, for: $0)
+                        }
                     }
                 } label: {
-                    Label(flagTitle(flag), systemImage: photo.flag == flag ? "checkmark" : "")
+                    Label(flagTitle(flag), systemImage: shownFlag == flag ? "checkmark" : "")
                 }
             }
         } label: {
-            Label(flagTitle(photo.flag), systemImage: flagSymbol(photo.flag))
+            Label(flagTitle(shownFlag), systemImage: flagSymbol(shownFlag))
         }
         .frame(minWidth: 44, minHeight: 44)
     }
@@ -282,14 +303,11 @@ struct PadMetadataBlock: View {
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         Task {
-            let succeeded = await batchCoordinator.setKeywords(inputs, for: photo.id)
-            isSavingKeywords = false
-            if !succeeded {
-                message = L10n.t("Couldn't save keywords")
-            } else {
-                message = nil
-                keywordText = inputs.joined(separator: ", ")
+            let succeeded = await save(orSay: L10n.t("Couldn't save keywords")) {
+                await batchCoordinator.setKeywords(inputs, for: $0)
             }
+            isSavingKeywords = false
+            if succeeded { keywordText = inputs.joined(separator: ", ") }
         }
     }
 

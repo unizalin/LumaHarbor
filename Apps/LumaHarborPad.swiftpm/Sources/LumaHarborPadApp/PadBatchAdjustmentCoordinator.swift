@@ -15,6 +15,8 @@ import RawProcessingCore
 final class PadBatchAdjustmentCoordinator: ObservableObject {
     @Published private(set) var lastTransaction: BatchAdjustmentTransaction?
     @Published private(set) var isSyncing = false
+    /// The open photo while the grid's list does not contain it.
+    @Published private var unlistedPhoto: PhotoAsset?
 
     private let library: PadLibraryModel
     private let libraryService: PhotoLibraryService
@@ -157,15 +159,31 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return transaction
     }
 
+    /// The library's own record of a photo. `EditorSession.photo` is not one:
+    /// for a folder photo it has the ID of the document.
+    func libraryPhoto(_ id: PhotoID?) -> PhotoAsset? {
+        library.photos.first { $0.id == id } ?? (unlistedPhoto?.id == id ? unlistedPhoto : nil)
+    }
+
+    /// Lets `libraryPhoto` answer for a photo that is missing from the grid's
+    /// list, because of a filter or because its page is not loaded.
+    func loadUnlistedPhoto(_ id: PhotoID?) async {
+        var photo: PhotoAsset?
+        if let id, !library.photos.contains(where: { $0.id == id }) {
+            photo = try? await Self.indexedPhoto(id, libraryService: libraryService)
+        }
+        // Another photo can be open by now.
+        if id == sourcePhotoID, photo != unlistedPhoto { unlistedPhoto = photo }
+    }
+
     /// Persists curation fields sidecar-first through `PhotoLibraryService`
     /// (spec §6.1 rule 1: the sidecar, not `PhotoIndexStore`, is
     /// authoritative). These methods do not touch RAW files.
     func setRating(_ rating: Int, for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await ratePhoto(rating, for: asset)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
@@ -197,12 +215,11 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     }
 
     func setFlag(_ flag: PhotoFlag, for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await libraryService.setFlag(flag, for: asset)
             library.updatePhotoCuration(photoID: photoID, flag: flag)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
@@ -210,15 +227,14 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
     }
 
     func setKeywords(_ inputs: [String], for photoID: PhotoID) async -> Bool {
-        guard let asset = await MainActor.run(body: { library.photos.first(where: { $0.id == photoID }) }) else {
-            return false
-        }
+        guard let asset = libraryPhoto(photoID) else { return false }
         do {
             try await libraryService.setKeywords(inputs, for: asset)
             let keywords = PhotoCuration(
                 keywords: inputs.compactMap(PhotoKeyword.make(from:))
             ).keywords
             library.updatePhotoCuration(photoID: photoID, keywords: keywords)
+            await loadUnlistedPhoto(photoID)
             return true
         } catch {
             return false
@@ -227,8 +243,8 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
 
     /// Adds to the photo's own keywords instead of replacing them.
     func addKeywords(_ inputs: [String], for photoID: PhotoID) async -> Bool {
-        guard let asset = library.photos.first(where: { $0.id == photoID }),
-              let keywords = try? await libraryService.addKeywords(inputs, for: asset) else { return false }
+        guard let asset = libraryPhoto(photoID) else { return false }
+        guard let keywords = try? await libraryService.addKeywords(inputs, for: asset) else { return false }
         library.updatePhotoCuration(photoID: photoID, keywords: keywords)
         return true
     }

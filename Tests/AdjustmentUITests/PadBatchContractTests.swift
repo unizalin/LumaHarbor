@@ -222,6 +222,32 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertTrue(coordinator.contains("updatePhotoCuration"))
     }
 
+    /// A folder photo's document has an ID of its own. With that ID the Info
+    /// page found no rating, flag or keywords, and could not save them.
+    func testTheInfoPageUsesTheLibrarysOwnPhoto() throws {
+        let pad = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/"
+        let host = try Self.loadSource(pad + "PadInspectorHost.swift")
+        XCTAssertTrue(host.contains("let libraryPhotoID = batchCoordinator.sourcePhotoID"))
+        XCTAssertTrue(host.contains("photo: libraryPhoto,"))
+        XCTAssertFalse(host.contains("library.photos.first(where: { $0.id == photo.id })"))
+
+        // The photo can be missing from the grid's list: a filter, or a
+        // restored document whose page is not loaded.
+        XCTAssertTrue(host.contains("await batchCoordinator.loadUnlistedPhoto(libraryPhotoID)"))
+        let coordinator = try Self.loadSource(pad + "PadBatchAdjustmentCoordinator.swift")
+        XCTAssertEqual(coordinator.components(separatedBy: "guard let asset = libraryPhoto(photoID)").count, 5)
+        XCTAssertTrue(coordinator.contains("if id == sourcePhotoID, photo != unlistedPhoto { unlistedPhoto = photo }"))
+    }
+
+    /// Saving replaces every keyword, so an empty field must never stand for a
+    /// photo whose keywords are not loaded yet.
+    func testKeywordsAreOnlySavedForAPhotoWhoseKeywordsAreShown() throws {
+        let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
+        XCTAssertTrue(source.contains("let photo: PhotoAsset?"))
+        XCTAssertTrue(source.contains(".onChange(of: photo?.keywords)"))
+        XCTAssertTrue(source.contains("if let photo { await change(photo.id) } else { false }"))
+    }
+
     /// Curation sidecar v3 plan Task 7: the iPad coordinator's own curation
     /// setters must go through `PhotoLibraryService`'s sidecar-first
     /// mutation API (spec §6.1 rule 1), same as the Mac view model, not
