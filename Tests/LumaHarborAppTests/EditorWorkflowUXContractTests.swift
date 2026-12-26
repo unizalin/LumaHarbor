@@ -579,6 +579,8 @@ final class EditorWorkflowUXContractTests: XCTestCase {
         XCTAssertTrue(grid.contains("adjustmentTransferAction = .sync"))
         XCTAssertTrue(root.contains("AdjustmentSettingsSheet("))
         XCTAssertTrue(root.contains("let capturedTargets = model.selectedPhotoIDs"))
+        // The sheet counts exactly the photos that the sync then changes.
+        XCTAssertTrue(root.contains("targetIDs: capturedTargets\n        ) { groups, source in"))
     }
 
     func testSteppedScaleWalksTheFixedZoomLadderAndClampsAtTheEnds() {

@@ -12,7 +12,7 @@ struct PadLibraryFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var ratingChoice = "any"
+    @State private var rating: PhotoRatingFilter?
     @State private var colorLabel: PhotoColorLabelFilter?
     @State private var flagChoice = "any"
     @State private var editedOnly = false
@@ -24,17 +24,18 @@ struct PadLibraryFilterSheet: View {
     @State private var startDate = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
     @State private var endDate = Date()
 
-    private struct Choice: Identifiable {
-        let id: String
+    private struct Choice<Value: Hashable>: Identifiable {
+        let id: Value
         let title: String
     }
 
-    private var ratingOptions: [Choice] {
-        [Choice(id: "any", title: L10n.t("Any Rating")), Choice(id: "unrated", title: L10n.t("Unrated"))]
-            + (1...5).map { Choice(id: "rating-\($0)", title: String($0)) }
+    private var ratingOptions: [Choice<PhotoRatingFilter?>] {
+        [Choice(id: nil, title: L10n.t("Any Rating"))]
+            + (PhotoRatingFilter.minimums + [.unrated] + PhotoRatingFilter.exactRatings)
+                .map { Choice(id: $0, title: $0.localizedName) }
     }
 
-    private var flagOptions: [Choice] {
+    private var flagOptions: [Choice<String>] {
         [Choice(id: "any", title: L10n.t("Any Flag")), Choice(id: "pick", title: L10n.t("Pick")),
          Choice(id: "reject", title: L10n.t("Reject")), Choice(id: "none", title: L10n.t("No Flag"))]
     }
@@ -53,7 +54,7 @@ struct PadLibraryFilterSheet: View {
                 }
 
                 Section(L10n.t("Rating")) {
-                    filterPicker(L10n.t("Rating"), selection: $ratingChoice, options: ratingOptions)
+                    filterPicker(L10n.t("Rating"), selection: $rating, options: ratingOptions)
                     PhotoColorLabelFilterPicker(selection: $colorLabel)
                         .frame(minHeight: 44)
                 }
@@ -115,7 +116,9 @@ struct PadLibraryFilterSheet: View {
     }
 
     @ViewBuilder
-    private func filterPicker(_ title: String, selection: Binding<String>, options: [Choice]) -> some View {
+    private func filterPicker<Value: Hashable>(
+        _ title: String, selection: Binding<Value>, options: [Choice<Value>]
+    ) -> some View {
         let picker = Picker(title, selection: selection) {
             ForEach(options) { option in
                 Text(option.title).tag(option.id)
@@ -237,12 +240,7 @@ struct PadLibraryFilterSheet: View {
     }
 
     private func loadCurrentValues() {
-        switch library.ratingFilter {
-        case .none: ratingChoice = "any"
-        case .unrated: ratingChoice = "unrated"
-        case .exact(let value): ratingChoice = "rating-\(value)"
-        }
-
+        rating = library.ratingFilter
         colorLabel = library.colorLabelFilter
 
         switch library.flagFilter {
@@ -263,14 +261,6 @@ struct PadLibraryFilterSheet: View {
     }
 
     private func apply() {
-        let rating: PhotoRatingFilter?
-        switch ratingChoice {
-        case "unrated": rating = .unrated
-        case let value where value.hasPrefix("rating-"):
-            rating = Int(value.dropFirst("rating-".count)).map(PhotoRatingFilter.exact)
-        default: rating = nil
-        }
-
         let flag: PhotoFlag?
         switch flagChoice {
         case "pick": flag = .pick

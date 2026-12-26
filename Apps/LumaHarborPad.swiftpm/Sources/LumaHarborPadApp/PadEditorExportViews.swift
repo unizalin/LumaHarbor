@@ -65,7 +65,7 @@ struct PadExportOptionsSheet: View {
                 }
 
                 Section(L10n.t("Size")) {
-                    EditorTextField(L10n.t("Size"), text: $maximumDimensionText, numeric: true)
+                    EditorTextField(L10n.t("Longest Side in Pixels"), text: $maximumDimensionText, numeric: true)
                         #if os(iOS)
                         .keyboardType(.numberPad)
                         #endif

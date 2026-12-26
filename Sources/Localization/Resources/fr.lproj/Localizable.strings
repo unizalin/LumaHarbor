@@ -1209,3 +1209,10 @@
 "Try a different filename, or clear the search or the filters." = "Essayez un autre nom de fichier, ou effacez la recherche ou les filtres.";
 "Landscape Orientation" = "Paysage";
 "Portrait Orientation" = "Portrait";
+"Rating %d or Higher" = "Évaluation %d ou plus";
+"Exactly %d" = "Exactement %d";
+"Exact Rating" = "Évaluation exacte";
+"Photos That Will Change" = "Photos qui seront modifiées";
+"No Profile" = "Aucun profil";
+"More" = "Plus";
+"Longest Side in Pixels" = "Côté le plus long en pixels";

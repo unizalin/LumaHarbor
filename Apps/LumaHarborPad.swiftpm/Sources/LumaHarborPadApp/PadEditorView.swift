@@ -310,6 +310,7 @@ struct PadEditorView: View {
             available: action == .paste ? (adjustmentClipboard?.groups ?? []) : AdjustmentSyncGroup.all,
             sources: action == .sync ? [indexedPhoto].compactMap { $0 } : [],
             preferredSource: indexedSource,
+            targetIDs: targets,
             defaults: services.userDefaults
         ) { groups, _ in
             guard model.document?.id == openedDocument else { return }

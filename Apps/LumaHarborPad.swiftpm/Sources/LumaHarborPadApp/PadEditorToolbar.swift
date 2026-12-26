@@ -232,7 +232,7 @@ struct PadEditorToolbar: ToolbarContent {
             }
             .disabled(batchCoordinator.lastTransaction == nil)
         } label: {
-            CaptionedToolbarLabel(L10n.t("Adjustments Actions"), systemImage: "slider.horizontal.2.square")
+            CaptionedToolbarLabel(L10n.t("More"), systemImage: "ellipsis.circle")
         }
     }
 }

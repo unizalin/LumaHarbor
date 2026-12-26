@@ -343,4 +343,55 @@ public enum CropAspectRatio: Codable, Equatable, Hashable, Sendable {
             return width / height
         }
     }
+
+    /// Width divided by height in a crop rectangle whose sides are parts of the
+    /// photo's own sides. `nil` when the crop has a free shape.
+    public func normalized(in frameSize: CGSize) -> Double? {
+        guard frameSize.width > 0, frameSize.height > 0 else { return nil }
+        if self == .original { return 1 }
+        guard let fixedRatio else { return nil }
+        return fixedRatio * frameSize.height / frameSize.width
+    }
+
+    public static let landscapeRatios: [CropAspectRatio] = [
+        .custom(width: 3, height: 2), .custom(width: 4, height: 3), .custom(width: 5, height: 4), .custom(width: 16, height: 9)
+    ]
+    public static let portraitRatios: [CropAspectRatio] = [
+        .custom(width: 2, height: 3), .custom(width: 3, height: 4), .custom(width: 4, height: 5), .custom(width: 9, height: 16)
+    ]
+}
+
+extension GeometryAdjustments {
+    /// The same photo with its crop held to `ratio`. `frameSize` is the size of
+    /// the photo without its crop, turned as this edit turns it.
+    ///
+    /// A crop with a free shape only gets smaller. A crop that already had a
+    /// ratio keeps its share of the largest crop, so trying several ratios
+    /// one after another does not shrink it. A tiny crop grows until both
+    /// sides are long enough, because a side that is too short loses the ratio.
+    public func holdingCrop(to ratio: CropAspectRatio, frameSize: CGSize) -> GeometryAdjustments {
+        var result = self
+        result.cropAspectRatio = ratio
+        if ratio == .freeform { return result }
+        guard let new = ratio.normalized(in: frameSize) else { return self }
+        let crop = self.crop ?? .full
+        if ratio == cropAspectRatio, abs(crop.width - crop.height * new) < 1e-6 { return self }
+
+        let share: Double
+        if self.crop == nil {
+            share = 1
+        } else if let old = cropAspectRatio.normalized(in: frameSize) {
+            share = crop.width / Swift.min(1, old)
+        } else {
+            share = Swift.min(crop.width, crop.height * new) / Swift.min(1, new)
+        }
+        let smallest = NormalizedCropRect.minimumDimension / Swift.min(new, 1 / new)
+        let width = Swift.min(1, Swift.max(share, smallest)) * Swift.min(1, new)
+        let height = width / new
+        result.crop = NormalizedCropRect(
+            x: crop.x + (crop.width - width) / 2, y: crop.y + (crop.height - height) / 2,
+            width: width, height: height
+        )
+        return result
+    }
 }

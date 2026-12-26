@@ -122,10 +122,13 @@ public struct GeometryAdjustmentPanel: View {
                         Text(L10n.t("Freeform")).tag(CropAspectRatio.freeform)
                         Text(L10n.t("Original")).tag(CropAspectRatio.original)
                         Text(L10n.t("Square")).tag(CropAspectRatio.square)
-                        // One-Tap Edit can store a ratio that is not in this list.
-                        if case .custom(let width, let height) = editor.adjustments.geometry.cropAspectRatio {
-                            Text(verbatim: "\(width.formatted()):\(height.formatted())")
-                                .tag(editor.adjustments.geometry.cropAspectRatio)
+                        Section(L10n.t("Landscape Orientation")) { ratioChoices(CropAspectRatio.landscapeRatios) }
+                        Section(L10n.t("Portrait Orientation")) { ratioChoices(CropAspectRatio.portraitRatios) }
+                        // An imported edit can hold a ratio that is not in this list.
+                        let current = editor.adjustments.geometry.cropAspectRatio
+                        if case .custom = current,
+                           !(CropAspectRatio.landscapeRatios + CropAspectRatio.portraitRatios).contains(current) {
+                            ratioChoices([current])
                         }
                     }
                     .pickerStyle(.menu)
@@ -207,34 +210,21 @@ public struct GeometryAdjustmentPanel: View {
         )
     }
 
+    private func ratioChoices(_ ratios: [CropAspectRatio]) -> some View {
+        ForEach(ratios, id: \.self) { ratio in
+            if case .custom(let width, let height) = ratio {
+                Text(verbatim: "\(width.formatted()):\(height.formatted())").tag(ratio)
+            }
+        }
+    }
+
     private var aspectRatioBinding: Binding<CropAspectRatio> {
         Binding(
             get: { editor.adjustments.geometry.cropAspectRatio },
             set: { newValue in
-                let normalizedRatio = normalizedAspectRatio(for: newValue)
-                editor.updateAdjustments { adjustments in
-                    adjustments.geometry.cropAspectRatio = newValue
-                    guard let normalizedRatio else { return }
-                    let crop = adjustments.geometry.crop ?? .full
-                    adjustments.geometry.crop = crop.fitting(aspectRatio: normalizedRatio)
-                }
+                let frameSize = editor.uncroppedFrameSize
+                editor.updateAdjustments { $0.geometry = $0.geometry.holdingCrop(to: newValue, frameSize: frameSize) }
             }
         )
-    }
-
-    private func normalizedAspectRatio(for ratio: CropAspectRatio) -> Double? {
-        switch ratio {
-        case .freeform:
-            return nil
-        case .original:
-            return 1
-        case .square:
-            guard let image = editor.displayedImage, image.width > 0 else { return nil }
-            return Double(image.height) / Double(image.width)
-        case .custom(let width, let height):
-            guard width.isFinite, height.isFinite, width > 0, height > 0,
-                  let image = editor.displayedImage, image.width > 0, image.height > 0 else { return nil }
-            return (width / height) * Double(image.height) / Double(image.width)
-        }
     }
 }

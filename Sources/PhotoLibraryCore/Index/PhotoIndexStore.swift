@@ -1037,11 +1037,11 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 switch rating {
                 case .unrated:
                     conditions.append("p.rating = 0")
-                case .exact(let value):
+                case .exact(let value), .atLeast(let value):
                     guard (0...5).contains(value) else {
                         throw LibraryQueryError.invalidRating(value)
                     }
-                    conditions.append("p.rating = ?")
+                    conditions.append(rating == .exact(value) ? "p.rating = ?" : "p.rating >= ?")
                     parameters.append(.integer(Int64(value)))
                 }
             }

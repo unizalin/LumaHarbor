@@ -19,9 +19,10 @@ public struct PhotoKeyword: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-public enum PhotoRatingFilter: Codable, Equatable, Sendable {
+public enum PhotoRatingFilter: Codable, Hashable, Sendable {
     case unrated
     case exact(Int)
+    case atLeast(Int)
 }
 
 public struct PhotoDateRange: Codable, Equatable, Sendable {

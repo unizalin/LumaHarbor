@@ -23,7 +23,7 @@ public struct RenderingProfilePanel: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Picker(L10n.t("Rendering Profile"), selection: profileIDBinding) {
-                Text(L10n.t("None")).tag(Optional<String>.none)
+                Text(L10n.t("No Profile")).tag(Optional<String>.none)
                 ForEach(Self.profiles, id: \.id) { profile in
                     Text(L10n.t(profile.labelKey)).tag(Optional(profile.id))
                 }

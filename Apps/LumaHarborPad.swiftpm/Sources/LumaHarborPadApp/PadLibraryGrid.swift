@@ -610,26 +610,10 @@ struct PadLibraryGrid: View {
 
             Divider()
 
-            Button {
-                library.setRatingFilter(nil)
-            } label: {
-                Label(L10n.t("Any Rating"), systemImage: library.ratingFilter == nil ? "checkmark" : "")
-            }
-            Button {
-                library.setRatingFilter(.unrated)
-            } label: {
-                Label(L10n.t("Unrated"), systemImage: library.ratingFilter == .unrated ? "checkmark" : "")
-            }
-            ForEach(1...5, id: \.self) { value in
-                Button {
-                    library.setRatingFilter(.exact(value))
-                } label: {
-                    Label(
-                        "\(L10n.t("Rating")) \(value)",
-                        systemImage: library.ratingFilter == .exact(value) ? "checkmark" : ""
-                    )
-                }
-            }
+            PhotoRatingFilterPicker(selection: Binding(
+                get: { library.ratingFilter },
+                set: { library.setRatingFilter($0) }
+            ))
 
             PhotoColorLabelFilterPicker(selection: Binding(
                 get: { library.colorLabelFilter },
@@ -912,7 +896,9 @@ struct PadLibraryGrid: View {
     private var syncSettingsSheet: some View {
         let targets = library.selectedPhotoIDs
         let sources = library.photos.filter { targets.contains($0.id) }
-        return AdjustmentSettingsSheet(action: .sync, sources: sources, defaults: services.userDefaults) { groups, source in
+        return AdjustmentSettingsSheet(
+            action: .sync, sources: sources, targetIDs: targets, defaults: services.userDefaults
+        ) { groups, source in
             guard let source else { return }
             Task {
                 if let transaction = await batchCoordinator.syncSettings(

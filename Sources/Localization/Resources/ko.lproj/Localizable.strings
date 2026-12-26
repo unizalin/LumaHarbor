@@ -1209,3 +1209,10 @@
 "Try a different filename, or clear the search or the filters." = "다른 파일명을 시도하거나 검색 또는 필터를 지우세요.";
 "Landscape Orientation" = "가로";
 "Portrait Orientation" = "세로";
+"Rating %d or Higher" = "평점 %d 이상";
+"Exactly %d" = "정확히 %d";
+"Exact Rating" = "정확한 평점";
+"Photos That Will Change" = "변경될 사진 수";
+"No Profile" = "프로필 없음";
+"More" = "더 보기";
+"Longest Side in Pixels" = "긴 변(픽셀)";

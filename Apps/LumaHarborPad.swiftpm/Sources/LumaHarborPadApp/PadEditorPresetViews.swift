@@ -390,7 +390,7 @@ struct PadPresetPanel: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if isBuiltIn {
+            if isBuiltIn, !displayText.groupPath.contains(L10n.t("Built-In")) {
                 Text(L10n.t("Built-In"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)

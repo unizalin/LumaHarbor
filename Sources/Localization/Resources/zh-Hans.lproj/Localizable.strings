@@ -27,8 +27,8 @@
 "Tone curve" = "色调曲线";
 "Drag control point" = "拖动或点按以添加控制点";
 "RGB" = "RGB";
-"Shadows clipped" = "阴影裁切";
-"Highlights clipped" = "高光裁切";
+"Shadows clipped" = "阴影死黑";
+"Highlights clipped" = "高光过曝";
 "Detail" = "细节";
 "Effects" = "效果";
 "Feather" = "羽化";
@@ -1209,3 +1209,10 @@
 "Try a different filename, or clear the search or the filters." = "请换一个文件名，或清除搜索或筛选。";
 "Landscape Orientation" = "横向";
 "Portrait Orientation" = "竖向";
+"Rating %d or Higher" = "评分 %d 以上";
+"Exactly %d" = "正好 %d";
+"Exact Rating" = "指定评分";
+"Photos That Will Change" = "将修改的照片数";
+"No Profile" = "不使用配置文件";
+"More" = "更多";
+"Longest Side in Pixels" = "最长边（像素）";

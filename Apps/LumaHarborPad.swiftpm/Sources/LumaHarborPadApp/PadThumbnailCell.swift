@@ -93,6 +93,16 @@ struct PadThumbnailCell: View {
                     } else {
                         HStack(spacing: 4) {
                             if let color = photo.colorLabel { PhotoColorLabelMark(color) }
+                            if !compact, photo.rating > 0 {
+                                HStack(spacing: 2) {
+                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                    Text(photo.rating, format: .number)
+                                }
+                                .font(.caption)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(.thinMaterial, in: Capsule())
+                            }
                             if !compact, photo.flag != .none {
                                 PhotoFlagMark(photo.flag)
                                     .font(.caption)
@@ -108,8 +118,8 @@ struct PadThumbnailCell: View {
                         if isSelectionMode {
                             Image(systemName: isBatchSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
-                                .symbolRenderingMode(.hierarchical)
-                                .foregroundStyle(.white)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, isBatchSelected ? Color.accentColor : .white)
                                 .padding(6)
                                 .background(.black.opacity(0.45), in: Circle())
                         }
@@ -228,8 +238,9 @@ struct PadThumbnailCell: View {
             for flag in [PhotoFlag.pick, .reject] where closedBurst.count(of: flag) > 0 {
                 components.append("\(PhotoFlagMark.title(flag)) \(closedBurst.count(of: flag))")
             }
-        } else if photo.flag != .none {
-            components.append(PhotoFlagMark.title(photo.flag))
+        } else {
+            if photo.rating > 0 { components.append("\(L10n.t("Rating")) \(photo.rating)") }
+            if photo.flag != .none { components.append(PhotoFlagMark.title(photo.flag)) }
         }
         if let date = photo.metadata.captureDate {
             components.append(Self.dateFormatter.string(from: date))

@@ -50,6 +50,12 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
         )
     }
 
+    func testThumbnailCellShowsAndReadsTheRating() throws {
+        let source = try Self.loadSource("PadThumbnailCell.swift")
+        XCTAssertTrue(source.contains("if !compact, photo.rating > 0 {"))
+        XCTAssertTrue(source.contains(#"components.append("\(L10n.t("Rating")) \(photo.rating)")"#))
+    }
+
     /// Every new visible piece of cell state the brief calls for: filename,
     /// capture date when available, source display name, connection/error
     /// status, and edited state.
@@ -807,6 +813,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("let isBatchSelected: Bool"))
         XCTAssertTrue(source.contains("isBatchSelected ? L10n.t(\"selected\")"))
+        XCTAssertTrue(source.contains(".foregroundStyle(.white, isBatchSelected ? Color.accentColor : .white)"), "a selected photo must stand out from the rest")
         XCTAssertTrue(source.contains(".accessibilityValue("))
     }
 }
