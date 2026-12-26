@@ -31,6 +31,33 @@ private struct StaticPreviewRenderer: PreviewRendering {
     }
 }
 
+/// Holds each render of a cropped, otherwise untouched photo until it is released.
+private actor CroppedOriginalRenderer: PreviewRendering {
+    private(set) var held: [PreviewRequest] = []
+    private var waiters: [CheckedContinuation<Void, any Error>] = []
+
+    func render(_ request: PreviewRequest) async throws -> PreviewImage {
+        var untouched = PhotoAdjustments.neutral
+        untouched.geometry = request.adjustments.geometry
+        if request.adjustments == untouched, !request.adjustments.geometry.isIdentity {
+            held.append(request)
+            try await withCheckedThrowingContinuation { waiters.append($0) }
+        }
+        // The width tells which crop an image shows.
+        let width = Int((request.adjustments.geometry.crop?.width ?? 1) * 100)
+        let context = CGContext(
+            data: nil, width: width, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return PreviewImage(cgImage: context.makeImage()!, pixelSize: CGSize(width: width, height: 4))
+    }
+
+    func release(failing: Bool = false) {
+        let waiter = waiters.removeFirst()
+        if failing { waiter.resume(throwing: CocoaError(.fileReadUnknown)) } else { waiter.resume() }
+    }
+}
+
 @MainActor
 final class EditorSessionCompareModeTests: XCTestCase {
     private func makePhoto() -> PhotoAsset {
@@ -182,6 +209,125 @@ final class EditorSessionCompareModeTests: XCTestCase {
 
         editor.setCompareMode(.single)
         XCTAssertEqual(editor.compareMode, .single)
+    }
+
+    // MARK: - Same part of the photo in both halves
+
+    private func makeCroppedEditor() async throws -> (EditorSession, CroppedOriginalRenderer) {
+        let renderer = CroppedOriginalRenderer()
+        let editor = EditorSession()
+        editor.attach(dependencies: EditorDependencies(
+            previewScheduler: PreviewScheduler(renderer: renderer), previewRenderer: renderer,
+            loadAdjustments: { _ in .neutral }, saveAdjustments: { _, _ in }
+        ))
+        var adjustments = PhotoAdjustments(exposure: 1)
+        adjustments.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.5, height: 1)
+        editor.open(
+            photo: makePhoto(), sourceURL: URL(fileURLWithPath: "/tmp/fixture.ARW"),
+            adjustments: adjustments, isReadOnly: false
+        )
+        try await waitUntilCondition { editor.originalImage != nil && editor.previewImage?.width == 50 }
+        return (editor, renderer)
+    }
+
+    private func waitForHeldRenders(_ count: Int, in renderer: CroppedOriginalRenderer) async throws {
+        let deadline = Date().addingTimeInterval(3)
+        while await renderer.held.count < count {
+            guard Date() < deadline else { return XCTFail("Timed out waiting for render \(count)") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    func testASplitComparisonShowsTheOriginalInTheSameCrop() async throws {
+        let (editor, renderer) = try await makeCroppedEditor()
+        XCTAssertEqual(editor.originalImage?.width, 100, "the single view shows the whole original")
+        let heldBefore = await renderer.held.count
+        XCTAssertEqual(heldBefore, 0, "nothing extra is rendered before a comparison")
+
+        editor.setCompareMode(.sideBySide)
+        XCTAssertNil(editor.comparisonOriginalImage, "the whole photo must not stand in for the crop")
+        try await waitForHeldRenders(1, in: renderer)
+        await renderer.release()
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 50 }
+        XCTAssertEqual(editor.originalImage?.width, 100)
+
+        editor.setCompareMode(.verticalWipe)
+        XCTAssertEqual(editor.comparisonOriginalImage?.width, 50, "the other layout reuses it")
+        editor.setCompareMode(.single)
+        XCTAssertNil(editor.croppedOriginal)
+        let held = await renderer.held.count
+        XCTAssertEqual(held, 1)
+    }
+
+    func testTheOriginalFollowsTheNewestCropAndDropsItWithTheCrop() async throws {
+        let (editor, renderer) = try await makeCroppedEditor()
+        editor.setCompareMode(.sideBySide)
+        try await waitForHeldRenders(1, in: renderer)
+        for width in [0.6, 0.7, 0.8] {
+            editor.updateAdjustments { $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: width, height: 1) }
+        }
+        try await waitUntilCondition { editor.previewImage?.width == 80 }
+        await renderer.release()
+        try await waitForHeldRenders(2, in: renderer)
+        let newest = await renderer.held.last?.adjustments.geometry.crop?.width
+        XCTAssertEqual(newest, 0.8, "one render at a time, then the newest crop")
+        await renderer.release()
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 80 }
+
+        editor.updateAdjustments { $0.geometry.crop = nil }
+        try await waitUntilCondition { editor.previewImage?.width == 100 }
+        XCTAssertEqual(editor.comparisonOriginalImage?.width, 100)
+        XCTAssertNil(editor.croppedOriginal)
+
+        editor.updateAdjustments { $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.4, height: 1) }
+        try await waitForHeldRenders(3, in: renderer)
+        XCTAssertNil(editor.comparisonOriginalImage, "a new crop must not start with the picture of the old one")
+        await renderer.release()
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 40 }
+    }
+
+    func testAFailedRenderOfAnOldCropDoesNotShowTheWholeOriginal() async throws {
+        let (editor, renderer) = try await makeCroppedEditor()
+        editor.setCompareMode(.sideBySide)
+        try await waitForHeldRenders(1, in: renderer)
+        editor.updateAdjustments { $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.8, height: 1) }
+        try await waitUntilCondition { editor.previewImage?.width == 80 }
+        await renderer.release(failing: true)
+        try await waitForHeldRenders(2, in: renderer)
+        XCTAssertNil(editor.comparisonOriginalImage)
+        await renderer.release()
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 80 }
+    }
+
+    func testACancelledRenderOfAnOldCropDoesNotReplaceTheNewOne() async throws {
+        let (editor, renderer) = try await makeCroppedEditor()
+        editor.setCompareMode(.sideBySide)
+        try await waitForHeldRenders(1, in: renderer)
+        editor.setCompareMode(.single)
+        editor.updateAdjustments { $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.8, height: 1) }
+        try await waitUntilCondition { editor.previewImage?.width == 80 }
+        editor.setCompareMode(.sideBySide)
+        try await waitForHeldRenders(2, in: renderer)
+
+        await renderer.release()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(editor.croppedOriginal, "the cancelled render finished too late to count")
+        let held = await renderer.held.count
+        XCTAssertEqual(held, 2, "the newer render is still the running one")
+        await renderer.release()
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 80 }
+    }
+
+    func testAFailedCropOfTheOriginalStillShowsTheWholeOriginal() async throws {
+        let (editor, renderer) = try await makeCroppedEditor()
+        editor.setCompareMode(.verticalWipe)
+        try await waitForHeldRenders(1, in: renderer)
+        await renderer.release(failing: true)
+        try await waitUntilCondition { editor.comparisonOriginalImage?.width == 100 }
+        XCTAssertEqual(editor.compareMode, .verticalWipe)
+        try await Task.sleep(for: .milliseconds(50))
+        let held = await renderer.held.count
+        XCTAssertEqual(held, 1, "a failed render is not repeated for the same crop")
     }
 
     // MARK: - Non-destructive contract

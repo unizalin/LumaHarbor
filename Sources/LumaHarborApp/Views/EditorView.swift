@@ -171,7 +171,7 @@ struct EditorView: View {
                         && model.editor.canCompareWithOriginal
 
                     Group {
-                        if isComparingLayout, let original = model.editor.originalImage {
+                        if isComparingLayout, let original = model.editor.comparisonOriginalImage {
                             if model.editor.compareMode == .sideBySide {
                                 sideBySideCompareView(original: original, edited: image, size: geometry.size)
                             } else {

@@ -587,6 +587,7 @@ struct PadPresetEditSheet: View {
     @State private var isFavorite: Bool
     @State private var selectedFields: Set<AdjustmentFieldID>
     @State private var isSaving = false
+    private let fieldsInPreset: Set<AdjustmentFieldID>
 
     init(preset: PresetDocument, presetLibrary: PadPresetLibrary, onDismiss: @escaping () -> Void) {
         self.preset = preset
@@ -595,7 +596,8 @@ struct PadPresetEditSheet: View {
         _name = State(initialValue: preset.name)
         _groupPath = State(initialValue: preset.groupPath.joined(separator: " / "))
         _isFavorite = State(initialValue: preset.isFavorite)
-        _selectedFields = State(initialValue: Set(AdjustmentFieldID.allCases.filter { preset.patch.contains($0) }))
+        fieldsInPreset = Set(AdjustmentFieldID.allCases.filter { preset.patch.contains($0) })
+        _selectedFields = State(initialValue: fieldsInPreset)
     }
 
     var body: some View {
@@ -605,7 +607,7 @@ struct PadPresetEditSheet: View {
                 TextField(L10n.t("Group (optional)"), text: $groupPath)
                 Toggle(L10n.t("Favorite"), isOn: $isFavorite)
             }
-            PadPresetFieldSelection(selectedFields: $selectedFields)
+            PadPresetFieldSelection(selectedFields: $selectedFields, available: fieldsInPreset)
         }
         .navigationTitle(L10n.t("Edit preset"))
         .toolbar {
@@ -642,15 +644,52 @@ struct PadPresetEditSheet: View {
 
 struct PadPresetFieldSelection: View {
     @Binding var selectedFields: Set<AdjustmentFieldID>
+    /// A saved preset holds values only for its own fields, so no other field
+    /// can be added to it.
+    var available = Set(AdjustmentFieldID.allCases)
 
     var body: some View {
-        Section(L10n.t("Included adjustments")) {
-            ForEach(AdjustmentFieldID.allCases, id: \.self) { field in
-                Toggle(isOn: binding(for: field)) {
-                    Text(L10n.t(field.rawValue))
+        Section {
+            HStack(spacing: 16) {
+                Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
+                    .disabled(available.isSubset(of: selectedFields))
+                Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
+                    .disabled(available.isDisjoint(with: selectedFields))
+                Spacer(minLength: 0)
+                Text(verbatim: "\(selectedFields.intersection(available).count) / \(available.count)")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
+        } header: {
+            Text(L10n.t("Included adjustments"))
+        }
+        Section {
+            ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+                let fields = AdjustmentFieldID.allCases.filter { available.contains($0) && group.fields.contains($0) }
+                if fields.count == 1, let field = fields.first {
+                    Toggle(field.displayName, isOn: binding(for: field))
+                } else if !fields.isEmpty {
+                    DisclosureGroup {
+                        ForEach(fields, id: \.self) { field in
+                            Toggle(field.displayName, isOn: binding(for: field))
+                        }
+                    } label: {
+                        LabeledContent(group.label) {
+                            Text(verbatim: "\(selectedFields.intersection(fields).count) / \(fields.count)")
+                                .monospacedDigit()
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private func largeLabel(_ title: String) -> some View {
+        Text(title)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 
     private func binding(for field: AdjustmentFieldID) -> Binding<Bool> {

@@ -723,6 +723,8 @@ public final class LibraryViewModel: ObservableObject {
         setKeywordsForPhoto(photoID, inputs: inputs)
     }
 
+    var hasCatalogFilters: Bool { libraryQuery.parameters.hasFilters }
+
     func clearCatalogFilters() {
         libraryQuery.clearCatalogFilters()
     }

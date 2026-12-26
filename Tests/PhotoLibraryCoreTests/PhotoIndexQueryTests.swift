@@ -22,6 +22,22 @@ final class PhotoIndexQueryTests: TemporaryDirectoryTestCase {
         try super.tearDownWithError()
     }
 
+    func testOnlyThePlaceTheSearchAndTheOrderAreNotFilters() {
+        let plain = LibraryQuery(scope: .all, filenameSearch: "IMG", sort: .filenameAscending)
+        XCTAssertFalse(plain.hasFilters)
+        let changes: [(inout LibraryQuery) -> Void] = [
+            { $0.rating = .unrated }, { $0.colorLabel = .unlabeled }, { $0.flag = PhotoFlag.none },
+            { $0.hasEdits = false }, { $0.format = "arw" }, { $0.camera = "cam" }, { $0.lens = "lens" },
+            { $0.captureDate = PhotoDateRange(start: Date(), end: nil) }, { $0.keyword = "trip" },
+            { $0.photoIDs = [PhotoID()] }
+        ]
+        for (index, change) in changes.enumerated() {
+            var query = plain
+            change(&query)
+            XCTAssertTrue(query.hasFilters, "filter \(index)")
+        }
+    }
+
     func testColorLabelFilterCombinesWithRatingAndIncludesUnlabeledPhotos() throws {
         let library = try makeLibrary()
         let photos = (0..<4).map {

@@ -63,7 +63,8 @@ struct ExportSheet: View {
             if let photo = model.selectedPhoto {
                 LabeledContent(L10n.t("Photo"), value: photo.filename)
                 LabeledContent(L10n.t("Size")) {
-                    Text(sizeDescription(photo.metadata.pixelWidth, photo.metadata.pixelHeight))
+                    let size = photo.metadata.uprightPixelSize
+                    Text(sizeDescription(size.width, size.height))
                 }
             }
 

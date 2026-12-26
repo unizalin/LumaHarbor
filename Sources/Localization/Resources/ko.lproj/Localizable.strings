@@ -824,7 +824,6 @@
 "Filmstrip" = "필름스트립";
 "Group (optional)" = "그룹(선택 사항)";
 "Hide Inspector" = "인스펙터 숨기기";
-"Hold Before" = "길게 눌러 편집 전 보기";
 "Import preset files" = "프리셋 파일 가져오기";
 "Imported %d presets." = "프리셋 %d개를 가져왔습니다.";
 "Included adjustments" = "포함된 조정";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "사진에 이미 있는 키워드를 제거합니다.";
 "Reset the “%@” Page" = "“%@” 페이지 초기화";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "프리셋 \"%@\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.";
+"No photos match these filters" = "현재 필터에 일치하는 사진이 없습니다";
+"Clear the filters to see every photo here." = "필터를 지우면 여기에 있는 모든 사진이 보입니다.";
+"Try a different filename, or clear the search or the filters." = "다른 파일명을 시도하거나 검색 또는 필터를 지우세요.";
+"Landscape Orientation" = "가로";
+"Portrait Orientation" = "세로";

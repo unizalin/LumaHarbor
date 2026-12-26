@@ -28,7 +28,8 @@ public struct EditorMetadataSnapshot: Equatable, Sendable {
         let metadata = photo.metadata
         filename = photo.filename
         formatDescription = Self.formatDescription(forFilename: photo.filename)
-        pixelDimensions = Self.pixelDimensions(width: metadata.pixelWidth, height: metadata.pixelHeight)
+        let size = metadata.uprightPixelSize
+        pixelDimensions = Self.pixelDimensions(width: size.width, height: size.height)
         fileSizeDescription = Self.fileSizeDescription(bytes: photo.fingerprint.fileSize)
         cameraDescription = metadata.cameraDisplayName
         lensDescription = metadata.lensModel
@@ -37,7 +38,7 @@ public struct EditorMetadataSnapshot: Equatable, Sendable {
         shutterSpeedDescription = metadata.shutterSpeed.map(Self.shutterSpeedDescription(seconds:))
         isoDescription = metadata.isoSpeed.map { "ISO \($0)" }
         captureDateDescription = metadata.captureDate.map { Self.captureDateFormatter.string(from: $0) }
-        orientationDescription = metadata.orientation.map(String.init)
+        orientationDescription = Self.orientationDescription(width: size.width, height: size.height)
     }
 
     /// `photo.filename` is already the basename `PhotoAsset` itself derives
@@ -52,6 +53,12 @@ public struct EditorMetadataSnapshot: Equatable, Sendable {
     private static func pixelDimensions(width: Int, height: Int) -> String? {
         guard width > 0, height > 0 else { return nil }
         return "\(width) × \(height)"
+    }
+
+    private static func orientationDescription(width: Int, height: Int) -> String? {
+        guard width > 0, height > 0 else { return nil }
+        if width == height { return L10n.t("Square") }
+        return width > height ? L10n.t("Landscape Orientation") : L10n.t("Portrait Orientation")
     }
 
     private static func fileSizeDescription(bytes: Int64) -> String? {

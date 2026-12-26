@@ -205,6 +205,7 @@ extension EditorSession {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
+        dropCroppedOriginal()
         previewSubmissionTask?.cancel()
         focusLocationTask?.cancel()
         focusLocationTask = nil

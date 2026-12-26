@@ -824,7 +824,6 @@
 "Filmstrip" = "Filmstrip";
 "Group (optional)" = "Group (optional)";
 "Hide Inspector" = "Hide Inspector";
-"Hold Before" = "Hold Before";
 "Import preset files" = "Import preset files";
 "Imported %d presets." = "Imported %d presets.";
 "Included adjustments" = "Included adjustments";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "Removes the keywords these photos already have.";
 "Reset the “%@” Page" = "Reset the “%@” Page";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Are you sure you want to delete preset \"%@\"? This action cannot be undone.";
+"No photos match these filters" = "No photos match these filters";
+"Clear the filters to see every photo here." = "Clear the filters to see every photo here.";
+"Try a different filename, or clear the search or the filters." = "Try a different filename, or clear the search or the filters.";
+"Landscape Orientation" = "Landscape";
+"Portrait Orientation" = "Portrait";

@@ -50,6 +50,12 @@ public struct RawMetadata: Codable, Equatable, Sendable {
         self.focalLengthMillimeters = focalLengthMillimeters
     }
 
+    /// Width and height as the photo is shown, after the turn that the camera
+    /// recorded.
+    public var uprightPixelSize: (width: Int, height: Int) {
+        (5...8).contains(orientation ?? 1) ? (pixelHeight, pixelWidth) : (pixelWidth, pixelHeight)
+    }
+
     public var cameraDisplayName: String? {
         switch (cameraMake, cameraModel) {
         case let (make?, model?):
@@ -84,6 +90,15 @@ extension RawMetadata {
         }
 
         if let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            // For some RAW files iOS reports the small preview inside the file.
+            // The camera wrote the size of the photo itself here.
+            if let width = (exif[kCGImagePropertyExifPixelXDimension] as? NSNumber)?.intValue,
+               let height = (exif[kCGImagePropertyExifPixelYDimension] as? NSNumber)?.intValue,
+               width > 0, height > 0,
+               Double(width) * Double(height) > Double(metadata.pixelWidth) * Double(metadata.pixelHeight) {
+                metadata.pixelWidth = width
+                metadata.pixelHeight = height
+            }
             if let raw = exif[kCGImagePropertyExifDateTimeOriginal] as? String {
                 metadata.captureDate = exifDateFormatter.date(from: raw)
             }

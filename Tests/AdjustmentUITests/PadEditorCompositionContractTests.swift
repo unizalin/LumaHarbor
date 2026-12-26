@@ -50,6 +50,17 @@ final class PadEditorCompositionContractTests: XCTestCase {
 
     /// The strip lists library photos. `editor.photo` has the ID of its document,
     /// so comparing with it never marks the open photo.
+    func testComparisonsNameBothHalvesAndShowTheSamePartOfThePhoto() throws {
+        let canvas = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+        XCTAssertEqual(canvas.components(separatedBy: "let original = editor.comparisonOriginalImage").count, 3)
+        XCTAssertEqual(canvas.components(separatedBy: #"halfLabel(L10n.t("Original")"#).count, 3)
+        XCTAssertEqual(canvas.components(separatedBy: #"halfLabel(L10n.t("Edited")"#).count, 3)
+        let mac = try source("Sources/LumaHarborApp/Views/EditorView.swift")
+        XCTAssertTrue(mac.contains("if isComparingLayout, let original = model.editor.comparisonOriginalImage {"))
+        let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
+        XCTAssertTrue(toolbar.contains(#"Label(L10n.t("Show Original"), systemImage: "eye")"#), "it is a switch, not a hold")
+    }
+
     func testTheFilmstripMarksTheOpenPhotoByItsLibraryID() throws {
         let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
         let canvas = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")

@@ -824,7 +824,6 @@
 "Filmstrip" = "缩略图条";
 "Group (optional)" = "分组（选填）";
 "Hide Inspector" = "隐藏检查器";
-"Hold Before" = "按住查看原图";
 "Import preset files" = "导入预设文件";
 "Imported %d presets." = "已导入 %d 个预设。";
 "Included adjustments" = "包含的调整";
@@ -1205,3 +1204,8 @@
 "Removes the keywords these photos already have." = "会移除这些照片原有的关键词。";
 "Reset the “%@” Page" = "重置“%@”这一页";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "确定要删除预设“%@”吗？此操作无法撤销。";
+"No photos match these filters" = "没有照片符合当前的筛选";
+"Clear the filters to see every photo here." = "清除筛选，就能看到这里的所有照片。";
+"Try a different filename, or clear the search or the filters." = "请换一个文件名，或清除搜索或筛选。";
+"Landscape Orientation" = "横向";
+"Portrait Orientation" = "竖向";
