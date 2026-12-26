@@ -200,6 +200,9 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
         XCTAssertTrue(source.contains("L10n.t(\"Aspect Ratio\")"))
         XCTAssertTrue(source.contains("CropAspectRatio.freeform"))
         XCTAssertTrue(source.contains("CropAspectRatio.square"))
+        XCTAssertTrue(source.contains("ratioChoices(CropAspectRatio.landscapeRatios)"))
+        XCTAssertTrue(source.contains("ratioChoices(CropAspectRatio.portraitRatios)"))
+        XCTAssertTrue(source.contains("editor.uncroppedFrameSize"), "a ratio must not depend on the crop that is on screen")
         XCTAssertTrue(
             source.contains("GridItem(.adaptive(minimum: 96)") && source.contains(".frame(maxWidth: .infinity, minHeight: 44)"),
             "rotate and flip controls must reflow into readable, tappable cells on narrow iPad inspectors"

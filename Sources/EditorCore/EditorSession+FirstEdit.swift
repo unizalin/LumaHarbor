@@ -592,7 +592,7 @@ extension EditorSession {
     // MARK: - Automatic layers after a crop change
 
     /// Width and height of the photo without its crop. Only the ratio matters.
-    internal var uncroppedFrameSize: CGSize {
+    public var uncroppedFrameSize: CGSize {
         func turned(_ size: CGSize, _ degrees: Double) -> CGSize {
             degrees == 90 || degrees == 270 ? CGSize(width: size.height, height: size.width) : size
         }

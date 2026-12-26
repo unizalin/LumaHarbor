@@ -96,7 +96,7 @@ final class PadEditorCompositionContractTests: XCTestCase {
         XCTAssertTrue(editor.contains("AdjustmentSettingsSheet("))
 
         let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
-        XCTAssertTrue(toolbar.contains(#"Label(L10n.t("Adjustments Actions"), systemImage:"#))
+        XCTAssertTrue(toolbar.contains(#"Label(L10n.t("More"), systemImage:"#))
     }
 
     func testFocusedEditorSourcesArePresentAndInTheXcodeTarget() throws {

@@ -158,17 +158,7 @@ struct LibraryGridView: View {
                         Label(L10n.t("All Photos"), systemImage: "line.3.horizontal.decrease.circle")
                     }
                     Divider()
-                    Menu(L10n.t("Rating")) {
-                        Button(L10n.t("Any Rating")) { model.ratingFilter = nil }
-                        Button(L10n.t("Unrated")) { model.ratingFilter = .unrated }
-                        ForEach(1...5, id: \.self) { value in
-                            Button {
-                                model.ratingFilter = .exact(value)
-                            } label: {
-                                Label("\(value)", systemImage: "star.fill")
-                            }
-                        }
-                    }
+                    PhotoRatingFilterPicker(selection: $model.ratingFilter)
                     PhotoColorLabelFilterPicker(selection: $model.colorLabelFilter)
                     Menu(L10n.t("Flag")) {
                         Button(L10n.t("Any Flag")) { model.flagFilter = nil }

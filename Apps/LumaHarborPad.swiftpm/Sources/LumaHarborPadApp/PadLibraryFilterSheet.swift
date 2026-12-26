@@ -30,9 +30,11 @@ struct PadLibraryFilterSheet: View {
     }
 
     private var ratingOptions: [Choice] {
-        [Choice(id: "any", title: L10n.t("Any Rating")), Choice(id: "unrated", title: L10n.t("Unrated"))]
-            + (1...5).map { Choice(id: "rating-\($0)", title: String($0)) }
+        [Choice(id: "any", title: L10n.t("Any Rating"))]
+            + Self.ratings.map { Choice(id: "\($0)", title: $0.localizedName) }
     }
+
+    private static let ratings = PhotoRatingFilter.minimums + [.unrated] + PhotoRatingFilter.exactRatings
 
     private var flagOptions: [Choice] {
         [Choice(id: "any", title: L10n.t("Any Flag")), Choice(id: "pick", title: L10n.t("Pick")),
@@ -237,11 +239,7 @@ struct PadLibraryFilterSheet: View {
     }
 
     private func loadCurrentValues() {
-        switch library.ratingFilter {
-        case .none: ratingChoice = "any"
-        case .unrated: ratingChoice = "unrated"
-        case .exact(let value): ratingChoice = "rating-\(value)"
-        }
+        ratingChoice = library.ratingFilter.map { "\($0)" } ?? "any"
 
         colorLabel = library.colorLabelFilter
 
@@ -263,13 +261,7 @@ struct PadLibraryFilterSheet: View {
     }
 
     private func apply() {
-        let rating: PhotoRatingFilter?
-        switch ratingChoice {
-        case "unrated": rating = .unrated
-        case let value where value.hasPrefix("rating-"):
-            rating = Int(value.dropFirst("rating-".count)).map(PhotoRatingFilter.exact)
-        default: rating = nil
-        }
+        let rating = Self.ratings.first { "\($0)" == ratingChoice }
 
         let flag: PhotoFlag?
         switch flagChoice {

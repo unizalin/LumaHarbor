@@ -1209,3 +1209,10 @@
 "Try a different filename, or clear the search or the filters." = "別のファイル名を試すか、検索またはフィルターをクリアしてください。";
 "Landscape Orientation" = "横向き";
 "Portrait Orientation" = "縦向き";
+"Rating %d or Higher" = "評価 %d 以上";
+"Exactly %d" = "ちょうど %d";
+"Exact Rating" = "評価を指定";
+"Photos That Will Change" = "変更される写真の数";
+"No Profile" = "プロファイルなし";
+"More" = "その他";
+"Longest Side in Pixels" = "長辺（ピクセル）";

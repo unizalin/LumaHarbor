@@ -335,6 +335,60 @@ final class CropAspectRatioTests: XCTestCase {
         XCTAssertNil(CropAspectRatio.custom(width: .nan, height: 3).fixedRatio)
     }
 
+    private let portraitPhoto = CGSize(width: 4672, height: 7008)
+
+    private func pixelRatio(_ geometry: GeometryAdjustments, in size: CGSize) throws -> Double {
+        let crop = try XCTUnwrap(geometry.crop)
+        return crop.width * size.width / (crop.height * size.height)
+    }
+
+    /// The ratio belongs to the whole photo, also when it is cropped already.
+    func testEveryRatioIsExactAfterAnyOtherRatio() throws {
+        let landscapePhoto = CGSize(width: 7008, height: 4672)
+        let ratios = CropAspectRatio.landscapeRatios + CropAspectRatio.portraitRatios + [.square]
+        for size in [portraitPhoto, landscapePhoto] {
+            for first in ratios {
+                for second in ratios {
+                    let geometry = GeometryAdjustments().holdingCrop(to: first, frameSize: size)
+                        .holdingCrop(to: second, frameSize: size)
+                    XCTAssertEqual(try pixelRatio(geometry, in: size), try XCTUnwrap(second.fixedRatio), accuracy: 0.0001)
+                    XCTAssertEqual(geometry.cropAspectRatio, second)
+                }
+            }
+        }
+    }
+
+    func testTryingRatiosDoesNotShrinkTheCrop() throws {
+        var geometry = GeometryAdjustments()
+        let ratios = [CropAspectRatio.square, .custom(width: 16, height: 9), .custom(width: 4, height: 5), .original]
+        for ratio in ratios { geometry = geometry.holdingCrop(to: ratio, frameSize: portraitPhoto) }
+        let crop = try XCTUnwrap(geometry.crop)
+        XCTAssertEqual(crop.width, 1, accuracy: 0.0001)
+        XCTAssertEqual(crop.height, 1, accuracy: 0.0001)
+
+        geometry.cropAspectRatio = .square
+        geometry.crop = NormalizedCropRect(x: 0.4, y: 0.1, width: 0.3, height: 0.2)
+        for ratio in ratios + [.square] { geometry = geometry.holdingCrop(to: ratio, frameSize: portraitPhoto) }
+        let small = try XCTUnwrap(geometry.crop)
+        XCTAssertEqual(small.width, 0.3, accuracy: 0.0001)
+        XCTAssertEqual(small.height, 0.2, accuracy: 0.0001)
+    }
+
+    func testARatioStaysInsideACropWithAFreeShape() throws {
+        var geometry = GeometryAdjustments()
+        geometry.crop = NormalizedCropRect(x: 0.2, y: 0.3, width: 0.5, height: 0.4)
+        geometry = geometry.holdingCrop(to: .square, frameSize: portraitPhoto)
+        let crop = try XCTUnwrap(geometry.crop)
+        XCTAssertGreaterThanOrEqual(crop.x, 0.2 - 0.0001)
+        XCTAssertGreaterThanOrEqual(crop.y, 0.3 - 0.0001)
+        XCTAssertLessThanOrEqual(crop.x + crop.width, 0.7 + 0.0001)
+        XCTAssertLessThanOrEqual(crop.y + crop.height, 0.7 + 0.0001)
+        XCTAssertEqual(try pixelRatio(geometry, in: portraitPhoto), 1, accuracy: 0.0001)
+
+        let free = geometry.holdingCrop(to: .freeform, frameSize: portraitPhoto)
+        XCTAssertEqual(free.crop, crop, "a free shape starts from the crop on screen")
+    }
+
     func testEveryCaseRoundTripsThroughJSON() throws {
         let cases: [CropAspectRatio] = [.freeform, .original, .square, .custom(width: 5, height: 7)]
         for original in cases {

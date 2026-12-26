@@ -151,7 +151,8 @@ struct RootView: View {
             action: action,
             available: action == .paste ? (model.adjustmentClipboard?.groups ?? []) : AdjustmentSyncGroup.all,
             sources: action == .sync ? model.syncSettingsSources : [],
-            preferredSource: openedPhotoID ?? model.selectionAnchor
+            preferredSource: openedPhotoID ?? model.selectionAnchor,
+            targetIDs: capturedTargets
         ) { groups, source in
             switch action {
             case .copy:

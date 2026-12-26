@@ -141,16 +141,20 @@ struct PadEditorInspectorContainer: View {
 
     private var inspectorPanelDragHandle: some View {
         HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+            if presentation == .bottomDrawer {
+                Image(systemName: "line.3.horizontal")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             if presentation != .bottomDrawer || !dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.t("Adjustments"))
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(L10n.t("Drag to move this panel."))
-                        .editorSupportingText()
+                    if presentation == .bottomDrawer {
+                        Text(L10n.t("Drag to move this panel."))
+                            .editorSupportingText()
+                    }
                 }
             }
         }
@@ -158,7 +162,7 @@ struct PadEditorInspectorContainer: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(L10n.t("Adjustments")))
-        .accessibilityHint(Text(L10n.t("Drag to move this panel.")))
+        .accessibilityHint(Text(presentation == .bottomDrawer ? L10n.t("Drag to move this panel.") : ""))
         .gesture(
             DragGesture(minimumDistance: 8)
                 .updating($dragTranslation) { value, state, _ in

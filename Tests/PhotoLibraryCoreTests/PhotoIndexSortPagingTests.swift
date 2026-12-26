@@ -96,6 +96,7 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
         let filters: [Filter] = [
             Filter(name: "none", apply: { _ in }),
             Filter(name: "rating", apply: { $0.rating = .exact(5) }, sql: "p.rating = 5"),
+            Filter(name: "at least", apply: { $0.rating = .atLeast(3) }, sql: "p.rating >= 3"),
             Filter(name: "unrated", apply: { $0.rating = .unrated }, sql: "p.rating = 0"),
             Filter(name: "label", apply: { $0.colorLabel = .color(.red) }, sql: "p.color_label = ?", parameters: [.text(PhotoColorLabel.red.rawValue)]),
             Filter(name: "unlabeled", apply: { $0.colorLabel = .unlabeled }, sql: "p.color_label IS NULL"),
@@ -134,7 +135,7 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
                         id: random.photoID(), libraryID: library.id, fingerprint: .stub("\(number)")
                     )
                     randomize(&photo, spread: spread, &random)
-                    photo.rating = [0, 0, 5].randomElement(using: &random)!
+                    photo.rating = [0, 0, 2, 3, 5, 5].randomElement(using: &random)!
                     photo.flag = [.none, .pick].randomElement(using: &random)!
                     photos.append(photo)
                 }

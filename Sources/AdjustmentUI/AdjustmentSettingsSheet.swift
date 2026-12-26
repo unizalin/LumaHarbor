@@ -37,6 +37,7 @@ public struct AdjustmentSettingsSheet: View {
     private let action: AdjustmentTransferAction
     private let available: Set<AdjustmentSyncGroup>
     private let sources: [PhotoAsset]
+    private let targetIDs: Set<PhotoID>
     private let defaults: UserDefaults
     private let onConfirm: (Set<AdjustmentSyncGroup>, PhotoID?) -> Void
 
@@ -45,12 +46,14 @@ public struct AdjustmentSettingsSheet: View {
         available: Set<AdjustmentSyncGroup> = AdjustmentSyncGroup.all,
         sources: [PhotoAsset] = [],
         preferredSource: PhotoID? = nil,
+        targetIDs: Set<PhotoID> = [],
         defaults: UserDefaults = .standard,
         onConfirm: @escaping (Set<AdjustmentSyncGroup>, PhotoID?) -> Void
     ) {
         self.action = action
         self.available = available
         self.sources = sources
+        self.targetIDs = targetIDs
         self.defaults = defaults
         self.onConfirm = onConfirm
         _selection = State(initialValue: AdjustmentSyncGroup.selection(in: defaults).intersection(available))
@@ -78,6 +81,11 @@ public struct AdjustmentSettingsSheet: View {
                     } else if let source = sources.first {
                         LabeledContent(L10n.t("Source Photo"), value: source.variantName ?? source.filename)
                     }
+                    if action == .sync {
+                        LabeledContent(L10n.t("Photos That Will Change")) {
+                            Text(changedPhotoCount, format: .number).monospacedDigit()
+                        }
+                    }
 
                     ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
                         Toggle(group.label, isOn: Binding(
@@ -103,22 +111,40 @@ public struct AdjustmentSettingsSheet: View {
             Divider()
 
             HStack {
+                #if os(macOS)
                 Spacer()
-                Button(L10n.t("Cancel"), role: .cancel) { dismiss() }
+                #endif
+                Button(role: .cancel) { dismiss() } label: { footerLabel(L10n.t("Cancel")) }
                     .keyboardShortcut(.cancelAction)
-                Button(action.actionLabel) {
+                #if !os(macOS)
+                Spacer()
+                #endif
+                Button {
                     AdjustmentSyncGroup.remember(selection, in: defaults)
                     dismiss()
                     onConfirm(selection, sourceID)
-                }
+                } label: { footerLabel(action.actionLabel) }
                 .keyboardShortcut(.defaultAction)
-                .disabled(selection.isEmpty || (action == .sync && sourceID == nil))
+                .disabled(selection.isEmpty || (action == .sync && (sourceID == nil || changedPhotoCount == 0)))
             }
             .padding()
         }
         #if os(macOS)
         .frame(minWidth: 380, minHeight: 490)
         #endif
+    }
+
+    /// The source is never one of the photos that change.
+    private var changedPhotoCount: Int {
+        targetIDs.subtracting([sourceID].compactMap { $0 }).count
+    }
+
+    private func footerLabel(_ title: String) -> some View {
+        Text(title)
+            #if !os(macOS)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            #endif
     }
 }
 

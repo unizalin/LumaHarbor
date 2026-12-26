@@ -27,8 +27,8 @@
 "Tone curve" = "Curva de tonos";
 "Drag control point" = "Arrastra o toca para añadir un punto de control";
 "RGB" = "RGB";
-"Shadows clipped" = "Sombras recortadas";
-"Highlights clipped" = "Altas luces recortadas";
+"Shadows clipped" = "Sombras sin detalle";
+"Highlights clipped" = "Altas luces quemadas";
 "Detail" = "Detalle";
 "Effects" = "Efectos";
 "Feather" = "Difuminado";
@@ -1209,3 +1209,10 @@
 "Try a different filename, or clear the search or the filters." = "Prueba con otro nombre de archivo, o borra la búsqueda o los filtros.";
 "Landscape Orientation" = "Horizontal";
 "Portrait Orientation" = "Vertical";
+"Rating %d or Higher" = "Valoración %d o superior";
+"Exactly %d" = "Exactamente %d";
+"Exact Rating" = "Valoración exacta";
+"Photos That Will Change" = "Fotos que cambiarán";
+"No Profile" = "Sin perfil";
+"More" = "Más";
+"Longest Side in Pixels" = "Lado más largo en píxeles";
