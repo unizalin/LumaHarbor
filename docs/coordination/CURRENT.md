@@ -18,7 +18,12 @@
     - `PASS`：新增 2 項測試，修正前失敗、修正後通過。完整測試 4,028 項、跳過 44 項、0 失敗。iPad 模擬器 Debug 建置通過。沒有動到 Mac 與共用程式，所以沒有重跑 Mac Release 建置。
     - iPad 模擬器操作 `PASS`（Claude 自評）：直式的顯示、評分、旗標、關鍵字加入；橫式的顯示、評分、旗標、關鍵字移除、照片不在清單裡、用底片列換照片、App 複本；重開 App 後的顯示。每次都比對修圖檔與索引，其他照片不變。
     - 之後又補了一個小修正：查詢完成時若已換照片，就不採用結果。最後版本重跑了完整測試、建置，以及橫式的評分、旗標、關鍵字儲存與照片不在清單裡；直式、換照片與 App 複本沒有用最後版本重測。
-  - `NOT RUN`：獨立審查；實體 iPad。
+  - 2026-12-26 Gemini 唯讀審查 `4e8aa29d`（只傳程式、測試與介面文字的差異）：`FAIL`，6 點。Claude 逐點對照程式後，尚未修改程式：
+    - 成立、待修：核對第 3、5 點時發現，幾何頁的兩種「重設」（`resetInspectorDomain(.geometry)` 與 `GeometryAdjustmentPanel`）會清掉鏡頭校正，但沒有同步到其他選取的照片；鏡頭校正的滑桿會同步。暫時測試證實：開著的照片是 0，另一張仍是 20。
+    - 成立、影響很小：`loadUnlistedPhoto` 沒有擋掉較早開始、較晚完成的查詢；`addKeywords` 存檔後沒有更新 `unlistedPhoto`。
+    - 測試缺口：黑白、渲染描述檔、曲線重設與色溫輸入的同步沒有自動測試。暫時測試確認黑白與描述檔會同步。
+    - 不成立：復原既有筆刷上的一筆後留在筆刷模式（刻意保留，有測試）；連按時丟掉後面幾次（`endGesture` 不會設定 `isSyncing`）；`PadInspectorHost` 沒有觀察 `batchCoordinator`（已是 `@ObservedObject`）；`resetInspectorSections` 不該同步（空間類欄位本來就不在同步範圍）。
+  - `NOT RUN`：修正後的複審；實體 iPad。
   - PR #174 改了同一個分頁標題（`Light` 改 `Tone`），合併時要改在 `PadInspectorHost.title(of:)`。
 - 2026-12-26 五項功能都已合併，`origin/main` 是 `03c413e`。第 1 項是 PR #167，第 2 到第 5 項依序是 PR #168、#169、#170、#171。合併後的程式碼與測試過的最後版本 `d4b107ac` 完全相同。
   - 四個合併條件都是 `PASS`（Claude 自評）：完整測試執行 4,012 項、跳過 44 項、0 失敗；Mac Release 與 iPad 建置；Mac 隔離複本與 iPad 模擬器操作；最後版本的 Gemini 審查。
