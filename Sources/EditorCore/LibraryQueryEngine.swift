@@ -37,6 +37,10 @@ public final class LibraryQueryEngine: ObservableObject {
 
     @Published public private(set) var parameters = LibraryQuery(scope: .all, sort: .captureDateDescending)
     @Published public private(set) var photos: [PhotoAsset] = []
+    /// The order of `photos`. A new `parameters.sort` applies from its first page on.
+    public private(set) var photosSort = PhotoSort.captureDateDescending
+    /// Whether `photos` is a whole progressive result and not only its first pages.
+    public private(set) var holdsEveryPhoto = false
     @Published public private(set) var selectedPhotoIDs: Set<PhotoID> = []
     @Published public private(set) var isSelecting = false
     @Published public private(set) var selectionAnchor: PhotoID?
@@ -141,6 +145,7 @@ public final class LibraryQueryEngine: ObservableObject {
         invalidate()
         resetPublication()
         sourceSnapshotID = nil
+        holdsEveryPhoto = false
         photos = []
         selectionAnchor = nil
     }
@@ -259,7 +264,7 @@ public final class LibraryQueryEngine: ObservableObject {
             }
         }
         guard sourceSnapshotID != nil else {
-            publish([])
+            publish([], of: query, isWhole: true)
             return
         }
 
@@ -278,7 +283,7 @@ public final class LibraryQueryEngine: ObservableObject {
             } catch {
                 if isCurrent(generation), !isRefresh,
                    publication == .awaitingFirstPage || results.count >= photos.count {
-                    publish(results)
+                    publish(results, of: query, isWhole: false)
                 }
                 return
             }
@@ -287,17 +292,19 @@ public final class LibraryQueryEngine: ObservableObject {
             // A refresh swaps in the full result once it is available.
             if cursor == nil {
                 publication = .complete
-                publish(results)
+                publish(results, of: query, isWhole: true)
             } else if !isRefresh && results.count >= nextPublicationCount {
                 publication = .publishingPages
-                publish(results)
+                publish(results, of: query, isWhole: false)
                 nextPublicationCount = results.count * 2
             }
         } while cursor != nil
         completed = true
     }
 
-    private func publish(_ photos: [PhotoAsset]) {
+    private func publish(_ photos: [PhotoAsset], of query: LibraryQuery, isWhole: Bool) {
+        photosSort = query.sort
+        holdsEveryPhoto = isWhole
         self.photos = photos
         resolveGridReturnTarget()
     }

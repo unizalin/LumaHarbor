@@ -495,7 +495,8 @@ struct PadInspectorHost: View {
 
     private static func title(of page: PadAdjustSubmode) -> String {
         switch page {
-        case .light: return L10n.t("Light")
+        // Not "Light": that text names the light appearance in Settings.
+        case .light: return L10n.t("Tone")
         case .color: return L10n.t("Color")
         case .detail: return L10n.t("Detail")
         }

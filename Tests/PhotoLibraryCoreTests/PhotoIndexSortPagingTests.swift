@@ -79,7 +79,8 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
     }
 
     private let names = [
-        "a.arw", "A.ARW", "ab.arw", "b.nef", "\u{E9}.arw", "e\u{301}.arw", "z.arw", "_x.arw", "10.arw", "9.arw", "照.arw", "📷.arw"
+        "a.arw", "A.ARW", "ab.arw", "b.nef", "\u{E9}.arw", "e\u{301}.arw", "z.arw", "_x.arw", "10.arw", "9.arw", "照.arw", "📷.arw",
+        "\u{C4}.arw", "b\u{E4}r.arw", "bz.arw", "가.arw", "一.arw", "\u{130}\u{323}.arw", "i\u{307}.arw"
     ]
 
     /// Many equal dates and names, so that ties cross page boundaries.
@@ -164,6 +165,9 @@ final class PhotoIndexSortPagingTests: TemporaryDirectoryTestCase {
                                 let page = try store.page(matching: query, after: cursor, limit: limit)
                                 XCTAssertEqual(page.photos.map(\.id.description), expected.ids, label)
                                 XCTAssertEqual(page.nextCursor, expected.next, label)
+                                XCTAssertTrue(zip(page.photos, page.photos.dropFirst()).allSatisfy {
+                                    sort.places($0, before: $1) && !sort.places($1, before: $0)
+                                }, label)
                                 if (testRun?.failureCount ?? 0) > 0 { return }
                                 cursor = page.nextCursor
                                 pages += 1

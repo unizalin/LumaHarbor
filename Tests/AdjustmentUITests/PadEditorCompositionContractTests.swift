@@ -48,6 +48,30 @@ final class PadEditorCompositionContractTests: XCTestCase {
         }
     }
 
+    /// The strip lists library photos. `editor.photo` has the ID of its document,
+    /// so comparing with it never marks the open photo.
+    func testTheFilmstripMarksTheOpenPhotoByItsLibraryID() throws {
+        let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+        let canvas = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+
+        XCTAssertEqual(root.components(separatedBy: "PadEditorCanvasView(").count,
+                       root.components(separatedBy: "filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID").count)
+        XCTAssertTrue(canvas.contains("currentPhotoID: filmstripCurrentPhotoID"))
+
+        let filmstrip = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorFilmstrip.swift")
+        XCTAssertTrue(filmstrip.contains("photos.firstIndex { $0.id == currentPhotoID }"))
+        XCTAssertTrue(filmstrip.contains(".onChange(of: openPhoto, initial: true)"), "also when the photos arrive later")
+        XCTAssertTrue(filmstrip.contains("proxy.scrollTo(photo.id, anchor: .center)"))
+    }
+
+    /// "Light" is the light appearance in Settings, for example 淺色 in Chinese.
+    func testTheToneTabDoesNotUseTheNameOfTheLightAppearance() throws {
+        let inspector = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift")
+
+        XCTAssertFalse(inspector.contains(#"L10n.t("Light")"#))
+        XCTAssertTrue(inspector.contains(#"case .light: return L10n.t("Tone")"#))
+    }
+
     func testAdjustmentClipboardLivesAcrossTheLibraryAndEditorRoutes() throws {
         let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadRootView.swift")
         let editor = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")

@@ -49,7 +49,7 @@ public enum InspectorCatalog {
             domain: .adjust,
             submode: .light,
             titleKey: "Curve",
-            symbol: "curve",
+            symbol: "point.bottomleft.forward.to.point.topright.scurvepath",
             fieldIDs: ["advancedToneCurve"],
             searchTokens: ["curve", "tone curve", "points", "rgb curve", "kurve", "曲線"]
         ),

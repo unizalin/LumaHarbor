@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import RawProcessingCore
 @testable import AdjustmentUI
@@ -23,6 +24,14 @@ final class InspectorCatalogTests: XCTestCase {
             XCTAssertFalse(section.titleKey.isEmpty, "\(section.id) needs a title key")
             XCTAssertFalse(section.symbol.isEmpty, "\(section.id) needs a symbol")
             XCTAssertFalse(section.platforms.isEmpty, "\(section.id) must declare at least one platform")
+        }
+    }
+
+    /// A misspelled symbol leaves an empty space instead of failing the build.
+    func testEverySectionSymbolExists() {
+        for section in InspectorCatalog.allSections {
+            XCTAssertNotNil(NSImage(systemSymbolName: section.symbol, accessibilityDescription: nil),
+                            "\(section.id) uses \(section.symbol), which is not an SF Symbol")
         }
     }
 

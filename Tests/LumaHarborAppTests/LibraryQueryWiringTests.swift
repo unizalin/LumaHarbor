@@ -1,7 +1,9 @@
+import AppKit
 import Combine
 import EditorCore
 import Foundation
 import RawProcessingCore
+import SwiftUI
 import XCTest
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -127,9 +129,9 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         let library = try await addLibrary(services)
         await runScan(services, libraryID: library.id)
         let model = await makeModel(services: services, libraryID: library.id)
-        let first = try XCTUnwrap(model.photos.first?.id)
-        let last = try XCTUnwrap(model.photos.last?.id)
         await waitForVisiblePhotos(model, toSatisfy: "both photos to appear") { $0.count == 2 }
+        let first = try XCTUnwrap(model.visiblePhotos.first?.id)
+        let last = try XCTUnwrap(model.visiblePhotos.last?.id)
 
         await openPhoto(first, in: model)
         model.selectNextPhoto()
@@ -525,6 +527,199 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
     ) async {
         await waitUntilAppCondition(description) {
             await MainActor.run { condition(model.visiblePhotos) }
+        }
+    }
+
+    // MARK: - Filmstrip and next photo
+
+    /// Opens `name` with its newest name first, the reverse of the order in which the library is loaded.
+    private func modelWithOpenPhoto(
+        _ name: String, of names: [String], prepare: (LibraryViewModel) -> Void = { _ in }, showing count: Int
+    ) async throws -> LibraryViewModel {
+        try seedPhotos(names)
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        model.sort = .filenameDescending
+        prepare(model)
+        await waitForVisiblePhotos(model, toSatisfy: "the prepared grid") {
+            $0.count == count && $0.map(\.filename) == $0.map(\.filename).sorted(by: >)
+        }
+        await openPhoto(try XCTUnwrap(model.visiblePhotos.first { $0.filename == name }).id, in: model)
+        return model
+    }
+
+    private func waitForOpenPhoto(_ name: String, in model: LibraryViewModel) async {
+        await waitUntilAppCondition("\(name) to open") {
+            await MainActor.run { model.editor.photo?.filename == name && model.selectedPhoto?.filename == name }
+        }
+    }
+
+    func testNextAndPreviousPhotoFollowTheOrderOfTheGrid() async throws {
+        let model = try await modelWithOpenPhoto("B.ARW", of: ["A.ARW", "B.ARW", "C.ARW"], showing: 3)
+        XCTAssertEqual(model.filmstripPhotos, model.visiblePhotos)
+
+        model.selectNextPhoto()
+        await waitForOpenPhoto("A.ARW", in: model)
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("C.ARW", in: model)
+    }
+
+    func testNextPhotoSkipsPhotosHiddenByTheSearch() async throws {
+        let model = try await modelWithOpenPhoto(
+            "Keep3.ARW", of: ["Keep1.ARW", "Drop2.ARW", "Keep3.ARW", "Kept.ARW"],
+            prepare: { $0.searchText = "Keep" }, showing: 2
+        )
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["Keep3.ARW", "Keep1.ARW"])
+        model.selectNextPhoto()
+        await waitForOpenPhoto("Keep1.ARW", in: model)
+    }
+
+    func testAFlaggedPhotoKeepsItsPlaceUntilTheNextPhotoOpens() async throws {
+        let model = try await modelWithOpenPhoto(
+            "C.ARW", of: ["A.ARW", "B.ARW", "C.ARW", "D.ARW"], prepare: { $0.flagFilter = PhotoFlag.none }, showing: 4
+        )
+        model.setFlagForSelectedPhoto(.pick)
+        await waitForVisiblePhotos(model, toSatisfy: "the flagged photo to leave the grid") { $0.count == 3 }
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["D.ARW", "C.ARW", "B.ARW", "A.ARW"])
+
+        model.selectNextPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["D.ARW", "B.ARW", "A.ARW"])
+    }
+
+    /// A partial list ends before the open photo, so its neighbors are not known yet.
+    func testTheOpenPhotoWaitsUntilTheGridIsReadThatFar() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, query.filenameSearch == "IMG_" { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == expectedIDs.count }
+        let row = 300
+        model.requestSelectPhoto(expectedIDs[row])
+        await waitUntilAppCondition("the selection") {
+            await MainActor.run { model.selectedPhotoID == expectedIDs[row] }
+        }
+
+        model.searchText = "IMG_"
+        await waitUntilAppCondition("the search's second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.filmstripPhotos.map(\.id), Array(expectedIDs.prefix(200)))
+        model.selectPreviousPhoto()
+        model.selectNextPhoto()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.selectedPhotoID, expectedIDs[row], "neither neighbor is known yet")
+
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the full search result") { $0.count == expectedIDs.count }
+        model.selectNextPhoto()
+        await waitUntilAppCondition("the next photo") {
+            await MainActor.run { model.selectedPhotoID == expectedIDs[row + 1] }
+        }
+    }
+
+    /// The first page is enough to place a hidden photo that belongs inside it.
+    func testAHiddenPhotoKeepsItsPlaceOnTheFirstPage() async throws {
+        let (services, library, photoIDs) = try await makePagedLibrary()
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if cursor != nil, query.flag != nil { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        model.sort = .filenameAscending
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == photoIDs.count }
+        let names = model.visiblePhotos.map(\.filename)
+        // The one photo of this library that has a file.
+        let row = try XCTUnwrap(names.firstIndex(of: "IMG_195.ARW"))
+        XCTAssertLessThan(row, 199)
+        await openPhoto(model.visiblePhotos[row].id, in: model)
+        model.setFlagForSelectedPhoto(.pick)
+        await waitForVisiblePhotos(model, toSatisfy: "the flag") { $0[row].flag == .pick }
+
+        model.flagFilter = PhotoFlag.none
+        await waitUntilAppCondition("the filter's second page to be held") { await gate.enteredCount == 1 }
+        XCTAssertFalse(model.visiblePhotos.contains { $0.filename == names[row] })
+        XCTAssertTrue(model.filmstripPhotos.map(\.filename) == Array(names.prefix(201)))
+        model.selectNextPhoto()
+        await waitForOpenPhoto(names[row + 1], in: model)
+    }
+
+    /// The rows still follow the old order until the first page of the new one arrives.
+    func testAHiddenPhotoKeepsItsPlaceWhileANewOrderIsRead() async throws {
+        try seedPhotos(["A.ARW", "B.ARW", "C.ARW", "D.ARW"])
+        let services = try makeServices()
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let gate = AsyncGate()
+        let model = LibraryViewModel { index, query, cursor, limit in
+            if query.sort == .filenameAscending { await gate.enter() }
+            return try index.page(matching: query, after: cursor, limit: limit)
+        }
+        defer { Task { await gate.open() } }
+        await model.attachForTesting(services: services)
+        model.sort = .filenameDescending
+        model.flagFilter = PhotoFlag.none
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == 4 }
+        await openPhoto(try XCTUnwrap(model.visiblePhotos.first { $0.filename == "C.ARW" }).id, in: model)
+        model.setFlagForSelectedPhoto(.pick)
+        await waitForVisiblePhotos(model, toSatisfy: "the flagged photo to leave the grid") { $0.count == 3 }
+
+        model.sort = .filenameAscending
+        await waitUntilAppCondition("the new order to be held") { await gate.enteredCount == 1 }
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["D.ARW", "C.ARW", "B.ARW", "A.ARW"])
+        await gate.open()
+        await waitForVisiblePhotos(model, toSatisfy: "the new order") { $0.first?.filename == "A.ARW" }
+        XCTAssertEqual(model.filmstripPhotos.map(\.filename), ["A.ARW", "B.ARW", "C.ARW", "D.ARW"])
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+    }
+
+    func testTheFilmstripStartsAtTheOpenPhoto() async throws {
+        let (services, library, expectedIDs) = try await makePagedLibrary()
+        let model = LibraryViewModel()
+        await model.attachForTesting(services: services)
+        await model.selectForTesting(libraryID: library.id)
+        await waitForVisiblePhotos(model, toSatisfy: "every photo") { $0.count == expectedIDs.count }
+        let row = 300
+        model.requestSelectPhoto(expectedIDs[row])
+        await waitUntilAppCondition("the selection") {
+            await MainActor.run { model.selectedPhotoID == expectedIDs[row] }
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 104), styleMask: [.borderless],
+            backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = NSHostingView(
+            rootView: FilmstripView().frame(width: 600, height: 104).environmentObject(model)
+        )
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        // Each cell is 120 points wide with 8 between them, after 12 at the start.
+        let center = CGFloat(12 + row * 128 + 60)
+        func scrollView(in view: NSView?) -> NSScrollView? {
+            guard let view else { return nil }
+            return view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+        }
+        await waitUntilAppCondition("the open photo in the middle of the filmstrip") {
+            await MainActor.run {
+                guard let visible = scrollView(in: window.contentView)?.documentVisibleRect else { return false }
+                return abs(visible.midX - center) < 64
+            }
         }
     }
 

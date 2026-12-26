@@ -10,40 +10,55 @@ struct PadEditorFilmstrip: View {
         let services: PadAppServices
         let onSelect: (PhotoAsset) -> Void
 
+        /// The open photo and its place, which changes when photos around it come or go.
+        private struct OpenPhoto: Equatable {
+            var id: PhotoID
+            var place: Int
+            var count: Int
+        }
+
         var body: some View {
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 8) {
-                    ForEach(photos) { photo in
-                        let folder = library.folder(for: photo.libraryID)
-                        PadThumbnailCell(
-                            photo: photo,
-                            isBatchSelected: false,
-                            isSelectionMode: false,
-                            isOnline: photo.libraryID == .appStorage || folder?.isOnline == true,
-                            sourceDisplayName: folder?.displayName ?? L10n.t("This iPad"),
-                            sourceStatusMessage: filmstripStatus(for: folder),
-                            provider: services.thumbnailProvider,
-                            saves: library.saveCounts,
-                            compact: true,
-                            resolveSourceURL: { photo in
-                                await services.thumbnailSourceURL(for: photo)
+            let openPhoto = photos.firstIndex { $0.id == currentPhotoID }.map {
+                OpenPhoto(id: photos[$0].id, place: $0, count: photos.count)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(photos) { photo in
+                            let folder = library.folder(for: photo.libraryID)
+                            PadThumbnailCell(
+                                photo: photo,
+                                isBatchSelected: false,
+                                isSelectionMode: false,
+                                isOnline: photo.libraryID == .appStorage || folder?.isOnline == true,
+                                sourceDisplayName: folder?.displayName ?? L10n.t("This iPad"),
+                                sourceStatusMessage: filmstripStatus(for: folder),
+                                provider: services.thumbnailProvider,
+                                saves: library.saveCounts,
+                                compact: true,
+                                resolveSourceURL: { photo in
+                                    await services.thumbnailSourceURL(for: photo)
+                                }
+                            )
+                            .frame(width: 116, height: 100)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(
+                                        photo.id == currentPhotoID ? Color.accentColor : .clear,
+                                        lineWidth: 3
+                                    )
                             }
-                        )
-                        .frame(width: 116, height: 100)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(
-                                    photo.id == currentPhotoID ? Color.accentColor : .clear,
-                                    lineWidth: 3
-                                )
+                            .contentShape(Rectangle())
+                            .onTapGesture { onSelect(photo) }
+                            .accessibilityAddTraits(photo.id == currentPhotoID ? .isSelected : [])
                         }
-                        .contentShape(Rectangle())
-                        .onTapGesture { onSelect(photo) }
-                        .accessibilityAddTraits(photo.id == currentPhotoID ? .isSelected : [])
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .onChange(of: openPhoto, initial: true) { _, photo in
+                    if let photo { proxy.scrollTo(photo.id, anchor: .center) }
+                }
             }
             .frame(height: 116)
             .background(.ultraThinMaterial)
