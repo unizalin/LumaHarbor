@@ -281,7 +281,17 @@ struct LibraryGridView: View {
                     .foregroundStyle(.secondary)
                 Text(L10n.t("No photos match this search"))
                     .font(.headline)
-                Text(L10n.t("Try a different filename, or clear the search to see all photos."))
+                Text(model.hasCatalogFilters
+                    ? L10n.t("Try a different filename, or clear the search or the filters.")
+                    : L10n.t("Try a different filename, or clear the search to see all photos."))
+                    .foregroundStyle(.secondary)
+            } else if model.hasCatalogFilters {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 40, weight: .light))
+                    .foregroundStyle(.secondary)
+                Text(L10n.t("No photos match these filters"))
+                    .font(.headline)
+                Text(L10n.t("Clear the filters to see every photo here."))
                     .foregroundStyle(.secondary)
             } else if let progress = model.scanProgress, !progress.isFinished {
                 ProgressView()
@@ -300,6 +310,9 @@ struct LibraryGridView: View {
                     .font(.headline)
                 Text(L10n.t("LumaHarbor looks for camera RAW files such as Sony .ARW."))
                     .foregroundStyle(.secondary)
+            }
+            if model.hasCatalogFilters {
+                Button(L10n.t("Clear Filters")) { model.clearCatalogFilters() }
             }
         }
     }

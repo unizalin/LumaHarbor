@@ -750,6 +750,12 @@ struct PadInspectorHost: View {
 
     // MARK: Info domain
 
+    private static func details(of photo: PhotoAsset, named libraryPhoto: PhotoAsset?) -> PhotoAsset {
+        guard var details = libraryPhoto, details.id == photo.id else { return photo }
+        details.metadata = photo.metadata
+        return details
+    }
+
     @ViewBuilder
     private var infoPanel: some View {
         let libraryPhotoID = batchCoordinator.sourcePhotoID
@@ -761,9 +767,9 @@ struct PadInspectorHost: View {
                 }
                 Divider()
                 if let photo = editor.photo {
-                    // The open file knows more about a folder photo, such as
-                    // its focal length, than the library does.
-                    let details = libraryPhoto.flatMap { $0.id == photo.id ? $0 : nil } ?? photo
+                    // The open file knows more about the photo, such as its
+                    // focal length and its real size, than the library does.
+                    let details = Self.details(of: photo, named: libraryPhoto)
                     EditorRenderObservedContent(renderState: editor.renderState) {
                         PadMetadataBlock(
                             snapshot: EditorMetadataSnapshot(photo: details),

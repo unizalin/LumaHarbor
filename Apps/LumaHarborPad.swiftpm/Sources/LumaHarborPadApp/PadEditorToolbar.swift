@@ -123,7 +123,7 @@ struct PadEditorToolbar: ToolbarContent {
             Divider()
 
             Toggle(isOn: $editor.isShowingOriginal) {
-                Label(L10n.t("Hold Before"), systemImage: "eye")
+                Label(L10n.t("Show Original"), systemImage: "eye")
             }
             .disabled(editor.compareMode != .single || !editor.canCompareWithOriginal)
 

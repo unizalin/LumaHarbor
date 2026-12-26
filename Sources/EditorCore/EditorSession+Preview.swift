@@ -173,6 +173,7 @@ extension EditorSession {
             case .success(let image):
                 self.originalImage = image.cgImage
                 self.originalNeedsDecode = false
+                self.renderCroppedOriginalIfNeeded()
             case .failure(let error) where usingCachedDecodeOnly && error is PreviewDecodeNotCached:
                 self.originalNeedsDecode = true
                 if self.isShowingOriginal || self.compareMode != .single {
@@ -184,6 +185,40 @@ extension EditorSession {
                 self.compareMode = .single
             }
         }
+    }
+
+    /// Keeps the untouched half of a split comparison in the crop of the frame
+    /// on screen. One render runs at a time, and the newest crop follows it.
+    internal func renderCroppedOriginalIfNeeded() {
+        guard compareMode != .single, originalImage != nil, croppedOriginalTask == nil,
+              let geometry = displayedFrameContext?.recipe.geometry, !geometry.isIdentity,
+              croppedOriginal?.geometry != geometry,
+              let photo, let sourceURL, let services else { return }
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.geometry = geometry
+        let request = PreviewRequest(
+            subject: PreviewSubject(photo.id.rawValue),
+            url: sourceURL,
+            adjustments: adjustments,
+            targetPixelDimension: originalPreviewPixelDimension,
+            quality: .interactive
+        )
+        let renderer = services.previewRenderer
+        croppedOriginalTask = Task { [weak self] in
+            let rendered = try? await renderer.render(request)
+            guard let self, !Task.isCancelled else { return }
+            self.croppedOriginalTask = nil
+            // The whole photo is still better than no comparison at all.
+            guard let image = rendered?.cgImage ?? self.originalImage else { return }
+            self.croppedOriginal = (geometry, image)
+            self.renderCroppedOriginalIfNeeded()
+        }
+    }
+
+    internal func dropCroppedOriginal() {
+        croppedOriginalTask?.cancel()
+        croppedOriginalTask = nil
+        if croppedOriginal != nil { croppedOriginal = nil }
     }
 
     internal func startObservingPreviews(scheduler: PreviewScheduler) {
@@ -243,6 +278,7 @@ extension EditorSession {
             lastDisplayedGeneration = result.token.generation
             displayedFrameContext = frame
             renderState.previewImage = result.image.cgImage
+            renderCroppedOriginalIfNeeded()
             acceptSkyMaskInput(
                 from: result.image, for: frame.request, captureID: frame.skyMaskCaptureID
             )

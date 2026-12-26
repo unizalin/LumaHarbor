@@ -36,6 +36,11 @@ public struct LibraryQuery: Sendable, Equatable {
     /// Only these photos, such as the ones that were just found.
     public var photoIDs: Set<PhotoID>?
 
+    /// Whether anything but the place and the search text leaves photos out.
+    public var hasFilters: Bool {
+        self != LibraryQuery(scope: scope, filenameSearch: filenameSearch, sort: sort)
+    }
+
     public init(
         scope: LibraryScope,
         filenameSearch: String? = nil,

@@ -256,8 +256,9 @@ struct PadLibraryGrid: View {
     }
 
     /// Which empty-grid copy to show, chosen from `library.selection`'s own
-    /// source first -- a specific source's `offline`/`needsAuthorization`
-    /// state always wins over every other reason the grid could be empty.
+    /// source first -- after the search text and the filters, a specific
+    /// source's `offline`/`needsAuthorization` state wins over every other
+    /// reason the grid could be empty.
     /// `.smart` (`.all`/`.recentlyEdited`/`.appStorage`) never resolves to a
     /// source here, so an aggregate scope spanning sources in different
     /// states never gets misattributed to just one of them; it falls
@@ -266,8 +267,18 @@ struct PadLibraryGrid: View {
         if !library.searchText.isEmpty {
             return (
                 L10n.t("No photos match this search"),
-                L10n.t("Try a different filename, or clear the search to see all photos."),
+                library.currentQuery.hasFilters
+                    ? L10n.t("Try a different filename, or clear the search or the filters.")
+                    : L10n.t("Try a different filename, or clear the search to see all photos."),
                 "magnifyingglass",
+                false
+            )
+        }
+        if library.currentQuery.hasFilters {
+            return (
+                L10n.t("No photos match these filters"),
+                L10n.t("Clear the filters to see every photo here."),
+                "line.3.horizontal.decrease.circle",
                 false
             )
         }
@@ -330,6 +341,10 @@ struct PadLibraryGrid: View {
         } description: {
             Text(content.description)
         } actions: {
+            if library.currentQuery.hasFilters {
+                Button(L10n.t("Clear Filters")) { library.clearCatalogFilters() }
+                    .frame(minWidth: 44, minHeight: 44)
+            }
             if content.showsAddSource {
                 Button(L10n.t("Add Source"), action: onAddSource)
                     .frame(minWidth: 44, minHeight: 44)
@@ -654,9 +669,14 @@ struct PadLibraryGrid: View {
                 Label(L10n.t("Clear"), systemImage: "xmark.circle")
             }
         } label: {
-            CaptionedToolbarLabel(L10n.t("Filter"), systemImage: "line.3.horizontal.decrease.circle")
+            CaptionedToolbarLabel(
+                L10n.t("Filter"),
+                systemImage: library.currentQuery.hasFilters
+                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
+            )
         }
         .frame(minWidth: 44, minHeight: 44)
+        .accessibilityValue(library.currentQuery.hasFilters ? L10n.t("On") : "")
         .accessibilityHint(Text(L10n.t("Filter photos by curation state")))
     }
 

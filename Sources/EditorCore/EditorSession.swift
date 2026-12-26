@@ -198,6 +198,9 @@ public final class EditorSession: ObservableObject {
     private var previewAvailabilityObservation: AnyCancellable?
     public var previewImage: CGImage? { renderState.previewImage }
     @Published public internal(set) var originalImage: CGImage?
+    /// The untouched photo in the crop of the edited one, for the two split
+    /// comparisons. `originalImage` always shows the whole photo.
+    @Published internal var croppedOriginal: (geometry: GeometryAdjustments, image: CGImage)?
     /// The Sony AF position for the open photo, read once per file into an
     /// in-memory cache (D-019). `nil` while loading, for non-Sony files, and
     /// whenever the MakerNote is missing or invalid. Not persisted.
@@ -421,6 +424,7 @@ public final class EditorSession: ObservableObject {
     internal var autosaveTask: Task<Void, Never>?
     internal var histogramTask: Task<Void, Never>?
     internal var originalRenderTask: Task<Void, Never>?
+    internal var croppedOriginalTask: Task<Void, Never>?
     @Published internal var originalNeedsDecode = false
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
@@ -617,6 +621,15 @@ public final class EditorSession: ObservableObject {
         return previewImage
     }
 
+    /// The untouched photo to put next to the edited one. Both show the same
+    /// part of the photo. `nil` until it is ready.
+    public var comparisonOriginalImage: CGImage? {
+        guard let geometry = displayedFrameContext?.recipe.geometry, !geometry.isIdentity else {
+            return originalImage
+        }
+        return croppedOriginal?.image
+    }
+
     public var canCompareWithOriginal: Bool {
         hasEdits && (originalImage != nil || (originalNeedsDecode && previewImage != nil))
     }
@@ -664,6 +677,7 @@ public final class EditorSession: ObservableObject {
         autosaveTask?.cancel()
         histogramTask?.cancel()
         originalRenderTask?.cancel()
+        croppedOriginalTask?.cancel()
         previewSubmissionTask?.cancel()
         eyedropperRefinementTask?.cancel()
         cloudAnalysisTask?.cancel()

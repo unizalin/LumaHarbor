@@ -147,16 +147,36 @@ struct PadEditorCanvasView: View {
         .coordinateSpace(name: CanvasSpace.viewport)
         .overlay { FirstEditHintView(editor: editor) }
         .overlay(alignment: .topLeading) {
-            if navigationValue?.first != nil {
-                let zoom = Double(visibleViewport.scale).formatted(.number.precision(.fractionLength(0...2)))
-                Text(verbatim: "\(zoom)×")
-                    .font(.caption.monospacedDigit())
-                    .padding(8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(12)
-                    .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 8) {
+                if editor.compareMode == .single, editor.isShowingOriginal, editor.originalImage != nil {
+                    canvasLabel(L10n.t("Original"))
+                }
+                if navigationValue?.first != nil {
+                    let zoom = Double(visibleViewport.scale).formatted(.number.precision(.fractionLength(0...2)))
+                    canvasLabel("\(zoom)×")
+                }
             }
+            .padding(12)
+            .allowsHitTesting(false)
         }
+    }
+
+    private func canvasLabel(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+    }
+
+    /// Names one half of a comparison. It moves with its half and keeps its
+    /// size when the photo is enlarged.
+    private func halfLabel(_ text: String, at corner: Alignment, viewportScale: CGFloat) -> some View {
+        canvasLabel(text)
+            .scaleEffect(1 / max(viewportScale, 0.01), anchor: corner == .topLeading ? .topLeading : .topTrailing)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -166,8 +186,8 @@ struct PadEditorCanvasView: View {
         viewportScale: CGFloat,
         in viewportSize: CGSize
     ) -> some View {
-        // Keep displaying the edited photo while a deferred original loads.
-        switch editor.originalImage == nil ? .single : editor.compareMode {
+        // Keep displaying the edited photo while the original loads.
+        switch editor.comparisonOriginalImage == nil ? .single : editor.compareMode {
         case .single:
             if let image, let imageFrame {
                 canvasImageWithOverlays(image, imageFrame: imageFrame, viewportScale: viewportScale)
@@ -175,24 +195,30 @@ struct PadEditorCanvasView: View {
             }
         case .sideBySide:
             HStack(spacing: 1) {
-                if let original = editor.originalImage {
+                if let original = editor.comparisonOriginalImage {
                     canvasImage(original)
                         .frame(maxWidth: .infinity)
+                        .overlay {
+                            halfLabel(L10n.t("Original"), at: .topLeading, viewportScale: viewportScale)
+                        }
                 }
                 if let edited = editor.previewImage {
                     canvasImage(edited)
                         .frame(maxWidth: .infinity)
+                        .overlay {
+                            halfLabel(L10n.t("Edited"), at: .topLeading, viewportScale: viewportScale)
+                        }
                 }
             }
             .padding()
         case .verticalWipe:
-            verticalWipeCanvas
+            verticalWipeCanvas(viewportScale: viewportScale)
         }
     }
 
     /// The wipe viewport keeps the divider, clip, and 44pt gesture strip in
     /// the same coordinate system in portrait, landscape, and Split View.
-    private var verticalWipeCanvas: some View {
+    private func verticalWipeCanvas(viewportScale: CGFloat) -> some View {
         GeometryReader { wipeProxy in
             let dividerX = wipeProxy.size.width * editor.wipePosition
             ZStack(alignment: .leading) {
@@ -206,7 +232,7 @@ struct PadEditorCanvasView: View {
                                 .frame(width: max(wipeProxy.size.width - dividerX, 0))
                         }
                 }
-                if let original = editor.originalImage {
+                if let original = editor.comparisonOriginalImage {
                     canvasImage(original)
                         .frame(width: wipeProxy.size.width, height: wipeProxy.size.height)
                         .mask(alignment: .leading) {
@@ -214,6 +240,8 @@ struct PadEditorCanvasView: View {
                                 .frame(width: max(dividerX, 0))
                         }
                 }
+                halfLabel(L10n.t("Original"), at: .topLeading, viewportScale: viewportScale)
+                halfLabel(L10n.t("Edited"), at: .topTrailing, viewportScale: viewportScale)
                 Rectangle()
                     .fill(.white.opacity(0.9))
                     .frame(width: 2)

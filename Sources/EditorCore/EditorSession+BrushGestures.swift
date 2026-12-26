@@ -268,6 +268,7 @@ extension EditorSession {
             if originalNeedsDecode { renderOriginalReference() }
         }
         compareMode = mode
+        if mode == .single { dropCroppedOriginal() } else { renderCroppedOriginalIfNeeded() }
         invalidateEyedropperInteraction()
         refreshPreview(settleImmediately: false)
     }

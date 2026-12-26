@@ -587,6 +587,7 @@ struct PadPresetEditSheet: View {
     @State private var isFavorite: Bool
     @State private var selectedFields: Set<AdjustmentFieldID>
     @State private var isSaving = false
+    private let fieldsInPreset: Set<AdjustmentFieldID>
 
     init(preset: PresetDocument, presetLibrary: PadPresetLibrary, onDismiss: @escaping () -> Void) {
         self.preset = preset
@@ -595,7 +596,8 @@ struct PadPresetEditSheet: View {
         _name = State(initialValue: preset.name)
         _groupPath = State(initialValue: preset.groupPath.joined(separator: " / "))
         _isFavorite = State(initialValue: preset.isFavorite)
-        _selectedFields = State(initialValue: Set(AdjustmentFieldID.allCases.filter { preset.patch.contains($0) }))
+        fieldsInPreset = Set(AdjustmentFieldID.allCases.filter { preset.patch.contains($0) })
+        _selectedFields = State(initialValue: fieldsInPreset)
     }
 
     var body: some View {
@@ -605,7 +607,7 @@ struct PadPresetEditSheet: View {
                 TextField(L10n.t("Group (optional)"), text: $groupPath)
                 Toggle(L10n.t("Favorite"), isOn: $isFavorite)
             }
-            PadPresetFieldSelection(selectedFields: $selectedFields)
+            PadPresetFieldSelection(selectedFields: $selectedFields, available: fieldsInPreset)
         }
         .navigationTitle(L10n.t("Edit preset"))
         .toolbar {
@@ -642,13 +644,34 @@ struct PadPresetEditSheet: View {
 
 struct PadPresetFieldSelection: View {
     @Binding var selectedFields: Set<AdjustmentFieldID>
+    /// A saved preset holds values only for its own fields, so no other field
+    /// can be added to it.
+    var available = Set(AdjustmentFieldID.allCases)
 
     var body: some View {
-        Section(L10n.t("Included adjustments")) {
-            ForEach(AdjustmentFieldID.allCases, id: \.self) { field in
-                Toggle(isOn: binding(for: field)) {
-                    Text(L10n.t(field.rawValue))
+        Section {
+            HStack(spacing: 16) {
+                Button(L10n.t("Check All")) { selectedFields.formUnion(available) }
+                    .disabled(available.isSubset(of: selectedFields))
+                Button(L10n.t("Check None")) { selectedFields.subtract(available) }
+                    .disabled(available.isDisjoint(with: selectedFields))
+                Spacer(minLength: 0)
+                Text(verbatim: "\(selectedFields.count) / \(available.count)")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .frame(minHeight: 44)
+        } header: {
+            Text(L10n.t("Included adjustments"))
+        }
+        ForEach(PresetFieldSection.sections(of: available)) { section in
+            Section {
+                ForEach(section.fields, id: \.self) { field in
+                    Toggle(field.displayName, isOn: binding(for: field))
                 }
+            } header: {
+                Text(section.title)
             }
         }
     }
