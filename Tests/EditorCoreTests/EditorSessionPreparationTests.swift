@@ -8,6 +8,11 @@ import XCTest
 /// Records what is prepared, and holds each preparation until it is cancelled.
 private actor PreparingRenderer: PreviewPreparing {
     private(set) var events: [String] = []
+    private var hasRoom = true
+
+    func fillCache() { hasRoom = false }
+
+    func canPrepare(nextTo openPhoto: URL) -> Bool { hasRoom }
 
     func render(_ request: PreviewRequest) async throws -> PreviewImage {
         events.append("\(request.quality) \(request.url.lastPathComponent)")
@@ -18,8 +23,8 @@ private actor PreparingRenderer: PreviewPreparing {
         return PreviewImage(cgImage: try XCTUnwrap(context.makeImage()), pixelSize: CGSize(width: 2, height: 2))
     }
 
-    func prepare(_ request: PreviewRequest, keeping openPhoto: URL) async {
-        events.append("prepare \(request.url.lastPathComponent) \(request.adjustments.temperature) keeping \(openPhoto.lastPathComponent)")
+    func prepare(_ request: PreviewRequest, nextTo openPhoto: URL) async {
+        events.append("prepare \(request.url.lastPathComponent) \(request.adjustments.temperature) next to \(openPhoto.lastPathComponent)")
         do {
             try await Task.sleep(for: .seconds(60))
         } catch {
@@ -37,7 +42,7 @@ final class EditorSessionPreparationTests: XCTestCase {
     func testTheNextPhotoIsPreparedAfterTheFirstPictureOfTheOpenOne() async throws {
         let editor = makeEditor(next: "B.ARW")
         open("A.ARW", in: editor)
-        try await waitForEvent("prepare B.ARW 400.0 keeping A.ARW")
+        try await waitForEvent("prepare B.ARW 400.0 next to A.ARW")
         let early = await renderer.events
         let picture = try XCTUnwrap(early.firstIndex(of: "interactive A.ARW"))
         XCTAssertGreaterThan(try XCTUnwrap(early.firstIndex { $0.hasPrefix("prepare") }), picture)
@@ -101,6 +106,44 @@ final class EditorSessionPreparationTests: XCTestCase {
         let events = await renderer.events
         let picture = try XCTUnwrap(events.firstIndex(of: "interactive B.ARW"))
         XCTAssertFalse(events[..<picture].contains("cancelled B.ARW"), "The first picture joins the running decode")
+    }
+
+    func testTheFirstPictureOfThePreparedPhotoStartsTheOneAfterIt() async throws {
+        let editor = makeEditor(next: "B.ARW")
+        open("A.ARW", in: editor)
+        try await waitForEvent("prepare B.ARW")
+        let after = UpcomingPhoto(url: url("C.ARW"), adjustments: .neutral)
+        editor.upcomingPhoto = { after }
+        open("B.ARW", in: editor)
+        try await waitForEvent("prepare C.ARW")
+        let events = await renderer.events
+        let next = try XCTUnwrap(events.firstIndex { $0.hasPrefix("prepare C.ARW") })
+        XCTAssertFalse(events[..<next].contains("high B.ARW"), "It does not wait for the sharp picture")
+        try await waitForEvent("cancelled B.ARW")
+    }
+
+    func testTheNextPhotoIsNotEvenReadWhenThereIsNoRoom() async throws {
+        await renderer.fillCache()
+        let editor = makeEditor(next: nil)
+        var asked = 0
+        editor.upcomingPhoto = {
+            asked += 1
+            return nil
+        }
+        open("A.ARW", in: editor)
+        try await waitUntil { editor.previewQuality == .high }
+        await editor.preparation?.value
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testReadingTheOriginalStopsThePreparation() async throws {
+        let editor = makeEditor(next: "B.ARW")
+        open("A.ARW", in: editor)
+        try await waitForEvent("prepare B.ARW")
+        try await waitUntil { editor.previewQuality == .high && editor.originalRenderTask == nil }
+        editor.originalImage = nil
+        editor.renderOriginalReference()
+        try await waitForEvent("cancelled B.ARW")
     }
 
     func testOpeningAnotherPhotoStopsThePreparation() async throws {

@@ -298,7 +298,8 @@ final class PhotoLibraryServiceCurationTests: TemporaryDirectoryTestCase {
     func testReadingAheadReportsNothingForAPhotoThatIsGone() async throws {
         let (service, root, photo) = try await makeLibraryWithOnePhoto()
         try FileManager.default.removeItem(at: root.appendingPathComponent("DSC0001.ARW"))
-        _ = await service.undamagedAdjustments(for: photo)
+        let ahead = await service.undamagedAdjustments(for: photo)
+        XCTAssertNil(ahead)
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: FileSidecarRepository(libraryRootURL: root).quarantineDirectoryURL.path
         ))

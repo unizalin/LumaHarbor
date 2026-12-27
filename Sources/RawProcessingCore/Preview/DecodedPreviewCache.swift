@@ -147,6 +147,7 @@ internal actor DecodedPreviewCache {
         private struct State {
             var task: Task<Void, Never>?
             var waiters: [UUID: Results.Continuation] = [:]
+            var openPath: String?
         }
 
         // Stream cancellation can run off the cache actor. Close the flight
@@ -154,6 +155,12 @@ internal actor DecodedPreviewCache {
         private let state = OSAllocatedUnfairLock(initialState: State())
 
         var isActive: Bool { state.withLock { $0.task != nil } }
+        /// The open photo, while this flight only prepares another one.
+        var openPath: String? { state.withLock { $0.openPath } }
+
+        init(openPath: String?) {
+            state.withLock { $0.openPath = openPath }
+        }
 
         func start(_ task: Task<Void, Never>, firstWaiter: Waiter) {
             state.withLock {
@@ -162,10 +169,12 @@ internal actor DecodedPreviewCache {
             }
         }
 
-        func join(_ waiter: Waiter) -> Bool {
+        func join(_ waiter: Waiter, openPath: String?) -> Bool {
             state.withLock {
                 guard $0.task != nil else { return false }
                 $0.waiters[waiter.id] = waiter.continuation
+                // The prepared photo was opened, so its base gets the usual place.
+                if openPath == nil { $0.openPath = nil }
                 return true
             }
         }
@@ -223,16 +232,19 @@ internal actor DecodedPreviewCache {
         (cachedBase(for: key), DecodeContext(generation: generation, flight: nil))
     }
 
+    /// - Parameter openPath: Set when the decode only prepares a photo. Its base
+    ///   is kept if there is room next to both bases of the photo at this path.
     func lookupOrStartDecode(
         for key: Key,
         priority: TaskPriority,
+        preparingNextTo openPath: String? = nil,
         load: @escaping @Sendable (DecodeContext) async throws -> Decoded
     ) throws -> DecodeLookup {
-        if let existing = try existingDecode(for: key) { return existing }
+        if let existing = try existingDecode(for: key, preparingNextTo: openPath) { return existing }
         let signposter = RawDecodeSignposts.signposter
         let waiter = InFlight.Waiter()
         signposter.emitEvent("Decoded Preview Cache Miss")
-        let flight = InFlight()
+        let flight = InFlight(openPath: openPath)
         let context = DecodeContext(generation: generation, flight: flight)
         let task = Task(priority: priority) {
             let result: Result<Decoded, Error>
@@ -250,7 +262,7 @@ internal actor DecodedPreviewCache {
         return lookup(for: waiter, key: key, flight: flight)
     }
 
-    func existingDecode(for key: Key) throws -> DecodeLookup? {
+    func existingDecode(for key: Key, preparingNextTo openPath: String? = nil) throws -> DecodeLookup? {
         try Task.checkCancellation()
         let signposter = RawDecodeSignposts.signposter
         if let base = cachedBase(for: key) {
@@ -259,7 +271,7 @@ internal actor DecodedPreviewCache {
         }
         if let flight = inFlight[key] {
             let waiter = InFlight.Waiter()
-            if flight.join(waiter) {
+            if flight.join(waiter, openPath: openPath) {
                 signposter.emitEvent("Decoded Preview Cache In-Flight Join")
                 return lookup(for: waiter, key: key, flight: flight)
             }
@@ -289,10 +301,22 @@ internal actor DecodedPreviewCache {
         return entry.base
     }
 
-    /// - Parameter keptPath: The file whose bases must stay. Returns `nil` when
-    ///   there is no room next to them.
+    /// Whether a prepared photo fits next to the draft and the sharp base of
+    /// the open one, without removing either. The sharp one may still be missing.
+    /// - Parameter bytes: `nil` for a photo of the same size.
+    func hasRoomToPrepare(_ bytes: Int? = nil, nextTo openPath: String) -> Bool {
+        let open = entries.filter { $0.key.standardizedPath == openPath }
+        guard let size = open.values.map(\.base.allocation.bytes).max() else { return false }
+        let running = materializing.filter { $0.value.flight?.isActive != false }.keys
+        let sharpIsMissing = open.count + running.count { $0.standardizedPath == openPath } < 2
+        guard open.count + running.count + (sharpIsMissing ? 1 : 0) < maxEntries else { return false }
+        let removable = entries.values.reduce(0) { $0 + $1.base.allocation.bytes }
+            - open.values.reduce(0) { $0 + $1.base.allocation.bytes }
+        return allocatedBytes - removable + (sharpIsMissing ? size : 0) + (bytes ?? size) <= maxBytes
+    }
+
     func materializedBase(
-        for key: Key, bytes: Int, context: DecodeContext, keeping keptPath: String? = nil,
+        for key: Key, bytes: Int, context: DecodeContext,
         materialize: @Sendable () async -> DecodedRawImage?
     ) async -> Base? {
         // A replacement can arrive before the cancelled flight's actor cleanup.
@@ -302,17 +326,15 @@ internal actor DecodedPreviewCache {
               bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
         if let cached = cachedBase(for: key) { return cached }
 
-        if let keptPath {
-            let kept = entries.filter { $0.key.standardizedPath == keptPath }
-            guard kept.count + materializing.count < maxEntries,
-                  kept.values.reduce(bytes, { $0 + $1.base.allocation.bytes }) <= maxBytes else { return nil }
-        }
-        // A photo keeps its own bases as long as there are others, also when a
-        // prepared photo was decoded after them.
-        let protectedPath = keptPath ?? key.standardizedPath
+        let openPath = context.flight?.openPath
+        if let openPath, !hasRoomToPrepare(bytes, nextTo: openPath) { return nil }
+        // A photo loses its latest base last, also when another one was prepared
+        // after it: a drag starts with the draft that the sharp picture replaces.
+        let latest = entries.filter { $0.key.standardizedPath == key.standardizedPath }
+            .max { $0.value.lastUse < $1.value.lastUse }?.key
         while entries.count + materializing.count >= maxEntries || allocatedBytes > maxBytes - bytes {
-            let others = entries.filter { $0.key.standardizedPath != protectedPath }
-            let victims = others.isEmpty && keptPath == nil ? entries : others
+            let others = entries.filter { openPath == nil ? $0.key != latest : $0.key.standardizedPath != openPath }
+            let victims = others.isEmpty && openPath == nil ? entries : others
             guard let victim = victims.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
             entries[victim] = nil
         }

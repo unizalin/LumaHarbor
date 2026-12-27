@@ -156,7 +156,8 @@ extension EditorSession {
         let pixels = previewPixelDimension
         preparation = Task { [weak self] in
             defer { if !Task.isCancelled { self?.cancelPreparation() } }
-            guard let next = await upcomingPhoto(), !Task.isCancelled else { return }
+            guard await renderer.canPrepare(nextTo: sourceURL), !Task.isCancelled,
+                  let next = await upcomingPhoto(), !Task.isCancelled else { return }
             self?.preparedURL = next.url
             await renderer.prepare(PreviewRequest(
                 subject: PreviewSubject(UUID()),
@@ -167,7 +168,7 @@ extension EditorSession {
                 cameraProfileRequest: next.adjustments.rawCameraProfile.requestedName.map {
                     RawCameraProfileRequest(sourceName: $0)
                 }
-            ), keeping: sourceURL)
+            ), nextTo: sourceURL)
         }
     }
 
@@ -182,6 +183,7 @@ extension EditorSession {
     internal func renderOriginalReference(usingCachedDecodeOnly: Bool = false) {
         guard originalImage == nil, originalRenderTask == nil,
               let photo, let sourceURL, let services else { return }
+        if !usingCachedDecodeOnly { cancelPreparation() }
         var request = PreviewRequest(
             subject: PreviewSubject(photo.id.rawValue),
             url: sourceURL,
@@ -341,6 +343,8 @@ extension EditorSession {
             refreshWhiteBalanceDiagnostic()
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
+            // What is still running prepared this photo, and it is here now.
+            if isFirstFrame { cancelPreparation() }
             if isFirstFrame || result.quality == .high { prepareUpcomingPhoto() }
             if isFirstFrame {
                 originalPreviewPixelDimension = frame.request.targetPixelDimension

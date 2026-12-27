@@ -194,7 +194,9 @@ public protocol PreviewRendering: Sendable {
 
 /// A renderer that can decode a photo before it is opened.
 package protocol PreviewPreparing: PreviewRendering {
+    /// Whether another photo fits into the cache next to `openPhoto`.
+    func canPrepare(nextTo openPhoto: URL) async -> Bool
     /// Decodes the base of a later request, so that its first picture is quick.
-    /// Does nothing when the base does not fit next to those of `openPhoto`.
-    func prepare(_ request: PreviewRequest, keeping openPhoto: URL) async
+    /// Keeps nothing that does not fit next to the bases of `openPhoto`.
+    func prepare(_ request: PreviewRequest, nextTo openPhoto: URL) async
 }

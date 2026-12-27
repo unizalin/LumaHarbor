@@ -281,7 +281,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
     func testAPreparedPhotoOpensWithoutDecodingAgain() async throws {
         let (renderer, recorder, _, open, next) = try preparationFixture(surfaces: 3)
         _ = try await renderer.render(open)
-        await renderer.prepare(next, keeping: open.url)
+        await renderer.prepare(next, nextTo: open.url)
         let prepared = recorder.count
         XCTAssertEqual(recorder.request?.url, next.url)
         _ = try await renderer.render(next)
@@ -296,7 +296,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         _ = try await renderer.render(open)
         _ = try await renderer.render(sharp)
         XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
-        await renderer.prepare(next, keeping: open.url)
+        await renderer.prepare(next, nextTo: open.url)
         XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
         let before = recorder.count
         _ = try await renderer.render(open)
@@ -304,12 +304,17 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         XCTAssertEqual(recorder.count, before, "There was no room, so the open photo stayed")
     }
 
-    func testTheSharpPictureReplacesThePreparedPhotoAndNotItsOwnDraft() async throws {
-        let (renderer, recorder, _, open, next) = try preparationFixture(surfaces: 2)
+    func testNothingIsPreparedInThePlaceOfTheMissingSharpPicture() async throws {
+        let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 2)
         var sharp = open
         sharp.quality = .high
+        let whenEmpty = await renderer.canPrepare(nextTo: open.url)
+        XCTAssertFalse(whenEmpty)
         _ = try await renderer.render(open)
-        await renderer.prepare(next, keeping: open.url)
+        let hasRoom = await renderer.canPrepare(nextTo: open.url)
+        XCTAssertFalse(hasRoom)
+        await renderer.prepare(next, nextTo: open.url)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes / 2)
         _ = try await renderer.render(sharp)
         let before = recorder.count
         _ = try await renderer.render(open)
@@ -317,12 +322,120 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         XCTAssertEqual(recorder.count, before, "A drag starts with the draft, so it has to stay")
     }
 
+    func testTheSharpPictureKeepsItsDraftWhileThePreparationIsStillRunning() async throws {
+        let name = UUID().uuidString
+        let (draft, image) = try makeSingleFlightInput(name: name)
+        let (sharp, _) = try makeSingleFlightInput(name: name, quality: .highQuality(maximumPixelDimension: 160))
+        let (next, _) = try makeSingleFlightInput()
+        let (previous, _) = try makeSingleFlightInput()
+        let cache = DecodedPreviewCache(maxBytes: 3)
+        let context = await cache.lookup(draft).context
+        _ = await cache.materializedBase(for: previous, bytes: 1, context: context) { image }
+        _ = await cache.materializedBase(for: draft, bytes: 1, context: context) { image }
+        let gate = ManualPreviewRenderer.Gate()
+        let preparation = Task {
+            try await cache.lookupOrStartDecode(
+                for: next, priority: .utility, preparingNextTo: draft.standardizedPath
+            ) { context in
+                let base = await cache.materializedBase(for: next, bytes: 1, context: context) {
+                    await gate.wait(for: "preparation")
+                    return image
+                }
+                return base.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(image)
+            }.value()
+        }
+        await waitUntil("the preparation to start") { await gate.started.contains("preparation") }
+        let kept = await cache.materializedBase(for: sharp, bytes: 1, context: context) { image }
+        XCTAssertNotNil(kept)
+        await gate.releaseAll()
+        guard case .retained = try await preparation.value else { return XCTFail("There was room for the next photo") }
+        for key in [draft, sharp, next] {
+            let base = await cache.lookup(key).base
+            XCTAssertNotNil(base)
+        }
+        let removed = await cache.lookup(previous).base
+        XCTAssertNil(removed)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+    }
+
+    func testAnotherWhiteBalanceReplacesTheOldBasesAndNotThePreparedPhoto() async throws {
+        let name = UUID().uuidString
+        let (next, image) = try makeSingleFlightInput()
+        // Other sizes stand for other settings of the same photo.
+        let old = try [160, 161].map { try makeSingleFlightInput(name: name, quality: .interactive(maximumPixelDimension: $0)).0 }
+        let new = try [162, 163].map { try makeSingleFlightInput(name: name, quality: .interactive(maximumPixelDimension: $0)).0 }
+        let cache = DecodedPreviewCache(maxBytes: 3)
+        let context = await cache.lookup(next).context
+        for key in old + [next] + new {
+            let base = await cache.materializedBase(for: key, bytes: 1, context: context) { image }
+            XCTAssertNotNil(base)
+        }
+        for (key, stays) in [(old[0], false), (old[1], false), (next, true), (new[0], true), (new[1], true)] {
+            let base = await cache.lookup(key).base
+            XCTAssertEqual(base != nil, stays)
+        }
+    }
+
+    func testAPreparedPhotoGoesBeforeTheDraftWhenAnOldPictureStillNeedsMemory() async throws {
+        let name = UUID().uuidString
+        let (draft, image) = try makeSingleFlightInput(name: name)
+        let (sharp, _) = try makeSingleFlightInput(name: name, quality: .highQuality(maximumPixelDimension: 160))
+        let (next, _) = try makeSingleFlightInput()
+        let (previous, _) = try makeSingleFlightInput()
+        let cache = DecodedPreviewCache(maxBytes: 3)
+        let context = await cache.lookup(draft).context
+        let stillShown = await cache.materializedBase(for: previous, bytes: 1, context: context) { image }
+        for key in [draft, next, sharp] {
+            _ = await cache.materializedBase(for: key, bytes: 1, context: context) { image }
+        }
+        for (key, stays) in [(draft, true), (sharp, true), (next, false)] {
+            let base = await cache.lookup(key).base
+            XCTAssertEqual(base != nil, stays)
+        }
+        withExtendedLifetime(stillShown) {}
+    }
+
+    /// The open photo fills the cache. The next one gets a place as soon as it is opened itself.
+    func testAPhotoThatIsOpenedWhileItIsPreparedGetsItsPlace() async throws {
+        for opens in [false, true] {
+            let name = UUID().uuidString
+            let (draft, image) = try makeSingleFlightInput(name: name)
+            let (sharp, _) = try makeSingleFlightInput(name: name, quality: .highQuality(maximumPixelDimension: 160))
+            let (next, _) = try makeSingleFlightInput()
+            let cache = DecodedPreviewCache(maxBytes: 2)
+            let context = await cache.lookup(draft).context
+            _ = await cache.materializedBase(for: draft, bytes: 1, context: context) { image }
+            _ = await cache.materializedBase(for: sharp, bytes: 1, context: context) { image }
+            let gate = ManualPreviewRenderer.Gate()
+            let preparation = try await cache.lookupOrStartDecode(
+                for: next, priority: .utility, preparingNextTo: draft.standardizedPath
+            ) { context in
+                await gate.wait(for: "decode")
+                let base = await cache.materializedBase(for: next, bytes: 1, context: context) { image }
+                return base.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(image)
+            }
+            await waitUntil("the decode to start") { await gate.started.contains("decode") }
+            let opened = opens ? try await cache.existingDecode(for: next) : nil
+            XCTAssertEqual(opened != nil, opens)
+            await gate.releaseAll()
+            _ = try await preparation.value()
+            _ = try await opened?.value()
+            let base = await cache.lookup(next).base
+            XCTAssertEqual(base != nil, opens)
+            let first = await cache.lookup(draft).base
+            XCTAssertEqual(first == nil, opens)
+        }
+    }
+
     func testPreparingReplacesThePhotoBeforeTheOpenOne() async throws {
-        let (renderer, recorder, _, previous, next) = try preparationFixture(surfaces: 2)
-        let third = try preparationFixture(surfaces: 2).open
+        let (renderer, recorder, _, previous, next) = try preparationFixture(surfaces: 3)
+        let third = try preparationFixture(surfaces: 3).open
+        var previousSharp = previous
+        previousSharp.quality = .high
         _ = try await renderer.render(previous)
+        _ = try await renderer.render(previousSharp)
         _ = try await renderer.render(third)
-        await renderer.prepare(next, keeping: third.url)
+        await renderer.prepare(next, nextTo: third.url)
         let before = recorder.count
         _ = try await renderer.render(third)
         _ = try await renderer.render(next)
@@ -334,7 +447,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
     func testNothingIsPreparedWithoutItsOwnContext() async throws {
         let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 3, preparationService: nil)
         let before = recorder.count
-        await renderer.prepare(next, keeping: open.url)
+        await renderer.prepare(next, nextTo: open.url)
         XCTAssertEqual(recorder.count, before)
         XCTAssertEqual(cache.allocatedBytes, 0)
     }
@@ -343,7 +456,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         let (renderer, _, cache, open, next) = try preparationFixture(surfaces: 3)
         let preparation = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            await renderer.prepare(next, keeping: open.url)
+            await renderer.prepare(next, nextTo: open.url)
         }
         await preparation.value
         XCTAssertEqual(cache.allocatedBytes, 0)
@@ -360,7 +473,7 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         request.adjustments.exposure = 0.5
         let decoder = RecordingDecoder(recorder: RequestRecorder(), contentImage: content)
         let prepared = CoreImagePreviewRenderer(decoder: decoder, preparationService: ImageRenderService(yields: true))
-        await prepared.prepare(request, keeping: url)
+        await prepared.prepare(request, nextTo: url)
         let first = try await prepared.render(request).cgImage
         let second = try await CoreImagePreviewRenderer(decoder: decoder).render(request).cgImage
         XCTAssertEqual(first.dataProvider?.data as Data?, second.dataProvider?.data as Data?)
@@ -524,13 +637,14 @@ final class CoreImagePreviewRendererTests: XCTestCase {
     }
 
     private func makeSingleFlightInput(
-        pixelSize: CGSize = CGSize(width: 32, height: 24)
+        pixelSize: CGSize = CGSize(width: 32, height: 24), name: String = UUID().uuidString,
+        quality: DecodeQuality = .interactive(maximumPixelDimension: 160)
     ) throws -> (DecodedPreviewCache.Key, DecodedRawImage) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try Data([0x01]).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let decoder = BaselineReportingDecoder(pixelSize: pixelSize)
-        let request = RawDecodeRequest(url: url, quality: .interactive(maximumPixelDimension: 160))
+        let request = RawDecodeRequest(url: url, quality: quality)
         let recipe = RawRenderRecipeResolver().resolve(
             RawRenderRecipeInput(quality: request.quality),
             capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)

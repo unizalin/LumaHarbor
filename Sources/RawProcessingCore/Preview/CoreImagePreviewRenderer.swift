@@ -273,17 +273,15 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
     private static func startDecode(
         _ request: RawDecodeRequest, for key: DecodedPreviewCache.Key, in cache: DecodedPreviewCache,
         decoder: any RawDecoding, renderService: ImageRenderService, priority: TaskPriority,
-        keeping keptPath: String? = nil
+        preparingNextTo openPath: String? = nil
     ) async throws -> DecodedPreviewCache.DecodeLookup {
-        try await cache.lookupOrStartDecode(for: key, priority: priority) { context in
+        try await cache.lookupOrStartDecode(for: key, priority: priority, preparingNextTo: openPath) { context in
             let fresh = try decoder.decode(request)
             try Task.checkCancellation()
             guard let layout = ImageRenderService.PreviewBaseLayout(
                 image: fresh.image, maxBytes: cache.maxBytes
             ) else { return .uncached(fresh) }
-            let retained = await cache.materializedBase(
-                for: key, bytes: layout.bytes, context: context, keeping: keptPath
-            ) {
+            let retained = await cache.materializedBase(for: key, bytes: layout.bytes, context: context) {
                 guard !Task.isCancelled,
                       let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
                 else { return nil }
@@ -318,14 +316,19 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
 }
 
 extension CoreImagePreviewRenderer: PreviewPreparing {
-    package func prepare(_ request: PreviewRequest, keeping openPhoto: URL) async {
+    package func canPrepare(nextTo openPhoto: URL) async -> Bool {
+        guard preparationService != nil else { return false }
+        return await decodedPreviewCache.hasRoomToPrepare(nextTo: openPhoto.standardizedFileURL.path)
+    }
+
+    package func prepare(_ request: PreviewRequest, nextTo openPhoto: URL) async {
         let whiteBalance = AdjustmentMapping.renderParameters(for: request.adjustments).whiteBalance
         let (decodeRequest, recipe, key) = decodePlan(for: request, whiteBalance: whiteBalance)
         guard let key, let preparationService else { return }
         _ = try? await Self.startDecode(
             decodeRequest, for: key, in: decodedPreviewCache, decoder: decoder,
             renderService: preparationService.configured(for: recipe), priority: .utility,
-            keeping: openPhoto.standardizedFileURL.path
+            preparingNextTo: openPhoto.standardizedFileURL.path
         ).value()
     }
 }
