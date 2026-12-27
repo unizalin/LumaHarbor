@@ -281,11 +281,23 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
     }
 
     func testABatchDuringAReloadIsNotLost() async throws {
-        let (model, _, library) = try await looseModel()
+        let (model, services, library) = try await looseModel()
+        // A write that holds the index keeps the reload in flight.
+        let index = await services.libraryService.indexStore
+        let held = expectation(description: "the index is held"), release = DispatchSemaphore(value: 0)
+        index.setLibraryMutationHook { _ in
+            held.fulfill()
+            release.wait()
+            throw CancellationError()
+        }
+        DispatchQueue.global().async { try? index.upsert(library: library) }
+        await fulfillment(of: [held], timeout: 5)
         let reload = Task { await model.selectForTesting(libraryID: library.id) }
-        while model.reloadsInFlight == 0 { await Task.yield() }
+        await waitUntil("the reload to start") { model.reloadsInFlight == 1 }
         model.receiveScanBatch([scanned("B.ARW", in: library)])
+        release.signal()
         await reload.value
+        index.setLibraryMutationHook(nil)
         XCTAssertEqual(model.photos.map(\.filename), ["A.ARW", "B.ARW"])
         XCTAssertEqual(model.reloadsInFlight, 0)
     }
