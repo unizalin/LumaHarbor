@@ -248,7 +248,7 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
         let editor = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
             "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift"), encoding: .utf8)
         let start = try XCTUnwrap(editor.range(of: "PadToolRail(")).upperBound
-        let end = try XCTUnwrap(editor.range(of: "showsFirstEdit: showsFirstEdit", range: start..<editor.endIndex)).lowerBound
+        let end = try XCTUnwrap(editor.range(of: ".disabled(", range: start..<editor.endIndex)).lowerBound
         let rail = editor[start..<end]
         XCTAssertTrue(rail.contains("inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))"))
         XCTAssertTrue(rail.contains("inspectorNavigation.clearSearch()"), "the open page ends the search too")
