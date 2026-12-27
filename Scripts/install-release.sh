@@ -92,7 +92,8 @@ if [[ "${TARGET}" == mac ]]; then
     codesign --verify --deep --strict "${INSTALLED}" || stop "the signature of the installed app is not valid"
     open -g "${INSTALLED}"
     sleep "${LUMAHARBOR_LAUNCH_WAIT:-12}"
-    ps -axo comm= | grep -Fxq "${INSTALLED}/Contents/MacOS/LumaHarbor" \
+    # Not grep -q: it closes the pipe early, which counts as a failure here.
+    ps -axo comm= | grep -Fx "${INSTALLED}/Contents/MacOS/LumaHarbor" >/dev/null \
         || stop "the new app is not running. The old one is in ${BACKUP}"
     app_data compare "${BACKUP}/data" "${DATA}" || stop "app data changed. The backup is in ${BACKUP}"
     app_data sources "${DATA}" | diff "${BACKUP}/sources.txt" - || stop "photos or edits changed. The backup is in ${BACKUP}"
@@ -105,6 +106,7 @@ else
             --domain-identifier "${BUNDLE}" --source "$1" --destination "$2" --timeout 500 >"$2.log" 2>&1
     }
     SUPPORT="Library/Application Support"
+    ipad_has_to_be_closed
     fetch Documents "${BACKUP}/data/Documents" || stop "the backup of the photos failed"
     fetch Library "${BACKUP}/data/Library" || stop "the backup of the app data failed"
     fetch "${SUPPORT}" "${BACKUP}/before" || stop "the second copy of the app data failed"
@@ -125,7 +127,9 @@ else
     fetch Documents "${BACKUP}/after-launch-documents" || stop "the photos could not be read after the launch"
     app_data compare "${BACKUP}/before/LumaHarbor" "${BACKUP}/after-launch/LumaHarbor" \
         || stop "app data changed. The backup is in ${BACKUP}"
-    app_data compare "${BACKUP}/data/Documents" "${BACKUP}/after-launch-documents" --strict \
+    # An iPad without photos of its own has nothing to compare.
+    [[ -z "$(find "${BACKUP}/data/Documents" "${BACKUP}/after-launch-documents" -type f -print -quit)" ]] \
+        || app_data compare "${BACKUP}/data/Documents" "${BACKUP}/after-launch-documents" --strict \
         || stop "photos changed. The backup is in ${BACKUP}"
     trash "${BACKUP}/after-launch-documents"
 fi

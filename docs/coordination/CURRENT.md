@@ -12,8 +12,8 @@
 - 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，依 [D-074](DECISIONS.md) 第 2 段。
   - `Scripts/install-release.sh mac|ipad`：檢查、建置、備份、安裝、比對資料。LumaHarbor 開著、commit 不在主線、空間不足或缺天空模型時會拒絕。
   - `Scripts/run-isolated-mac.sh <測試資料夾>`：開一份碰不到正式圖庫的測試版，沒有隔離好就不啟動。
-  - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App、圖庫與 iPad 走完整個流程，共 42 項。故意弄壞四處，都會失敗。
-  - Gemini 唯讀審查第一次對 `e1ba8cb8` 是 `FAIL`：iPad 沒檢查 App 是否開著、空資料夾會被當成相同、開啟後的資料變動被放過等。已全部修正。
+  - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App、圖庫與 iPad 走完整個流程，共 50 項。故意弄壞六處，都會失敗。
+  - Gemini 唯讀審查第一次對 `e1ba8cb8` 是 `FAIL`：iPad 沒檢查 App 是否開著、空資料夾會被當成相同、開啟後的資料變動被放過等。已全部修正。第二次對 `53172885` 仍是 `FAIL`：行程清單很長時會誤判失敗，也已修正。
   - `PASS`：用 60 張合成照片實際開一次隔離版，在圖庫開啟一張照片。測試版沒有開啟任何正式圖庫的檔案；正式圖庫的檔案雜湊、大小、修改時間與照片來源，前後完全相同。使用者的 LumaHarbor 當時一直開著，沒有受影響。
   - `NOT RUN`：用新指令實際安裝到 Mac 與 iPad，等第 5 段。
 - 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，[PR #187](https://github.com/unizalin/LumaHarbor/pull/187) 已合併，依 [D-074](DECISIONS.md) 第 1 段。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。

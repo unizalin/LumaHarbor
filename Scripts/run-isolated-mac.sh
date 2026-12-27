@@ -20,7 +20,12 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stop() { echo "error: $1" >&2; exit 1; }
 # Prints the process of the test copy. pgrep would read the path as a pattern.
-copy_pid() { ps -axo pid=,comm= | PREFIX="${COPY}/Contents/MacOS/" awk '{ pid = $1; sub(/^ *[0-9]+ /, "") } index($0, ENVIRON["PREFIX"]) == 1 { print pid; exit }'; }
+# awk reads to the end: a pipe that closes early counts as a failure here.
+copy_pid() {
+    ps -axo pid=,comm= | PREFIX="${COPY}/Contents/MacOS/" awk '
+        { pid = $1; sub(/^ *[0-9]+ /, "") }
+        !found && index($0, ENVIRON["PREFIX"]) == 1 { print pid; found = 1 }'
+}
 
 [[ -n "${1:-}" ]] || stop "name a test folder"
 APP="${2:-${ROOT_DIR}/build/LumaHarbor.app}"

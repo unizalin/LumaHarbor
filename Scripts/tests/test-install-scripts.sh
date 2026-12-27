@@ -78,9 +78,12 @@ mkdir -p "${STUBS}" "${TMP}/model/Sky.mlmodelc"
 touch "${TMP}/model/Sky.mlmodelc/coremldata.bin"
 stub() { { echo '#!/bin/bash'; cat; } >"${STUBS}/$1"; chmod +x "${STUBS}/$1"; }
 stub pgrep <<<'test -e "$STATE/running"'
-stub ps <<<'[[ ! -e "$STATE/running" ]] || cat "$STATE/running"'
+# A Mac runs hundreds of processes. Those after the match show whether the
+# reader of the pipe stays until the end.
+stub ps <<<'[[ ! -e "$STATE/running" ]] || cat "$STATE/running"; seq -f "%.0f /usr/libexec/other" 30000'
+stub lsof <<<'echo "n$(cat "$STATE/opened")"'
 stub open <<<'echo "$2/Contents/MacOS/LumaHarbor" >"$STATE/running"; [[ ! -e "$STATE/on-open" ]] || bash "$STATE/on-open"'
-stub xcodebuild <<<'mkdir -p "$BUILT_PAD"; ditto "$STATE/repo/prebuilt/LumaHarborPad.app" "$BUILT_PAD"'
+stub xcodebuild <<<'[[ ! -e "$STATE/on-build" ]] || bash "$STATE/on-build"; mkdir -p "$BUILT_PAD"; ditto "$STATE/repo/prebuilt/LumaHarborPad.app" "$BUILT_PAD"'
 cat >"${STUBS}/xcrun" <<'PYTHON'
 #!/usr/bin/env python3
 # A made-up iPad: its files are in $STATE/ipad.
@@ -110,6 +113,24 @@ elif a[:3] == ["device", "process", "launch"]:
 json.dump({"result": result}, open(option("--json-output"), "w"))
 PYTHON
 chmod +x "${STUBS}/xcrun"
+
+# The test copy, opened with stand-ins for ps, open and lsof
+T="${TMP}/isolated"
+COPY_PROCESS="${T}/LumaHarborTest.app/Contents/MacOS/LumaHarbor"
+S="${TMP}/open-copy"
+mkdir -p "${S}"
+isolated() { env PATH="${STUBS}:${PATH}" STATE="${S}" "${ISOLATED}" "${T}" "${TMP}/Built.app"; }
+sleep 300 & SLEEPER=$!
+echo "echo '${SLEEPER} ${COPY_PROCESS}' >\"\$STATE/running\"" >"${S}/on-open"
+echo "${T}/home/Library/Application Support/LumaHarbor/library.sqlite" >"${S}/opened"
+check "isolated: opening it works" 0 "open with the test library only, pid ${SLEEPER}" isolated
+check "isolated: an open copy is not replaced" 1 "already open" isolated
+rm "${S}/running"
+echo "/elsewhere/library.sqlite" >"${S}/opened"
+check "isolated: a copy with another library is closed" 1 "so it was closed" isolated
+sleep 0.2
+check "isolated: that copy is gone" 1 "" kill -0 "${SLEEPER}"
+kill "${SLEEPER}" 2>/dev/null || true
 
 fresh() { # a new repository, installed app and library
     S="${TMP}/case$((++CASE))"
@@ -207,6 +228,13 @@ check "ipad: nothing was installed then" 0 "(1)" \
 fresh
 IPADS=2 check "ipad: two iPads stop it" 1 "exactly one iPad" install_ipad --check
 IPADS=0 check "ipad: no iPad stops it" 1 "exactly one iPad" install_ipad --check
+fresh; echo 'touch "$STATE/ipad-running"' >"${S}/on-build"
+check "ipad: an app opened during the build stops it before the backup" 1 "LumaHarbor is open on the iPad" install_ipad
+is "ipad: no photos were copied then" "$(find "${S}/backups" -name Documents)" ""
+fresh; mv "${S}/ipad/Documents" "${S}/moved"; mkdir "${S}/ipad/Documents"
+check "ipad: an iPad without photos of its own is fine" 0 "PASS" install_ipad
+fresh; mv "${S}/ipad/Documents" "${S}/moved"; mkdir "${S}/ipad/Documents"; echo "echo x >'${S}/ipad/Documents/B.ARW'" >"${S}/on-open"
+check "ipad: a photo that appears there is reported" 1 "photos changed" install_ipad
 fresh; echo "sqlite3 '${S}/ipad/Library/Application Support/LumaHarbor/library.sqlite' 'delete from photo'" >"${S}/on-install"
 check "ipad: data lost by the installation is reported" 1 "installation changed app data" install_ipad
 fresh; echo "echo x >'${S}/ipad/Documents/A.ARW'" >"${S}/on-open"
