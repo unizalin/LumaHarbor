@@ -33,7 +33,8 @@ struct AdjustmentInputState {
     /// `signed` is set. The draft itself stays exactly what the user typed.
     func displayText(signed: Bool) -> String {
         guard signed, !isEditing, range.lowerBound < 0 else { return draft }
-        guard let shown = Double(draft), shown != 0 else { return draft.replacingOccurrences(of: "-", with: "") }
+        guard let shown = Double(draft) else { return draft }
+        if shown == 0 { return draft.replacingOccurrences(of: "-", with: "") }
         return shown > 0 ? "+" + draft : "\u{2212}" + draft.dropFirst()
     }
 

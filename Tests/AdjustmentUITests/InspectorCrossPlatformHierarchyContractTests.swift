@@ -92,7 +92,7 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             source.contains("case .firstEdit, .preset, .info:"),
             "One-Tap Edit, Preset and Info must keep their own page-specific controls"
         )
-        let searchGate = try XCTUnwrap(source.range(of: "else if showsCatalogNavigation, isSearching {"))
+        let searchGate = try XCTUnwrap(source.range(of: "else if !showsDomainBar, showsCatalogNavigation, isSearching {"))
         let results = try XCTUnwrap(source.range(of: "searchResultsList", range: searchGate.upperBound..<source.endIndex))
         XCTAssertTrue(source.contains("!navigation.searchQuery"), "editable pages show results only for an active query")
         XCTAssertTrue(source[results.upperBound...].contains("activeDomainContent"), "Preset and Info use their own content")
@@ -240,5 +240,16 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 "\(relativePath) must use the shared platform-specific picker/action height"
             )
         }
+    }
+
+    /// A page chosen beside the photo stays open when the iPad turns to
+    /// portrait. Otherwise the list of tools would come back and end the crop.
+    func testChoicesInLandscapeAlsoSetThePortraitPage() throws {
+        let editor = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift"), encoding: .utf8)
+        XCTAssertTrue(editor.contains("set: { inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode)) }"))
+        let host = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"), encoding: .utf8)
+        XCTAssertTrue(host.contains("set: { selectPage(PadPanelPage(domain: .adjust, submode: $0)) }"), "a tab also ends the search")
     }
 }

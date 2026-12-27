@@ -192,7 +192,7 @@ struct PadMetadataBlock: View {
             HStack(spacing: 8) {
                 rowLabel(title)
                 Spacer(minLength: 0)
-                control
+                control.fixedSize(horizontal: true, vertical: false)
             }
             VStack(alignment: .leading, spacing: 0) {
                 rowLabel(title)
@@ -243,7 +243,6 @@ struct PadMetadataBlock: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(minWidth: 220, minHeight: 44)
-            .fixedSize(horizontal: true, vertical: false)
         }
     }
 

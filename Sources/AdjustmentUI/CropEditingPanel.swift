@@ -57,8 +57,10 @@ public struct CropEditingPanel: View {
                 }
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { actions }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) { actions }
+                HStack(spacing: 12) { actions(wraps: false) }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                    actions(wraps: true)
+                }
             }
         }
     }
@@ -80,12 +82,13 @@ public struct CropEditingPanel: View {
         editor.updateAdjustments { $0.geometry = $0.geometry.holdingCrop(to: ratio, frameSize: frameSize) }
     }
 
-    @ViewBuilder private var actions: some View {
+    /// In one row the names keep one line. In two rows they may wrap.
+    @ViewBuilder private func actions(wraps: Bool) -> some View {
         let turned = CropRatioChoices.turned(ratio)
         Button {
             if let turned { hold(turned) }
         } label: {
-            Label(L10n.t("Turn"), systemImage: "rotate.right").fixedSize()
+            Label(L10n.t("Turn"), systemImage: "rotate.right").fixedSize(horizontal: !wraps, vertical: true)
         }
         .buttonStyle(PanelButtonStyle())
         .disabled(turned == nil)
@@ -94,7 +97,7 @@ public struct CropEditingPanel: View {
         Button {
             editor.updateAdjustments { $0.geometry = $0.geometry.resettingCrop() }
         } label: {
-            Text(L10n.t("Reset")).fixedSize()
+            Text(L10n.t("Reset")).fixedSize(horizontal: !wraps, vertical: true)
         }
         .buttonStyle(PanelButtonStyle())
         .disabled(editor.adjustments.geometry.crop == nil)
@@ -103,14 +106,14 @@ public struct CropEditingPanel: View {
         Button {
             editor.cancelCrop()
         } label: {
-            Text(L10n.t("Cancel")).fixedSize()
+            Text(L10n.t("Cancel")).fixedSize(horizontal: !wraps, vertical: true)
         }
         .buttonStyle(PanelButtonStyle())
 
         Button {
             editor.setToolMode(.adjust)
         } label: {
-            Text(L10n.t("Done")).fixedSize()
+            Text(L10n.t("Done")).fixedSize(horizontal: !wraps, vertical: true)
         }
         .buttonStyle(PanelButtonStyle(isProminent: true))
         .accessibilityIdentifier("crop-done")

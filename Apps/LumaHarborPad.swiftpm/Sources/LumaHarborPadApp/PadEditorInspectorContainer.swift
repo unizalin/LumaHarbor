@@ -58,12 +58,12 @@ struct PadEditorInspectorContainer: View {
         inspectorPanelContent(showsDomainBar: true)
             .frame(width: PadEditorLayoutPolicy.movableInspectorWidth(for: availableSize))
             .frame(height: movablePanelHeight)
+            .clipShape(RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius))
             .background {
                 RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius)
                     .fill(Self.panelColor)
                     .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
             }
-            .clipShape(RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius))
             .background(sizeReader)
             .offset(
                 x: movableInspectorOrigin.x + floatingPanelOffset.width + dragTranslation.width,
@@ -125,6 +125,7 @@ struct PadEditorInspectorContainer: View {
     // MARK: - Header
 
     private var headerTitle: String {
+        if isReviewingFirstEdit { return L10n.t(PadPanelPage.firstEdit.titleKey) }
         if isCropping { return L10n.t("Crop") }
         if presentation == .trailingDock, page.domain == .adjust { return L10n.t("Adjustments") }
         return L10n.t(page.titleKey)
@@ -147,6 +148,8 @@ struct PadEditorInspectorContainer: View {
                     undoRedoButtons
                 }
             }
+            // Room for the grabber above a title that uses the whole line.
+            .padding(.top, presentation == .bottomDrawer ? 10 : 0)
         }
         .padding(.leading, InspectorHierarchyMetrics.touchTitleInset)
         .padding(.trailing, 6)
@@ -157,6 +160,7 @@ struct PadEditorInspectorContainer: View {
                     .fill(Color.primary.opacity(0.25))
                     .frame(width: 40, height: 5)
                     .padding(.top, 6)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }

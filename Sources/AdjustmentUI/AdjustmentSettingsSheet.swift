@@ -159,13 +159,20 @@ public struct AdjustmentSettingsSheet: View {
                     ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
                         Divider()
                         Toggle(isOn: isSelected(group)) {
-                            HStack(spacing: 12) {
-                                Text(group.label).fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: 0)
-                                Text(group.contentSummary)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                            let summary = Text(group.contentSummary).font(.footnote).foregroundStyle(.secondary)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 12) {
+                                    Text(group.label).fixedSize()
+                                    Spacer(minLength: 0)
+                                    summary.fixedSize()
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(group.label)
+                                    summary
+                                }
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                         .toggleStyle(RoundCheckStyle())
@@ -312,7 +319,13 @@ private struct SourceThumbnail: View {
         .frame(width: 84, height: 60)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: photo.id) { image = await load(photo).flatMap(UIImage.init(data:)) }
+        .task(id: photo.id) {
+            image = nil
+            let data = await load(photo)
+            // A slow answer for the photo before must not replace this one.
+            guard !Task.isCancelled else { return }
+            image = data.flatMap(UIImage.init(data:))
+        }
     }
 }
 #endif

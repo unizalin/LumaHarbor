@@ -168,6 +168,7 @@ struct TouchSectionHeader: View {
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, minHeight: InspectorHierarchyMetrics.level1MinRowHeight, alignment: .leading)

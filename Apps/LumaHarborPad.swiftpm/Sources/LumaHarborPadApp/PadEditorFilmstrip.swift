@@ -42,6 +42,8 @@ struct PadEditorFilmstrip: View {
                             )
                             // Keeps the text clear of the frame around the open photo.
                             .padding(.horizontal, 5)
+                            // The strip has a fixed height, so its two lines cannot grow.
+                            .dynamicTypeSize(...DynamicTypeSize.large)
                             .frame(width: 116, height: 112)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 6)

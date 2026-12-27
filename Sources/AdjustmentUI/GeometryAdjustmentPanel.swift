@@ -165,8 +165,12 @@ public struct GeometryAdjustmentPanel: View {
         Button(L10n.t("Reset Perspective")) {
             editor.updateAdjustments { $0.geometry = $0.geometry.resettingPerspective() }
         }
+        #if os(macOS)
         .controlSize(.small)
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
+        #else
+        .panelLink()
+        #endif
         .disabled(editor.adjustments.geometry.perspectiveHorizontal == 0 && editor.adjustments.geometry.perspectiveVertical == 0 && editor.adjustments.geometry.cornerPins == nil)
     }
 
@@ -175,9 +179,10 @@ public struct GeometryAdjustmentPanel: View {
             #if os(iOS)
             // `CropEditingPanel` takes over while the crop frame is on the photo.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { cropActions }
-                VStack(spacing: 8) { cropActions }
+                HStack(spacing: 12) { cropActions(wraps: false) }
+                VStack(spacing: 8) { cropActions(wraps: true) }
             }
+            .menuStyle(.button)
             .buttonStyle(PanelButtonStyle())
             #else
             VStack(alignment: .leading, spacing: 8) {
@@ -204,19 +209,21 @@ public struct GeometryAdjustmentPanel: View {
     }
 
     #if os(iOS)
-    @ViewBuilder private var cropActions: some View {
+    /// Beside each other the names keep one line. Below each other they may wrap.
+    @ViewBuilder private func cropActions(wraps: Bool) -> some View {
         Button {
             editor.setToolMode(.crop)
         } label: {
-            Label(L10n.t("Edit Crop"), systemImage: "crop").fixedSize()
+            Label(L10n.t("Edit Crop"), systemImage: "crop").fixedSize(horizontal: !wraps, vertical: true)
         }
         Menu {
             aspectRatioPicker.pickerStyle(.inline)
         } label: {
             HStack(spacing: 8) {
-                Text(L10n.t("Aspect Ratio")).foregroundStyle(Color.primary).fixedSize()
+                Text(L10n.t("Aspect Ratio")).foregroundStyle(Color.primary).fixedSize(horizontal: !wraps, vertical: true)
                 Spacer(minLength: 0)
-                Text(verbatim: CropRatioChoices.title(of: editor.adjustments.geometry.cropAspectRatio)).fixedSize()
+                Text(verbatim: CropRatioChoices.title(of: editor.adjustments.geometry.cropAspectRatio))
+                    .fixedSize(horizontal: !wraps, vertical: true)
                 Image(systemName: "chevron.up.chevron.down").font(.footnote)
             }
         }

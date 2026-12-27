@@ -408,7 +408,8 @@ struct PadEditorView: View {
                     PadToolRail(
                         selection: Binding(
                             get: { inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit) },
-                            set: { inspector.selectDomain($0) }
+                            // Also the page to show after a turn to portrait.
+                            set: { inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode)) }
                         ),
                         showsFirstEdit: showsFirstEdit
                     )

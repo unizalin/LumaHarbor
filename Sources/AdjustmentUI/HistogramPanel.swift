@@ -149,7 +149,9 @@ public struct HistogramPanel: View {
             isCollapsed.toggle()
         } label: {
             #if os(iOS)
-            TouchSectionHeader(title: L10n.t("Histogram"), isExpanded: nil).fixedSize()
+            // The picker is at the trailing edge, so only a closed histogram
+            // shows the arrow, next to its name.
+            TouchSectionHeader(title: L10n.t("Histogram"), isExpanded: isCollapsed ? false : nil).fixedSize()
             #else
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")

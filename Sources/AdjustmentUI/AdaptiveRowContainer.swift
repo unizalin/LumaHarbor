@@ -143,6 +143,8 @@ struct TouchRowContainer: Layout {
             && size(0, width: 0).width <= labelSpace && size(0, width: labelSpace).height <= rowHeight
 
         var labelFrame = CGRect(origin: .zero, size: size(0, width: isInline ? labelSpace : width))
+        // A word wider than the whole row breaks. It must not leave the row.
+        labelFrame.size.width = min(labelFrame.width, width)
         let top = isInline ? 0 : labelFrame.height
         let height = max(rowHeight, buttons.height, field.height)
         if isInline { labelFrame.origin.y = (height - labelFrame.height) / 2 }

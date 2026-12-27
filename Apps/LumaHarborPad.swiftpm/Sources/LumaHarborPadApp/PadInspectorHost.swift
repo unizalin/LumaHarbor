@@ -57,7 +57,8 @@ struct PadInspectorHost: View {
             }
             if page == .tools {
                 toolsBrowser
-            } else if showsCatalogNavigation, isSearching {
+            } else if !showsDomainBar, showsCatalogNavigation, isSearching {
+                // In portrait only the Tools page has a search field.
                 searchResultsList
             } else {
                 activeDomainContent
@@ -272,7 +273,7 @@ struct PadInspectorHost: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     catalogSearchField.frame(minWidth: 240)
-                    toolsFilter.frame(width: 200)
+                    toolsFilter.frame(minWidth: 200).fixedSize(horizontal: true, vertical: false)
                 }
                 VStack(spacing: 4) {
                     catalogSearchField
@@ -512,7 +513,7 @@ struct PadInspectorHost: View {
     private var submodeChoices: some View {
         Picker(L10n.t("Adjustments"), selection: Binding(
             get: { inspector.adjustSubmode },
-            set: { inspector.selectAdjustSubmode($0) }
+            set: { selectPage(PadPanelPage(domain: .adjust, submode: $0)) }
         )) {
             ForEach(PadAdjustSubmode.allCases, id: \.self) { page in
                 Text(L10n.t(PadPanelPage(domain: .adjust, submode: page).titleKey)).tag(page)
