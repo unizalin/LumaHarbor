@@ -16,6 +16,9 @@ public struct LightroomImportView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var selectedID: PhotoID?
     @State private var pair: Pair?
+    #if os(macOS)
+    @State private var contentHeight: CGFloat?
+    #endif
 
     private struct Pair {
         let photoID: PhotoID
@@ -90,18 +93,16 @@ public struct LightroomImportView: View {
             mainNote: leftOutNote
         ) {
             // As tall as its content. It only scrolls when that is too tall.
-            ViewThatFits(in: .vertical) {
-                windowContent
-                ScrollView { windowContent }
+            // `ViewThatFits` would load everything again when that changes.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(idealHeight: contentHeight, maxHeight: contentHeight)
         }
         .frame(maxHeight: 680)
-    }
-
-    private var windowContent: some View {
-        VStack(alignment: .leading, spacing: 10) { content }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var leaveAction: SheetAction {

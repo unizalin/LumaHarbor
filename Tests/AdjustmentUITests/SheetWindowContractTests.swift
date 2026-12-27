@@ -60,6 +60,16 @@ final class SheetWindowContractTests: XCTestCase {
         let long = controls(["Mis ajustes preestablecidos", "Esta biblioteca de fotos"])
         XCTAssertFalse(long.contains { $0 is NSSegmentedControl })
         XCTAssertTrue(long.contains { $0 is NSPopUpButton })
+        // One choice alone can be too long as well. The menu then shortens it.
+        XCTAssertTrue(controls([String(repeating: "Mis ajustes preestablecidos ", count: 4), "B"]).contains { $0 is NSPopUpButton })
+    }
+
+    /// `ViewThatFits` builds the content again when it changes its mind. All
+    /// pictures were then loaded once more, and the strip jumped to its start.
+    func testTheLightroomWindowKeepsItsContentAtTheHeightLimit() throws {
+        let source = try Self.source("Sources/AdjustmentUI/LightroomImportView.swift")
+        XCTAssertFalse(source.contains("ViewThatFits(in: .vertical)"))
+        XCTAssertTrue(source.contains(".frame(idealHeight: contentHeight, maxHeight: contentHeight)"))
     }
 
     /// The button once said "a copy", the word for the name of a duplicate.
@@ -71,6 +81,10 @@ final class SheetWindowContractTests: XCTestCase {
             let strings = try Self.source("Sources/Localization/Resources/\(language).lproj/Localizable.strings")
             XCTAssertTrue(strings.contains("\"Copy (button)\" = \"\(action)\";"), language)
         }
-        XCTAssertEqual(AdjustmentTransferAction.copy.actionLabel, L10n.t("Copy (button)"))
+        // In English both words are "Copy", so the label alone proves nothing.
+        let sheet = try Self.source("Sources/AdjustmentUI/AdjustmentSettingsSheet.swift")
+        XCTAssertTrue(sheet.contains("case .copy: L10n.t(\"Copy (button)\")"))
+        let strings = try Self.source("Sources/Localization/Resources/zh-Hant.lproj/Localizable.strings")
+        XCTAssertTrue(strings.contains("\"Copy\" = \"副本\";"))
     }
 }

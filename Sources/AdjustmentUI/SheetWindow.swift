@@ -141,7 +141,7 @@ public extension View {
     func sheetChoices() -> some View {
         ViewThatFits(in: .horizontal) {
             pickerStyle(.segmented).fixedSize()
-            pickerStyle(.menu).fixedSize()
+            pickerStyle(.menu)
         }
     }
 }
