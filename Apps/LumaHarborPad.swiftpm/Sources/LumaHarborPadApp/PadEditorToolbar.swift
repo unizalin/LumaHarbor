@@ -137,26 +137,11 @@ struct PadEditorToolbar: ToolbarContent {
 
     private var compareMenu: some View {
         Menu {
-            Button {
-                editor.setCompareMode(.single)
-            } label: {
-                Label(L10n.t("Single View"), systemImage: "rectangle")
-            }
-            .disabled(editor.compareMode == .single)
-
-            Button {
-                editor.setCompareMode(.sideBySide)
-            } label: {
-                Label(L10n.t("Side by Side"), systemImage: "rectangle.split.2x1")
-            }
-            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
-
-            Button {
-                editor.setCompareMode(.verticalWipe)
-            } label: {
-                Label(L10n.t("Wipe"), systemImage: "rectangle.split.2x1.fill")
-            }
-            .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
+            compareModeRow(.single, title: L10n.t("Single View"), symbol: "rectangle")
+            compareModeRow(.sideBySide, title: L10n.t("Side by Side"), symbol: "rectangle.split.2x1")
+                .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
+            compareModeRow(.verticalWipe, title: L10n.t("Wipe"), symbol: "rectangle.split.2x1.fill")
+                .disabled(!editor.canCompareWithOriginal || editor.firstEdit != nil)
 
             Divider()
 
@@ -221,6 +206,13 @@ struct PadEditorToolbar: ToolbarContent {
         }
         .accessibilityLabel(Text(L10n.t("Compare")))
         .accessibilityValue(Text(editor.compareMode.localizedName))
+    }
+
+    /// A toggle, so the menu puts a check mark at the mode in use.
+    private func compareModeRow(_ mode: EditorSession.CompareMode, title: String, symbol: String) -> some View {
+        Toggle(isOn: Binding(get: { editor.compareMode == mode }, set: { _ in editor.setCompareMode(mode) })) {
+            Label(title, systemImage: symbol)
+        }
     }
 
     private var canZoomToFocusPoint: Bool {

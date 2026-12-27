@@ -784,7 +784,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "A value in this XMP file is larger than LumaHarbor allows.";
 "Add favorite" = "Add favorite";
 "Adjust submode" = "Adjust submode";
-"Apply Mode" = "Apply Mode";
 "Batch action" = "Batch action";
 "Built-in presets are read-only." = "Built-in presets are read-only.";
 "Built-in presets can't be changed." = "Built-in presets can't be changed.";
@@ -846,7 +845,6 @@
 "Restore backup" = "Restore backup";
 "Review the per-file results and retry the ones that failed." = "Review the per-file results and retry the ones that failed.";
 "Save State" = "Save State";
-"Scope" = "Scope";
 "Search Presets" = "Search Presets";
 "Select photos for batch actions" = "Select photos for batch actions";
 "Shutter" = "Shutter";
@@ -1229,3 +1227,4 @@
 "Masks" = "Masks";
 "Watermark" = "Watermark";
 "Use / to nest groups." = "Use / to nest groups.";
+"%d selected" = "%d selected";

@@ -244,7 +244,7 @@ struct LibraryGridView: View {
     }
 
     private var selectionSummary: String {
-        "\(model.selectedPhotoIDs.count) " + L10n.t("selected")
+        String(format: L10n.t("%d selected"), model.selectedPhotoIDs.count)
     }
 
     private var filterLabel: String {

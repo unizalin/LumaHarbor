@@ -784,7 +784,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "この XMP ファイルに LumaHarbor の上限を超える値があります。";
 "Add favorite" = "お気に入りに追加";
 "Adjust submode" = "調整のサブモード";
-"Apply Mode" = "適用モード";
 "Batch action" = "一括操作";
 "Built-in presets are read-only." = "内蔵プリセットは読み取り専用です。";
 "Built-in presets can't be changed." = "内蔵プリセットは変更できません。";
@@ -846,7 +845,6 @@
 "Restore backup" = "バックアップを復元";
 "Review the per-file results and retry the ones that failed." = "ファイルごとの結果を確認し、失敗したものをもう一度試してください。";
 "Save State" = "保存状況";
-"Scope" = "範囲";
 "Search Presets" = "プリセットを検索";
 "Select photos for batch actions" = "一括操作する写真を選択";
 "Shutter" = "シャッター";
@@ -1229,3 +1227,4 @@
 "Masks" = "マスク";
 "Watermark" = "透かし";
 "Use / to nest groups." = "「/」で階層を分けられます。";
+"%d selected" = "%d枚を選択中";

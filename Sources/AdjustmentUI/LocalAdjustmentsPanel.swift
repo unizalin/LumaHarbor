@@ -1743,6 +1743,7 @@ private struct BrushMaskRenameSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color.accentFill)
                 .disabled(trimmedName.isEmpty)
                 .accessibilityIdentifier("brush-mask-rename-save")
 

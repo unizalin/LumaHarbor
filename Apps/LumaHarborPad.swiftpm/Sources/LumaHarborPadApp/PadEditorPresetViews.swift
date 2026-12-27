@@ -263,15 +263,16 @@ struct PadPresetPanel: View {
 
     private var scopePicker: some View {
         ViewThatFits(in: .horizontal) {
-            Picker(L10n.t("Scope"), selection: $presetLibrary.scope) {
+            Picker(L10n.t("Preset scope"), selection: $presetLibrary.scope) {
                 ForEach(PadPresetScope.allCases) { scope in
                     Text(L10n.t(scope.rawValue)).tag(scope)
                 }
             }
             .pickerStyle(.segmented)
             .frame(minHeight: 44)
+            .accessibilityLabel(Text(L10n.t("Preset scope")))
 
-            Picker(L10n.t("Scope"), selection: $presetLibrary.scope) {
+            Picker(L10n.t("Preset scope"), selection: $presetLibrary.scope) {
                 ForEach(PadPresetScope.allCases) { scope in
                     Text(L10n.t(scope.rawValue)).tag(scope)
                 }
@@ -279,26 +280,25 @@ struct PadPresetPanel: View {
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel(Text(L10n.t("Preset scope")))
     }
 
     private var applyModePicker: some View {
         ViewThatFits(in: .horizontal) {
-            Picker(L10n.t("Apply Mode"), selection: $applicationMode) {
+            Picker(L10n.t("Apply mode"), selection: $applicationMode) {
                 Text(L10n.t("Merge")).tag(PresetApplicationMode.merge)
                 Text(L10n.t("Replace")).tag(PresetApplicationMode.replace)
             }
             .pickerStyle(.segmented)
             .frame(minHeight: 44)
+            .accessibilityLabel(Text(L10n.t("Apply mode")))
 
-            Picker(L10n.t("Apply Mode"), selection: $applicationMode) {
+            Picker(L10n.t("Apply mode"), selection: $applicationMode) {
                 Text(L10n.t("Merge")).tag(PresetApplicationMode.merge)
                 Text(L10n.t("Replace")).tag(PresetApplicationMode.replace)
             }
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel(Text(L10n.t("Apply mode")))
     }
 
     @ViewBuilder

@@ -267,8 +267,18 @@ struct PadRootView: View {
         }
     }
 
+    /// The name of the open photo, or of the place whose photos the library shows.
     private var navigationTitle: String {
-        editor.document?.workingURL.deletingPathExtension().lastPathComponent ?? "LumaHarbor"
+        if let document = editor.document {
+            return document.workingURL.deletingPathExtension().lastPathComponent
+        }
+        switch library.selection {
+        case .smart(.recentlyEdited): return L10n.t("Recently Edited")
+        case .smart(.appStorage): return L10n.t("App Copies")
+        case .smart: return L10n.t("All Photos")
+        case .source(let id), .folder(let id, _):
+            return library.sources.first { $0.id == id }?.displayName ?? L10n.t("Library")
+        }
     }
 
     @ViewBuilder

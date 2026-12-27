@@ -784,7 +784,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "這個 XMP 檔案中有值超過 LumaHarbor 的上限。";
 "Add favorite" = "加入收藏";
 "Adjust submode" = "調整子模式";
-"Apply Mode" = "套用模式";
 "Batch action" = "批次操作";
 "Built-in presets are read-only." = "內建預設集為唯讀。";
 "Built-in presets can't be changed." = "無法修改內建預設集。";
@@ -846,7 +845,6 @@
 "Restore backup" = "還原備份";
 "Review the per-file results and retry the ones that failed." = "請查看各檔案的結果，再重試失敗的項目。";
 "Save State" = "儲存狀態";
-"Scope" = "範圍";
 "Search Presets" = "搜尋預設集";
 "Select photos for batch actions" = "選取要批次處理的相片";
 "Shutter" = "快門";
@@ -1229,3 +1227,4 @@
 "Masks" = "遮罩";
 "Watermark" = "浮水印";
 "Use / to nest groups." = "用「/」分層。";
+"%d selected" = "已選取 %d 張";

@@ -227,6 +227,7 @@ struct PadLibraryFilterSheet: View {
             actionLabel(L10n.t("Apply"))
         }
         .buttonStyle(.borderedProminent)
+        .tint(Color.accentFill)
     }
 
     private func actionLabel(_ title: String) -> some View {

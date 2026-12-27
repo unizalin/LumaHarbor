@@ -310,6 +310,7 @@ struct PadSingleExportStatusCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(.borderedProminent)
+        .tint(Color.accentFill)
     }
 }
 

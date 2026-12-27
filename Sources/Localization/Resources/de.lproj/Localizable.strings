@@ -784,7 +784,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "Ein Wert in dieser XMP-Datei überschreitet das Limit von LumaHarbor.";
 "Add favorite" = "Zu Favoriten hinzufügen";
 "Adjust submode" = "Untermodus für Anpassungen";
-"Apply Mode" = "Anwendungsmodus";
 "Batch action" = "Stapelaktion";
 "Built-in presets are read-only." = "Integrierte Vorgaben sind schreibgeschützt.";
 "Built-in presets can't be changed." = "Integrierte Vorgaben lassen sich nicht ändern.";
@@ -846,7 +845,6 @@
 "Restore backup" = "Sicherung wiederherstellen";
 "Review the per-file results and retry the ones that failed." = "Prüfe die Ergebnisse je Datei und wiederhole den Vorgang für die fehlgeschlagenen Dateien.";
 "Save State" = "Speicherstatus";
-"Scope" = "Bereich";
 "Search Presets" = "Vorgaben suchen";
 "Select photos for batch actions" = "Fotos für Stapelaktionen auswählen";
 "Shutter" = "Verschlusszeit";
@@ -1229,3 +1227,4 @@
 "Masks" = "Masken";
 "Watermark" = "Wasserzeichen";
 "Use / to nest groups." = "Mit / Untergruppen anlegen.";
+"%d selected" = "%d ausgewählt";

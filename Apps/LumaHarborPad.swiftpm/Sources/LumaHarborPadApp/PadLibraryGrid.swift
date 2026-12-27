@@ -707,7 +707,7 @@ struct PadLibraryGrid: View {
 
     private var selectionSummary: some View {
         Label {
-            Text("\(library.selectedPhotoIDs.count) \(L10n.t("selected"))")
+            Text(String(format: L10n.t("%d selected"), library.selectedPhotoIDs.count))
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {

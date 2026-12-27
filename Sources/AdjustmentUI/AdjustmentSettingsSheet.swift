@@ -192,6 +192,7 @@ public struct AdjustmentSettingsSheet: View {
                     Text(confirmTitle).fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color.accentFill)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)

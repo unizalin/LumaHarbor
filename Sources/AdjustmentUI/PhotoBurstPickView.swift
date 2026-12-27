@@ -377,6 +377,7 @@ public struct PhotoBurstPickView: View {
     @ViewBuilder private var burstButtons: some View {
         Button { picker.pickOnlyCurrent() } label: { buttonFace(L10n.t("Pick This, Reject Others")) }
             .buttonStyle(.borderedProminent)
+            .tint(Color.accentFill)
         Button { picker.undo() } label: { buttonFace(L10n.t("Undo")) }
             .keyboardShortcut("z", modifiers: .command)
             .disabled(!picker.canUndo)

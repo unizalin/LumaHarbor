@@ -281,6 +281,7 @@ public struct LightroomImportView: View {
                     .keyboardShortcut(.cancelAction)
                 Button(String(format: L10n.t("Bring Over %d Photos"), model.items.count), action: start)
                 .buttonStyle(.borderedProminent)
+                .tint(Color.accentFill)
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.phase != .ready)
             }

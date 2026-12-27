@@ -19,6 +19,12 @@ public extension PhotoColorLabel {
     }
 }
 
+public extension Color {
+    /// The stars of a rating. Yellow alone is hard to see on a white page.
+    /// Yellow stays the color of favorites.
+    static let photoRating = Color.orange
+}
+
 public struct PhotoColorLabelMark: View {
     private let color: PhotoColorLabel
 
