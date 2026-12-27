@@ -139,7 +139,7 @@ struct PadMetadataBlock: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 rowLabel(L10n.t("Keywords")).fixedSize().frame(minWidth: 96, alignment: .leading)
-                keywordEditor.frame(minWidth: 220)
+                keywordEditor.frame(minWidth: 220, idealWidth: 220)
             }
             VStack(alignment: .leading, spacing: 0) {
                 rowLabel(L10n.t("Keywords")).frame(minHeight: 28)

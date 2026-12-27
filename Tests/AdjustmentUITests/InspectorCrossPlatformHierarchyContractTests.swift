@@ -247,12 +247,33 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
     func testChoicesInLandscapeAlsoSetThePortraitPage() throws {
         let editor = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
             "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift"), encoding: .utf8)
-        XCTAssertTrue(editor.contains("inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))"))
-        XCTAssertTrue(editor.contains("inspectorNavigation.clearSearch()"), "the open page ends the search too")
+        let start = try XCTUnwrap(editor.range(of: "PadToolRail(")).upperBound
+        let end = try XCTUnwrap(editor.range(of: "showsFirstEdit: showsFirstEdit", range: start..<editor.endIndex)).lowerBound
+        let rail = editor[start..<end]
+        XCTAssertTrue(rail.contains("inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))"))
+        XCTAssertTrue(rail.contains("inspectorNavigation.clearSearch()"), "the open page ends the search too")
         let host = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
             "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"), encoding: .utf8)
         XCTAssertTrue(host.contains("set: { selectPage(PadPanelPage(domain: .adjust, submode: $0)) }"), "a tab also ends the search")
         XCTAssertTrue(host.contains("if activeDomain == .adjust, !isSearching { adjustSubmodePicker }"))
         XCTAssertTrue(host.contains("if isSearching, page == .tools, !showsCatalogNavigation { inspector.selectDomain(.adjust) }"))
+        XCTAssertTrue(host.contains("if showsDomainBar, isSearching { inspector.selectPage(.tools) }"))
+        XCTAssertTrue(host.contains("if isCropping { inspector.selectPage(.geometry) }"))
+    }
+
+    /// A text field reports the width of its text as its ideal width. Without
+    /// a fixed one, a long text moves the row to its two-line layout, and the
+    /// field loses the keyboard while the user types.
+    func testALongTextDoesNotChangeTheRowOfItsField() throws {
+        for (file, row) in [
+            ("PadInspectorHost", "catalogSearchField.frame(minWidth: 160, idealWidth: 160)"),
+            ("PadInspectorHost", "catalogSearchField.frame(minWidth: 240, idealWidth: 240)"),
+            ("PadEditorPresetViews", "searchBar.frame(minWidth: 160, idealWidth: 160)"),
+            ("PadEditorInfoViews", "keywordEditor.frame(minWidth: 220, idealWidth: 220)")
+        ] {
+            let source = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+                "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(file).swift"), encoding: .utf8)
+            XCTAssertTrue(source.contains(row), "\(file): \(row)")
+        }
     }
 }

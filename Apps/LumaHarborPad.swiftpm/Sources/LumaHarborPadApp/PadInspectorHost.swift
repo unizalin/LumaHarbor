@@ -69,15 +69,23 @@ struct PadInspectorHost: View {
             maskSummarySelectionID = nil
             adjustedSummaryFocusRequestID = nil
         }
-        .onChange(of: page) { _, page in
+        .onChange(of: page, initial: true) { _, page in
             // The crop frame belongs to the Geometry page. Another page would
             // leave it on the photo without a way to finish.
             if editor.toolMode == .crop, page != .geometry { editor.setToolMode(.adjust) }
+        }
+        .onChange(of: isCropping) { _, isCropping in
+            // A crop that starts in landscape keeps its page in portrait.
+            if isCropping { inspector.selectPage(.geometry) }
         }
         .onChange(of: isSearching) { _, isSearching in
             // A search that starts in the list of tools also needs a page with
             // a search field after a turn to landscape.
             if isSearching, page == .tools, !showsCatalogNavigation { inspector.selectDomain(.adjust) }
+        }
+        .onChange(of: showsDomainBar, initial: true) { _, showsDomainBar in
+            // After a turn to portrait, only the Tools page has a search field.
+            if showsDomainBar, isSearching { inspector.selectPage(.tools) }
         }
         .onChange(of: inspector.activeDomain) { _, domain in
             if domain != .local {
@@ -250,7 +258,7 @@ struct PadInspectorHost: View {
     private var catalogToolbar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                catalogSearchField.frame(minWidth: 160)
+                catalogSearchField.frame(minWidth: 160, idealWidth: 160)
                 pageActions
             }
             VStack(alignment: .trailing, spacing: 4) {
@@ -278,7 +286,7 @@ struct PadInspectorHost: View {
         VStack(spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    catalogSearchField.frame(minWidth: 240)
+                    catalogSearchField.frame(minWidth: 240, idealWidth: 240)
                     toolsFilter.frame(minWidth: 200).fixedSize(horizontal: true, vertical: false)
                 }
                 VStack(spacing: 4) {
@@ -464,8 +472,14 @@ struct PadInspectorHost: View {
 
     private var searchResultsList: some View {
         ScrollView {
-            LazyVGrid(columns: Self.toolColumns, alignment: .leading, spacing: 0) {
-                toolResults(navigation.searchResults)
+            Group {
+                if navigation.searchResults.isEmpty {
+                    toolResults([]).frame(maxWidth: .infinity)
+                } else {
+                    LazyVGrid(columns: Self.toolColumns, alignment: .leading, spacing: 0) {
+                        toolResults(navigation.searchResults)
+                    }
+                }
             }
             .panelContentInsets()
             .padding(.vertical, 8)

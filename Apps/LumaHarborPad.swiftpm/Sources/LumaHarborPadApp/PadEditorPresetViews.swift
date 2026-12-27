@@ -177,7 +177,7 @@ struct PadPresetPanel: View {
     private var presetActionBar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                searchBar.frame(minWidth: 160)
+                searchBar.frame(minWidth: 160, idealWidth: 160)
                 pageButtons
             }
             VStack(alignment: .trailing, spacing: 4) {
