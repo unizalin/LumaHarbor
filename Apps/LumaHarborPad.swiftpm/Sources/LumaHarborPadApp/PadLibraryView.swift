@@ -179,6 +179,7 @@ struct PadLibraryView: View {
                     Button(L10n.t("Close")) {
                         isSidebarPresented = false
                     }
+                    .keyboardShortcut(.cancelAction)
                 }
             }
         }

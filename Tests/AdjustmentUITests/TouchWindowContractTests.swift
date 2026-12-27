@@ -44,6 +44,11 @@ final class TouchWindowContractTests: XCTestCase {
             .components(separatedBy: "\n}\n").first)
         XCTAssertTrue(field.contains("title, message: message,"))
         XCTAssertFalse(field.contains("if let message"))
+        // A spacer would take half of the width that the message needs.
+        let beside = try XCTUnwrap(window.components(separatedBy: "private var beside: some View {").last?
+            .components(separatedBy: "\n    }\n").first)
+        XCTAssertTrue(beside.contains("name.frame(maxWidth: .infinity, alignment: .leading)"))
+        XCTAssertFalse(beside.contains("Spacer("))
         let export = try Self.source(Self.pad + "PadEditorExportViews.swift")
         XCTAssertTrue(export.contains("message: isDPIInputValid ? nil : L10n.t(\"Enter a valid DPI.\")"))
     }
@@ -62,6 +67,10 @@ final class TouchWindowContractTests: XCTestCase {
         XCTAssertEqual(window.components(separatedBy: ".keyboardShortcut(.cancelAction)").count - 1, 3)
         let settings = try Self.source(Self.pad + "PadLibrarySettingsView.swift")
         XCTAssertTrue(settings.contains("trailing: TouchWindowAction(L10n.t(\"Close\")) { dismiss() }"))
+        let places = try Self.source(Self.pad + "PadLibraryView.swift")
+        let sheet = try XCTUnwrap(places.components(separatedBy: "private var sidebarSheet: some View {").last?
+            .components(separatedBy: "\n    }\n").first)
+        XCTAssertTrue(sheet.contains(".keyboardShortcut(.cancelAction)"))
     }
 
     /// Hints can be switched off, so an error may not be only a hint.

@@ -273,8 +273,8 @@ public struct TouchWindowRow<Control: View>: View {
 
     private var beside: some View {
         HStack(spacing: 16) {
-            name
-            Spacer(minLength: 0)
+            // The name takes the free width, so a message under it breaks as late as it can.
+            name.frame(maxWidth: .infinity, alignment: .leading)
             control.frame(width: controlWidth).layoutPriority(1)
         }
     }

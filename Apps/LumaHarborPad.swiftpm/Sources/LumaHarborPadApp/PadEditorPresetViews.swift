@@ -749,7 +749,7 @@ private struct PadPresetFieldGroup<Fields: View>: View {
             HStack(spacing: 8) {
                 Text(title).panelTitle(.part).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Text(verbatim: summary).monospacedDigit().foregroundStyle(.secondary)
+                Text(verbatim: summary).monospacedDigit().foregroundStyle(.secondary).fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
