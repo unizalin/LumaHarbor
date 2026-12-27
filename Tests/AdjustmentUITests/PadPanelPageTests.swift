@@ -46,6 +46,7 @@ final class PadPanelPageTests: XCTestCase {
         XCTAssertEqual(low.shown, .medium)
         XCTAssertEqual(low.chosen(asking: .medium), .low, "a small drag that changes nothing keeps the chosen height")
         XCTAssertEqual(low.chosen(asking: .high), .high)
+        XCTAssertEqual(PadPanelHeightRule(chosen: .low, isCropping: true, isReviewingSuggestions: true).shown, .medium)
         for chosen in [nil, .medium, .high] as [PadPanelHeight?] {
             let rule = PadPanelHeightRule(chosen: chosen, isReviewingSuggestions: true)
             XCTAssertEqual(rule.shown, chosen ?? .medium)

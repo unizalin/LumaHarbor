@@ -121,7 +121,7 @@ public struct PadPanelHeightRule: Equatable, Sendable {
 
     /// The crop controls fit the lowest height and the photo needs the rest.
     /// The largest text sizes need the room for the controls.
-    private var isFixed: Bool { isCropping && !isAccessibilitySize }
+    private var isFixed: Bool { isCropping && !isReviewingSuggestions && !isAccessibilitySize }
 
     /// The suggestions stand above a fixed row of buttons and need more than
     /// the lowest height.

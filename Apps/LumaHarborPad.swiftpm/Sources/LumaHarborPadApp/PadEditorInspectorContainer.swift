@@ -133,7 +133,7 @@ struct PadEditorInspectorContainer: View {
                     inspectorMinimizeButton
                 }
                 HStack(spacing: 0) {
-                    Spacer(minLength: 0)
+                    headerGap
                     pageActions
                     undoRedoButtons
                 }
@@ -152,20 +152,7 @@ struct PadEditorInspectorContainer: View {
                     .fill(Color.primary.opacity(0.25))
                     .frame(width: 40, height: 5)
                     .padding(.top, 6)
-                    // Large enough to find by touch with VoiceOver.
-                    .frame(width: 88, height: 44, alignment: .top)
-                    .contentShape(.accessibility, Rectangle())
                     .allowsHitTesting(false)
-                    .accessibilityElement()
-                    .accessibilityLabel(Text(L10n.t("Panel Size")))
-                    .accessibilityValue(Text(L10n.t(panelHeight.titleKey)))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: choosePanelHeight(panelHeight.higher)
-                        case .decrement: choosePanelHeight(panelHeight.lower)
-                        @unknown default: break
-                        }
-                    }
             }
         }
         .contentShape(Rectangle())
@@ -175,10 +162,35 @@ struct PadEditorInspectorContainer: View {
     private func headerLine(showsStatusText: Bool) -> some View {
         HStack(spacing: 0) {
             inspectorPanelDragHandle(showsStatusText: showsStatusText).fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 8)
+            headerGap
             pageActions
             undoRedoButtons
             inspectorMinimizeButton.padding(.leading, 4)
+        }
+    }
+
+    /// The free part of the title bar. VoiceOver changes the height here,
+    /// because the grabber is small and a larger one would cover the buttons.
+    @ViewBuilder
+    private var headerGap: some View {
+        if presentation == .bottomDrawer {
+            Color.clear
+                .frame(minWidth: 8, maxWidth: .infinity)
+                .frame(height: 44)
+                .contentShape(.accessibility, Rectangle())
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(Text(L10n.t("Panel Size")))
+                .accessibilityValue(Text(L10n.t(panelHeight.titleKey)))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: choosePanelHeight(panelHeight.higher)
+                    case .decrement: choosePanelHeight(panelHeight.lower)
+                    @unknown default: break
+                    }
+                }
+        } else {
+            Spacer(minLength: 8)
         }
     }
 
@@ -235,7 +247,6 @@ struct PadEditorInspectorContainer: View {
         .buttonStyle(.plain)
         .foregroundStyle(Color.primary)
         .accessibilityLabel(Text(L10n.t("Hide Inspector")))
-        .accessibilityHint(Text(L10n.t("Show Inspector")))
         .help(Text(L10n.t("Minimize Inspector")))
     }
 
