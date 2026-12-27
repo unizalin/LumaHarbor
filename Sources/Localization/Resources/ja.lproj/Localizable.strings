@@ -586,7 +586,6 @@
 "Curation" = "整理";
 "None" = "なし";
 "Save Keywords" = "キーワードを保存";
-"Separate keywords with commas." = "キーワードはカンマで区切ってください。";
 "Updated %d photos." = "%d枚の写真を更新しました。";
 "Updated %d of %d photos." = "%d/%d枚の写真を更新しました。";
 "Workspace" = "ワークスペース";
@@ -625,7 +624,6 @@
 "Keywords" = "キーワード";
 "Matches photos that contain this keyword." = "このキーワードを含む写真を表示します。";
 "Limit by capture date" = "撮影日で絞り込む";
-"Date range" = "期間";
 "From" = "開始";
 "To" = "終了";
 "Apply" = "適用";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "選択した写真のキーワードを編集";
 "Couldn't save keywords" = "キーワードを保存できませんでした";
 "Collision" = "同名ファイル";
-"Leave blank to keep the full resolution." = "完全な解像度を維持するには空欄にします。";
 "Enter a valid DPI." = "有効な DPI を入力してください。";
-"Leave blank to use the encoder default." = "エンコーダーのデフォルトを使用するには空欄にします。";
 
 "Search Adjustments" = "調整項目を検索";
 "Tools" = "ツール";
@@ -784,7 +780,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "この XMP ファイルに LumaHarbor の上限を超える値があります。";
 "Add favorite" = "お気に入りに追加";
 "Adjust submode" = "調整のサブモード";
-"Apply Mode" = "適用モード";
 "Batch action" = "一括操作";
 "Built-in presets are read-only." = "内蔵プリセットは読み取り専用です。";
 "Built-in presets can't be changed." = "内蔵プリセットは変更できません。";
@@ -838,7 +833,6 @@
 "Position" = "位置";
 "Preset" = "プリセット";
 "Preset actions" = "プリセットの操作";
-"Preset details" = "プリセットの詳細";
 "Preset scope" = "プリセットの範囲";
 "Previewing. Tap again or use Apply button to commit." = "プレビュー中です。もう一度タップするか、「適用」をタップして確定してください。";
 "Reconnect the drive or choose a different scope, then retry." = "ドライブを接続し直すか、別の範囲を選んでから、もう一度試してください。";
@@ -846,7 +840,6 @@
 "Restore backup" = "バックアップを復元";
 "Review the per-file results and retry the ones that failed." = "ファイルごとの結果を確認し、失敗したものをもう一度試してください。";
 "Save State" = "保存状況";
-"Scope" = "範囲";
 "Search Presets" = "プリセットを検索";
 "Select photos for batch actions" = "一括操作する写真を選択";
 "Shutter" = "シャッター";
@@ -926,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "書き出す写真がありません。ライブラリで写真を選択してから、もう一度お試しください。";
 "Choose Folder…" = "フォルダを選択…";
 "Cancelling Export…" = "書き出しをキャンセル中…";
-"Export Results" = "書き出し結果";
 "Succeeded" = "成功";
 "Failed" = "失敗";
 "Check source access and the export folder, then try again." = "写真の場所にアクセスでき、書き出し先のフォルダに書き込めることを確認してから、もう一度お試しください。";
@@ -1195,8 +1187,6 @@
 "Close without saving?" = "保存せずに閉じますか？";
 "Close Without Saving" = "保存せずに閉じる";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "書き出した写真はまだ「ファイル」にも「写真」にも保存されていません。共有済みの場合は閉じてもかまいません。";
-"Keeps the keywords these photos already have." = "写真に付いているキーワードを残します。";
-"Removes the keywords these photos already have." = "写真に付いているキーワードを削除します。";
 "Reset the “%@” Page" = "「%@」ページをリセット";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "プリセット「%@」を削除してもよろしいですか？この操作は取り消せません。";
 "No photos match these filters" = "現在のフィルターに一致する写真はありません";
@@ -1229,3 +1219,11 @@
 "Masks" = "マスク";
 "Watermark" = "透かし";
 "Use / to nest groups." = "「/」で階層を分けられます。";
+"%d selected" = "%d枚を選択中";
+"Group" = "グループ";
+"Optional" = "任意";
+"Separate with commas" = "カンマで区切る";
+"Existing Keywords" = "既存のキーワード";
+"Photos with this keyword" = "このキーワードを含む写真";
+"Apply to 1 Photo" = "1 枚に適用";
+"Apply to %d Photos" = "%d 枚に適用";

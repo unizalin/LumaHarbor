@@ -586,7 +586,6 @@
 "Curation" = "정리";
 "None" = "없음";
 "Save Keywords" = "키워드 저장";
-"Separate keywords with commas." = "키워드는 쉼표로 구분하세요.";
 "Updated %d photos." = "사진 %d개를 업데이트했습니다.";
 "Updated %d of %d photos." = "사진 %d/%d개를 업데이트했습니다.";
 "Workspace" = "작업 공간";
@@ -625,7 +624,6 @@
 "Keywords" = "키워드";
 "Matches photos that contain this keyword." = "이 키워드가 포함된 사진을 표시합니다.";
 "Limit by capture date" = "촬영 날짜로 제한";
-"Date range" = "날짜 범위";
 "From" = "시작";
 "To" = "끝";
 "Apply" = "적용";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "선택한 사진의 키워드 편집";
 "Couldn't save keywords" = "키워드를 저장할 수 없습니다";
 "Collision" = "같은 이름의 파일";
-"Leave blank to keep the full resolution." = "전체 해상도를 유지하려면 비워 두세요.";
 "Enter a valid DPI." = "유효한 DPI를 입력하세요.";
-"Leave blank to use the encoder default." = "인코더 기본값을 사용하려면 비워 두세요.";
 
 "Search Adjustments" = "조정 항목 검색";
 "Tools" = "도구";
@@ -784,7 +780,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "이 XMP 파일에 LumaHarbor의 허용 한도를 초과하는 값이 있습니다.";
 "Add favorite" = "즐겨찾기에 추가";
 "Adjust submode" = "조정 하위 모드";
-"Apply Mode" = "적용 모드";
 "Batch action" = "일괄 작업";
 "Built-in presets are read-only." = "내장 프리셋은 읽기 전용입니다.";
 "Built-in presets can't be changed." = "내장 프리셋은 변경할 수 없습니다.";
@@ -838,7 +833,6 @@
 "Position" = "위치";
 "Preset" = "프리셋";
 "Preset actions" = "프리셋 작업";
-"Preset details" = "프리셋 세부 정보";
 "Preset scope" = "프리셋 범위";
 "Previewing. Tap again or use Apply button to commit." = "미리 보는 중입니다. 다시 탭하거나 ‘적용’을 탭하여 확정하세요.";
 "Reconnect the drive or choose a different scope, then retry." = "드라이브를 다시 연결하거나 다른 범위를 선택한 다음 다시 시도하세요.";
@@ -846,7 +840,6 @@
 "Restore backup" = "백업 복원";
 "Review the per-file results and retry the ones that failed." = "파일별 결과를 확인한 후 실패한 항목을 다시 시도하세요.";
 "Save State" = "저장 상태";
-"Scope" = "범위";
 "Search Presets" = "프리셋 검색";
 "Select photos for batch actions" = "일괄 작업할 사진 선택";
 "Shutter" = "셔터";
@@ -926,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "내보낼 사진이 없습니다. 보관함에서 사진을 선택한 후 다시 시도하세요.";
 "Choose Folder…" = "폴더 선택…";
 "Cancelling Export…" = "내보내기 취소 중…";
-"Export Results" = "내보내기 결과";
 "Succeeded" = "성공";
 "Failed" = "실패";
 "Check source access and the export folder, then try again." = "사진 원본에 접근할 수 있고 내보낼 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.";
@@ -1195,8 +1187,6 @@
 "Close without saving?" = "저장하지 않고 닫을까요?";
 "Close Without Saving" = "저장하지 않고 닫기";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "내보낸 사진이 아직 파일이나 사진에 저장되지 않았습니다. 이미 공유했다면 닫아도 됩니다.";
-"Keeps the keywords these photos already have." = "사진에 이미 있는 키워드를 유지합니다.";
-"Removes the keywords these photos already have." = "사진에 이미 있는 키워드를 제거합니다.";
 "Reset the “%@” Page" = "“%@” 페이지 초기화";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "프리셋 \"%@\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.";
 "No photos match these filters" = "현재 필터에 일치하는 사진이 없습니다";
@@ -1229,3 +1219,11 @@
 "Masks" = "마스크";
 "Watermark" = "워터마크";
 "Use / to nest groups." = "/로 하위 그룹을 만들 수 있습니다.";
+"%d selected" = "%d장 선택됨";
+"Group" = "그룹";
+"Optional" = "선택 사항";
+"Separate with commas" = "쉼표로 구분";
+"Existing Keywords" = "기존 키워드";
+"Photos with this keyword" = "이 키워드가 포함된 사진";
+"Apply to 1 Photo" = "사진 1장에 적용";
+"Apply to %d Photos" = "사진 %d장에 적용";

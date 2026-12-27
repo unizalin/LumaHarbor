@@ -56,7 +56,7 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
         "zh-Hans": ["1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "EXIF", "HEIC", "ISO", "JPEG", "PNG", "RGB", "TIFF", "sRGB"],
         "de": [
             ", ", "%@: %@", "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "Detail", "EXIF", "Format", "HEIC", "Horizontal", "ISO", "JPEG",
-            "Magenta", "Name", "OK", "Offline", "Orange", "Original", "PNG", "Radius", "RGB", "Standard", "System",
+            "Magenta", "Name", "OK", "Offline", "Optional", "Orange", "Original", "PNG", "Radius", "RGB", "Standard", "System",
             "TIFF", "Vignette", "sRGB",
         ],
         "fr": [

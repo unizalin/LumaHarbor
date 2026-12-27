@@ -164,13 +164,13 @@ struct PadThumbnailCell: View {
                         ForEach(0..<photo.rating, id: \.self) { _ in Image(systemName: "star.fill") }
                     }
                     .font(.caption2)
-                    .foregroundStyle(Self.starColor)
+                    .foregroundStyle(Color.photoRating)
                 }
                 HStack(spacing: 4) {
                     name
                     Spacer(minLength: 4)
                     HStack(spacing: 2) {
-                        Image(systemName: "star.fill").foregroundStyle(Self.starColor)
+                        Image(systemName: "star.fill").foregroundStyle(Color.photoRating)
                         Text(photo.rating, format: .number)
                     }
                     .fixedSize()
@@ -180,9 +180,6 @@ struct PadThumbnailCell: View {
             name
         }
     }
-
-    /// Yellow alone is hard to see on the white page.
-    private static let starColor = Color.orange
 
     @ViewBuilder
     private var thumbnail: some View {

@@ -1723,6 +1723,30 @@ private struct BrushMaskRenameSheet: View {
     }
 
     var body: some View {
+        window.task {
+            await Task.yield()
+            guard !Task.isCancelled, isVoiceOverEnabled else { return }
+            isNameFocused = true
+        }
+    }
+
+    #if os(iOS)
+    private var window: some View {
+        TouchWindow(
+            L10n.t("Rename"), leading: TouchWindowAction(L10n.t("Cancel")) { dismiss() },
+            main: TouchWindowAction(L10n.t("Save"), isEnabled: !trimmedName.isEmpty, run: save), fitsContent: true
+        ) {
+            TouchWindowRow(L10n.t("Name"), controlWidth: 360) {
+                EditorTextField(L10n.t("Name"), text: $name)
+                    .submitLabel(.done)
+                    .onSubmit(save)
+                    .accessibilityIdentifier("brush-mask-name")
+                    .accessibilityFocused($isNameFocused)
+            }
+        }
+    }
+    #else
+    private var window: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(L10n.t("Rename"))
@@ -1743,6 +1767,7 @@ private struct BrushMaskRenameSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Color.accentFill)
                 .disabled(trimmedName.isEmpty)
                 .accessibilityIdentifier("brush-mask-rename-save")
 
@@ -1757,12 +1782,8 @@ private struct BrushMaskRenameSheet: View {
             }
             .padding(20)
         }
-        .task {
-            await Task.yield()
-            guard !Task.isCancelled, isVoiceOverEnabled else { return }
-            isNameFocused = true
-        }
     }
+    #endif
 
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -179,44 +179,7 @@ struct PadLibraryGrid: View {
                 )
             }
             .sheet(isPresented: $isShowingBatchKeywords) {
-                NavigationStack {
-                    Form {
-                        Section(L10n.t("Keywords")) {
-                            TextField(L10n.t("Keyword"), text: $batchKeywordsText)
-                                .textInputAutocapitalization(.never)
-                                .disableAutocorrection(true)
-                            Text(L10n.t("Separate keywords with commas."))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Section {
-                            Picker(L10n.t("Keywords"), selection: $replacesBatchKeywords) {
-                                Text(L10n.t("Add")).tag(false)
-                                Text(L10n.t("Replace")).tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                        } footer: {
-                            Text(L10n.t(replacesBatchKeywords
-                                ? "Removes the keywords these photos already have."
-                                : "Keeps the keywords these photos already have."))
-                        }
-                    }
-                    .navigationTitle(L10n.t("Keywords"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button(L10n.t("Cancel")) { isShowingBatchKeywords = false }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(L10n.t("Save")) {
-                                isShowingBatchKeywords = false
-                                applyKeywordsToSelected()
-                            }
-                            .disabled(batchKeywordInputs.isEmpty)
-                        }
-                    }
-                }
-                .presentationDetents([.medium])
+                batchKeywordsWindow
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !library.selectedPhotoIDs.isEmpty {
@@ -707,7 +670,7 @@ struct PadLibraryGrid: View {
 
     private var selectionSummary: some View {
         Label {
-            Text("\(library.selectedPhotoIDs.count) \(L10n.t("selected"))")
+            Text(String(format: L10n.t("%d selected"), library.selectedPhotoIDs.count))
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -983,6 +946,36 @@ struct PadLibraryGrid: View {
     private func applyFlagToSelected(_ flag: PhotoFlag) {
         applyToSelected { photoID in
             await services.batchCoordinator.setFlag(flag, for: photoID)
+        }
+    }
+
+    private var batchKeywordsWindow: some View {
+        let count = library.selectedPhotoIDs.count
+        return TouchWindow(
+            L10n.t("Keywords"),
+            leading: TouchWindowAction(L10n.t("Cancel")) { isShowingBatchKeywords = false },
+            main: TouchWindowAction(
+                count == 1 ? L10n.t("Apply to 1 Photo") : String(format: L10n.t("Apply to %d Photos"), count),
+                isEnabled: !batchKeywordInputs.isEmpty
+            ) {
+                isShowingBatchKeywords = false
+                applyKeywordsToSelected()
+            },
+            fitsContent: true
+        ) {
+            TouchWindowField(L10n.t("Keywords"), text: $batchKeywordsText, prompt: L10n.t("Separate with commas"))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            TouchWindowRow(L10n.t("Existing Keywords"), controlWidth: 260) {
+                Picker(L10n.t("Existing Keywords"), selection: $replacesBatchKeywords) {
+                    Text(L10n.t("Keep")).tag(false)
+                    Text(L10n.t("Replace")).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(L10n.t("Existing Keywords")))
+            }
         }
     }
 

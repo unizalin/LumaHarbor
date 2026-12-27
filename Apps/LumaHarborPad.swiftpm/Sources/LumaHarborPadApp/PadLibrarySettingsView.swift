@@ -54,6 +54,7 @@ enum PadThumbnailCacheBudget: Int64, CaseIterable, Identifiable {
 /// (`Sources/LumaHarborApp/AppServices.swift`), which this file never
 /// imports or references.
 struct PadLibrarySettingsView: View {
+    @Environment(\.dismiss) private var dismiss
     let services: PadAppServices
     let userDefaults: UserDefaults
 
@@ -68,37 +69,22 @@ struct PadLibrarySettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section { FirstEditPreferenceToggle(isOn: $isFirstEditOn) }
-            Section {
-                ForEach(PadThumbnailCacheBudget.allCases) { budget in
-                    Button {
-                        selection = budget
-                        apply(budget)
-                    } label: {
-                        HStack {
-                            Text(budget.displayName)
-                            Spacer()
-                            // Never rely on the checkmark's color alone --
-                            // its presence/absence is itself the signal.
-                            if selection == budget {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 44)
-                    .accessibilityAddTraits(selection == budget ? [.isSelected] : [])
-                }
-            } header: {
-                Text(L10n.t("Thumbnail Cache"))
-            } footer: {
-                Text(L10n.t("A larger cache keeps more thumbnails available offline, but uses more storage."))
-                    .editorSupportingText()
-            }
+        TouchWindow(
+            L10n.t("Settings"), trailing: TouchWindowAction(L10n.t("Close")) { dismiss() }, fitsContent: true
+        ) {
+            FirstEditPreferenceToggle(isOn: $isFirstEditOn)
+                .padding(.vertical, 6)
+                .touchWindowRow()
+            TouchWindowPicker(
+                L10n.t("Thumbnail Cache"),
+                note: L10n.t("A larger cache keeps more thumbnails available offline, but uses more storage."),
+                selection: Binding(get: { selection }, set: { budget in
+                    selection = budget
+                    apply(budget)
+                }),
+                options: PadThumbnailCacheBudget.allCases.map { ($0, $0.displayName) }
+            )
         }
-        .navigationTitle(L10n.t("Settings"))
         .alert(item: $alert) { alert in
             Alert(
                 title: Text(alert.title),

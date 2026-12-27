@@ -67,7 +67,7 @@ public struct FirstEditOverlayView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 26, height: 26)
-                            .background(Color.accentColor, in: Circle())
+                            .background(Color.accentFill, in: Circle())
                             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
                             .scaleEffect(1 / viewportScale)
                             .position(x: imageFrame.minX + x * imageFrame.width, y: imageFrame.minY + y * imageFrame.height)

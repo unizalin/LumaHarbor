@@ -33,7 +33,11 @@ struct PadRootView: View {
         NavigationStack {
             content
                 .navigationTitle(navigationTitle)
-                .navigationBarTitleDisplayMode(editor.document == nil ? .large : .inline)
+                // The same small title on both routes, so the photos do not
+                // jump when the editor closes. The library's one sits beside
+                // the button for the sources.
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarRole(editor.document == nil ? .editor : .automatic)
                 .toolbar {
                     if editor.document == nil {
                         ToolbarItem {
@@ -59,16 +63,7 @@ struct PadRootView: View {
                     }
                 }
                 .sheet(isPresented: $isShowingSettings) {
-                    NavigationStack {
-                        PadLibrarySettingsView(services: services, userDefaults: services.userDefaults)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button(L10n.t("Close")) {
-                                        isShowingSettings = false
-                                    }
-                                }
-                            }
-                    }
+                    PadLibrarySettingsView(services: services, userDefaults: services.userDefaults)
                 }
                 // One importer serves both opening and relinking: SwiftUI only
                 // honours the last `fileImporter` attached to the same view,
@@ -267,8 +262,18 @@ struct PadRootView: View {
         }
     }
 
+    /// The name of the open photo, or of the place whose photos the library shows.
     private var navigationTitle: String {
-        editor.document?.workingURL.deletingPathExtension().lastPathComponent ?? "LumaHarbor"
+        if let document = editor.document {
+            return document.workingURL.deletingPathExtension().lastPathComponent
+        }
+        switch library.selection {
+        case .smart(.recentlyEdited): return L10n.t("Recently Edited")
+        case .smart(.appStorage): return L10n.t("App Copies")
+        case .smart: return L10n.t("All Photos")
+        case .source(let id), .folder(let id, _):
+            return library.sources.first { $0.id == id }?.displayName ?? L10n.t("Library")
+        }
     }
 
     @ViewBuilder

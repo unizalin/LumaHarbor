@@ -58,33 +58,20 @@ struct PadPresetPanel: View {
             }
         }
         .sheet(isPresented: $isCreatingPreset) {
-            NavigationStack {
-                PadPresetCreateSheet(
-                    adjustments: editor.adjustments,
-                    presetLibrary: presetLibrary
-                ) {
-                    isCreatingPreset = false
-                }
+            PadPresetCreateSheet(adjustments: editor.adjustments, presetLibrary: presetLibrary) {
+                isCreatingPreset = false
             }
         }
         .sheet(item: $editingPreset) { preset in
-            NavigationStack {
-                PadPresetEditSheet(preset: preset, presetLibrary: presetLibrary) {
-                    editingPreset = nil
-                }
+            PadPresetEditSheet(preset: preset, presetLibrary: presetLibrary) {
+                editingPreset = nil
             }
         }
         .sheet(item: $importResult) { result in
-            NavigationStack {
+            TouchWindow(
+                L10n.t("Preset Import Results"), main: TouchWindowAction(L10n.t("Done")) { importResult = nil }
+            ) {
                 PresetImportResultsView(result: result)
-                    .padding()
-                    .navigationTitle(L10n.t("Preset Import Results"))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(L10n.t("Done")) { importResult = nil }
-                        }
-                    }
             }
         }
         // Each file picker sits on its own background view. Pickers chained on
@@ -263,15 +250,16 @@ struct PadPresetPanel: View {
 
     private var scopePicker: some View {
         ViewThatFits(in: .horizontal) {
-            Picker(L10n.t("Scope"), selection: $presetLibrary.scope) {
+            Picker(L10n.t("Preset scope"), selection: $presetLibrary.scope) {
                 ForEach(PadPresetScope.allCases) { scope in
                     Text(L10n.t(scope.rawValue)).tag(scope)
                 }
             }
             .pickerStyle(.segmented)
             .frame(minHeight: 44)
+            .accessibilityLabel(Text(L10n.t("Preset scope")))
 
-            Picker(L10n.t("Scope"), selection: $presetLibrary.scope) {
+            Picker(L10n.t("Preset scope"), selection: $presetLibrary.scope) {
                 ForEach(PadPresetScope.allCases) { scope in
                     Text(L10n.t(scope.rawValue)).tag(scope)
                 }
@@ -279,26 +267,25 @@ struct PadPresetPanel: View {
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel(Text(L10n.t("Preset scope")))
     }
 
     private var applyModePicker: some View {
         ViewThatFits(in: .horizontal) {
-            Picker(L10n.t("Apply Mode"), selection: $applicationMode) {
+            Picker(L10n.t("Apply mode"), selection: $applicationMode) {
                 Text(L10n.t("Merge")).tag(PresetApplicationMode.merge)
                 Text(L10n.t("Replace")).tag(PresetApplicationMode.replace)
             }
             .pickerStyle(.segmented)
             .frame(minHeight: 44)
+            .accessibilityLabel(Text(L10n.t("Apply mode")))
 
-            Picker(L10n.t("Apply Mode"), selection: $applicationMode) {
+            Picker(L10n.t("Apply mode"), selection: $applicationMode) {
                 Text(L10n.t("Merge")).tag(PresetApplicationMode.merge)
                 Text(L10n.t("Replace")).tag(PresetApplicationMode.replace)
             }
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel(Text(L10n.t("Apply mode")))
     }
 
     @ViewBuilder
@@ -540,6 +527,33 @@ struct PadPresetDataFileDocument: FileDocument {
     }
 }
 
+/// The rows that the windows for a new and a saved preset share.
+private struct PadPresetWindow<Fields: View>: View {
+    let title: String
+    @Binding var name: String
+    @Binding var groupPath: String
+    @Binding var isFavorite: Bool
+    let isSaving: Bool
+    let cancel: () -> Void
+    let save: () -> Void
+    @ViewBuilder let fields: () -> Fields
+
+    var body: some View {
+        TouchWindow(
+            title, leading: TouchWindowAction(L10n.t("Cancel"), run: cancel),
+            main: TouchWindowAction(
+                L10n.t("Save"),
+                isEnabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving, run: save
+            )
+        ) {
+            TouchWindowField(L10n.t("Name"), text: $name)
+            TouchWindowField(L10n.t("Group"), text: $groupPath, prompt: L10n.t("Optional"))
+            Toggle(L10n.t("Favorite"), isOn: $isFavorite).touchWindowRow()
+            fields()
+        }
+    }
+}
+
 struct PadPresetCreateSheet: View {
     let adjustments: PhotoAdjustments
     @ObservedObject var presetLibrary: PadPresetLibrary
@@ -560,23 +574,11 @@ struct PadPresetCreateSheet: View {
     }
 
     var body: some View {
-        Form {
-            Section(L10n.t("Preset details")) {
-                TextField(L10n.t("Name"), text: $name)
-                TextField(L10n.t("Group (optional)"), text: $groupPath)
-                Toggle(L10n.t("Favorite"), isOn: $isFavorite)
-            }
+        PadPresetWindow(
+            title: L10n.t("Create preset"), name: $name, groupPath: $groupPath, isFavorite: $isFavorite, isSaving: isSaving,
+            cancel: dismissSheet, save: save
+        ) {
             PadPresetFieldSelection(selectedFields: $selectedFields)
-        }
-        .navigationTitle(L10n.t("Create preset"))
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.t("Cancel")) { dismissSheet() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.t("Save")) { save() }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
-            }
         }
     }
 
@@ -626,23 +628,11 @@ struct PadPresetEditSheet: View {
     }
 
     var body: some View {
-        Form {
-            Section(L10n.t("Preset details")) {
-                TextField(L10n.t("Name"), text: $name)
-                TextField(L10n.t("Group (optional)"), text: $groupPath)
-                Toggle(L10n.t("Favorite"), isOn: $isFavorite)
-            }
+        PadPresetWindow(
+            title: L10n.t("Edit preset"), name: $name, groupPath: $groupPath, isFavorite: $isFavorite, isSaving: isSaving,
+            cancel: dismissSheet, save: save
+        ) {
             PadPresetFieldSelection(selectedFields: $selectedFields, available: fieldsInPreset)
-        }
-        .navigationTitle(L10n.t("Edit preset"))
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L10n.t("Cancel")) { dismissSheet() }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(L10n.t("Save")) { save() }
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSaving)
-            }
         }
     }
 
@@ -674,46 +664,62 @@ struct PadPresetFieldSelection: View {
     var available = Set(AdjustmentFieldID.allCases)
 
     var body: some View {
-        Section {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 16) {
-                Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
-                    .disabled(available.isSubset(of: selectedFields))
-                Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
-                    .disabled(available.isDisjoint(with: selectedFields))
+                title
                 Spacer(minLength: 0)
-                Text(verbatim: "\(selectedFields.intersection(available).count) / \(available.count)")
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                choices
             }
-            .buttonStyle(.borderless)
-            .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
-        } header: {
-            Text(L10n.t("Included adjustments"))
+            VStack(alignment: .leading, spacing: 0) {
+                title.padding(.top, 8)
+                choices
+            }
         }
-        Section {
-            ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
-                let fields = AdjustmentFieldID.allCases.filter { available.contains($0) && group.fields.contains($0) }
-                if fields.count == 1, let field = fields.first {
-                    Toggle(field.displayName, isOn: binding(for: field))
-                } else if !fields.isEmpty {
-                    DisclosureGroup {
-                        ForEach(fields, id: \.self) { field in
-                            Toggle(field.displayName, isOn: binding(for: field))
-                        }
-                    } label: {
-                        LabeledContent(group.label) {
-                            Text(verbatim: "\(selectedFields.intersection(fields).count) / \(fields.count)")
-                                .monospacedDigit()
-                        }
+        .padding(.top, 12)
+        .touchWindowRow()
+        ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+            let fields = AdjustmentFieldID.allCases.filter { available.contains($0) && group.fields.contains($0) }
+            if fields.count == 1, let field = fields.first {
+                Toggle(field.displayName, isOn: binding(for: field)).touchWindowRow()
+            } else if !fields.isEmpty {
+                PadPresetFieldGroup(title: group.label, summary: count(of: fields)) {
+                    ForEach(fields, id: \.self) { field in
+                        Toggle(field.displayName, isOn: binding(for: field)).touchWindowRow()
                     }
                 }
             }
         }
     }
 
+    private var title: some View {
+        Text(L10n.t("Included adjustments"))
+            .panelTitle(.subgroup)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var choices: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { choiceControls }
+            VStack(alignment: .leading, spacing: 0) { choiceControls }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var choiceControls: some View {
+        Text(verbatim: count(of: Array(available))).monospacedDigit().foregroundStyle(.secondary)
+        Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
+            .disabled(available.isSubset(of: selectedFields))
+        Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
+            .disabled(available.isDisjoint(with: selectedFields))
+    }
+
+    private func count(of fields: [AdjustmentFieldID]) -> String {
+        "\(selectedFields.intersection(fields).count) / \(fields.count)"
+    }
+
     private func largeLabel(_ title: String) -> some View {
         Text(title)
-            .frame(minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }
 
@@ -728,3 +734,35 @@ struct PadPresetFieldSelection: View {
     }
 }
 
+/// A group of adjustments, which starts closed. The arrow sits at the trailing
+/// edge, as in the panels.
+private struct PadPresetFieldGroup<Fields: View>: View {
+    let title: String
+    let summary: String
+    @ViewBuilder let fields: () -> Fields
+    @State private var isExpanded = false
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Text(title).panelTitle(.part).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Text(verbatim: summary).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+            }
+            .touchWindowRow()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(verbatim: "\(summary), \(L10n.t(isExpanded ? "Expanded" : "Collapsed"))"))
+        if isExpanded { fields() }
+    }
+}

@@ -586,7 +586,6 @@
 "Curation" = "Curation";
 "None" = "None";
 "Save Keywords" = "Save Keywords";
-"Separate keywords with commas." = "Separate keywords with commas.";
 "Updated %d photos." = "Updated %d photos.";
 "Updated %d of %d photos." = "Updated %d of %d photos.";
 "Workspace" = "Workspace";
@@ -625,7 +624,6 @@
 "Keywords" = "Keywords";
 "Matches photos that contain this keyword." = "Matches photos that contain this keyword.";
 "Limit by capture date" = "Limit by capture date";
-"Date range" = "Date range";
 "From" = "From";
 "To" = "To";
 "Apply" = "Apply";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "Edit keywords for the selected photo";
 "Couldn't save keywords" = "Couldn't save keywords";
 "Collision" = "Existing file";
-"Leave blank to keep the full resolution." = "Leave blank to keep the full resolution.";
 "Enter a valid DPI." = "Enter a valid DPI.";
-"Leave blank to use the encoder default." = "Leave blank to use the encoder default.";
 
 "Search Adjustments" = "Search Adjustments";
 "Tools" = "Tools";
@@ -784,7 +780,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "A value in this XMP file is larger than LumaHarbor allows.";
 "Add favorite" = "Add favorite";
 "Adjust submode" = "Adjust submode";
-"Apply Mode" = "Apply Mode";
 "Batch action" = "Batch action";
 "Built-in presets are read-only." = "Built-in presets are read-only.";
 "Built-in presets can't be changed." = "Built-in presets can't be changed.";
@@ -838,7 +833,6 @@
 "Position" = "Position";
 "Preset" = "Preset";
 "Preset actions" = "Preset actions";
-"Preset details" = "Preset details";
 "Preset scope" = "Preset scope";
 "Previewing. Tap again or use Apply button to commit." = "Previewing. Tap again or use Apply button to commit.";
 "Reconnect the drive or choose a different scope, then retry." = "Reconnect the drive or choose a different scope, then retry.";
@@ -846,7 +840,6 @@
 "Restore backup" = "Restore backup";
 "Review the per-file results and retry the ones that failed." = "Review the per-file results and retry the ones that failed.";
 "Save State" = "Save State";
-"Scope" = "Scope";
 "Search Presets" = "Search Presets";
 "Select photos for batch actions" = "Select photos for batch actions";
 "Shutter" = "Shutter";
@@ -926,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "No photos to export. Select photos in the library and try again.";
 "Choose Folder…" = "Choose Folder…";
 "Cancelling Export…" = "Cancelling Export…";
-"Export Results" = "Export Results";
 "Succeeded" = "Succeeded";
 "Failed" = "Failed";
 "Check source access and the export folder, then try again." = "Check source access and the export folder, then try again.";
@@ -1195,8 +1187,6 @@
 "Close without saving?" = "Close without saving?";
 "Close Without Saving" = "Close Without Saving";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "The exported photo isn't in Files or Photos yet. If you already shared it, you can close.";
-"Keeps the keywords these photos already have." = "Keeps the keywords these photos already have.";
-"Removes the keywords these photos already have." = "Removes the keywords these photos already have.";
 "Reset the “%@” Page" = "Reset the “%@” Page";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Are you sure you want to delete preset \"%@\"? This action cannot be undone.";
 "No photos match these filters" = "No photos match these filters";
@@ -1229,3 +1219,11 @@
 "Masks" = "Masks";
 "Watermark" = "Watermark";
 "Use / to nest groups." = "Use / to nest groups.";
+"%d selected" = "%d selected";
+"Group" = "Group";
+"Optional" = "Optional";
+"Separate with commas" = "Separate with commas";
+"Existing Keywords" = "Existing Keywords";
+"Photos with this keyword" = "Photos with this keyword";
+"Apply to 1 Photo" = "Apply to 1 Photo";
+"Apply to %d Photos" = "Apply to %d Photos";

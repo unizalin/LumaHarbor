@@ -23,8 +23,10 @@ public struct FirstEditPreferenceToggle: View {
         Toggle(isOn: $isOn) {
             Text(L10n.t("One-Tap Edit (Trial)"))
             Text(L10n.t("Suggests a level horizon, clouds, subject emphasis and crops for one photo at a time. Everything runs on this device."))
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .panelNoteFont()
+                // The toggle already dims its second line. The style `.secondary`
+                // would dim it again, the color does not.
+                .foregroundStyle(Color.secondary)
         }
     }
 }
@@ -449,7 +451,7 @@ public struct FirstEditReviewPanel: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5)
-                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 4))
+                            .background(Color.accentFill, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
                 Text(title).panelNoteFont().multilineTextAlignment(.center)
@@ -519,6 +521,7 @@ public struct FirstEditActionBar: View {
                     .keyboardShortcut(.cancelAction)
                 Button { editor.applyFirstEdit() } label: { Text(L10n.t("Apply")).frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent)
+                    .tint(Color.accentFill)
                     .disabled(!editor.canApplyFirstEdit)
             }
             .controlSize(.large)

@@ -169,13 +169,17 @@ struct PadLibraryView: View {
                     guard isSidebarPresented else { return action() }
                     actionAfterSidebarCloses = action
                     isSidebarPresented = false
-                }
+                },
+                closeWindow: { isSidebarPresented = false }
             )
+            .navigationTitle(L10n.t("Library"))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("Close")) {
                         isSidebarPresented = false
                     }
+                    .keyboardShortcut(.cancelAction)
                 }
             }
         }

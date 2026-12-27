@@ -212,7 +212,7 @@ struct PadMetadataBlock: View {
             }
         } label: {
             Image(systemName: value > rating ? "star" : "star.fill")
-                .foregroundStyle(value > rating ? Color.secondary : Color.yellow)
+                .foregroundStyle(value > rating ? Color.secondary : Color.photoRating)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }

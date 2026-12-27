@@ -257,6 +257,7 @@ struct PadEditorInspectorContainer: View {
                 .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
+        .tint(Color.accentFill)
         .accessibilityLabel(Text(L10n.t("Show Inspector")))
         .help(Text(L10n.t("Show Inspector")))
     }

@@ -645,7 +645,7 @@ private struct MetadataPanel: View {
                     model.setRatingForSelectedPhoto(isCurrent ? 0 : value)
                 } label: {
                     Image(systemName: value > photo.rating ? "star" : "star.fill")
-                        .foregroundStyle(value > photo.rating ? Color.secondary : Color.yellow)
+                        .foregroundStyle(value > photo.rating ? Color.secondary : Color.photoRating)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }

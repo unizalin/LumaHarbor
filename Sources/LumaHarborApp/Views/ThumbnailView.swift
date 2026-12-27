@@ -178,7 +178,7 @@ struct PhotoGridCell: View {
                             HStack(spacing: 4) {
                                 if photo.rating > 0 {
                                     Label("\(photo.rating)", systemImage: "star.fill")
-                                        .foregroundStyle(.yellow)
+                                        .foregroundStyle(Color.photoRating)
                                 }
                                 if photo.flag != .none {
                                     Image(systemName: photo.flag == .pick ? "flag.fill" : "xmark.octagon.fill")

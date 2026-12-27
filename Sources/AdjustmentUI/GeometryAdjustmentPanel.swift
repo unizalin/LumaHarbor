@@ -268,7 +268,7 @@ public struct GeometryAdjustmentPanel: View {
     private var lensCorrection: some View {
         section(.lensCorrection, L10n.t("Lens Correction"), isOpen: false) {
             VStack(alignment: .leading, spacing: 8) {
-                Picker(L10n.t("Lens Correction"), selection: lensCorrectionModeBinding) {
+                Picker(L10n.t("Mode"), selection: lensCorrectionModeBinding) {
                     Text(L10n.t("Off")).tag(LensCorrectionMode.off)
                     Text(L10n.t("Automatic")).tag(LensCorrectionMode.automatic)
                     Text(L10n.t("Manual")).tag(LensCorrectionMode.manual)

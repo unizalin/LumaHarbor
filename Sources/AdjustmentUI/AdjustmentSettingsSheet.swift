@@ -150,62 +150,39 @@ public struct AdjustmentSettingsSheet: View {
     }
     #else
     private var touchBody: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let source = sources.first(where: { $0.id == sourceID }) {
-                        sourceCard(source).padding(.bottom, 12)
-                    }
-                    ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
-                        Divider()
-                        Toggle(isOn: isSelected(group)) {
-                            let summary = Text(group.contentSummary).font(.footnote).foregroundStyle(.secondary)
-                            ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 12) {
-                                    Text(group.label).fixedSize()
-                                    Spacer(minLength: 0)
-                                    summary.fixedSize()
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(group.label)
-                                    summary
-                                }
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
+        TouchWindow(
+            action.title, leading: TouchWindowAction(L10n.t("Cancel")) { dismiss() },
+            main: TouchWindowAction(confirmTitle, isEnabled: canConfirm, run: confirm)
+        ) {
+            if let source = sources.first(where: { $0.id == sourceID }) {
+                sourceCard(source).padding(.bottom, 12)
+            }
+            ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+                Divider()
+                Toggle(isOn: isSelected(group)) {
+                    let summary = Text(group.contentSummary).font(.footnote).foregroundStyle(.secondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Text(group.label).fixedSize()
+                            Spacer(minLength: 0)
+                            summary.fixedSize()
                         }
-                        .toggleStyle(RoundCheckStyle())
-                        .disabled(!available.contains(group))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.label)
+                            summary
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Divider()
-                    HStack(spacing: 24) {
-                        Button { selection = available } label: { footerLabel(L10n.t("Check All")) }
-                        Button { selection.removeAll() } label: { footerLabel(L10n.t("Check None")) }
-                    }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 8)
+                .toggleStyle(RoundCheckStyle())
+                .disabled(!available.contains(group))
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button(action: confirm) {
-                    Text(confirmTitle).fontWeight(.semibold).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canConfirm)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(.bar)
-            }
-            .navigationTitle(action.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Cancel")) { dismiss() }
-                }
+            Divider()
+            HStack(spacing: 24) {
+                Button { selection = available } label: { footerLabel(L10n.t("Check All")) }
+                Button { selection.removeAll() } label: { footerLabel(L10n.t("Check None")) }
             }
         }
     }

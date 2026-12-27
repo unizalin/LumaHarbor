@@ -586,7 +586,6 @@
 "Curation" = "整理";
 "None" = "无";
 "Save Keywords" = "保存关键字";
-"Separate keywords with commas." = "请用逗号分隔关键字。";
 "Updated %d photos." = "已更新 %d 张照片。";
 "Updated %d of %d photos." = "已更新 %d/%d 张照片。";
 "Workspace" = "工作区";
@@ -625,7 +624,6 @@
 "Keywords" = "关键字";
 "Matches photos that contain this keyword." = "筛选包含此关键字的照片。";
 "Limit by capture date" = "按拍摄日期筛选";
-"Date range" = "日期范围";
 "From" = "从";
 "To" = "到";
 "Apply" = "应用";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "编辑所选照片的关键字";
 "Couldn't save keywords" = "无法保存关键字";
 "Collision" = "同名文件";
-"Leave blank to keep the full resolution." = "留空以保留完整分辨率。";
 "Enter a valid DPI." = "请输入有效的 DPI。";
-"Leave blank to use the encoder default." = "留空以使用编码器默认值。";
 
 "Search Adjustments" = "搜索工具";
 "Tools" = "工具";
@@ -784,7 +780,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "此 XMP 文件中有值超出 LumaHarbor 的限制。";
 "Add favorite" = "添加到收藏";
 "Adjust submode" = "调整子模式";
-"Apply Mode" = "应用模式";
 "Batch action" = "批量操作";
 "Built-in presets are read-only." = "内建预设为只读。";
 "Built-in presets can't be changed." = "无法修改内建预设。";
@@ -838,7 +833,6 @@
 "Position" = "位置";
 "Preset" = "预设";
 "Preset actions" = "预设操作";
-"Preset details" = "预设详细信息";
 "Preset scope" = "预设范围";
 "Previewing. Tap again or use Apply button to commit." = "正在预览。再次轻点或选择“应用”即可确认。";
 "Reconnect the drive or choose a different scope, then retry." = "请重新连接磁盘，或选择其他范围后重试。";
@@ -846,7 +840,6 @@
 "Restore backup" = "恢复备份";
 "Review the per-file results and retry the ones that failed." = "请查看各文件的结果，然后重试失败的项目。";
 "Save State" = "保存状态";
-"Scope" = "范围";
 "Search Presets" = "搜索预设";
 "Select photos for batch actions" = "选择要批量处理的照片";
 "Shutter" = "快门";
@@ -926,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "没有可导出的照片。请在图库中选择照片后重试。";
 "Choose Folder…" = "选择文件夹…";
 "Cancelling Export…" = "正在取消导出…";
-"Export Results" = "导出结果";
 "Succeeded" = "成功";
 "Failed" = "失败";
 "Check source access and the export folder, then try again." = "请确认可以访问照片来源，并且导出文件夹可写入，然后重试。";
@@ -1195,8 +1187,6 @@
 "Close without saving?" = "尚未存储，要关闭吗？";
 "Close Without Saving" = "不存储，直接关闭";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "导出的照片还没有存储到“文件”或“照片”。如果已经分享出去，可以直接关闭。";
-"Keeps the keywords these photos already have." = "保留这些照片原有的关键词。";
-"Removes the keywords these photos already have." = "会移除这些照片原有的关键词。";
 "Reset the “%@” Page" = "重置“%@”这一页";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "确定要删除预设“%@”吗？此操作无法撤销。";
 "No photos match these filters" = "没有照片符合当前的筛选";
@@ -1229,3 +1219,11 @@
 "Masks" = "蒙版";
 "Watermark" = "水印";
 "Use / to nest groups." = "用“/”分层。";
+"%d selected" = "已选择 %d 张";
+"Group" = "分组";
+"Optional" = "选填";
+"Separate with commas" = "用逗号分隔";
+"Existing Keywords" = "原有的关键字";
+"Photos with this keyword" = "包含这个关键字的照片";
+"Apply to 1 Photo" = "应用到 1 张";
+"Apply to %d Photos" = "应用到 %d 张";

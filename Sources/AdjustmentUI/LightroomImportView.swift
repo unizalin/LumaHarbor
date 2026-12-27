@@ -52,6 +52,37 @@ public struct LightroomImportView: View {
     }
 
     public var body: some View {
+        window
+            .interactiveDismissDisabled(isImporting || isPastImport)
+            .task { await model.look() }
+    }
+
+    /// It stays outside the scroll view, so that nobody misses it.
+    private var leftOutNote: String? {
+        guard model.foundCount > 0, !isPastImport else { return nil }
+        return String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut))
+    }
+
+    private var startTitle: String { String(format: L10n.t("Bring Over %d Photos"), model.items.count) }
+
+    #if os(iOS)
+    private var window: some View {
+        TouchWindow(
+            L10n.t("Bring Over Lightroom Edits"), leading: isPastImport ? nil : leadingAction,
+            main: isPastImport || isImporting || model.items.isEmpty
+                ? nil : TouchWindowAction(startTitle, isEnabled: model.phase == .ready, run: start),
+            mainNote: leftOutNote
+        ) {
+            VStack(alignment: .leading, spacing: 14) { content }
+        }
+    }
+
+    private var leadingAction: TouchWindowAction {
+        if isImporting { return TouchWindowAction(L10n.t("Stop")) { model.stop() } }
+        return TouchWindowAction(L10n.t(model.items.isEmpty ? "Close" : "Cancel")) { dismiss() }
+    }
+    #else
+    private var window: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(L10n.t("Bring Over Lightroom Edits"))
                 .panelTitle(.page)
@@ -65,9 +96,8 @@ public struct LightroomImportView: View {
                     .padding(.bottom, 12)
             }
             Divider()
-            if model.foundCount > 0, !isPastImport {
-                // Outside the scroll view, so that nobody misses it.
-                Text(String(format: L10n.t("Does not come over: %@."), Self.leftOutList(model.leftOut)))
+            if let leftOutNote {
+                Text(leftOutNote)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 20)
@@ -75,9 +105,29 @@ public struct LightroomImportView: View {
             }
             if !isPastImport { buttons.padding(.horizontal, 20).padding(.vertical, 12) }
         }
-        .interactiveDismissDisabled(isImporting || isPastImport)
-        .task { await model.look() }
     }
+
+    private var buttons: some View {
+        HStack {
+            Spacer()
+            if isImporting {
+                Button(L10n.t("Stop")) { model.stop() }
+                    .keyboardShortcut(.cancelAction)
+            } else if model.items.isEmpty {
+                Button(L10n.t("Close")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            } else {
+                Button(L10n.t("Cancel")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(startTitle, action: start)
+                .buttonStyle(.borderedProminent)
+                .tint(Color.accentFill)
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.phase != .ready)
+            }
+        }
+    }
+    #endif
 
     // MARK: - Content
 
@@ -263,31 +313,6 @@ public struct LightroomImportView: View {
         case .lensBlur: return L10n.t("lens blur")
         case .hdr: return L10n.t("HDR editing")
         }
-    }
-
-    // MARK: - Buttons
-
-    private var buttons: some View {
-        HStack {
-            Spacer()
-            if isImporting {
-                Button(L10n.t("Stop")) { model.stop() }
-                    .keyboardShortcut(.cancelAction)
-            } else if model.items.isEmpty {
-                Button(L10n.t("Close")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            } else {
-                Button(L10n.t("Cancel")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(String(format: L10n.t("Bring Over %d Photos"), model.items.count), action: start)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.phase != .ready)
-            }
-        }
-        #if os(iOS)
-        .controlSize(.large)
-        #endif
     }
 
     // MARK: - Pictures

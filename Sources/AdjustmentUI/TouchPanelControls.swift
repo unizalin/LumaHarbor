@@ -2,6 +2,18 @@ import Localization
 import SwiftUI
 
 /// A full-width action in a panel, for example "Edit Crop".
+public extension Color {
+    /// The accent color behind white text. The accent color of the iPad app is
+    /// a lighter blue in dark mode, for text. White text needs the darker one.
+    static var accentFill: Color {
+        #if os(iOS)
+        Color(.sRGB, red: 0.078, green: 0.463, blue: 0.824)
+        #else
+        .accentColor
+        #endif
+    }
+}
+
 public struct PanelButtonStyle: ButtonStyle {
     private let isProminent: Bool
 
@@ -40,7 +52,7 @@ public struct PanelButtonStyle: ButtonStyle {
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
                 .background(
-                    isProminent ? Color.accentColor : Color.primary.opacity(Self.fillOpacity),
+                    isProminent ? Color.accentFill : Color.primary.opacity(Self.fillOpacity),
                     in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 )
                 .opacity(!isEnabled ? 0.5 : configuration.isPressed ? 0.6 : 1)
@@ -258,7 +270,13 @@ extension View {
             .panelSettingFont()
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityHidden(true)
+        #if os(iOS)
+        // The menu button reads the name of the picker and the choice. A name
+        // set here would take the place of both.
+        let menu = labelsHidden()
+        #else
         let menu = labelsHidden().accessibilityLabel(Text(title))
+        #endif
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 name

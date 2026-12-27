@@ -95,11 +95,11 @@ final class PadEditorExportContractTests: XCTestCase {
         )
         XCTAssertTrue(source.contains(".navigationTitle(navigationTitle)"))
         XCTAssertTrue(
-            source.contains(".navigationBarTitleDisplayMode(editor.document == nil ? .large : .inline)"),
-            "the editor must not keep the library's large navigation-title row"
+            source.contains(".navigationBarTitleDisplayMode(.inline)") && !source.contains(".large"),
+            "a large title takes room from the photos, and they jump when the editor closes"
         )
         XCTAssertTrue(
-            source.contains("editor.document?.workingURL.deletingPathExtension().lastPathComponent"),
+            source.contains("if let document = editor.document {\n            return document.workingURL.deletingPathExtension().lastPathComponent"),
             "the compact editor title should identify the open photo"
         )
     }
@@ -198,9 +198,10 @@ final class PadEditorExportContractTests: XCTestCase {
 
     func testEditorWiresCompareModesToCanvasAndToolbar() throws {
         let source = try Self.loadEditorCompositionSource()
-        XCTAssertTrue(source.contains("setCompareMode(.single)"))
-        XCTAssertTrue(source.contains("setCompareMode(.sideBySide)"))
-        XCTAssertTrue(source.contains("setCompareMode(.verticalWipe)"))
+        XCTAssertTrue(source.contains("compareModeRow(.single, "))
+        XCTAssertTrue(source.contains("compareModeRow(.sideBySide, "))
+        XCTAssertTrue(source.contains("compareModeRow(.verticalWipe, "))
+        XCTAssertTrue(source.contains("set: { _ in editor.setCompareMode(mode) }"))
         XCTAssertTrue(source.contains("comparisonCanvas"))
         XCTAssertTrue(source.contains("setWipePosition"))
     }

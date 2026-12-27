@@ -39,6 +39,8 @@ struct PadLibrarySidebar: View {
     /// Runs work whose result may need the root view's alert. A sheet hides
     /// that alert, so the sheet presentation closes itself first.
     let performAfterClosing: (@escaping @MainActor () -> Void) -> Void
+    /// Closes the window around the sidebar. Nil for the fixed column.
+    var closeWindow: (() -> Void)?
     /// The source a remove confirmation is currently pending for. Non-nil
     /// drives `.confirmationDialog` below; set back to `nil` on every path
     /// out (confirm, cancel, or the dialog's own dismiss).
@@ -51,16 +53,20 @@ struct PadLibrarySidebar: View {
 
     var body: some View {
         List {
-            Section(L10n.t("Library")) {
-                smartScopeRow(L10n.t("All"), scope: .all, systemImage: "photo.on.rectangle")
+            Section {
+                smartScopeRow(L10n.t("All Photos"), scope: .all, systemImage: "photo.on.rectangle")
                 smartScopeRow(L10n.t("Recently Edited"), scope: .recentlyEdited, systemImage: "clock")
                 smartScopeRow(L10n.t("App Copies"), scope: .appStorage, systemImage: "square.and.arrow.down.on.square")
+            } header: {
+                // The window has this name as its title.
+                if closeWindow == nil { sectionTitle(L10n.t("Library")) }
             }
 
             Section {
                 if library.sources.isEmpty {
                     Text(L10n.t("No sources yet"))
                         .foregroundStyle(.secondary)
+                        .sidebarRow(isSelected: false)
                 } else {
                     ForEach(library.sources) { source in
                         HStack(spacing: 0) {
@@ -72,9 +78,7 @@ struct PadLibrarySidebar: View {
                             }
                             .accessibilityLabel(Text(L10n.t("More Actions for This Folder")))
                         }
-                            .listRowBackground(
-                                library.selection == .source(source.id) ? Color.accentColor.opacity(0.15) : Color.clear
-                            )
+                            .sidebarRow(isSelected: library.selection == .source(source.id))
                             .swipeActions(edge: .trailing) {
                                 Button(role: .destructive) {
                                     pendingRemoval = source
@@ -88,13 +92,13 @@ struct PadLibrarySidebar: View {
                     }
                 }
             } header: {
-                Text(L10n.t("Sources"))
+                sectionTitle(L10n.t("Sources"))
             } footer: {
                 LibraryUpdateLabel(updateStatus)
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle(L10n.t("Library"))
+        .contentMargins(.top, closeWindow == nil ? nil : 8, for: .scrollContent)
         .overlay {
             if showsOperationOverlay, let overlay = operationOverlayContent {
                 PadLibraryProgressOverlay(
@@ -104,13 +108,24 @@ struct PadLibrarySidebar: View {
             }
         }
         .toolbar {
-            ToolbarItem {
-                Button {
-                    onAddSource()
-                } label: {
-                    CaptionedToolbarLabel(L10n.t("Add Source"), caption: L10n.t("Add"), systemImage: "plus")
+            if closeWindow == nil {
+                ToolbarItem {
+                    Button(action: onAddSource) {
+                        CaptionedToolbarLabel(L10n.t("Add Source"), caption: L10n.t("Add"), systemImage: "plus")
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
                 }
-                .frame(minWidth: 44, minHeight: 44)
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onAddSource) {
+                        // A bar shows only the icon of a label.
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                            Text(L10n.t("Add"))
+                        }
+                    }
+                    .accessibilityLabel(Text(L10n.t("Add Source")))
+                }
             }
         }
         .fileImporter(
@@ -241,23 +256,35 @@ struct PadLibrarySidebar: View {
         }
     }
 
+    private func sectionTitle(_ title: String) -> some View {
+        // One long word, as in German, would break in the middle.
+        Text(title).panelTitle(.subgroup).textCase(nil).lineLimit(1).minimumScaleFactor(0.6)
+    }
+
+    /// Shows the photos of a place. The window is in their way, so it closes.
+    private func show(_ selection: LibrarySelection) {
+        library.select(selection)
+        closeWindow?()
+    }
+
     private func smartScopeRow(_ title: String, scope: LibraryScope, systemImage: String) -> some View {
         let selection = LibrarySelection.smart(scope)
         return Button {
-            library.select(selection)
+            show(selection)
         } label: {
             Label(title, systemImage: systemImage)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(library.selection == selection ? Color.accentColor.opacity(0.15) : Color.clear)
+        .accessibilityAddTraits(library.selection == selection ? .isSelected : [])
+        .sidebarRow(isSelected: library.selection == selection)
     }
 
     private func sourceRow(_ source: LibraryFolder) -> some View {
         let selection = LibrarySelection.source(source.id)
         return Button {
-            library.select(selection)
+            show(selection)
         } label: {
             ViewThatFits(in: .horizontal) {
                 HStack {
@@ -280,6 +307,7 @@ struct PadLibrarySidebar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(accessibilityLabel(for: source)))
+        .accessibilityAddTraits(library.selection == selection ? .isSelected : [])
     }
 
     private func newCount(of source: LibraryFolder) -> Int { library.updater.newPhotos[source.id]?.count ?? 0 }
@@ -349,5 +377,18 @@ struct PadLibrarySidebar: View {
 
     private func accessibilityLabel(for source: LibraryFolder) -> String {
         [source.displayName, statusMessage(for: source), newCountMessage(for: source)].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+private extension View {
+    /// A row is 52 points high, as in the windows, and all its corners are round.
+    func sidebarRow(isSelected: Bool) -> some View {
+        panelSettingFont()
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.15) : Color.clear)
+            )
     }
 }

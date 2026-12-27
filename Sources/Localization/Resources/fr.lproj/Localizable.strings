@@ -586,7 +586,6 @@
 "Curation" = "Classement";
 "None" = "Aucun";
 "Save Keywords" = "Enregistrer les mots-clés";
-"Separate keywords with commas." = "Séparez les mots-clés par des virgules.";
 "Updated %d photos." = "%d photos mises à jour.";
 "Updated %d of %d photos." = "%d photos sur %d mises à jour.";
 "Workspace" = "Espace de travail";
@@ -625,7 +624,6 @@
 "Keywords" = "Mots-clés";
 "Matches photos that contain this keyword." = "Affiche les photos contenant ce mot-clé.";
 "Limit by capture date" = "Limiter par date de prise de vue";
-"Date range" = "Période";
 "From" = "Du";
 "To" = "Au";
 "Apply" = "Appliquer";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "Modifier les mots-clés de la photo sélectionnée";
 "Couldn't save keywords" = "Impossible d’enregistrer les mots-clés";
 "Collision" = "Fichier existant";
-"Leave blank to keep the full resolution." = "Laissez vide pour conserver la résolution complète.";
 "Enter a valid DPI." = "Saisissez une valeur PPP valide.";
-"Leave blank to use the encoder default." = "Laissez vide pour utiliser la valeur par défaut de l’encodeur.";
 
 "Search Adjustments" = "Rechercher des réglages";
 "Tools" = "Outils";
@@ -784,7 +780,6 @@
 "A value in this XMP file is larger than LumaHarbor allows." = "Une valeur de ce fichier XMP dépasse la limite de LumaHarbor.";
 "Add favorite" = "Ajouter aux favoris";
 "Adjust submode" = "Sous-mode de réglage";
-"Apply Mode" = "Mode d’application";
 "Batch action" = "Action par lot";
 "Built-in presets are read-only." = "Les préréglages intégrés sont en lecture seule.";
 "Built-in presets can't be changed." = "Les préréglages intégrés ne peuvent pas être modifiés.";
@@ -838,7 +833,6 @@
 "Position" = "Emplacement";
 "Preset" = "Préréglage";
 "Preset actions" = "Actions du préréglage";
-"Preset details" = "Détails du préréglage";
 "Preset scope" = "Portée du préréglage";
 "Previewing. Tap again or use Apply button to commit." = "Aperçu en cours. Touchez de nouveau ou touchez « Appliquer » pour confirmer.";
 "Reconnect the drive or choose a different scope, then retry." = "Reconnectez le disque ou choisissez une autre portée, puis réessayez.";
@@ -846,7 +840,6 @@
 "Restore backup" = "Restaurer la sauvegarde";
 "Review the per-file results and retry the ones that failed." = "Consultez les résultats par fichier et réessayez pour ceux qui ont échoué.";
 "Save State" = "État de l’enregistrement";
-"Scope" = "Portée";
 "Search Presets" = "Rechercher des préréglages";
 "Select photos for batch actions" = "Sélectionner les photos à traiter par lot";
 "Shutter" = "Vitesse d’obturation";
@@ -926,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "Aucune photo à exporter. Sélectionnez des photos dans la photothèque, puis réessayez.";
 "Choose Folder…" = "Choisir un dossier…";
 "Cancelling Export…" = "Annulation de l’exportation…";
-"Export Results" = "Résultats de l’exportation";
 "Succeeded" = "Réussies";
 "Failed" = "Échouées";
 "Check source access and the export folder, then try again." = "Vérifiez que la source des photos est accessible et que vous pouvez écrire dans le dossier d’exportation, puis réessayez.";
@@ -1195,8 +1187,6 @@
 "Close without saving?" = "Fermer sans enregistrer ?";
 "Close Without Saving" = "Fermer sans enregistrer";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "La photo exportée n'est pas encore dans Fichiers ni dans Photos. Si vous l'avez déjà partagée, vous pouvez fermer.";
-"Keeps the keywords these photos already have." = "Conserve les mots-clés déjà présents sur ces photos.";
-"Removes the keywords these photos already have." = "Supprime les mots-clés déjà présents sur ces photos.";
 "Reset the “%@” Page" = "Réinitialiser la page « %@ »";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Voulez-vous vraiment supprimer le préréglage « %@ » ? Cette action est irréversible.";
 "No photos match these filters" = "Aucune photo ne correspond à ces filtres";
@@ -1229,3 +1219,11 @@
 "Masks" = "Masques";
 "Watermark" = "Filigrane";
 "Use / to nest groups." = "Utilisez / pour imbriquer les groupes.";
+"%d selected" = "%d sélectionnée(s)";
+"Group" = "Groupe";
+"Optional" = "Facultatif";
+"Separate with commas" = "Séparer par des virgules";
+"Existing Keywords" = "Mots-clés existants";
+"Photos with this keyword" = "Photos avec ce mot-clé";
+"Apply to 1 Photo" = "Appliquer à 1 photo";
+"Apply to %d Photos" = "Appliquer à %d photos";
