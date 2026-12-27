@@ -287,17 +287,19 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
         let held = expectation(description: "the index is held"), release = DispatchSemaphore(value: 0)
         index.setLibraryMutationHook { _ in
             held.fulfill()
-            release.wait()
+            // The limit ends the wait if the test stops before it signals.
+            _ = release.wait(timeout: .now() + 30)
             throw CancellationError()
         }
-        DispatchQueue.global().async { try? index.upsert(library: library) }
+        defer { index.setLibraryMutationHook(nil) }
+        let write = Task.detached { try? index.upsert(library: library) }
         await fulfillment(of: [held], timeout: 5)
         let reload = Task { await model.selectForTesting(libraryID: library.id) }
         await waitUntil("the reload to start") { model.reloadsInFlight == 1 }
         model.receiveScanBatch([scanned("B.ARW", in: library)])
         release.signal()
+        await write.value
         await reload.value
-        index.setLibraryMutationHook(nil)
         XCTAssertEqual(model.photos.map(\.filename), ["A.ARW", "B.ARW"])
         XCTAssertEqual(model.reloadsInFlight, 0)
     }

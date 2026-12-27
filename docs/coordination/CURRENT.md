@@ -11,14 +11,14 @@
 <!-- night-2026-12-23 -->
 - 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
   - 本頁改短，舊紀錄原文搬到封存檔。
-  - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。
+  - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。中途停止或逾時，不會留下測試程式。
   - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
-  - `NOT RUN`：另一個代理的審查。
-- 2026-12-27 新增兩份參考文件，沒有改程式。撰寫者 Claude，分支 `claude/ui-rules-and-map`，基底 `09502d8b`，以 PR 送審，合併由使用者決定。
+  - Gemini 唯讀審查（只傳這次的差異與本頁）：第一次對 `42e23a99` 是 `FAIL`，兩項中、三項低，已全部修正。
+- 2026-12-27 新增兩份參考文件，沒有改程式。撰寫者 Claude，分支 `claude/ui-rules-and-map`，基底 `09502d8b`，[PR #186](https://github.com/unizalin/LumaHarbor/pull/186) 已合併。
   - [畫面規則表](../development/ui-rules.md)：Mac 和 iPad 的字級、間距、設定列與視窗並排，已對到 [D-072](DECISIONS.md) 與 [D-073](DECISIONS.md)，並列出還不一致的地方。改版面前先看。
   - [修改地圖](../development/change-map.md)：想改什麼、去哪裡改、會不會影響另一個平台。
   - `PASS`：兩份文件提到的檔案與連結都存在，數字對照 `54f44737` 的程式。建置與測試 `NOT RUN`，因為沒有改程式。
-  - 下一步：Mac 其他視窗要不要跟著改，等使用者決定，先畫草圖。
+  - 下一步：見「待使用者決定」。
 - 2026-12-27 安裝 `54f44737`（iPad 所有視窗與圖庫側欄，[D-073](DECISIONS.md)，[PR #184](https://github.com/unizalin/LumaHarbor/pull/184)）。使用者同意兩台都裝，撰寫者 Claude。
   - iPad 與 Mac 的 Release 版都從 `54f44737` 建置，版本 0.3.2 (8)，簽章有效，都附天空模型。
   - 21:53 實體 iPad 安裝 `PASS`：安裝前完整備份；安裝後資料與備份相同；能啟動，沒有當機紀錄。啟動後照片紀錄只有 10 張的「最後看到時間」改變。App 內的 319 張照片檔逐檔比對，沒有增減或改變。描述檔仍是 2026-12-30 21:37 UTC 到期。
@@ -103,6 +103,7 @@ Mac 介面測試須使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測
 
 - 是否核准 W3-4 大型圖庫記憶體。
 - 降噪調查第 5 節的 6 項決定（0.4.0 開工前）。
+- Mac 其他視窗要不要改成 iPad 的新版面，先畫草圖（[畫面規則表](../development/ui-rules.md)）。
 
 待使用者操作或硬體：
 

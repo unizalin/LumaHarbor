@@ -12,8 +12,10 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -66,6 +68,26 @@ xctest = subprocess.run(
 ).stdout.strip()
 
 
+stopping = False
+running, lock = set(), threading.Lock()
+
+
+def kill(process):
+    # The whole group, so that nothing a test started stays behind.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def stop(*_):
+    global stopping
+    with lock:
+        stopping = True
+        for process in running:
+            kill(process)
+
+
 def run(index):
     modules = collections.defaultdict(list)
     for name in bins[index][1]:
@@ -74,17 +96,31 @@ def run(index):
     with open(OUT / f"group-{index}.log", "w") as log:
         for module, names in modules.items():
             command = [xctest, "-XCTest", ",".join(names), f".build/debug/{module}.xctest"]
+            with lock:
+                if stopping:
+                    return False
+                process = subprocess.Popen(
+                    command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                )
+                running.add(process)
             try:
-                done = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=LIMIT)
-                clean &= done.returncode == 0
+                clean &= process.wait(LIMIT) == 0
             except subprocess.TimeoutExpired:
                 clean = False
+            kill(process)
+            process.wait()
+            with lock:
+                running.remove(process)
     return clean
 
 
+for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(number, stop)
 started = time.time()
 with ThreadPoolExecutor(len(bins)) as pool:
     clean = all(list(pool.map(run, range(len(bins)))))
+if stopping:
+    sys.exit("STOPPED")
 
 begun, results, spent = set(), {}, {}
 for index in range(len(bins)):
