@@ -105,7 +105,7 @@ final class EditorMetadataSnapshotTests: XCTestCase {
         // not re-derive camera text independently.
         XCTAssertEqual(snapshot.cameraDescription, "SONY ILCE-7M4")
         XCTAssertEqual(snapshot.lensDescription, "FE 24-70mm F2.8 GM")
-        XCTAssertEqual(snapshot.isoDescription, "ISO 400")
+        XCTAssertEqual(snapshot.isoDescription, "400", "the row already says ISO")
         XCTAssertEqual(snapshot.apertureDescription, "f/2.8")
         XCTAssertEqual(snapshot.shutterSpeedDescription, "1/125 s")
         XCTAssertEqual(snapshot.focalLengthDescription, "50 mm")

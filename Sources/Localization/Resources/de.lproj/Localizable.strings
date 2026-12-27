@@ -1216,3 +1216,16 @@
 "No Profile" = "Kein Profil";
 "More" = "Mehr";
 "Longest Side in Pixels" = "Längste Seite in Pixeln";
+"Clears the rating." = "Löscht die Bewertung.";
+"Swaps the width and the height of the crop." = "Vertauscht Breite und Höhe des Zuschnitts.";
+"You see suggestions first. Nothing changes until you tap Apply." = "Du siehst zuerst Vorschläge. Nichts ändert sich, bis du auf „Anwenden“ tippst.";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "Tippe auf das Motiv im Foto, schalte ein, was du möchtest, und wähle dann einen Zuschnitt.";
+"Filtered" = "Gefiltert";
+"Current filters: %@" = "Aktuelle Filter: %@";
+"Removes this filter." = "Entfernt diesen Filter.";
+"Copy from %@" = "Von %@ kopieren";
+"Applies to 1 other photo" = "Gilt für 1 weiteres Foto";
+"Applies to %d other photos" = "Gilt für %d weitere Fotos";
+"Sync to 1 Photo" = "Mit 1 Foto synchronisieren";
+"Sync to %d Photos" = "Mit %d Fotos synchronisieren";
+"Placed differently in each photo" = "In jedem Foto an anderer Stelle";

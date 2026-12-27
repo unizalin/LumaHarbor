@@ -15,9 +15,11 @@ public struct PresenceAdjustmentPanel: View {
     }
 
     public var body: some View {
-        row(L10n.t("Texture"), value: \.presence.texture, reset: PresenceAdjustments.neutral.texture)
-        row(L10n.t("Clarity"), value: \.presence.clarity, reset: PresenceAdjustments.neutral.clarity)
-        row(L10n.t("Dehaze"), value: \.presence.dehaze, reset: PresenceAdjustments.neutral.dehaze)
+        AdjustmentRowGrid {
+            row(L10n.t("Texture"), value: \.presence.texture, reset: PresenceAdjustments.neutral.texture)
+            row(L10n.t("Clarity"), value: \.presence.clarity, reset: PresenceAdjustments.neutral.clarity)
+            row(L10n.t("Dehaze"), value: \.presence.dehaze, reset: PresenceAdjustments.neutral.dehaze)
+        }
     }
 
     private func row(
@@ -29,6 +31,7 @@ public struct PresenceAdjustmentPanel: View {
             label: label,
             value: editor.displayedAdjustments[keyPath: keyPath],
             range: -100...100,
+            neutral: defaultValue,
             fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0[keyPath: keyPath] = newValue } },
             onReset: { editor.updateAdjustmentsWithAutoSync { $0[keyPath: keyPath] = defaultValue } },

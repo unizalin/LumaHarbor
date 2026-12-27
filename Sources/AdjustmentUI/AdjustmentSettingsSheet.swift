@@ -39,6 +39,7 @@ public struct AdjustmentSettingsSheet: View {
     private let sources: [PhotoAsset]
     private let targetIDs: Set<PhotoID>
     private let defaults: UserDefaults
+    private let loadThumbnail: ((PhotoAsset) async -> Data?)?
     private let onConfirm: (Set<AdjustmentSyncGroup>, PhotoID?) -> Void
 
     public init(
@@ -48,6 +49,7 @@ public struct AdjustmentSettingsSheet: View {
         preferredSource: PhotoID? = nil,
         targetIDs: Set<PhotoID> = [],
         defaults: UserDefaults = .standard,
+        loadThumbnail: ((PhotoAsset) async -> Data?)? = nil,
         onConfirm: @escaping (Set<AdjustmentSyncGroup>, PhotoID?) -> Void
     ) {
         self.action = action
@@ -55,6 +57,7 @@ public struct AdjustmentSettingsSheet: View {
         self.sources = sources
         self.targetIDs = targetIDs
         self.defaults = defaults
+        self.loadThumbnail = loadThumbnail
         self.onConfirm = onConfirm
         _selection = State(initialValue: AdjustmentSyncGroup.selection(in: defaults).intersection(available))
         let initialSource = sources.first { $0.id == preferredSource } ?? sources.first
@@ -62,6 +65,34 @@ public struct AdjustmentSettingsSheet: View {
     }
 
     public var body: some View {
+        #if os(macOS)
+        panelBody
+        #else
+        touchBody
+        #endif
+    }
+
+    private func isSelected(_ group: AdjustmentSyncGroup) -> Binding<Bool> {
+        Binding(
+            get: { selection.contains(group) },
+            set: { checked in
+                if checked { selection.insert(group) } else { selection.remove(group) }
+            }
+        )
+    }
+
+    private var canConfirm: Bool {
+        !selection.isEmpty && (action != .sync || (sourceID != nil && changedPhotoCount > 0))
+    }
+
+    private func confirm() {
+        AdjustmentSyncGroup.remember(selection, in: defaults)
+        dismiss()
+        onConfirm(selection, sourceID)
+    }
+
+    #if os(macOS)
+    private var panelBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(action.title)
                 .font(.headline)
@@ -78,13 +109,7 @@ public struct AdjustmentSettingsSheet: View {
                                 Text(photo.variantName ?? photo.filename).tag(Optional(photo.id))
                             }
                         }
-                        #if os(macOS)
                         picker
-                        #else
-                        // Outside a form, iOS shows a picker without its name.
-                        LabeledContent(L10n.t("Source Photo")) { picker }
-                            .frame(minHeight: 44)
-                        #endif
                     } else if let source = sources.first {
                         LabeledContent(L10n.t("Source Photo"), value: source.variantName ?? source.filename)
                     }
@@ -95,14 +120,8 @@ public struct AdjustmentSettingsSheet: View {
                     }
 
                     ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
-                        Toggle(group.label, isOn: Binding(
-                            get: { selection.contains(group) },
-                            set: { checked in
-                                if checked { selection.insert(group) }
-                                else { selection.remove(group) }
-                            }
-                        ))
-                        .toggleStyle(SyncCheckboxStyle())
+                        Toggle(group.label, isOn: isSelected(group))
+                        .toggleStyle(.checkbox)
                         .disabled(!available.contains(group))
                     }
 
@@ -118,28 +137,126 @@ public struct AdjustmentSettingsSheet: View {
             Divider()
 
             HStack {
-                #if os(macOS)
                 Spacer()
-                #endif
-                Button(role: .cancel) { dismiss() } label: { footerLabel(L10n.t("Cancel")) }
+                Button(role: .cancel) { dismiss() } label: { Text(L10n.t("Cancel")) }
                     .keyboardShortcut(.cancelAction)
-                #if !os(macOS)
-                Spacer()
-                #endif
-                Button {
-                    AdjustmentSyncGroup.remember(selection, in: defaults)
-                    dismiss()
-                    onConfirm(selection, sourceID)
-                } label: { footerLabel(action.actionLabel) }
+                Button(action: confirm) { Text(action.actionLabel) }
                 .keyboardShortcut(.defaultAction)
-                .disabled(selection.isEmpty || (action == .sync && (sourceID == nil || changedPhotoCount == 0)))
+                .disabled(!canConfirm)
             }
             .padding()
         }
-        #if os(macOS)
         .frame(minWidth: 380, minHeight: 490)
-        #endif
     }
+    #else
+    private var touchBody: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let source = sources.first(where: { $0.id == sourceID }) {
+                        sourceCard(source).padding(.bottom, 12)
+                    }
+                    ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+                        Divider()
+                        Toggle(isOn: isSelected(group)) {
+                            HStack(spacing: 12) {
+                                Text(group.label).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Text(group.contentSummary)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .toggleStyle(RoundCheckStyle())
+                        .disabled(!available.contains(group))
+                    }
+                    Divider()
+                    HStack(spacing: 24) {
+                        Button { selection = available } label: { footerLabel(L10n.t("Check All")) }
+                        Button { selection.removeAll() } label: { footerLabel(L10n.t("Check None")) }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button(action: confirm) {
+                    Text(confirmTitle).fontWeight(.semibold).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canConfirm)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                .background(.bar)
+            }
+            .navigationTitle(action.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.t("Cancel")) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var confirmTitle: String {
+        guard action == .sync, changedPhotoCount > 0 else { return action.actionLabel }
+        return changedPhotoCount == 1
+            ? L10n.t("Sync to 1 Photo") : String(format: L10n.t("Sync to %d Photos"), changedPhotoCount)
+    }
+
+    /// Says which photo gives its settings and how many receive them. With
+    /// more photos to choose from, a tap picks another one.
+    @ViewBuilder
+    private func sourceCard(_ source: PhotoAsset) -> some View {
+        if sources.count > 1 {
+            Menu {
+                Picker(L10n.t("Source Photo"), selection: $sourceID) {
+                    ForEach(sources) { photo in
+                        Text(photo.variantName ?? photo.filename).tag(Optional(photo.id))
+                    }
+                }
+            } label: {
+                sourceCardLabel(source, showsChoice: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(Text(L10n.t("Source Photo")))
+        } else {
+            sourceCardLabel(source, showsChoice: false)
+        }
+    }
+
+    private func sourceCardLabel(_ source: PhotoAsset, showsChoice: Bool) -> some View {
+        HStack(spacing: 14) {
+            if let loadThumbnail {
+                SourceThumbnail(photo: source, load: loadThumbnail)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(format: L10n.t("Copy from %@"), source.variantName ?? source.filename))
+                    .fontWeight(.semibold)
+                Text(changedPhotoCount == 1
+                    ? L10n.t("Applies to 1 other photo")
+                    : String(format: L10n.t("Applies to %d other photos"), changedPhotoCount))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if showsChoice {
+                Image(systemName: "chevron.up.chevron.down").foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+    #endif
 
     private var changedPhotoCount: Int { Self.changedPhotoCount(targets: targetIDs, source: sourceID) }
 
@@ -148,36 +265,54 @@ public struct AdjustmentSettingsSheet: View {
         source.map { targets.subtracting([$0]).count } ?? 0
     }
 
+    #if os(iOS)
     private func footerLabel(_ title: String) -> some View {
         Text(title)
-            #if !os(macOS)
+            .font(.callout)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
-            #endif
     }
+    #endif
 }
 
-private struct SyncCheckboxStyle: ToggleStyle {
+#if os(iOS)
+private struct RoundCheckStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
-        #if os(macOS)
-        Toggle(isOn: configuration.$isOn) { configuration.label }
-            .toggleStyle(.checkbox)
-        #else
         Button {
             configuration.isOn.toggle()
         } label: {
-            HStack {
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+            HStack(spacing: 12) {
+                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 24))
                     .foregroundStyle(configuration.isOn ? Color.accentColor : Color.secondary)
                     .accessibilityHidden(true)
                 configuration.label
-                Spacer()
             }
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
-        #endif
     }
 }
+
+private struct SourceThumbnail: View {
+    let photo: PhotoAsset
+    let load: (PhotoAsset) async -> Data?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color(uiColor: .quaternarySystemFill)
+            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fill) }
+        }
+        .frame(width: 84, height: 60)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: photo.id) { image = await load(photo).flatMap(UIImage.init(data:)) }
+    }
+}
+#endif

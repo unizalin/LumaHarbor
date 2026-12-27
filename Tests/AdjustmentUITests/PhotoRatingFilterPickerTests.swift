@@ -37,7 +37,9 @@ final class PhotoRatingFilterPickerTests: XCTestCase {
             contentsOf: root.appendingPathComponent("Sources/AdjustmentUI/AdjustmentSettingsSheet.swift"), encoding: .utf8
         )
         XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Photos That Will Change"))"#))
-        XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Source Photo")) { picker }"#), "iOS hides the name of a bare picker")
+        for key in ["Copy from %@", "Applies to 1 other photo", "Applies to %d other photos", "Sync to 1 Photo", "Sync to %d Photos"] {
+            XCTAssertTrue(sheet.contains(#"L10n.t("\#(key)")"#), "the iPad sheet names the source and the number: \(key)")
+        }
         for name in ["PadLibraryGrid", "PadEditorView"] {
             let path = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(name).swift"
             let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)

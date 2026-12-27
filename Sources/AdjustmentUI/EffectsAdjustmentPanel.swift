@@ -16,16 +16,20 @@ public struct EffectsAdjustmentPanel: View {
     }
 
     public var body: some View {
-        Level2DisclosureGroup(L10n.t("Vignette")) {
-            row(L10n.t("Amount"), value: \.vignette.amount, range: -100...100, reset: Vignette.neutral.amount)
-            row(L10n.t("Midpoint"), value: \.vignette.midpoint, range: 0...100, reset: Vignette.neutral.midpoint)
-            row(L10n.t("Roundness"), value: \.vignette.roundness, range: -100...100, reset: Vignette.neutral.roundness)
-            row(L10n.t("Feather"), value: \.vignette.feather, range: 0...100, reset: Vignette.neutral.feather)
+        Level2DisclosureGroup(L10n.t("Vignette"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+            AdjustmentRowGrid {
+                row(L10n.t("Amount"), value: \.vignette.amount, range: -100...100, reset: Vignette.neutral.amount)
+                row(L10n.t("Midpoint"), value: \.vignette.midpoint, range: 0...100, reset: Vignette.neutral.midpoint)
+                row(L10n.t("Roundness"), value: \.vignette.roundness, range: -100...100, reset: Vignette.neutral.roundness)
+                row(L10n.t("Feather"), value: \.vignette.feather, range: 0...100, reset: Vignette.neutral.feather)
+            }
         }
-        Level2DisclosureGroup(L10n.t("Grain")) {
-            row(L10n.t("Amount"), value: \.grain.amount, range: 0...100, reset: Grain.neutral.amount)
-            row(L10n.t("Size"), value: \.grain.size, range: 0...100, reset: Grain.neutral.size)
-            row(L10n.t("Roughness"), value: \.grain.roughness, range: 0...100, reset: Grain.neutral.roughness)
+        Level2DisclosureGroup(L10n.t("Grain"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+            AdjustmentRowGrid {
+                row(L10n.t("Amount"), value: \.grain.amount, range: 0...100, reset: Grain.neutral.amount)
+                row(L10n.t("Size"), value: \.grain.size, range: 0...100, reset: Grain.neutral.size)
+                row(L10n.t("Roughness"), value: \.grain.roughness, range: 0...100, reset: Grain.neutral.roughness)
+            }
         }
     }
 
@@ -39,6 +43,7 @@ public struct EffectsAdjustmentPanel: View {
             label: label,
             value: editor.displayedAdjustments[keyPath: keyPath],
             range: range,
+            neutral: defaultValue,
             fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0[keyPath: keyPath] = newValue } },
             onReset: { editor.updateAdjustmentsWithAutoSync { $0[keyPath: keyPath] = defaultValue } },

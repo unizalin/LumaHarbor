@@ -18,6 +18,42 @@ public struct SnapshotsPanel: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 0) {
+            Level2Section(L10n.t("Snapshots"), trailing: {
+                Button {
+                    editor.createSnapshot(name: "")
+                } label: {
+                    Label(L10n.t("Create Snapshot"), systemImage: "plus")
+                        .font(.callout)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }) {
+                if let activeComp = editor.comparisonSnapshot { comparisonBanner(activeComp) }
+                if editor.snapshots.isEmpty {
+                    Text(L10n.t("No snapshots saved yet"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(editor.snapshots) { snapshotRow($0) }
+            }
+            Level2DisclosureGroup(L10n.t("Professional Preview"), initiallyExpanded: true) {
+                AdjustmentRowGrid {
+                    highlightToggle
+                    shadowToggle
+                    gamutToggle
+                    softProofPicker.adjustmentMenuRow(L10n.t("Soft Proof"))
+                }
+                .font(.callout)
+            }
+        }
+        #else
+        sidebarBody
+        #endif
+    }
+
+    private var sidebarBody: some View {
         VStack(alignment: .leading, spacing: 14) {
             // MARK: - Professional Preview Overlays
             VStack(alignment: .leading, spacing: 8) {
@@ -80,6 +116,7 @@ public struct SnapshotsPanel: View {
                         editor.renameSnapshot(id: snapshot.id, newName: renamingText)
                         editingSnapshotID = nil
                     }
+                    .panelLink(alignment: .trailing, macHeight: nil)
                     .buttonStyle(.borderless)
                 } else {
                     Text(snapshot.name)
@@ -120,11 +157,10 @@ public struct SnapshotsPanel: View {
                             Text(L10n.t("Delete"))
                         }
                     } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Image(systemName: "ellipsis.circle").rowActionTarget()
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .frame(minWidth: 44, minHeight: 44)
                 }
             }
 
@@ -136,9 +172,9 @@ public struct SnapshotsPanel: View {
                     editor.restoreSnapshot(id: snapshot.id)
                 }
                 .font(.caption)
+                .panelLink(alignment: .trailing)
                 .buttonStyle(.borderless)
                 .foregroundStyle(.blue)
-                .frame(minHeight: 44)
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -285,6 +321,6 @@ public struct SnapshotsPanel: View {
             editor.setComparisonSnapshot(nil)
         }
         .font(.caption)
-        .frame(minHeight: 44)
+        .panelLink()
     }
 }

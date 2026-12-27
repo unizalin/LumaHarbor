@@ -175,6 +175,47 @@ final class EditorSessionEditingTests: XCTestCase {
         XCTAssertEqual(editor.adjustments, .neutral)
     }
 
+    func testCancelBringsBackTheCropFromBeforeTheTool() {
+        let editor = makeOpenEditor()
+        let old = NormalizedCropRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+        editor.updateAdjustments { $0.geometry.crop = old }
+
+        editor.setToolMode(.crop)
+        editor.updateAdjustments {
+            $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.25, height: 0.25)
+            $0.geometry.cropAspectRatio = .square
+        }
+        editor.cancelCrop()
+
+        XCTAssertEqual(editor.toolMode, .adjust)
+        XCTAssertEqual(editor.adjustments.geometry.crop, old)
+        XCTAssertEqual(editor.adjustments.geometry.cropAspectRatio, .freeform)
+        editor.undo()
+        XCTAssertEqual(editor.adjustments.geometry.cropAspectRatio, .square, "undo brings the cancelled crop back")
+    }
+
+    func testCancelKeepsEverythingElseAndDoesNothingOutsideTheTool() {
+        let editor = makeOpenEditor()
+        editor.setToolMode(.crop)
+        editor.cancelCrop()
+        XCTAssertEqual(editor.toolMode, .adjust)
+        XCTAssertFalse(editor.canUndo, "a cancel without a change is not a step in the history")
+
+        editor.setToolMode(.crop)
+        editor.updateAdjustments {
+            $0.geometry.crop = NormalizedCropRect(x: 0, y: 0, width: 0.25, height: 0.25)
+            $0.geometry.straightenDegrees = 3
+        }
+        editor.cancelCrop()
+        XCTAssertNil(editor.adjustments.geometry.crop)
+        XCTAssertEqual(editor.adjustments.geometry.straightenDegrees, 3)
+
+        let crop = NormalizedCropRect(x: 0, y: 0, width: 0.5, height: 0.5)
+        editor.updateAdjustments { $0.geometry.crop = crop }
+        editor.cancelCrop()
+        XCTAssertEqual(editor.adjustments.geometry.crop, crop)
+    }
+
     /// Opening a different photo while the crop tool is active must not
     /// leave a crop overlay armed against a photo the user never asked to
     /// crop.

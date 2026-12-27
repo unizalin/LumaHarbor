@@ -5,17 +5,13 @@ import SwiftUI
 /// hierarchy, metrics, and accessibility semantics are identical; only the
 /// surrounding presentation differs.
 public enum InspectorLevel1Style: Sendable {
-    /// iPad: baseline-aligned chevron, animated disclosure, and a light
-    /// divider drawn inside the section.
+    /// iPad: the name and the content share one leading edge, the arrow is at
+    /// the trailing edge, disclosure is animated, and a divider closes the section.
     case standard
     /// Mac sidebar: center-aligned chevron, no disclosure animation, and no
     /// built-in divider. The host draws a full-strength `Divider()` as a
     /// sibling so its stack spacing surrounds the line on both sides.
     case sidebar
-
-    var headerAlignment: VerticalAlignment {
-        self == .standard ? .firstTextBaseline : .center
-    }
 
     var drawsDivider: Bool { self == .standard }
 
@@ -63,6 +59,38 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
     }
 
     public var body: some View {
+        if style == .standard { standardBody } else { sidebarBody }
+    }
+
+    private var standardBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                let header = Button {
+                    isExpanded.toggle()
+                } label: {
+                    TouchSectionHeader(title: title, summary: isExpanded ? nil : summary, isExpanded: isExpanded)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(Text(L10n.t(isExpanded ? "Expanded" : "Collapsed")))
+                if let headerAccessibilityFocus {
+                    header.accessibilityFocused(headerAccessibilityFocus)
+                } else {
+                    header
+                }
+                trailing()
+            }
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) { content() }
+                    .environment(\.isNestedInspectorSection, true)
+                    .padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
+            }
+            if style.drawsDivider { Divider() }
+        }
+        .animation(style.disclosureAnimation, value: isExpanded)
+    }
+
+    private var sidebarBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
                 if let headerAccessibilityFocus {
@@ -86,19 +114,14 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
                 // this inset.
                 .padding(.leading, contentInset)
             }
-
-            if style.drawsDivider {
-                Divider().opacity(0.45)
-            }
         }
-        .animation(style.disclosureAnimation, value: isExpanded)
     }
 
     private var header: some View {
         Button {
             isExpanded.toggle()
         } label: {
-            HStack(alignment: style.headerAlignment, spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
+            HStack(alignment: .center, spacing: InspectorHierarchyMetrics.level1HeaderSpacing) {
                 // A fixed-width column, not the glyph's own bounding box, so
                 // `level1TitleLeadingOffset` is an exact value the content
                 // inset can rely on.

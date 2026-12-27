@@ -32,6 +32,23 @@ public enum AdjustmentSyncGroup: String, CaseIterable, Hashable, Sendable {
         }
     }
 
+    /// A few of the settings in this group, to say what it copies.
+    var contentSummary: String {
+        let keys: [String]
+        switch self {
+        case .whiteBalance: keys = ["Temperature", "Tint"]
+        case .basicTone: keys = ["Exposure", "Contrast", "Highlights", "Shadows"]
+        case .presence: keys = ["Texture", "Clarity", "Dehaze"]
+        case .toneCurve: keys = ["RGB", "Red", "Green", "Blue"]
+        case .color: keys = ["Color", "Color Grading", "Black & White"]
+        case .detail: keys = ["Sharpening", "Noise Reduction"]
+        case .lensCorrections: keys = ["Distortion", "Vignetting"]
+        case .effects: keys = ["Vignette", "Grain"]
+        case .geometry, .localAdjustments: keys = ["Placed differently in each photo"]
+        }
+        return keys.map(L10n.t).joined(separator: L10n.t(", "))
+    }
+
     public var fields: Set<AdjustmentFieldID> {
         let families: Set<XMPFeatureID>
         switch self {

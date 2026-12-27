@@ -56,6 +56,7 @@ public struct ColorAdjustmentPanel: View {
     /// and full name (spec §5.1's hierarchy table).
     private func bandEditor(_ band: HSLBandID) -> some View {
         VStack(alignment: .leading, spacing: 4) {
+            #if os(macOS)
             HStack(spacing: 6) {
                 Circle()
                     .fill(band.displayColor)
@@ -63,9 +64,12 @@ public struct ColorAdjustmentPanel: View {
                 Text(L10n.t(band.labelKey))
                     .font(.callout.weight(.semibold))
             }
-            bandFieldRow(band, fieldKey: "Hue") { $0.hue }
-            bandFieldRow(band, fieldKey: "Saturation") { $0.saturation }
-            bandFieldRow(band, fieldKey: "Luminance") { $0.luminance }
+            #endif
+            AdjustmentRowGrid {
+                bandFieldRow(band, fieldKey: "Hue") { $0.hue }
+                bandFieldRow(band, fieldKey: "Saturation") { $0.saturation }
+                bandFieldRow(band, fieldKey: "Luminance") { $0.luminance }
+            }
         }
     }
 
@@ -79,6 +83,7 @@ public struct ColorAdjustmentPanel: View {
             label: L10n.t(fieldKey),
             value: field(editor.displayedAdjustments.hsl[keyPath: keyPath]),
             range: -100...100,
+            neutral: 0,
             fractionDigits: 1,
             onChange: { newValue in
                 editor.updateAdjustments { adjustments in
@@ -96,7 +101,8 @@ public struct ColorAdjustmentPanel: View {
                     Self.set(fieldKey, on: &adjustments.hsl[keyPath: keyPath], to: newValue)
                 }
             },
-            onCommitPreview: { editor.commitContinuousEdit() }
+            onCommitPreview: { editor.commitContinuousEdit() },
+            accessibilityName: "\(L10n.t(band.labelKey)) \(L10n.t(fieldKey))"
         )
     }
 
@@ -105,7 +111,7 @@ public struct ColorAdjustmentPanel: View {
         return AdjustmentSliderRow(
             label: L10n.t(band.labelKey),
             value: editor.displayedAdjustments.monochrome[keyPath: keyPath],
-            range: -100...100, fractionDigits: 1,
+            range: -100...100, neutral: 0, fractionDigits: 1,
             onChange: { newValue in
                 editor.updateAdjustments { $0.monochrome[keyPath: keyPath] = newValue }
             },

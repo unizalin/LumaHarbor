@@ -4,6 +4,12 @@ import Localization
 import PhotoLibraryCore
 import SwiftUI
 
+/// The photos on both sides of the open one, in the order of the library.
+struct PadPhotoNeighbors {
+    var previous: PhotoAsset?
+    var next: PhotoAsset?
+}
+
 /// The document toolbar is kept separate from the editor root so toolbar
 /// actions remain identical when the canvas and Inspector containers adapt.
 struct PadEditorToolbar: ToolbarContent {
@@ -19,6 +25,10 @@ struct PadEditorToolbar: ToolbarContent {
     let hasAdjustmentsClipboard: Bool
     let onAdjustmentAction: (AdjustmentTransferAction) -> Void
     let onClose: () -> Void
+    /// The photos before and after this one in the library. `nil` for a file
+    /// that is not in the library's list.
+    let neighbors: PadPhotoNeighbors?
+    let onOpenPhoto: (PhotoAsset) -> Void
     let onPresentInspector: () -> Void
     let onSaveToPhotos: (URL) -> Void
     let onBatchMessage: (String) -> Void
@@ -32,6 +42,21 @@ struct PadEditorToolbar: ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button(L10n.t("Close"), action: onClose)
                 .disabled(model.isPreparingDocument)
+        }
+        ToolbarItem(placement: .principal) {
+            HStack(spacing: 0) {
+                if let neighbors {
+                    stepButton("Previous Photo", symbol: "chevron.left", photo: neighbors.previous)
+                }
+                Text(verbatim: model.document?.workingURL.deletingPathExtension().lastPathComponent ?? "")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                if let neighbors {
+                    stepButton("Next Photo", symbol: "chevron.right", photo: neighbors.next)
+                }
+            }
         }
         ToolbarItem(placement: .primaryAction) {
             Button(action: onPresentInspector) {
@@ -95,6 +120,19 @@ struct PadEditorToolbar: ToolbarContent {
             compareMenu
             adjustmentClipboardMenu
         }
+    }
+
+    private func stepButton(_ titleKey: String, symbol: String, photo: PhotoAsset?) -> some View {
+        Button {
+            if let photo { onOpenPhoto(photo) }
+        } label: {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(photo == nil || model.isPreparingDocument)
+        .accessibilityLabel(Text(L10n.t(titleKey)))
     }
 
     private var compareMenu: some View {

@@ -34,12 +34,19 @@ struct PadPresetPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             presetActionBar
-            Divider()
-            searchBar
-            Divider()
-            scopePicker
-            Divider()
-            applyModePicker
+            // Side by side in portrait, one above the other in the side panel.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) {
+                    scopePicker.frame(minWidth: 300)
+                    applyModePicker.frame(minWidth: 300)
+                }
+                VStack(spacing: 0) {
+                    scopePicker
+                    applyModePicker
+                }
+            }
+            .padding(.horizontal, InspectorHierarchyMetrics.touchTitleInset)
+            .padding(.bottom, 4)
             Divider()
             presetList
         }
@@ -170,23 +177,25 @@ struct PadPresetPanel: View {
     private var presetActionBar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                favoritesButton
-                createPresetButton
-                presetActionsMenu
+                searchBar.frame(minWidth: 160)
+                pageButtons
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    favoritesButton
-                    createPresetButton
-                    presetActionsMenu
-                    Spacer(minLength: 0)
-                }
+            VStack(alignment: .trailing, spacing: 4) {
+                searchBar
+                pageButtons
             }
         }
-        .padding(.horizontal)
+        .padding(.leading, InspectorHierarchyMetrics.touchTitleInset)
+        .padding(.trailing, 6)
         .padding(.vertical, 4)
+    }
+
+    private var pageButtons: some View {
+        HStack(spacing: 0) {
+            favoritesButton
+            createPresetButton
+            presetActionsMenu
+        }
     }
 
     private var favoritesButton: some View {
@@ -194,8 +203,10 @@ struct PadPresetPanel: View {
             presetLibrary.favoritesOnly.toggle()
         } label: {
             Image(systemName: presetLibrary.favoritesOnly ? "star.fill" : "star")
+                .foregroundStyle(presetLibrary.favoritesOnly ? .yellow : .secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .frame(width: 44, height: 44)
         .accessibilityLabel(Text(L10n.t("Favorites only")))
         .accessibilityAddTraits(presetLibrary.favoritesOnly ? .isSelected : [])
     }
@@ -205,8 +216,9 @@ struct PadPresetPanel: View {
             isCreatingPreset = true
         } label: {
             Image(systemName: "plus")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .frame(width: 44, height: 44)
         .accessibilityLabel(Text(L10n.t("Create preset")))
     }
 
@@ -230,28 +242,23 @@ struct PadPresetPanel: View {
                 Label(L10n.t("Export backup"), systemImage: "archivebox")
             }
         } label: {
-            if presetLibrary.isProcessingFiles {
-                ProgressView()
-            } else {
-                Image(systemName: "ellipsis.circle")
+            Group {
+                if presetLibrary.isProcessingFiles {
+                    ProgressView()
+                } else {
+                    Image(systemName: "ellipsis")
+                }
             }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
-        .frame(width: 44, height: 44)
         .accessibilityLabel(Text(L10n.t("Preset actions")))
     }
 
     private var searchBar: some View {
-        HStack {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField(L10n.t("Search Presets"), text: $presetLibrary.searchQuery)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-        }
-        .padding(.horizontal)
-        .frame(height: 44)
-        .accessibilityLabel(Text(L10n.t("Search Presets")))
+        EditorTextField(L10n.t("Search Presets"), text: $presetLibrary.searchQuery, systemImage: "magnifyingglass")
+            .autocorrectionDisabled()
+            .frame(minHeight: 44)
     }
 
     private var scopePicker: some View {
@@ -272,8 +279,6 @@ struct PadPresetPanel: View {
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
         .accessibilityLabel(Text(L10n.t("Preset scope")))
     }
 
@@ -293,8 +298,6 @@ struct PadPresetPanel: View {
             .pickerStyle(.menu)
             .frame(minHeight: 44, alignment: .leading)
         }
-        .padding(.horizontal)
-        .padding(.vertical, 6)
         .accessibilityLabel(Text(L10n.t("Apply mode")))
     }
 
@@ -316,51 +319,56 @@ struct PadPresetPanel: View {
             Spacer()
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVGrid(columns: Self.columns, spacing: 0) {
                     ForEach(presetLibrary.filteredPresets) { preset in
-                        presetRow(preset)
-                        Divider()
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            presetRow(preset)
+                            Spacer(minLength: 0)
+                            Divider()
+                        }
                     }
                 }
+                .panelContentInsets()
+                .padding(.bottom, 16)
             }
         }
     }
 
+    private static let columns = [GridItem(.adaptive(minimum: 320), spacing: 24)]
+
+    /// One line for each preset. A tap on its name previews it, and the button
+    /// applies it straight away.
     private func presetRow(_ preset: PresetDocument) -> some View {
         let isPreviewing = previewingPresetID == preset.id
         let displayText = presetLibrary.displayText(for: preset)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                presetSummary(displayText, isBuiltIn: presetLibrary.isBuiltIn(preset))
-                Spacer(minLength: 8)
-                favoriteButton(for: preset)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                presetPreviewButton(preset, displayText: displayText, isPreviewing: isPreviewing)
+                    .frame(minWidth: 150)
+                presetRowActions(preset, displayName: displayText.name, isPreviewing: isPreviewing)
             }
-
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Spacer(minLength: 0)
-                    presetApplyButton(preset, displayName: displayText.name, isPreviewing: isPreviewing)
-                    presetActionsMenu(for: preset)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    presetApplyButton(preset, displayName: displayText.name, isPreviewing: isPreviewing)
-                    presetActionsMenu(for: preset)
-                }
+            VStack(alignment: .trailing, spacing: 0) {
+                presetPreviewButton(preset, displayText: displayText, isPreviewing: isPreviewing)
+                presetRowActions(preset, displayName: displayText.name, isPreviewing: isPreviewing)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .frame(minHeight: 76)
+        .frame(minHeight: 64)
+        .padding(.horizontal, 8)
         .background(
-            isPreviewing ? Color.accentColor.opacity(0.10) : Color.clear
+            isPreviewing ? Color.accentColor.opacity(0.14) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
-        .contentShape(Rectangle())
-        .onTapGesture {
+        .padding(.horizontal, -8)
+    }
+
+    private func presetPreviewButton(
+        _ preset: PresetDocument, displayText: PresetDisplayText, isPreviewing: Bool
+    ) -> some View {
+        Button {
             if isPreviewing {
                 // Second tap on the same row commits, identical to the Apply button.
-                editor.commitPreset(preset, mode: applicationMode)
-                previewingPresetID = nil
+                apply(preset)
             } else {
                 if previewingPresetID != nil {
                     editor.cancelPresetPreview()
@@ -368,12 +376,31 @@ struct PadPresetPanel: View {
                 previewingPresetID = preset.id
                 editor.previewPreset(preset, mode: applicationMode)
             }
+        } label: {
+            presetSummary(displayText, isBuiltIn: presetLibrary.isBuiltIn(preset))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel(Text(displayText.name))
+        .buttonStyle(.plain)
         .accessibilityHint(Text(isPreviewing
             ? L10n.t("Previewing. Tap again or use Apply button to commit.")
             : L10n.t("Tap to preview this preset.")))
         .accessibilityAddTraits(isPreviewing ? .isSelected : [])
+    }
+
+    private func presetRowActions(_ preset: PresetDocument, displayName: String, isPreviewing: Bool) -> some View {
+        HStack(spacing: 0) {
+            presetApplyButton(preset, displayName: displayName, isPreviewing: isPreviewing)
+                .padding(.trailing, 4)
+            favoriteButton(for: preset)
+            presetActionsMenu(for: preset)
+                .padding(.trailing, -12)
+        }
+    }
+
+    private func apply(_ preset: PresetDocument) {
+        editor.commitPreset(preset, mode: applicationMode)
+        previewingPresetID = nil
     }
 
     private func presetSummary(_ displayText: PresetDisplayText, isBuiltIn: Bool) -> some View {
@@ -405,24 +432,22 @@ struct PadPresetPanel: View {
             Image(systemName: preset.isFavorite ? "star.fill" : "star")
                 .foregroundStyle(preset.isFavorite ? .yellow : .secondary)
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(presetLibrary.isBuiltIn(preset))
         .accessibilityLabel(Text(preset.isFavorite ? L10n.t("Remove favorite") : L10n.t("Add favorite")))
     }
 
-    @ViewBuilder
     private func presetApplyButton(_ preset: PresetDocument, displayName: String, isPreviewing: Bool) -> some View {
-        if isPreviewing {
-            Button(L10n.t("Apply")) {
-                editor.commitPreset(preset, mode: applicationMode)
-                previewingPresetID = nil
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .frame(minHeight: 44)
-            .accessibilityLabel(Text(L10n.t("Apply") + " " + displayName))
+        Button {
+            apply(preset)
+        } label: {
+            Text(L10n.t("Apply")).fixedSize()
         }
+        .buttonStyle(PanelButtonStyle(isProminent: isPreviewing))
+        .fixedSize()
+        .accessibilityLabel(Text(L10n.t("Apply") + " " + displayName))
     }
 
     private func presetActionsMenu(for preset: PresetDocument) -> some View {
@@ -452,9 +477,9 @@ struct PadPresetPanel: View {
         } label: {
             Image(systemName: "ellipsis")
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
-        .frame(minWidth: 44, minHeight: 44)
         .accessibilityLabel(Text(L10n.t("Preset actions")))
     }
 

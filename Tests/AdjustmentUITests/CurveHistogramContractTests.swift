@@ -34,7 +34,19 @@ final class CurveHistogramContractTests: XCTestCase {
         XCTAssertTrue(source.contains(".pickerStyle(.segmented)"))
         XCTAssertTrue(source.contains(".pickerStyle(.menu)"))
         XCTAssertTrue(source.contains(".frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)"))
-        XCTAssertTrue(source.contains(".frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)"))
+        XCTAssertTrue(source.contains(".panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)"))
+    }
+
+    /// A frame around a text button adds space, but only the text takes the tap.
+    func testTextButtonsInPanelsTakeTheTapInTheirWholeHeight() throws {
+        let controls = try source("Sources/AdjustmentUI/TouchPanelControls.swift")
+        let style = try XCTUnwrap(controls.components(separatedBy: "private struct PanelLinkButtonStyle").last?
+            .components(separatedBy: "#endif").first)
+        XCTAssertTrue(style.contains("minHeight: 44"))
+        XCTAssertTrue(style.contains(".contentShape(Rectangle())"))
+        let masks = try source("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
+        XCTAssertGreaterThanOrEqual(masks.components(separatedBy: ".panelLink(").count - 1, 8)
+        XCTAssertFalse(masks.contains(".disabled(editor.photo == nil)\n        .frame(minHeight: 44)"))
     }
 
     func testPadInfoDomainUsesTheSharedHistogramInsteadOfAPlaceholder() throws {

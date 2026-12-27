@@ -1216,3 +1216,16 @@
 "No Profile" = "不使用描述檔";
 "More" = "更多";
 "Longest Side in Pixels" = "最長邊（像素）";
+"Clears the rating." = "清除評分。";
+"Swaps the width and the height of the crop." = "對調裁切的寬和高。";
+"You see suggestions first. Nothing changes until you tap Apply." = "先給你看建議，按「套用」才生效。";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "點照片裡的主角，打開想要的調整，再挑一個裁切。";
+"Filtered" = "篩選中";
+"Current filters: %@" = "目前篩選：%@";
+"Removes this filter." = "移除這個篩選。";
+"Copy from %@" = "從 %@ 複製";
+"Applies to 1 other photo" = "套用到另外 1 張照片";
+"Applies to %d other photos" = "套用到另外 %d 張照片";
+"Sync to 1 Photo" = "同步到 1 張";
+"Sync to %d Photos" = "同步到 %d 張";
+"Placed differently in each photo" = "每張位置不同";

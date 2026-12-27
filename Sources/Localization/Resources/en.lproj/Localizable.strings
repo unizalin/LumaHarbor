@@ -1216,3 +1216,16 @@
 "No Profile" = "No Profile";
 "More" = "More";
 "Longest Side in Pixels" = "Longest Side in Pixels";
+"Clears the rating." = "Clears the rating.";
+"Swaps the width and the height of the crop." = "Swaps the width and the height of the crop.";
+"You see suggestions first. Nothing changes until you tap Apply." = "You see suggestions first. Nothing changes until you tap Apply.";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "Tap the subject in the photo, turn on what you want, then pick a crop.";
+"Filtered" = "Filtered";
+"Current filters: %@" = "Current filters: %@";
+"Removes this filter." = "Removes this filter.";
+"Copy from %@" = "Copy from %@";
+"Applies to 1 other photo" = "Applies to 1 other photo";
+"Applies to %d other photos" = "Applies to %d other photos";
+"Sync to 1 Photo" = "Sync to 1 Photo";
+"Sync to %d Photos" = "Sync to %d Photos";
+"Placed differently in each photo" = "Placed differently in each photo";

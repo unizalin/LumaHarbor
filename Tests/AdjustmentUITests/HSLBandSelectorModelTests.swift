@@ -25,6 +25,11 @@ final class HSLBandSelectorModelTests: XCTestCase {
         XCTAssertEqual(HSLBandSelectorModel.columnCount(forAvailableWidth: 600), 4)
     }
 
+    func testOneRowOfEightInTheWidePortraitPanel() {
+        XCTAssertEqual(HSLBandSelectorModel.columnCount(forAvailableWidth: 699.9), 4)
+        XCTAssertEqual(HSLBandSelectorModel.columnCount(forAvailableWidth: 700), 8)
+    }
+
     func testTwoColumnsBelow340Points() {
         XCTAssertEqual(HSLBandSelectorModel.columnCount(forAvailableWidth: 339.9), 2)
         XCTAssertEqual(HSLBandSelectorModel.columnCount(forAvailableWidth: 200), 2)

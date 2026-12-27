@@ -12,6 +12,8 @@ final class AdjustmentInputController: ObservableObject {
     @Published private(set) var presentation = Presentation()
     private var pendingPresentation = Presentation()
     private var hasMarkedDraft = false
+    /// Set by the iPad field.
+    var showsSign = false
     private(set) var state: AdjustmentInputState
     private var binding: Binding<Double>
     private var unit: String
@@ -100,7 +102,7 @@ final class AdjustmentInputController: ObservableObject {
         } else {
             message = nil
         }
-        render?(state.draft, message)
+        render?(state.displayText(signed: showsSign), message)
 
         let next = Presentation(isEditing: state.isEditing, message: message)
         guard next != pendingPresentation else { return }

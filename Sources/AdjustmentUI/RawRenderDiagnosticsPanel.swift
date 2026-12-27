@@ -10,15 +10,20 @@ public struct RawRenderDiagnosticsPanel: View {
     private let recipe: ResolvedRawRenderRecipe?
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 132
 
-    public init(recipe: ResolvedRawRenderRecipe?) {
+    private let showsTitle: Bool
+
+    public init(recipe: ResolvedRawRenderRecipe?, showsTitle: Bool = true) {
         self.recipe = recipe
+        self.showsTitle = showsTitle
     }
 
     public var body: some View {
         if let recipe {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.t("Render Diagnostics"))
-                    .font(.subheadline.weight(.semibold))
+                if showsTitle {
+                    Text(L10n.t("Render Diagnostics"))
+                        .font(.subheadline.weight(.semibold))
+                }
                 ForEach(RawRenderDiagnosticsPresenter.rows(for: recipe)) { row in
                     HStack(alignment: .top, spacing: 8) {
                         Text(L10n.t(row.labelKey))

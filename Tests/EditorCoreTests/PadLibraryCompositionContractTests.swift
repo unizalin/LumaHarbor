@@ -258,12 +258,12 @@ final class PadLibraryCompositionContractTests: XCTestCase {
     func testPadEditorUsesSaveFailedCopyAndRawSafetyHint() throws {
         let inspector = try String(contentsOf: Self.padAppSourceURL("PadEditorInspectorContainer.swift"), encoding: .utf8)
         let source = inspector + (try String(contentsOf: Self.padAppSourceURL("PadEditorCanvasView.swift"), encoding: .utf8))
-        let compactBranch = try XCTUnwrap(
-            inspector.components(separatedBy: "if showsDomainBar && (dynamicTypeSize.isAccessibilitySize || isReviewingFirstEdit) {").last?
-                .components(separatedBy: "} else {").first
+        // The note stands above every page, whatever its height.
+        let content = try XCTUnwrap(
+            inspector.components(separatedBy: "private func inspectorPanelContent(").last?
+                .components(separatedBy: "PadInspectorHost(").first
         )
-        XCTAssertTrue(compactBranch.contains("if case .failed = editor.saveState"))
-        XCTAssertTrue(compactBranch.contains("saveStatusIndicator"))
+        XCTAssertTrue(content.contains("if case .failed(let message) = editor.saveState { saveFailureNote(message) }"))
 
         XCTAssertTrue(source.contains("L10n.t(\"Save failed\")"))
         XCTAssertFalse(source.contains("L10n.t(\"Not saved\")"))

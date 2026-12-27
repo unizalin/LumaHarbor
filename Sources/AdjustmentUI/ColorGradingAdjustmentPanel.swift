@@ -24,37 +24,41 @@ public struct ColorGradingAdjustmentPanel: View {
     public var body: some View {
         ForEach(Array(Self.zones.enumerated()), id: \.offset) { _, zone in
             Level2DisclosureGroup(L10n.t(zone.labelKey)) {
-                zoneRow(zone.keyPath, fieldKey: "Hue", range: 0...360) { $0.hue }
-                zoneRow(zone.keyPath, fieldKey: "Saturation", range: 0...100) { $0.saturation }
-                zoneRow(zone.keyPath, fieldKey: "Luminance", range: -100...100) { $0.luminance }
+                AdjustmentRowGrid {
+                    zoneRow(zone.keyPath, fieldKey: "Hue", range: 0...360) { $0.hue }
+                    zoneRow(zone.keyPath, fieldKey: "Saturation", range: 0...100) { $0.saturation }
+                    zoneRow(zone.keyPath, fieldKey: "Luminance", range: -100...100) { $0.luminance }
+                }
             }
         }
-        AdjustmentSliderRow(
-            label: L10n.t("Balance"), value: editor.displayedAdjustments.colorGrading.balance,
-            range: -100...100, fractionDigits: 1,
-            onChange: { newValue in editor.updateAdjustments { $0.colorGrading.balance = newValue } },
-            onReset: {
-                editor.updateAdjustmentsWithAutoSync {
-                    $0.colorGrading.balance = ColorGradingAdjustments.neutral.balance
-                }
-            },
-            onEditingChanged: editor.adjustmentSliderEditingChanged,
-            onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.balance = newValue } },
-            onCommitPreview: { editor.commitContinuousEdit() }
-        )
-        AdjustmentSliderRow(
-            label: L10n.t("Blending"), value: editor.displayedAdjustments.colorGrading.blending,
-            range: 0...100, fractionDigits: 1,
-            onChange: { newValue in editor.updateAdjustments { $0.colorGrading.blending = newValue } },
-            onReset: {
-                editor.updateAdjustmentsWithAutoSync {
-                    $0.colorGrading.blending = ColorGradingAdjustments.neutral.blending
-                }
-            },
-            onEditingChanged: editor.adjustmentSliderEditingChanged,
-            onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.blending = newValue } },
-            onCommitPreview: { editor.commitContinuousEdit() }
-        )
+        AdjustmentRowGrid {
+            AdjustmentSliderRow(
+                label: L10n.t("Balance"), value: editor.displayedAdjustments.colorGrading.balance,
+                range: -100...100, neutral: ColorGradingAdjustments.neutral.balance, fractionDigits: 1,
+                onChange: { newValue in editor.updateAdjustments { $0.colorGrading.balance = newValue } },
+                onReset: {
+                    editor.updateAdjustmentsWithAutoSync {
+                        $0.colorGrading.balance = ColorGradingAdjustments.neutral.balance
+                    }
+                },
+                onEditingChanged: editor.adjustmentSliderEditingChanged,
+                onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.balance = newValue } },
+                onCommitPreview: { editor.commitContinuousEdit() }
+            )
+            AdjustmentSliderRow(
+                label: L10n.t("Blending"), value: editor.displayedAdjustments.colorGrading.blending,
+                range: 0...100, neutral: ColorGradingAdjustments.neutral.blending, fractionDigits: 1,
+                onChange: { newValue in editor.updateAdjustments { $0.colorGrading.blending = newValue } },
+                onReset: {
+                    editor.updateAdjustmentsWithAutoSync {
+                        $0.colorGrading.blending = ColorGradingAdjustments.neutral.blending
+                    }
+                },
+                onEditingChanged: editor.adjustmentSliderEditingChanged,
+                onPreview: { newValue in editor.previewContinuousEdit { $0.colorGrading.blending = newValue } },
+                onCommitPreview: { editor.commitContinuousEdit() }
+            )
+        }
     }
 
     private func zoneRow(
@@ -67,6 +71,7 @@ public struct ColorGradingAdjustmentPanel: View {
             label: L10n.t(fieldKey),
             value: field(editor.displayedAdjustments.colorGrading[keyPath: keyPath]),
             range: range,
+            neutral: 0,
             fractionDigits: 1,
             onChange: { newValue in
                 editor.updateAdjustments { adjustments in

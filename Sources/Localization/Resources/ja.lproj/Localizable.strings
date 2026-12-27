@@ -1216,3 +1216,16 @@
 "No Profile" = "プロファイルなし";
 "More" = "その他";
 "Longest Side in Pixels" = "長辺（ピクセル）";
+"Clears the rating." = "レーティングを消去します。";
+"Swaps the width and the height of the crop." = "切り抜きの幅と高さを入れ替えます。";
+"You see suggestions first. Nothing changes until you tap Apply." = "まず提案を表示します。「適用」をタップするまで何も変わりません。";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "写真の主役をタップし、使いたい調整をオンにして、切り抜きを選びます。";
+"Filtered" = "絞り込み中";
+"Current filters: %@" = "現在の絞り込み：%@";
+"Removes this filter." = "この絞り込みを外します。";
+"Copy from %@" = "%@ からコピー";
+"Applies to 1 other photo" = "ほかの 1 枚に適用します";
+"Applies to %d other photos" = "ほかの %d 枚に適用します";
+"Sync to 1 Photo" = "1 枚に同期";
+"Sync to %d Photos" = "%d 枚に同期";
+"Placed differently in each photo" = "写真ごとに位置が違います";

@@ -1216,3 +1216,16 @@
 "No Profile" = "Aucun profil";
 "More" = "Plus";
 "Longest Side in Pixels" = "Côté le plus long en pixels";
+"Clears the rating." = "Efface la note.";
+"Swaps the width and the height of the crop." = "Échange la largeur et la hauteur du recadrage.";
+"You see suggestions first. Nothing changes until you tap Apply." = "Vous voyez d’abord des suggestions. Rien ne change avant de toucher « Appliquer ».";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "Touchez le sujet de la photo, activez ce que vous voulez, puis choisissez un recadrage.";
+"Filtered" = "Filtré";
+"Current filters: %@" = "Filtres actuels : %@";
+"Removes this filter." = "Retire ce filtre.";
+"Copy from %@" = "Copier depuis %@";
+"Applies to 1 other photo" = "S’applique à 1 autre photo";
+"Applies to %d other photos" = "S’applique à %d autres photos";
+"Sync to 1 Photo" = "Synchroniser 1 photo";
+"Sync to %d Photos" = "Synchroniser %d photos";
+"Placed differently in each photo" = "Position différente sur chaque photo";

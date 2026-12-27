@@ -289,6 +289,8 @@ public final class EditorSession: ObservableObject {
     /// leaves a crop overlay armed against a photo the user didn't ask to
     /// crop.
     @Published public internal(set) var toolMode: EditorToolMode = .adjust
+    /// The geometry when the crop tool was opened, for `cancelCrop()`.
+    internal var geometryBeforeCrop: GeometryAdjustments?
 
     /// Which entry in `adjustments.localAdjustments` the linear gradient
     /// overlay/panel is currently showing full drag handles and mini-

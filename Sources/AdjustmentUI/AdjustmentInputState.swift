@@ -29,6 +29,14 @@ struct AdjustmentInputState {
         draft = PadAdjustmentPolicy.formatted(value, fractionDigits: fractionDigits)
     }
 
+    /// The text to show. A value that can also be negative shows its sign when
+    /// `signed` is set. The draft itself stays exactly what the user typed.
+    func displayText(signed: Bool) -> String {
+        guard signed, !isEditing, range.lowerBound < 0 else { return draft }
+        guard let shown = Double(draft), shown != 0 else { return draft.replacingOccurrences(of: "-", with: "") }
+        return shown > 0 ? "+" + draft : "\u{2212}" + draft.dropFirst()
+    }
+
     mutating func focus() {
         isEditing = true
         startingText = String(value)

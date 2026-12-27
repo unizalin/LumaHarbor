@@ -34,6 +34,15 @@ public struct HistogramPanel: View {
     @State private var showsVectorscope = false
     @State private var isCollapsed = false
 
+    #if os(iOS)
+    private static let plotHeight: CGFloat = 110
+    /// The iPad panel is white in the light appearance.
+    private static let luminanceColor = Color.gray
+    #else
+    private static let plotHeight: CGFloat = 132
+    private static let luminanceColor = Color.white
+    #endif
+
     public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil) {
         self.histogram = histogram
         self.vectorscope = vectorscope
@@ -55,7 +64,7 @@ public struct HistogramPanel: View {
                 }
                 // Keep the plot area stable in the inspector so a narrow iPad
                 // column cannot collapse the Canvas or clip its final bin.
-                .frame(minHeight: 96, idealHeight: 132, maxHeight: 132)
+                .frame(minHeight: 96, idealHeight: Self.plotHeight, maxHeight: Self.plotHeight)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityLabel(Text(L10n.t("Histogram")))
 
@@ -139,6 +148,9 @@ public struct HistogramPanel: View {
         Button {
             isCollapsed.toggle()
         } label: {
+            #if os(iOS)
+            TouchSectionHeader(title: L10n.t("Histogram"), isExpanded: nil).fixedSize()
+            #else
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
@@ -148,6 +160,7 @@ public struct HistogramPanel: View {
                     .font(.subheadline.weight(.semibold))
             }
             .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(isCollapsed ? L10n.t("Expand Histogram") : L10n.t("Collapse Histogram")))
@@ -207,7 +220,7 @@ public struct HistogramPanel: View {
             draw(histogram.green, color: .green, in: &context, size: size)
             draw(histogram.blue, color: .blue, in: &context, size: size)
         case .luminance:
-            draw(HistogramPresentationMetrics.luminanceBins(histogram), color: .white, in: &context, size: size)
+            draw(HistogramPresentationMetrics.luminanceBins(histogram), color: Self.luminanceColor, in: &context, size: size)
         }
     }
 
