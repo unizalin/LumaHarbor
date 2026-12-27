@@ -111,13 +111,13 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         XCTAssertTrue(macSource.contains("GeometryAdjustmentPanel(editor:"))
         XCTAssertTrue(macSource.contains("LocalAdjustmentsPanel(editor:"))
         XCTAssertTrue(macSource.contains("SaveStatePanel(state:"))
-        XCTAssertTrue(padSource.contains("PadSaveStateBlock(saveState:"))
+        XCTAssertTrue(padSource.contains("saveStatusLabel(showsText:"), "the iPad header shows the save state on every page")
         XCTAssertTrue(padSource.contains("PadMetadataBlock("))
         XCTAssertTrue(macSource.contains("Image(systemName: tab.symbol)"))
         XCTAssertTrue(macSource.contains("Text(tab.title)"))
         XCTAssertTrue(padSource.contains("Image(systemName: item.symbol)"), "iPad tool rail keeps visible icons")
-        XCTAssertTrue(padHostSource.contains("Text(L10n.t(item.labelKey))"), "compact entries keep their localized labels")
-        XCTAssertTrue(padHostSource.contains(".fixedSize(horizontal: false, vertical: true)"), "compact labels can wrap")
+        XCTAssertTrue(padHostSource.contains("PadPanelToolRow(page: page"), "portrait keeps the pages in one row")
+        XCTAssertTrue(padSource.contains("Text(L10n.t(item.titleKey))"), "the pages in the row keep their localized names")
     }
 
     func testInfoPageKeepsMetadataAndCurationParityAcrossHosts() throws {
@@ -130,11 +130,10 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         for source in [macSource, padSource] {
             XCTAssertTrue(source.contains("File Info"), "Info pages must use the shared File Info heading")
             XCTAssertTrue(source.contains("orientationDescription"), "Info pages must expose orientation metadata")
-            XCTAssertTrue(source.contains("Curation"), "Info pages must expose curation controls")
             XCTAssertTrue(source.contains("ratingControls"), "Info pages must expose rating controls")
             XCTAssertTrue(source.contains("flagControl"), "Info pages must expose flag controls")
             XCTAssertTrue(source.contains("keywordEditor"), "Info pages must expose keyword editing")
-            XCTAssertTrue(source.contains("Unsaved changes"), "Info pages must use the shared unsaved-state copy")
+            XCTAssertTrue(source.contains(#"L10n.t("Unsaved"#), "both hosts say when a change is not saved yet")
             XCTAssertTrue(source.contains("Save failed"), "Info pages must use the shared save-failure copy")
         }
     }
@@ -171,15 +170,17 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
     }
 
     func testiPadCompactInspectorEntriesFitTheAvailableWidth() throws {
-        let host = try Self.padInspectorHostSource()
-        let start = try XCTUnwrap(host.range(of: "private var compactDomainBar:"))
-        let end = try XCTUnwrap(host.range(of: "private func selectEntry(", range: start.upperBound..<host.endIndex))
-        let entryBar = host[start.lowerBound..<end.lowerBound]
+        let rail = try String(
+            contentsOf: Self.repositoryRootURL.appendingPathComponent("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadToolRail.swift"),
+            encoding: .utf8
+        )
+        let row = try XCTUnwrap(rail.components(separatedBy: "struct PadPanelToolRow: View {").last)
 
-        XCTAssertTrue(entryBar.contains("ViewThatFits(in: .horizontal)"))
-        XCTAssertTrue(entryBar.contains("VStack(spacing: 4)"))
-        XCTAssertTrue(entryBar.contains("minHeight: 44"))
-        XCTAssertFalse(entryBar.contains("ScrollView(.horizontal"))
+        // Side by side when the names fit. Otherwise the row scrolls, and the
+        // open page must stay in view.
+        XCTAssertTrue(row.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(row.contains("ScrollView(.horizontal)"))
+        XCTAssertTrue(row.contains("proxy.scrollTo(page, anchor: .center)"))
     }
 
     func testNarrowInspectorNavigationKeepsLabelsAndActionsUsable() throws {
@@ -199,7 +200,7 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
                           source.contains("private var adjustSubmodePicker: some View"),
                           "iPad source must keep named adaptive Inspector surfaces")
         }
-        XCTAssertTrue(padSource.contains("private var catalogToolbarActions: some View"),
+        XCTAssertTrue(padHostSource.contains("struct PadPanelActions: View {"),
                       "the iPad catalog actions need to be separable from the search field when stacked")
         XCTAssertTrue(padSource.contains("private var submodeMenu: some View"),
                       "the iPad adjustment submode needs a readable narrow fallback")

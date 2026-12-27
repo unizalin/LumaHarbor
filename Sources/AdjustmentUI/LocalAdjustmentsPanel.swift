@@ -62,6 +62,12 @@ public struct LocalAdjustmentsPanel: View {
         editor.toolMode == .linearGradient
     }
 
+    #if os(iOS)
+    private static let maskRowSpacing: CGFloat = 0
+    #else
+    private static let maskRowSpacing: CGFloat = 12
+    #endif
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             maskToolbar
@@ -71,8 +77,10 @@ public struct LocalAdjustmentsPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(masks) { mask in
-                    maskRow(for: mask)
+                VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
+                    ForEach(masks) { mask in
+                        maskRow(for: mask)
+                    }
                 }
             }
 
@@ -88,8 +96,10 @@ public struct LocalAdjustmentsPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(spotHeals) { heal in
-                    spotHealRow(for: heal)
+                VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
+                    ForEach(spotHeals) { heal in
+                        spotHealRow(for: heal)
+                    }
                 }
             }
 
@@ -156,7 +166,7 @@ public struct LocalAdjustmentsPanel: View {
             Label(L10n.t("Add Mask"), systemImage: "plus")
         }
         .disabled(editor.photo == nil)
-        .frame(minHeight: 44)
+        .panelLink()
     }
 
     private var editMasksButton: some View {
@@ -175,7 +185,7 @@ public struct LocalAdjustmentsPanel: View {
                 || masks.isEmpty
                 || (!selectedMaskIsLinear && selectedMaskToolMode == nil)
         )
-        .frame(minHeight: 44)
+        .panelLink(alignment: .trailing)
     }
 
     private var spotHealToolbar: some View {
@@ -203,7 +213,7 @@ public struct LocalAdjustmentsPanel: View {
             Label(L10n.t("Add Spot Heal"), systemImage: "bandage")
         }
         .disabled(editor.photo == nil)
-        .frame(minHeight: 44)
+        .panelLink()
     }
 
     private var editSpotHealsButton: some View {
@@ -213,7 +223,7 @@ public struct LocalAdjustmentsPanel: View {
             Text(editor.toolMode == .spotHeal ? L10n.t("Done") : L10n.t("Edit Spot Heals"))
         }
         .disabled(editor.photo == nil || spotHeals.isEmpty)
-        .frame(minHeight: 44)
+        .panelLink(alignment: .trailing)
     }
 
     private func addMask(kind: LocalAdjustmentKind) {
@@ -288,7 +298,7 @@ public struct LocalAdjustmentsPanel: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack {
+                HStack(spacing: 8) {
                     maskSelectionButton(mask, title: title, symbol: symbol, isSelected: isSelected)
                     Spacer(minLength: 8)
                     maskActions(mask)
@@ -303,6 +313,7 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             }
+            .touchMaskRow(isSelected: isSelected)
 
             if isSelected {
                 SkyMaskControlsGate(isPending: isPendingSkyControls) {
@@ -310,105 +321,118 @@ public struct LocalAdjustmentsPanel: View {
                     maskComponents(for: mask)
                     localPresetMenu(for: mask.id)
 
-                    AdjustmentSliderRow(
-                        label: L10n.t("Opacity"),
-                        value: mask.opacity,
-                        range: 0...100,
-                        fractionDigits: 1,
-                        onChange: { newValue in
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].opacity = newValue
-                            }
-                        },
-                        onReset: {
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].opacity = 100
-                            }
-                        },
-                        onPreview: { newValue in
-                            previewLocalAdjustment(mask.id) { $0.opacity = newValue }
-                        },
-                        onCommitPreview: { editor.commitContinuousEdit() }
-                    )
+                    AdjustmentRowGrid {
+                        AdjustmentSliderRow(
+                            label: L10n.t("Opacity"),
+                            value: mask.opacity,
+                            range: 0...100,
+                            neutral: 100,
+                            fractionDigits: 1,
+                            onChange: { newValue in
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].opacity = newValue
+                                }
+                            },
+                            onReset: {
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].opacity = 100
+                                }
+                            },
+                            onPreview: { newValue in
+                                previewLocalAdjustment(mask.id) { $0.opacity = newValue }
+                            },
+                            onCommitPreview: { editor.commitContinuousEdit() }
+                        )
+                        .spansAdjustmentColumns()
 
-                    AdjustmentSliderRow(
-                        label: L10n.t("Exposure"),
-                        value: mask.adjustments.exposure ?? 0,
-                        range: -5...5,
-                        fractionDigits: 1,
-                        onChange: { newValue in
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.exposure = newValue
-                            }
-                        },
-                        onReset: {
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.exposure = nil
-                            }
-                        },
-                        onPreview: { newValue in
-                            previewLocalAdjustment(mask.id) { $0.adjustments.exposure = newValue }
-                        },
-                        onCommitPreview: { editor.commitContinuousEdit() }
-                    )
+                        AdjustmentSliderRow(
+                            label: L10n.t("Exposure"),
+                            value: mask.adjustments.exposure ?? 0,
+                            range: -5...5,
+                            neutral: 0,
+                            fractionDigits: 1,
+                            onChange: { newValue in
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.exposure = newValue
+                                }
+                            },
+                            onReset: {
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.exposure = nil
+                                }
+                            },
+                            onPreview: { newValue in
+                                previewLocalAdjustment(mask.id) { $0.adjustments.exposure = newValue }
+                            },
+                            onCommitPreview: { editor.commitContinuousEdit() }
+                        )
 
-                    AdjustmentSliderRow(
-                        label: L10n.t("Contrast"),
-                        value: mask.adjustments.contrast ?? 0,
-                        range: -100...100,
-                        fractionDigits: 1,
-                        onChange: { newValue in
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.contrast = newValue
-                            }
-                        },
-                        onReset: {
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.contrast = nil
-                            }
-                        },
-                        onPreview: { newValue in
-                            previewLocalAdjustment(mask.id) { $0.adjustments.contrast = newValue }
-                        },
-                        onCommitPreview: { editor.commitContinuousEdit() }
-                    )
+                        AdjustmentSliderRow(
+                            label: L10n.t("Contrast"),
+                            value: mask.adjustments.contrast ?? 0,
+                            range: -100...100,
+                            neutral: 0,
+                            fractionDigits: 1,
+                            onChange: { newValue in
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.contrast = newValue
+                                }
+                            },
+                            onReset: {
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.contrast = nil
+                                }
+                            },
+                            onPreview: { newValue in
+                                previewLocalAdjustment(mask.id) { $0.adjustments.contrast = newValue }
+                            },
+                            onCommitPreview: { editor.commitContinuousEdit() }
+                        )
 
-                    AdjustmentSliderRow(
-                        label: L10n.t("Saturation"),
-                        value: mask.adjustments.saturation ?? 0,
-                        range: -100...100,
-                        fractionDigits: 1,
-                        onChange: { newValue in
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.saturation = newValue
-                            }
-                        },
-                        onReset: {
-                            editor.updateAdjustments { adjustments in
-                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
-                                adjustments.localAdjustments[index].adjustments.saturation = nil
-                            }
-                        },
-                        onPreview: { newValue in
-                            previewLocalAdjustment(mask.id) { $0.adjustments.saturation = newValue }
-                        },
-                        onCommitPreview: { editor.commitContinuousEdit() }
-                    )
+                        #if os(iOS)
+                        localEffectSlider(L10n.t("Highlights"), patch: mask.adjustments, field: \.highlights, range: -100...100, id: mask.id)
+                        localEffectSlider(L10n.t("Shadows"), patch: mask.adjustments, field: \.shadows, range: -100...100, id: mask.id)
+                        localEffectSlider(L10n.t("Whites"), patch: mask.adjustments, field: \.whites, range: -100...100, id: mask.id)
+                        localEffectSlider(L10n.t("Blacks"), patch: mask.adjustments, field: \.blacks, range: -100...100, id: mask.id)
+                        #endif
+
+                        AdjustmentSliderRow(
+                            label: L10n.t("Saturation"),
+                            value: mask.adjustments.saturation ?? 0,
+                            range: -100...100,
+                            neutral: 0,
+                            fractionDigits: 1,
+                            onChange: { newValue in
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.saturation = newValue
+                                }
+                            },
+                            onReset: {
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == mask.id }) else { return }
+                                    adjustments.localAdjustments[index].adjustments.saturation = nil
+                                }
+                            },
+                            onPreview: { newValue in
+                                previewLocalAdjustment(mask.id) { $0.adjustments.saturation = newValue }
+                            },
+                            onCommitPreview: { editor.commitContinuousEdit() }
+                        )
+                    }
 
                     localEffectControls(for: mask)
                     }
                 }
             }
         }
-        .padding(6)
-        .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .pointerMaskRow(isSelected: isSelected)
     }
 
     private func localPresetMenu(for id: UUID) -> some View {
@@ -421,7 +445,7 @@ public struct LocalAdjustmentsPanel: View {
         } label: {
             Label(L10n.t("Presets"), systemImage: "slider.horizontal.3")
         }
-        .frame(minHeight: 44)
+        .panelLink()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -437,10 +461,12 @@ public struct LocalAdjustmentsPanel: View {
                 }
             }
             splitToningControls(patch.splitToning ?? .neutral, for: mask.id)
-            localEffectSlider(L10n.t("Clarity"), patch: patch, field: \.clarity, range: -100...100, id: mask.id)
-            localEffectSlider(L10n.t("Dehaze"), patch: patch, field: \.dehaze, range: -100...100, id: mask.id)
-            localEffectSlider(L10n.t("Sharpening"), patch: patch, field: \.sharpness, range: 0...150, id: mask.id)
-            localEffectSlider(L10n.t("Noise Reduction"), patch: patch, field: \.noiseReduction, range: 0...100, id: mask.id)
+            AdjustmentRowGrid {
+                localEffectSlider(L10n.t("Clarity"), patch: patch, field: \.clarity, range: -100...100, id: mask.id)
+                localEffectSlider(L10n.t("Dehaze"), patch: patch, field: \.dehaze, range: -100...100, id: mask.id)
+                localEffectSlider(L10n.t("Sharpening"), patch: patch, field: \.sharpness, range: 0...150, id: mask.id)
+                localEffectSlider(L10n.t("Noise Reduction"), patch: patch, field: \.noiseReduction, range: 0...100, id: mask.id)
+            }
         }
     }
 
@@ -452,6 +478,7 @@ public struct LocalAdjustmentsPanel: View {
             label: label,
             value: patch[keyPath: field] ?? 0,
             range: range,
+            neutral: 0,
             fractionDigits: 1,
             onChange: { value in updateLocalPatch(id) { $0[keyPath: field] = value } },
             onReset: { updateLocalPatch(id) { $0[keyPath: field] = nil } },
@@ -475,13 +502,15 @@ public struct LocalAdjustmentsPanel: View {
     private func splitToningControls(_ tone: SplitToning, for id: UUID) -> some View {
         DisclosureGroup(L10n.t("Split Toning")) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.t("Shadows")).font(.subheadline).accessibilityAddTraits(.isHeader)
-                splitToningSlider(L10n.t("Hue"), section: L10n.t("Shadows"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
-                splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Shadows"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
-                Text(L10n.t("Highlights")).font(.subheadline).accessibilityAddTraits(.isHeader)
-                splitToningSlider(L10n.t("Hue"), section: L10n.t("Highlights"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
-                splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Highlights"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
-                splitToningSlider(L10n.t("Balance"), tone: tone, field: \.balance, range: -100...100, for: id)
+                AdjustmentRowGrid {
+                    Text(L10n.t("Shadows")).font(.subheadline).accessibilityAddTraits(.isHeader).spansAdjustmentColumns()
+                    splitToningSlider(L10n.t("Hue"), section: L10n.t("Shadows"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
+                    splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Shadows"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
+                    Text(L10n.t("Highlights")).font(.subheadline).accessibilityAddTraits(.isHeader).spansAdjustmentColumns()
+                    splitToningSlider(L10n.t("Hue"), section: L10n.t("Highlights"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
+                    splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Highlights"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
+                    splitToningSlider(L10n.t("Balance"), tone: tone, field: \.balance, range: -100...100, for: id)
+                }
             }
         }
     }
@@ -497,7 +526,7 @@ public struct LocalAdjustmentsPanel: View {
         }
 
         return AdjustmentSliderRow(
-            label: label, value: tone[keyPath: field], range: range, fractionDigits: 0, step: 1,
+            label: label, value: tone[keyPath: field], range: range, neutral: 0, fractionDigits: 0, step: 1,
             onChange: { value in updateLocalPatch(id) { set(value, in: &$0) } },
             onReset: { updateLocalPatch(id) { set(0, in: &$0) } },
             onPreview: { value in previewLocalAdjustment(id) { set(value, in: &$0.adjustments) } },
@@ -524,32 +553,34 @@ public struct LocalAdjustmentsPanel: View {
 
         return DisclosureGroup {
             VStack(alignment: .leading, spacing: 8) {
-                AdjustmentSliderRow(
-                    label: L10n.t("Hue"), value: color?.hue ?? 0,
-                    range: 0...360, fractionDigits: 0, step: 1,
-                    onChange: { hue in updateLocalPatch(id) { setHue(hue, in: &$0) } },
-                    onReset: {
-                        updateLocalPatch(id) {
-                            guard read($0) != nil else { return }
-                            setHue(0, in: &$0)
-                        }
-                    },
-                    onPreview: { hue in previewLocalAdjustment(id) { setHue(hue, in: &$0.adjustments) } },
-                    onCommitPreview: { editor.commitContinuousEdit() },
-                    expandsSliderAtAccessibilitySize: true
-                )
-                AdjustmentSliderRow(
-                    label: L10n.t("Color Saturation"), value: (color?.saturation ?? 0) * 100,
-                    range: 0...100, fractionDigits: 0, step: 1,
-                    onChange: { amount in updateLocalPatch(id) { setSaturation(amount, in: &$0) } },
-                    onReset: { updateLocalPatch(id) { write(&$0, nil) } },
-                    onPreview: { amount in previewLocalAdjustment(id) { setSaturation(amount, in: &$0.adjustments) } },
-                    onCommitPreview: { editor.commitContinuousEdit() },
-                    expandsSliderAtAccessibilitySize: true
-                )
+                AdjustmentRowGrid {
+                    AdjustmentSliderRow(
+                        label: L10n.t("Hue"), value: color?.hue ?? 0,
+                        range: 0...360, neutral: 0, fractionDigits: 0, step: 1,
+                        onChange: { hue in updateLocalPatch(id) { setHue(hue, in: &$0) } },
+                        onReset: {
+                            updateLocalPatch(id) {
+                                guard read($0) != nil else { return }
+                                setHue(0, in: &$0)
+                            }
+                        },
+                        onPreview: { hue in previewLocalAdjustment(id) { setHue(hue, in: &$0.adjustments) } },
+                        onCommitPreview: { editor.commitContinuousEdit() },
+                        expandsSliderAtAccessibilitySize: true
+                    )
+                    AdjustmentSliderRow(
+                        label: L10n.t("Color Saturation"), value: (color?.saturation ?? 0) * 100,
+                        range: 0...100, neutral: 0, fractionDigits: 0, step: 1,
+                        onChange: { amount in updateLocalPatch(id) { setSaturation(amount, in: &$0) } },
+                        onReset: { updateLocalPatch(id) { write(&$0, nil) } },
+                        onPreview: { amount in previewLocalAdjustment(id) { setSaturation(amount, in: &$0.adjustments) } },
+                        onCommitPreview: { editor.commitContinuousEdit() },
+                        expandsSliderAtAccessibilitySize: true
+                    )
+                }
                 Button(L10n.t("Clear Color")) { updateLocalPatch(id) { write(&$0, nil) } }
                     .disabled(color == nil)
-                    .frame(minHeight: 44)
+                    .panelLink()
             }
         } label: {
             HStack {
@@ -620,10 +651,9 @@ public struct LocalAdjustmentsPanel: View {
             Button {
                 editor.updateAdjustments { $0.localAdjustments = $0.localAdjustments.duplicating(mask.id) }
             } label: {
-                Image(systemName: "plus.square.on.square")
+                Image(systemName: "plus.square.on.square").rowActionTarget()
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
             .accessibilityLabel(Text(L10n.t("Duplicate Mask")))
             .help(L10n.t("Duplicate Mask"))
 
@@ -636,10 +666,10 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             } label: {
-                Image(systemName: "trash")
+                Image(systemName: "trash").rowActionTarget()
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
+            .deleteActionStyle()
             .accessibilityLabel(Text(L10n.t("Delete Mask")))
             .help(L10n.t("Delete Mask"))
         }
@@ -706,7 +736,7 @@ public struct LocalAdjustmentsPanel: View {
 #endif
             }
 
-            maskGeometryControls(for: active)
+            AdjustmentRowGrid { maskGeometryControls(for: active) }
         }
     }
 
@@ -761,7 +791,7 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             }
-            .frame(minHeight: 44)
+            .panelLink()
         }
     }
 
@@ -800,6 +830,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Angle"),
                 value: mask.geometry.linearGradientLineAngle,
                 range: -180...180,
+                neutral: LocalAdjustmentGeometry.defaultLinearGradient.linearGradientLineAngle,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.linearGradientLineAngle = newValue }
@@ -817,6 +848,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Range"),
                 value: mask.geometry.range,
                 range: 0.01...1,
+                neutral: LocalAdjustmentGeometry.neutral.range,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.range = newValue }
@@ -837,6 +869,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Radius"),
                 value: mask.geometry.radius,
                 range: 0.01...1,
+                neutral: LocalAdjustmentGeometry.neutral.radius,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.radius = newValue }
@@ -854,6 +887,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Vertical Radius"),
                 value: mask.geometry.radialRadiusY ?? mask.geometry.radius,
                 range: 0.01...1,
+                neutral: mask.geometry.radius,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.radialRadiusY = newValue }
@@ -873,6 +907,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Size"),
                 value: mask.geometry.radius,
                 range: 0.01...1,
+                neutral: LocalAdjustmentGeometry.neutral.radius,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.radius = newValue }
@@ -890,6 +925,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Minimum"),
                 value: mask.geometry.luminanceMin ?? 0,
                 range: 0...1,
+                neutral: 0,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { geometry in
@@ -913,6 +949,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Maximum"),
                 value: mask.geometry.luminanceMax ?? 1,
                 range: 0...1,
+                neutral: 1,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { geometry in
@@ -936,6 +973,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Hue"),
                 value: mask.geometry.colorTargetHue ?? 0,
                 range: 0...360,
+                neutral: 0,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.colorTargetHue = newValue }
@@ -953,6 +991,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Tolerance"),
                 value: mask.geometry.colorHueTolerance ?? 30,
                 range: 0...180,
+                neutral: 30,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.colorHueTolerance = newValue }
@@ -969,6 +1008,7 @@ public struct LocalAdjustmentsPanel: View {
             Text(L10n.t("Automatic"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .spansAdjustmentColumns()
 
         case .sky:
             if LocalAdjustmentRenderer.usesSkyMask(editor.adjustments.localAdjustments) {
@@ -979,6 +1019,7 @@ public struct LocalAdjustmentsPanel: View {
                     onRetry: editor.retrySkyMaskDetection,
                     retryEnabled: editor.canRetrySkyMaskDetection
                 )
+                .spansAdjustmentColumns()
             }
 
         case .spotHeal:
@@ -992,6 +1033,7 @@ public struct LocalAdjustmentsPanel: View {
             Text(L10n.t("Brush uses a circular base until a stroke is drawn."))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .spansAdjustmentColumns()
         }
     }
 
@@ -1008,6 +1050,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Horizontal"),
                 value: mask.geometry.x,
                 range: 0...1,
+                neutral: LocalAdjustmentGeometry.neutral.x,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.x = newValue }
@@ -1025,6 +1068,7 @@ public struct LocalAdjustmentsPanel: View {
                 label: L10n.t("Vertical"),
                 value: mask.geometry.y,
                 range: 0...1,
+                neutral: LocalAdjustmentGeometry.neutral.y,
                 fractionDigits: 1,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.y = newValue }
@@ -1045,6 +1089,7 @@ public struct LocalAdjustmentsPanel: View {
             label: L10n.t("Feather"),
             value: mask.geometry.feather,
             range: LocalAdjustmentGeometry.featherRange,
+            neutral: LocalAdjustmentGeometry.neutral.feather,
             fractionDigits: 1,
             onChange: { newValue in
                 updateMaskGeometry(mask) { $0.feather = newValue }
@@ -1113,6 +1158,7 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             }
+            .touchMaskRow(isSelected: isSelected)
 
             if isSelected {
                 spotHealModePicker(for: heal)
@@ -1132,80 +1178,84 @@ public struct LocalAdjustmentsPanel: View {
                     .foregroundStyle(.secondary)
                 }
 
-                AdjustmentSliderRow(
-                    label: L10n.t("Radius"),
-                    value: heal.geometry.radius,
-                    range: 0.01...0.3,
-                    fractionDigits: 1,
-                    onChange: { newValue in
-                        editor.updateAdjustments { adjustments in
-                            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                            adjustments.localAdjustments[index].geometry.radius = newValue
-                        }
-                    },
-                    onReset: {
-                        editor.updateAdjustments { adjustments in
-                            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                            adjustments.localAdjustments[index].geometry.radius = LocalAdjustmentGeometry.neutral.radius
-                        }
-                    },
-                    onPreview: { newValue in
-                        previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.radius = newValue }
-                    },
-                    onCommitPreview: { editor.commitContinuousEdit() }
-                )
-
-                AdjustmentSliderRow(
-                    label: L10n.t("Feather"),
-                    value: heal.geometry.feather,
-                    range: LocalAdjustmentGeometry.featherRange,
-                    fractionDigits: 1,
-                    onChange: { newValue in
-                        editor.updateAdjustments { adjustments in
-                            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                            adjustments.localAdjustments[index].geometry.feather = newValue
-                        }
-                    },
-                    onReset: {
-                        editor.updateAdjustments { adjustments in
-                            guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                            adjustments.localAdjustments[index].geometry.feather = LocalAdjustmentGeometry.neutral.feather
-                        }
-                    },
-                    onPreview: { newValue in
-                        previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.feather = newValue }
-                    },
-                    onCommitPreview: { editor.commitContinuousEdit() }
-                )
-
-                if heal.geometry.healMode == .redEye {
+                AdjustmentRowGrid {
                     AdjustmentSliderRow(
-                        label: L10n.t("Pupil Radius"),
-                        value: heal.geometry.redEyePupilRadius ?? heal.geometry.radius,
+                        label: L10n.t("Radius"),
+                        value: heal.geometry.radius,
                         range: 0.01...0.3,
+                        neutral: LocalAdjustmentGeometry.neutral.radius,
                         fractionDigits: 1,
                         onChange: { newValue in
                             editor.updateAdjustments { adjustments in
                                 guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                                adjustments.localAdjustments[index].geometry.redEyePupilRadius = newValue
+                                adjustments.localAdjustments[index].geometry.radius = newValue
                             }
                         },
                         onReset: {
                             editor.updateAdjustments { adjustments in
                                 guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
-                                adjustments.localAdjustments[index].geometry.redEyePupilRadius = nil
+                                adjustments.localAdjustments[index].geometry.radius = LocalAdjustmentGeometry.neutral.radius
                             }
                         },
                         onPreview: { newValue in
-                            previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.redEyePupilRadius = newValue }
+                            previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.radius = newValue }
                         },
                         onCommitPreview: { editor.commitContinuousEdit() }
                     )
+
+                    AdjustmentSliderRow(
+                        label: L10n.t("Feather"),
+                        value: heal.geometry.feather,
+                        range: LocalAdjustmentGeometry.featherRange,
+                        neutral: LocalAdjustmentGeometry.neutral.feather,
+                        fractionDigits: 1,
+                        onChange: { newValue in
+                            editor.updateAdjustments { adjustments in
+                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
+                                adjustments.localAdjustments[index].geometry.feather = newValue
+                            }
+                        },
+                        onReset: {
+                            editor.updateAdjustments { adjustments in
+                                guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
+                                adjustments.localAdjustments[index].geometry.feather = LocalAdjustmentGeometry.neutral.feather
+                            }
+                        },
+                        onPreview: { newValue in
+                            previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.feather = newValue }
+                        },
+                        onCommitPreview: { editor.commitContinuousEdit() }
+                    )
+
+                    if heal.geometry.healMode == .redEye {
+                        AdjustmentSliderRow(
+                            label: L10n.t("Pupil Radius"),
+                            value: heal.geometry.redEyePupilRadius ?? heal.geometry.radius,
+                            range: 0.01...0.3,
+                            neutral: heal.geometry.radius,
+                            fractionDigits: 1,
+                            onChange: { newValue in
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
+                                    adjustments.localAdjustments[index].geometry.redEyePupilRadius = newValue
+                                }
+                            },
+                            onReset: {
+                                editor.updateAdjustments { adjustments in
+                                    guard let index = adjustments.localAdjustments.firstIndex(where: { $0.id == heal.id }) else { return }
+                                    adjustments.localAdjustments[index].geometry.redEyePupilRadius = nil
+                                }
+                            },
+                            onPreview: { newValue in
+                                previewMaskGeometry(LocalMaskEditTarget(heal)) { $0.redEyePupilRadius = newValue }
+                            },
+                            onCommitPreview: { editor.commitContinuousEdit() }
+                        )
+                    }
                 }
             }
         }
-        .padding(6)
-        .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .pointerMaskRow(isSelected: isSelected)
     }
 
     private func spotHealModePicker(for heal: LocalAdjustment) -> some View {
@@ -1295,10 +1345,10 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             } label: {
-                Image(systemName: "trash")
+                Image(systemName: "trash").rowActionTarget()
             }
             .buttonStyle(.plain)
-            .frame(minWidth: 44, minHeight: 44)
+            .deleteActionStyle()
             .accessibilityLabel(Text(L10n.t("Delete Spot Heal")))
         }
     }
@@ -1316,8 +1366,13 @@ public struct LocalAdjustmentsPanel: View {
 
     private var adjustmentBrushSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.t("Adjustment Brush"))
-                .font(.headline)
+            Group {
+                #if os(iOS)
+                TouchSectionHeader(title: L10n.t("Adjustment Brush"), isExpanded: nil)
+                #else
+                Text(L10n.t("Adjustment Brush")).font(.headline)
+                #endif
+            }
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("adjustment-brush-section")
 
@@ -1331,7 +1386,7 @@ public struct LocalAdjustmentsPanel: View {
                 Label(L10n.t("Add Adjustment Brush"), systemImage: "plus")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(minHeight: 44)
+            .panelLink()
             .accessibilityIdentifier("add-adjustment-brush")
 
             if adjustmentBrushes.isEmpty {
@@ -1427,11 +1482,10 @@ public struct LocalAdjustmentsPanel: View {
                             editor.setToolMode(.adjust)
                         }
                     } label: {
-                        Image(systemName: "trash")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                        Image(systemName: "trash").rowActionTarget()
                     }
                     .buttonStyle(.plain)
+                    .deleteActionStyle()
                     .accessibilityLabel(Text(L10n.t("Delete Adjustment Brush")))
                     .accessibilityIdentifier("delete-adjustment-brush-\(brush.id.uuidString)")
                 }
@@ -1467,38 +1521,43 @@ public struct LocalAdjustmentsPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             brushModeControl
 
-            brushSlider(label: "Size", keyPath: \.size, range: 0.005...1, value: editor.brushMaskGestureSettings.size)
-            brushSlider(label: "Feather", keyPath: \.feather, range: 0...1, value: editor.brushMaskGestureSettings.feather)
-            brushSlider(label: "Flow", keyPath: \.flow, range: 0...1, value: editor.brushMaskGestureSettings.flow)
-            brushSlider(label: "Density", keyPath: \.density, range: 0...1, value: editor.brushMaskGestureSettings.density)
+            AdjustmentRowGrid {
+                brushSlider(label: "Size", keyPath: \.size, range: 0.005...1, value: editor.brushMaskGestureSettings.size)
+                brushSlider(label: "Feather", keyPath: \.feather, range: 0...1, value: editor.brushMaskGestureSettings.feather)
+                brushSlider(label: "Flow", keyPath: \.flow, range: 0...1, value: editor.brushMaskGestureSettings.flow)
+                brushSlider(label: "Density", keyPath: \.density, range: 0...1, value: editor.brushMaskGestureSettings.density)
 
-            AdjustmentSliderRow(
-                label: L10n.t("Exposure"),
-                value: brush.adjustments.exposure ?? 0,
-                range: -5...5,
-                fractionDigits: 1,
-                onChange: { value in
-                    editor.updateAdjustments { adjustments in
-                        guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
-                        adjustments.brushMasks[index].adjustments.exposure = value
-                    }
-                },
-                onReset: {
-                    editor.updateAdjustments { adjustments in
-                        guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
-                        adjustments.brushMasks[index].adjustments.exposure = nil
-                    }
-                },
-                onPreview: { value in
-                    editor.previewContinuousEdit { adjustments in
-                        guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
-                        adjustments.brushMasks[index].adjustments.exposure = value
-                    }
-                },
-                onCommitPreview: { editor.commitContinuousEdit() }
-            )
+                AdjustmentSliderRow(
+                    label: L10n.t("Exposure"),
+                    value: brush.adjustments.exposure ?? 0,
+                    range: -5...5,
+                    neutral: 0,
+                    fractionDigits: 1,
+                    onChange: { value in
+                        editor.updateAdjustments { adjustments in
+                            guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
+                            adjustments.brushMasks[index].adjustments.exposure = value
+                        }
+                    },
+                    onReset: {
+                        editor.updateAdjustments { adjustments in
+                            guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
+                            adjustments.brushMasks[index].adjustments.exposure = nil
+                        }
+                    },
+                    onPreview: { value in
+                        editor.previewContinuousEdit { adjustments in
+                            guard let index = adjustments.brushMasks.firstIndex(where: { $0.id == brush.id }) else { return }
+                            adjustments.brushMasks[index].adjustments.exposure = value
+                        }
+                    },
+                    onCommitPreview: { editor.commitContinuousEdit() }
+                )
+            }
         }
+        #if os(macOS)
         .padding(.leading, 8)
+        #endif
     }
 
     @ViewBuilder
@@ -1595,6 +1654,7 @@ public struct LocalAdjustmentsPanel: View {
             label: L10n.t(label),
             value: value,
             range: range,
+            neutral: BrushMaskGestureSettings()[keyPath: keyPath],
             fractionDigits: 2,
             onChange: { value in editor.brushMaskGestureSettings[keyPath: keyPath] = value },
             onReset: { editor.brushMaskGestureSettings[keyPath: keyPath] = BrushMaskGestureSettings()[keyPath: keyPath] },
@@ -1704,5 +1764,40 @@ private struct BrushMaskRenameSheet: View {
         guard !trimmedName.isEmpty else { return }
         request.save(trimmedName)
         dismiss()
+    }
+}
+
+private extension View {
+    /// iPad: only the line with the mask's name is highlighted. The controls
+    /// below it keep the panel's margins.
+    @ViewBuilder func touchMaskRow(isSelected: Bool) -> some View {
+        #if os(iOS)
+        frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 8)
+            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, -8)
+        #else
+        self
+        #endif
+    }
+
+    /// Mac: the highlight holds the whole mask.
+    @ViewBuilder func pointerMaskRow(isSelected: Bool) -> some View {
+        #if os(macOS)
+        padding(6)
+            .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        #else
+        self
+        #endif
+    }
+
+    /// iPad: red, and a finger's width away from the action beside it.
+    @ViewBuilder func deleteActionStyle() -> some View {
+        #if os(iOS)
+        foregroundStyle(Color.red).padding(.leading, 12)
+        #else
+        self
+        #endif
     }
 }

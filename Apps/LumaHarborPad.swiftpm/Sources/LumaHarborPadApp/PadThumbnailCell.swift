@@ -72,10 +72,8 @@ struct PadThumbnailCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            thumbnail
+            thumbnailSlot
                 .opacity(isInOpenBurst && photo.flag == .reject ? 0.35 : 1)
-                .frame(height: compact ? 72 : 150)
-                .frame(maxWidth: .infinity)
                 .photoBurstFrame(isClosed: closedBurst != nil, isOpen: isInOpenBurst)
                 .overlay(alignment: showsBurstButton ? .bottomTrailing : .topTrailing) {
                     if closedBurst?.photos.contains(where: \.hasEdits) ?? photo.hasEdits {
@@ -91,26 +89,7 @@ struct PadThumbnailCell: View {
                         PhotoBurstFlagCounts(closedBurst)
                             .padding(6)
                     } else {
-                        HStack(spacing: 4) {
-                            if let color = photo.colorLabel { PhotoColorLabelMark(color) }
-                            if !compact, photo.rating > 0 {
-                                HStack(spacing: 2) {
-                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
-                                    Text(photo.rating, format: .number)
-                                }
-                                .font(.caption)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 4)
-                                .background(.thinMaterial, in: Capsule())
-                            }
-                            if !compact, photo.flag != .none {
-                                PhotoFlagMark(photo.flag)
-                                    .font(.caption)
-                                    .padding(4)
-                                    .background(.thinMaterial, in: Circle())
-                            }
-                        }
-                        .padding(6)
+                        if let color = photo.colorLabel { PhotoColorLabelMark(color).padding(6) }
                     }
                 }
                 .overlay(alignment: .topLeading) {
@@ -128,15 +107,24 @@ struct PadThumbnailCell: View {
                     .padding(6)
                 }
 
-            Text(closedBurst?.nameRange ?? photo.filename)
+            nameLine
                 .font(.caption)
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            Text(captionText)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(captionText)
+                if !compact, closedBurst == nil, photo.flag != .none {
+                    HStack(spacing: 2) {
+                        PhotoFlagMark(photo.flag)
+                        Text(PhotoFlagMark.title(photo.flag))
+                    }
+                    .fixedSize()
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
         }
         // Global constraint: every interactive element has at least a
         // 44×44 pt hit region -- a cell is always at least this size even
@@ -151,6 +139,50 @@ struct PadThumbnailCell: View {
             }
         }
     }
+
+    /// The grid's thumbnails keep one shape, so they grow with the chosen size.
+    @ViewBuilder
+    private var thumbnailSlot: some View {
+        if compact {
+            thumbnail.frame(height: 72).frame(maxWidth: .infinity)
+        } else {
+            Color.clear.aspectRatio(4 / 3, contentMode: .fit).overlay { thumbnail }
+        }
+    }
+
+    /// The name, and the rating at the trailing edge. A small cell has room
+    /// for one star and the number.
+    @ViewBuilder
+    private var nameLine: some View {
+        let name = Text(closedBurst?.nameRange ?? photo.filename)
+        if !compact, photo.rating > 0, closedBurst == nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    name.fixedSize()
+                    Spacer(minLength: 4)
+                    HStack(spacing: 0) {
+                        ForEach(0..<photo.rating, id: \.self) { _ in Image(systemName: "star.fill") }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(Self.starColor)
+                }
+                HStack(spacing: 4) {
+                    name
+                    Spacer(minLength: 4)
+                    HStack(spacing: 2) {
+                        Image(systemName: "star.fill").foregroundStyle(Self.starColor)
+                        Text(photo.rating, format: .number)
+                    }
+                    .fixedSize()
+                }
+            }
+        } else {
+            name
+        }
+    }
+
+    /// Yellow alone is hard to see on the white page.
+    private static let starColor = Color.orange
 
     @ViewBuilder
     private var thumbnail: some View {
@@ -224,7 +256,8 @@ struct PadThumbnailCell: View {
         guard let date = photo.metadata.captureDate else {
             return L10n.t("No capture time")
         }
-        return Self.dateFormatter.string(from: date)
+        let isThisYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
+        return (isThisYear ? Self.dayFormatter : Self.yearFormatter).string(from: date)
     }
 
     /// Every new visible piece of state this cell can show, joined into one
@@ -264,6 +297,16 @@ struct PadThumbnailCell: View {
             components.append(L10n.t("selected"))
         }
         return components.joined(separator: ", ")
+    }
+
+    // Short under the photo, and in full for VoiceOver.
+    private static let dayFormatter = shortFormatter("Mdjmm")
+    private static let yearFormatter = shortFormatter("yMdjmm")
+
+    private static func shortFormatter(_ template: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter
     }
 
     private static let dateFormatter: DateFormatter = {

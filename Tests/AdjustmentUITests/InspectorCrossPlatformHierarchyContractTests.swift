@@ -37,12 +37,13 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 encoding: .utf8
             )
 
-            // T4b: one `level1Section(...)` builder now hosts Adjust, Geometry,
-            // and Local pages (previously split into domainSection/adjustmentSection).
-            XCTAssertTrue(
-                source.contains("level1Section(.geometry") && source.contains("level1Section(.local"),
-                "\(relativePath) must host dedicated pages in a Level 1 section"
-            )
+            // The panel's title already names these pages, so they show their
+            // sections without a second title. A search still scrolls to them.
+            for (page, panel) in [("geometry", "GeometryAdjustmentPanel"), ("local", "LocalAdjustmentsPanel")] {
+                XCTAssertFalse(source.contains("level1Section(.\(page)"), relativePath)
+                XCTAssertTrue(source.contains("\(panel)(editor: editor"), relativePath)
+                XCTAssertTrue(source.contains(".id(InspectorSectionID.\(page))"), relativePath)
+            }
             XCTAssertTrue(
                 source.contains(".geometry") && source.contains(".local"),
                 "\(relativePath) must expose Geometry and Local as dedicated Level 1 domains"
@@ -91,11 +92,9 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             source.contains("case .firstEdit, .preset, .info:"),
             "One-Tap Edit, Preset and Info must keep their own page-specific controls"
         )
-        let editableContent = try XCTUnwrap(source.range(of: "if !displaysTools, !displaysAdjusted"))
-        let searchGate = try XCTUnwrap(source.range(of: "if showsCatalogNavigation,", range: editableContent.upperBound..<source.endIndex))
+        let searchGate = try XCTUnwrap(source.range(of: "else if !showsDomainBar, showsCatalogNavigation, isSearching {"))
         let results = try XCTUnwrap(source.range(of: "searchResultsList", range: searchGate.upperBound..<source.endIndex))
-        let gate = source[searchGate.lowerBound..<results.lowerBound]
-        XCTAssertTrue(gate.contains("!navigation.searchQuery"), "editable pages show results only for an active query")
+        XCTAssertTrue(source.contains("!navigation.searchQuery"), "editable pages show results only for an active query")
         XCTAssertTrue(source[results.upperBound...].contains("activeDomainContent"), "Preset and Info use their own content")
     }
 
@@ -214,23 +213,16 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
             ),
             encoding: .utf8
         )
-        let standaloneHostSource = try String(
-            contentsOf: Self.repositoryRootURL.appendingPathComponent(
-                "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"
-            ),
-            encoding: .utf8
-        )
 
         XCTAssertTrue(railSource.contains(".frame(minWidth: 64, minHeight: 44)"))
         XCTAssertTrue(
             railSource.contains(".contentShape(Rectangle())"),
             "the canonical iPad rail must make the full 44pt cell tappable"
         )
-        let entryStart = try XCTUnwrap(standaloneHostSource.range(of: "private func compactEntryButton("))
-        let entryEnd = try XCTUnwrap(standaloneHostSource.range(of: "private func selectEntry(", range: entryStart.upperBound..<standaloneHostSource.endIndex))
-        let entry = standaloneHostSource[entryStart.lowerBound..<entryEnd.lowerBound]
-        XCTAssertTrue(entry.contains("minHeight: 44"))
-        XCTAssertTrue(entry.contains(".contentShape(Rectangle())"), "the whole compact entry is tappable")
+        let row = try XCTUnwrap(railSource.range(of: "struct PadPanelToolRow: View {"))
+        let cell = try XCTUnwrap(railSource[row.upperBound...].components(separatedBy: "private func cell(").last)
+        XCTAssertTrue(cell.contains("minHeight: 48"))
+        XCTAssertTrue(cell.contains(".contentShape(Rectangle())"), "the whole cell of the portrait row is tappable")
     }
 
     func testSharedInspectorPickersUsePlatformTouchMetrics() throws {
@@ -247,6 +239,41 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
                 source.contains("AdjustmentControlMetrics.actionMinimumHeight"),
                 "\(relativePath) must use the shared platform-specific picker/action height"
             )
+        }
+    }
+
+    /// A page chosen beside the photo stays open when the iPad turns to
+    /// portrait. Otherwise the list of tools would come back and end the crop.
+    func testChoicesInLandscapeAlsoSetThePortraitPage() throws {
+        let editor = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(editor.range(of: "PadToolRail(")).upperBound
+        let end = try XCTUnwrap(editor.range(of: ".disabled(", range: start..<editor.endIndex)).lowerBound
+        let rail = editor[start..<end]
+        XCTAssertTrue(rail.contains("inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))"))
+        XCTAssertTrue(rail.contains("inspectorNavigation.clearSearch()"), "the open page ends the search too")
+        let host = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"), encoding: .utf8)
+        XCTAssertTrue(host.contains("set: { selectPage(PadPanelPage(domain: .adjust, submode: $0)) }"), "a tab also ends the search")
+        XCTAssertTrue(host.contains("if activeDomain == .adjust, !isSearching { adjustSubmodePicker }"))
+        XCTAssertTrue(host.contains("if isSearching, page == .tools, !showsCatalogNavigation { inspector.selectDomain(.adjust) }"))
+        XCTAssertTrue(host.contains("if showsDomainBar, isSearching { inspector.selectPage(.tools) }"))
+        XCTAssertTrue(host.contains("if isCropping { inspector.selectPage(.geometry) }"))
+    }
+
+    /// A text field reports the width of its text as its ideal width. Without
+    /// a fixed one, a long text moves the row to its two-line layout, and the
+    /// field loses the keyboard while the user types.
+    func testALongTextDoesNotChangeTheRowOfItsField() throws {
+        for (file, row) in [
+            ("PadInspectorHost", "catalogSearchField.frame(minWidth: 160, idealWidth: 160)"),
+            ("PadInspectorHost", "catalogSearchField.frame(minWidth: 240, idealWidth: 240)"),
+            ("PadEditorPresetViews", "searchBar.frame(minWidth: 160, idealWidth: 160)"),
+            ("PadEditorInfoViews", "keywordEditor.frame(minWidth: 220, idealWidth: 220)")
+        ] {
+            let source = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
+                "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(file).swift"), encoding: .utf8)
+            XCTAssertTrue(source.contains(row), "\(file): \(row)")
         }
     }
 }

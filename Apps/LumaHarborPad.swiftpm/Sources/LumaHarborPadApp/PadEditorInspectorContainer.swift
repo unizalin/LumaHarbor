@@ -27,7 +27,17 @@ struct PadEditorInspectorContainer: View {
     let onRestore: () -> Void
     let isRestoreTile: Bool
 
+    @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
     @GestureState private var dragTranslation: CGSize = .zero
+
+    private var page: PadPanelPage {
+        inspector.page(
+            isCompact: presentation == .bottomDrawer,
+            showsFirstEdit: FirstEditPreference.showsTab(isOn: isFirstEditOn, isRunning: editor.firstEdit != nil)
+        )
+    }
+
+    private var isCropping: Bool { page == .geometry && editor.toolMode == .crop }
 
     var body: some View {
         if isRestoreTile {
@@ -37,7 +47,7 @@ struct PadEditorInspectorContainer: View {
             case .trailingDock:
                 inspectorPanelContent(showsDomainBar: false)
                     .frame(width: dockWidth ?? PadEditorLayoutPolicy.minimumInspectorWidth)
-                    .background(.thickMaterial)
+                    .background(Self.panelColor)
             case .bottomDrawer:
                 movablePanel
             }
@@ -47,12 +57,11 @@ struct PadEditorInspectorContainer: View {
     private var movablePanel: some View {
         inspectorPanelContent(showsDomainBar: true)
             .frame(width: PadEditorLayoutPolicy.movableInspectorWidth(for: availableSize))
-            .frame(maxHeight: PadEditorLayoutPolicy.movableInspectorHeight(for: availableSize))
-            .frame(maxHeight: isReviewingFirstEdit
-                ? PadEditorLayoutPolicy.firstEditInspectorHeight(for: availableSize) : nil)
+            .frame(height: movablePanelHeight)
+            .clipShape(RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius))
             .background {
                 RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius)
-                    .fill(.thickMaterial)
+                    .fill(Self.panelColor)
                     .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
             }
             .background(sizeReader)
@@ -60,6 +69,17 @@ struct PadEditorInspectorContainer: View {
                 x: movableInspectorOrigin.x + floatingPanelOffset.width + dragTranslation.width,
                 y: movableInspectorOrigin.y + floatingPanelOffset.height + dragTranslation.height
             )
+    }
+
+    /// White on the light canvas, dark grey on the black one.
+    private static let panelColor = Color(.secondarySystemGroupedBackground)
+
+    /// The photo is fitted into the space above the panel, so every page is
+    /// only as high as it needs to be.
+    private var movablePanelHeight: CGFloat {
+        if isReviewingFirstEdit { return PadEditorLayoutPolicy.firstEditInspectorHeight(for: availableSize) }
+        let height = dynamicTypeSize.isAccessibilitySize ? .high : page.height(isCropping: isCropping)
+        return PadEditorLayoutPolicy.movablePanelHeight(height, for: availableSize)
     }
 
     private var isReviewingFirstEdit: Bool { editor.firstEdit?.isReviewing == true }
@@ -85,18 +105,9 @@ struct PadEditorInspectorContainer: View {
     @ViewBuilder
     private func inspectorPanelContent(showsDomainBar: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsDomainBar && (dynamicTypeSize.isAccessibilitySize || isReviewingFirstEdit) {
-                compactInspectorHeader
-                EditorHistoryObservedContent(historyState: editor.historyState) {
-                    if case .failed = editor.saveState {
-                        saveStatusIndicator
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 8)
-                            .padding(.bottom, 4)
-                    }
-                }
-            } else {
-                inspectorPanelHeader
+            inspectorPanelHeader
+            EditorHistoryObservedContent(historyState: editor.historyState) {
+                if case .failed(let message) = editor.saveState { saveFailureNote(message) }
             }
             Divider()
             PadInspectorHost(
@@ -111,74 +122,101 @@ struct PadEditorInspectorContainer: View {
         }
     }
 
-    private var compactInspectorHeader: some View {
-        HStack(spacing: 4) {
-            inspectorPanelDragHandle
-            Spacer(minLength: 0)
-            EditorHistoryObservedContent(historyState: editor.historyState) {
-                undoRedoButtons(iconOnly: true)
-            }
-            inspectorMinimizeButton
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+    // MARK: - Header
+
+    private var headerTitle: String {
+        if isReviewingFirstEdit { return L10n.t(PadPanelPage.firstEdit.titleKey) }
+        if isCropping { return L10n.t("Crop") }
+        if presentation == .trailingDock, page.domain == .adjust { return L10n.t("Adjustments") }
+        return L10n.t(page.titleKey)
     }
 
+    /// One line for everything that every page has. A narrow window or a large
+    /// text size first drops the words of the save state, then uses two lines.
     private var inspectorPanelHeader: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                inspectorPanelDragHandle
-                EditorHistoryObservedContent(historyState: editor.historyState) {
-                    saveStatusIndicator
-                    undoRedoControls
+        ViewThatFits(in: .horizontal) {
+            headerLine(showsStatusText: true)
+            headerLine(showsStatusText: false)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    inspectorPanelDragHandle(showsStatusText: false)
+                    inspectorMinimizeButton
+                }
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    pageActions
+                    undoRedoButtons
                 }
             }
-            Spacer(minLength: 0)
-            inspectorMinimizeButton
+            // Room for the grabber above a title that uses the whole line.
+            .padding(.top, presentation == .bottomDrawer ? 10 : 0)
         }
-        .padding()
-    }
-
-    private var inspectorPanelDragHandle: some View {
-        HStack(spacing: 12) {
+        .padding(.leading, InspectorHierarchyMetrics.touchTitleInset)
+        .padding(.trailing, 6)
+        .frame(minHeight: presentation == .bottomDrawer ? 56 : 60)
+        .overlay(alignment: .top) {
             if presentation == .bottomDrawer {
-                Image(systemName: "line.3.horizontal")
-                    .foregroundStyle(.secondary)
+                Capsule()
+                    .fill(Color.primary.opacity(0.25))
+                    .frame(width: 40, height: 5)
+                    .padding(.top, 6)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            if presentation != .bottomDrawer || !dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.t("Adjustments"))
-                        .font(.headline)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if presentation == .bottomDrawer {
-                        Text(L10n.t("Drag to move this panel."))
-                            .editorSupportingText()
-                    }
-                }
+        }
+        .contentShape(Rectangle())
+        .gesture(panelDrag, including: presentation == .bottomDrawer ? .all : .subviews)
+    }
+
+    private func headerLine(showsStatusText: Bool) -> some View {
+        HStack(spacing: 0) {
+            inspectorPanelDragHandle(showsStatusText: showsStatusText).fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 8)
+            pageActions
+            undoRedoButtons
+            inspectorMinimizeButton.padding(.leading, 4)
+        }
+    }
+
+    /// Portrait has no row of its own for these.
+    @ViewBuilder
+    private var pageActions: some View {
+        if presentation == .bottomDrawer, !isCropping, !isReviewingFirstEdit, PadPanelActions.isAvailable(on: page) {
+            PadPanelActions(page: page, inspector: inspector, navigation: navigation, editor: editor)
+            Divider().frame(height: 24).padding(.horizontal, 6)
+        }
+    }
+
+    private func inspectorPanelDragHandle(showsStatusText: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(headerTitle)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHint(Text(presentation == .bottomDrawer ? L10n.t("Drag to move this panel.") : ""))
+            EditorHistoryObservedContent(historyState: editor.historyState) {
+                saveStatusLabel(showsText: showsStatusText)
             }
         }
-        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(L10n.t("Adjustments")))
-        .accessibilityHint(Text(presentation == .bottomDrawer ? L10n.t("Drag to move this panel.") : ""))
-        .gesture(
-            DragGesture(minimumDistance: 8)
-                .updating($dragTranslation) { value, state, _ in
-                    if presentation == .bottomDrawer {
-                        state = value.translation
-                    }
+        .frame(minHeight: 44, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var panelDrag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .updating($dragTranslation) { value, state, _ in
+                if presentation == .bottomDrawer {
+                    state = value.translation
                 }
-                .onEnded { value in
-                    guard presentation == .bottomDrawer else { return }
-                    if PadEditorLayoutPolicy.shouldDismissMovableInspector(for: value.translation) {
-                        onMinimize()
-                    } else {
-                        onCommitDrag(value.translation, availableSize)
-                    }
+            }
+            .onEnded { value in
+                guard presentation == .bottomDrawer else { return }
+                if PadEditorLayoutPolicy.shouldDismissMovableInspector(for: value.translation) {
+                    onMinimize()
+                } else {
+                    onCommitDrag(value.translation, availableSize)
                 }
-        )
+            }
     }
 
     private var inspectorMinimizeButton: some View {
@@ -186,6 +224,7 @@ struct PadEditorInspectorContainer: View {
             Image(systemName: "xmark.circle.fill")
                 .font(.system(size: 24))
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.primary)
@@ -205,74 +244,56 @@ struct PadEditorInspectorContainer: View {
         .help(Text(L10n.t("Show Inspector")))
     }
 
-    @ViewBuilder
-    private var saveStatusIndicator: some View {
+    private func saveStatusLabel(showsText: Bool) -> some View {
+        let text: String
+        let symbol: String
+        let tint: Color
         switch editor.saveState {
-        case .unchanged, .saved:
-            Label {
-                Text(L10n.t("Saved"))
-            } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            }
-            .foregroundStyle(.primary)
-        case .pending:
-            Label(L10n.t("Unsaved"), systemImage: "clock")
-                .foregroundStyle(.secondary)
-        case .saving:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(L10n.t("Saving…"))
-            }
-            .foregroundStyle(.secondary)
-        case .failed(let message):
-            VStack(alignment: .leading, spacing: 4) {
-                Label {
-                    Text(L10n.t("Save failed"))
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                }
-                .foregroundStyle(.primary)
-                Text(message)
-                    .editorSupportingText()
-                Text(L10n.t("Your RAW original was not changed."))
-                    .editorSupportingText()
-            }
+        case .unchanged, .saved: (text, symbol, tint) = (L10n.t("Saved"), "checkmark.circle.fill", .green)
+        case .pending: (text, symbol, tint) = (L10n.t("Unsaved"), "clock", .secondary)
+        case .saving: (text, symbol, tint) = (L10n.t("Saving…"), "arrow.triangle.2.circlepath", .secondary)
+        case .failed: (text, symbol, tint) = (L10n.t("Save failed"), "exclamationmark.triangle.fill", .orange)
         }
+        return HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            if showsText { Text(text).foregroundStyle(.secondary) }
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
     }
 
-    private var undoRedoControls: some View {
-        ViewThatFits(in: .horizontal) {
-            undoRedoButtons(iconOnly: false)
-                .fixedSize(horizontal: true, vertical: false)
-            undoRedoButtons(iconOnly: true)
+    private func saveFailureNote(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L10n.t("Save failed")).font(.callout.weight(.semibold))
+            Text(message)
+                .editorSupportingText()
+            Text(L10n.t("Your RAW original was not changed."))
+                .editorSupportingText()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, InspectorHierarchyMetrics.touchTitleInset)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func undoRedoButtons(iconOnly: Bool) -> some View {
-        HStack(spacing: 8) {
-            historyButton("Undo", symbol: "arrow.uturn.backward", enabled: editor.canUndo,
-                          iconOnly: iconOnly, action: editor.undo)
-            historyButton("Redo", symbol: "arrow.uturn.forward", enabled: editor.canRedo,
-                          iconOnly: iconOnly, action: editor.redo)
+    private var undoRedoButtons: some View {
+        EditorHistoryObservedContent(historyState: editor.historyState) {
+            HStack(spacing: 4) {
+                historyButton("Undo", symbol: "arrow.uturn.backward", enabled: editor.canUndo, action: editor.undo)
+                historyButton("Redo", symbol: "arrow.uturn.forward", enabled: editor.canRedo, action: editor.redo)
+            }
         }
     }
 
     private func historyButton(
-        _ title: String, symbol: String, enabled: Bool, iconOnly: Bool, action: @escaping () -> Void
+        _ title: String, symbol: String, enabled: Bool, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Group {
-                if iconOnly {
-                    Image(systemName: symbol)
-                        .font(.system(size: 20))
-                } else {
-                    Label(L10n.t(title), systemImage: symbol)
-                }
-            }
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .disabled(!enabled)
         .accessibilityLabel(Text(L10n.t(title)))

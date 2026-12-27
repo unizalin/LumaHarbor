@@ -42,7 +42,7 @@ public struct FirstEditStartPanel: View {
                     ProgressView().controlSize(.small)
                     Text(L10n.t("Analyzing…"))
                     Spacer()
-                    Button(L10n.t("Cancel")) { editor.cancelFirstEdit() }
+                    Button(L10n.t("Cancel")) { editor.cancelFirstEdit() }.panelLink(alignment: .trailing, macHeight: nil)
                 }
                 .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
             } else if let summary = editor.appliedFirstEdit {
@@ -52,17 +52,35 @@ public struct FirstEditStartPanel: View {
                     Label(L10n.t("Start Analysis"), systemImage: FirstEditPreference.symbol).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                #if os(iOS)
+                .buttonBorderShape(.capsule)
+                #endif
                 .controlSize(.large)
                 .disabled(!editor.canStartFirstEdit)
+                #if os(iOS)
+                ForEach(Self.touchNotes, id: \.self) { key in
+                    Text(L10n.t(key))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                #else
                 note(L10n.t("Analyzes this photo and shows suggestions first. Nothing changes until you apply them."))
                 ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
                     Text("\(index + 1). " + L10n.t(step)).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
+                #endif
             }
             FirstEditAngleNotice(editor: editor)
         }
     }
 
+    #if os(iOS)
+    private static let touchNotes = [
+        "You see suggestions first. Nothing changes until you tap Apply.",
+        "Tap the subject in the photo, turn on what you want, then pick a crop.",
+    ]
+    #endif
     private static let steps = ["Select the main subject in the photo.", "Turn on what you want and choose a crop.", "Apply, or cancel."]
 
     private func applied(_ summary: FirstEditSummary) -> some View {
@@ -85,6 +103,9 @@ public struct FirstEditStartPanel: View {
                 Button { editor.undo() } label: { Text(L10n.t("Undo")).frame(maxWidth: .infinity) }
                 Button { editor.startFirstEdit() } label: { Text(L10n.t("Adjust Again")).frame(maxWidth: .infinity) }
             }
+            #if os(iOS)
+            .buttonStyle(PanelButtonStyle())
+            #endif
             .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
     }
@@ -183,7 +204,7 @@ public struct FirstEditReviewPanel: View {
 
     private func strength(_ value: Double, reset: Double, set: @escaping (Double) -> Void) -> some View {
         AdjustmentSliderRow(
-            label: L10n.t("Strength"), value: value, range: 0...100, fractionDigits: 0,
+            label: L10n.t("Strength"), value: value, range: 0...100, neutral: reset, fractionDigits: 0,
             step: 1, // The row's tenth steps would round back to the same whole number.
             onChange: set, onReset: { set(reset) }
         )
@@ -242,7 +263,7 @@ public struct FirstEditReviewPanel: View {
         if state.isLevelOn || setsAngle {
             AdjustmentSliderRow(
                 label: L10n.t("Angle"), value: state.turn.degrees, range: EditorSession.firstEditLevelRange,
-                fractionDigits: 1,
+                neutral: state.suggestedDegrees, fractionDigits: 1,
                 onChange: {
                     setsAngle = true
                     editor.setFirstEditAngle($0)
@@ -285,7 +306,7 @@ public struct FirstEditReviewPanel: View {
         case .failed:
             note(L10n.t("The sky could not be analyzed. Try again."))
             Button(L10n.t("Try Again")) { editor.retryFirstEditClouds() }
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
         if state.isCloudsOn, isAvailable {
             strength(state.strength, reset: 100) { editor.setFirstEditStrength($0) }
@@ -326,7 +347,7 @@ public struct FirstEditReviewPanel: View {
         case .failed:
             note(L10n.t("The subject could not be analyzed. Try again."))
             Button(L10n.t("Try Again")) { editor.retryFirstEditEmphasis() }
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
         if state.isEmphasisOn, isAvailable {
             strength(state.emphasisStrength, reset: FirstEditState.defaultEmphasisStrength) {
@@ -507,7 +528,12 @@ public struct FirstEditActionBar: View {
             }
             .controlSize(.large)
         }
+        #if os(iOS)
+        .padding(.vertical, 12)
+        .panelContentInsets()
+        #else
         .padding(12)
+        #endif
     }
 }
 

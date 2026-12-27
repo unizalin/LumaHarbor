@@ -14,20 +14,22 @@ public struct BasicAdjustmentPanel: View {
     }
 
     public var body: some View {
-        ForEach(BasicAdjustmentPanelModel.rows, id: \.kind) { definition in
-            if kinds.contains(definition.kind) {
-                if definition.kind == .temperature {
-                    if let baseline = editor.whiteBalanceBaseline?.temperatureKelvin,
-                       WhiteBalancePresentation.isValidBaseline(baseline) {
-                        temperatureRow(definition, baselineKelvin: baseline)
+        AdjustmentRowGrid {
+            ForEach(BasicAdjustmentPanelModel.rows, id: \.kind) { definition in
+                if kinds.contains(definition.kind) {
+                    if definition.kind == .temperature {
+                        if let baseline = editor.whiteBalanceBaseline?.temperatureKelvin,
+                           WhiteBalancePresentation.isValidBaseline(baseline) {
+                            temperatureRow(definition, baselineKelvin: baseline)
+                        } else {
+                            Text(BasicAdjustmentPanelModel.unavailableWhiteBalanceMessage(
+                                for: editor.whiteBalanceCapability
+                            ))
+                            .editorSupportingText()
+                        }
                     } else {
-                        Text(BasicAdjustmentPanelModel.unavailableWhiteBalanceMessage(
-                            for: editor.whiteBalanceCapability
-                        ))
-                        .editorSupportingText()
+                        row(definition)
                     }
-                } else {
-                    row(definition)
                 }
             }
         }
@@ -46,6 +48,7 @@ public struct BasicAdjustmentPanel: View {
             label: definition.kind.displayName,
             value: editor.displayedAdjustments[definition.kind],
             range: definition.range,
+            neutral: definition.defaultValue,
             fractionDigits: definition.fractionDigits,
             step: definition.step,
             onChange: { editor.setAdjustment(definition.kind, to: $0) },
@@ -102,23 +105,28 @@ public struct BasicAdjustmentPanel: View {
         )
         let sliderRange = WhiteBalancePresentation.sliderRange(baselineKelvin: baselineKelvin)
 
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: AdjustmentSliderRow.sliderSpacing) {
             AdjustmentValueInput(
                 label: definition.kind.displayName, value: kelvinBinding,
                 range: WhiteBalancePresentation.minimumKelvin...WhiteBalancePresentation.maximumKelvin,
                 fractionDigits: 0, step: 50,
                 onReset: { editor.resetAdjustment(.temperature) },
+                isChanged: editor.displayedAdjustments.temperature != 0,
                 identity: AnyHashable(editor.photo?.id.rawValue.uuidString ?? ""),
                 revision: editor.adjustmentRevision, unit: "K"
             )
-            Slider(
+            OriginSlider(
                 value: sliderBinding,
-                in: sliderRange,
+                range: sliderRange,
+                origin: WhiteBalancePresentation.sliderValue(forKelvin: baselineKelvin),
                 onEditingChanged: { editing in
                     if editing { editor.beginAdjustmentGesture() }
                     else { editor.commitContinuousEdit(); editor.endAdjustmentGesture() }
                 }
             )
+            #if os(iOS)
+            .frame(minHeight: AdjustmentControlMetrics.sliderHeight)
+            #endif
             .accessibilityLabel(Text(definition.kind.displayName))
             .accessibilityValue(Text("\(Int(kelvinBinding.wrappedValue.rounded())) K"))
         }

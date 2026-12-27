@@ -13,23 +13,42 @@ import XCTest
 /// `EditorSessionEditingTests` suite; this class owns only layout policy.
 @MainActor
 final class PadEditorLayoutPolicyTests: XCTestCase {
-    func testOneTapEditLeavesRoomForTheWholePhotoAboveTheMovablePanel() {
+    func testThePhotoEndsAboveTheMovablePanel() {
         for size in [CGSize(width: 907, height: 1222), CGSize(width: 700, height: 900), CGSize(width: 400, height: 500)] {
-            let height = PadEditorLayoutPolicy.firstEditInspectorHeight(for: size)
-            XCTAssertLessThanOrEqual(height, PadEditorLayoutPolicy.movableInspectorHeight(for: size))
-            let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: size), height: height)
-            func inset(_ y: CGFloat) -> CGFloat {
-                PadEditorLayoutPolicy.firstEditCanvasInset(
-                    for: size, panelSize: panel, panelOffset: CGSize(width: 0, height: y)
-                )
+            for height in [PadEditorLayoutPolicy.firstEditInspectorHeight(for: size)]
+                + [.low, .medium, .high].map({ PadEditorLayoutPolicy.movablePanelHeight($0, for: size) }) {
+                XCTAssertLessThanOrEqual(height, PadEditorLayoutPolicy.movableInspectorHeight(for: size))
+                let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: size), height: height)
+                func inset(_ y: CGFloat) -> CGFloat {
+                    PadEditorLayoutPolicy.movablePanelCanvasInset(
+                        for: size, panelSize: panel, panelOffset: CGSize(width: 0, height: y)
+                    )
+                }
+                let top = PadEditorLayoutPolicy.movableInspectorOrigin(for: size, panelSize: panel).y
+                XCTAssertGreaterThanOrEqual(size.height - inset(0), size.height * 0.35 - 0.001)
+                if size.height - top + 12 <= size.height * 0.65 {
+                    XCTAssertEqual(size.height - inset(0), top - 12, accuracy: 0.001)
+                }
+                XCTAssertLessThan(inset(200), inset(0), "a panel moved down gives the photo more room")
+                XCTAssertEqual(inset(-2_000), size.height * 0.65, accuracy: 0.001)
+                XCTAssertEqual(inset(2_000), 0)
             }
-            let top = PadEditorLayoutPolicy.movableInspectorOrigin(for: size, panelSize: panel).y
-            XCTAssertGreaterThanOrEqual(size.height - inset(0), size.height * 0.4 - 0.001)
-            if size.height - top <= size.height * 0.6 { XCTAssertEqual(size.height - inset(0), top, accuracy: 0.001) }
-            XCTAssertLessThan(inset(200), inset(0), "a panel moved down gives the photo more room")
-            XCTAssertEqual(inset(-2_000), size.height * 0.6, accuracy: 0.001)
-            XCTAssertEqual(inset(2_000), 0)
         }
+    }
+
+    func testAPageIsOnlyAsHighAsItsContentNeeds() {
+        // An 11-inch iPad in portrait, below the toolbar.
+        let eleven = CGSize(width: 834, height: 1_120)
+        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.low, for: eleven), 262)
+        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.medium, for: eleven), 484)
+        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.high, for: eleven), 605)
+
+        let thirteen = CGSize(width: 1_032, height: 1_290)
+        XCTAssertGreaterThan(PadEditorLayoutPolicy.movablePanelHeight(.medium, for: thirteen), 484)
+        XCTAssertGreaterThan(PadEditorLayoutPolicy.movablePanelHeight(.high, for: thirteen), 605)
+
+        let short = CGSize(width: 834, height: 700)
+        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.high, for: short), 385, accuracy: 0.001)
     }
 
     // MARK: - Landscape / portrait (spec examples)
@@ -47,7 +66,8 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertFalse(source.contains(".sheet(isPresented: $isDrawerPresented"))
         XCTAssertFalse(source.contains(".presentationDetents"))
         XCTAssertTrue(source.contains("PadEditorInspectorContainer"))
-        XCTAssertTrue(source.contains(".frame(maxHeight: PadEditorLayoutPolicy.movableInspectorHeight(for: availableSize))"))
+        XCTAssertTrue(source.contains(".frame(height: movablePanelHeight)"))
+        XCTAssertTrue(source.contains("PadEditorLayoutPolicy.movablePanelHeight(height, for: availableSize)"))
         XCTAssertTrue(source.contains("ScrollView"), "the compact Inspector must scroll inside its bounded overlay")
     }
 

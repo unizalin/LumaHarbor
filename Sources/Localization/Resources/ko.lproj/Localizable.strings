@@ -1216,3 +1216,16 @@
 "No Profile" = "프로필 없음";
 "More" = "더 보기";
 "Longest Side in Pixels" = "긴 변(픽셀)";
+"Clears the rating." = "별점을 지웁니다.";
+"Swaps the width and the height of the crop." = "자르기의 너비와 높이를 바꿉니다.";
+"You see suggestions first. Nothing changes until you tap Apply." = "먼저 제안을 보여 줍니다. ‘적용’을 탭하기 전에는 아무것도 바뀌지 않습니다.";
+"Tap the subject in the photo, turn on what you want, then pick a crop." = "사진 속 주인공을 탭하고 원하는 보정을 켠 다음 자르기를 고르세요.";
+"Filtered" = "필터 적용 중";
+"Current filters: %@" = "현재 필터: %@";
+"Removes this filter." = "이 필터를 제거합니다.";
+"Copy from %@" = "%@에서 복사";
+"Applies to 1 other photo" = "다른 사진 1장에 적용";
+"Applies to %d other photos" = "다른 사진 %d장에 적용";
+"Sync to 1 Photo" = "사진 1장에 동기화";
+"Sync to %d Photos" = "사진 %d장에 동기화";
+"Placed differently in each photo" = "사진마다 위치가 다름";

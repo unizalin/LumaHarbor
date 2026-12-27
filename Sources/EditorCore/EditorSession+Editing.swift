@@ -241,12 +241,28 @@ extension EditorSession {
             resetBrushMaskPreviewState()
         }
         let previouslyDisplayed = displayedAdjustments
-        if mode != toolMode { endFirstEdit() }
+        if mode != toolMode {
+            endFirstEdit()
+            geometryBeforeCrop = mode == .crop ? adjustments.geometry : nil
+        }
         toolMode = mode
         // The crop tool shows the frame without its crop.
         guard photo != nil, displayedAdjustments != previouslyDisplayed else { return }
         previewIntentVersion &+= 1
         refreshPreview(settleImmediately: false)
+    }
+
+    /// Leaves the crop tool with the crop that the photo had before. Going back
+    /// is one step in the history, so Undo brings the new crop back.
+    public func cancelCrop() {
+        guard toolMode == .crop else { return }
+        if let before = geometryBeforeCrop {
+            updateAdjustments {
+                $0.geometry.crop = before.crop
+                $0.geometry.cropAspectRatio = before.cropAspectRatio
+            }
+        }
+        setToolMode(.adjust)
     }
 
     /// Undo and redo can take away the mask the active tool works on. The next

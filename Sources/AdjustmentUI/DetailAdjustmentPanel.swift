@@ -18,20 +18,26 @@ public struct DetailAdjustmentPanel: View {
     }
 
     public var body: some View {
-        Level2DisclosureGroup(L10n.t("Sharpening")) {
-            row(L10n.t("Amount"), value: \.sharpening.amount, range: 0...150, reset: Sharpening.neutral.amount)
-            row(L10n.t("Radius"), value: \.sharpening.radius, range: 0.5...3.0, reset: Sharpening.neutral.radius)
-            row(L10n.t("Detail"), value: \.sharpening.detail, range: 0...100, reset: Sharpening.neutral.detail)
-            row(L10n.t("Masking"), value: \.sharpening.masking, range: 0...100, reset: Sharpening.neutral.masking)
+        Level2DisclosureGroup(L10n.t("Sharpening"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+            AdjustmentRowGrid {
+                row(L10n.t("Amount"), value: \.sharpening.amount, range: 0...150, reset: Sharpening.neutral.amount)
+                row(L10n.t("Radius"), value: \.sharpening.radius, range: 0.5...3.0, reset: Sharpening.neutral.radius)
+                row(L10n.t("Detail"), value: \.sharpening.detail, range: 0...100, reset: Sharpening.neutral.detail)
+                row(L10n.t("Masking"), value: \.sharpening.masking, range: 0...100, reset: Sharpening.neutral.masking)
+            }
         }
-        Level2DisclosureGroup(L10n.t("Noise Reduction")) {
+        Level2DisclosureGroup(L10n.t("Noise Reduction"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
             level3Heading(L10n.t("Luminance"))
-            row(L10n.t("Amount"), value: \.noiseReduction.luminanceAmount, range: 0...100, reset: NoiseReduction.neutral.luminanceAmount)
-            row(L10n.t("Detail"), value: \.noiseReduction.luminanceDetail, range: 0...100, reset: NoiseReduction.neutral.luminanceDetail)
+            AdjustmentRowGrid {
+                row(L10n.t("Amount"), value: \.noiseReduction.luminanceAmount, range: 0...100, reset: NoiseReduction.neutral.luminanceAmount)
+                row(L10n.t("Detail"), value: \.noiseReduction.luminanceDetail, range: 0...100, reset: NoiseReduction.neutral.luminanceDetail)
+            }
             Divider().opacity(0.3)
             level3Heading(L10n.t("Color"))
-            row(L10n.t("Amount"), value: \.noiseReduction.colorAmount, range: 0...100, reset: NoiseReduction.neutral.colorAmount)
-            row(L10n.t("Detail"), value: \.noiseReduction.colorDetail, range: 0...100, reset: NoiseReduction.neutral.colorDetail)
+            AdjustmentRowGrid {
+                row(L10n.t("Amount"), value: \.noiseReduction.colorAmount, range: 0...100, reset: NoiseReduction.neutral.colorAmount)
+                row(L10n.t("Detail"), value: \.noiseReduction.colorDetail, range: 0...100, reset: NoiseReduction.neutral.colorDetail)
+            }
         }
     }
 
@@ -51,6 +57,7 @@ public struct DetailAdjustmentPanel: View {
             label: label,
             value: editor.displayedAdjustments[keyPath: keyPath],
             range: range,
+            neutral: defaultValue,
             fractionDigits: 1,
             onChange: { newValue in editor.updateAdjustments { $0[keyPath: keyPath] = newValue } },
             onReset: { editor.updateAdjustmentsWithAutoSync { $0[keyPath: keyPath] = defaultValue } },

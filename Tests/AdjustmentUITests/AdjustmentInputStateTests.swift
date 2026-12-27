@@ -7,6 +7,24 @@ final class AdjustmentInputStateTests: XCTestCase {
             identity: AnyHashable("A-temperature"), revision: 0)
     }
 
+    func testAShownValueHasItsSignButTheDraftDoesNotChange() {
+        func shown(_ value: Double, digits: Int = 0, range: ClosedRange<Double> = -100...100) -> String {
+            AdjustmentInputState(value: value, range: range, fractionDigits: digits, identity: AnyHashable("a"), revision: 0)
+                .displayText(signed: true)
+        }
+        XCTAssertEqual(shown(25), "+25")
+        XCTAssertEqual(shown(-25), "\u{2212}25")
+        XCTAssertEqual(shown(0), "0")
+        XCTAssertEqual(shown(-0.001, digits: 2), "0.00", "a value that rounds to zero has no sign")
+        XCTAssertEqual(shown(40, range: 0...100), "40", "a value that is never negative needs no sign")
+
+        var state = AdjustmentInputState(value: -25, range: -100...100, fractionDigits: 0, identity: AnyHashable("a"), revision: 0)
+        XCTAssertEqual(state.displayText(signed: false), "-25")
+        state.focus(); state.edit("30")
+        XCTAssertEqual(state.displayText(signed: true), "30", "typing never changes under the cursor")
+        XCTAssertEqual(state.submit(), 30)
+    }
+
     func testUntouchedFocusAndRepeatedFinishNeverWriteOrRound() {
         var state = make(4536.72802734375)
         state.focus()

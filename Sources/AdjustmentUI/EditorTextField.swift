@@ -7,6 +7,8 @@ struct InputPalette {
 
     var text: UInt32 { isDark ? 0xf4f5f6 : 0x202428 }
     var fieldBackground: UInt32 { isDark ? 0x2b2e33 : 0xf7f8f9 }
+    /// A quiet gray for iPad values and round buttons, which have no outline.
+    var quietFill: UInt32 { isDark ? 0x3a3d42 : 0xeeeff2 }
     var supportingText: UInt32 {
         if increasedContrast { return text }
         return isDark ? 0xc0c6ce : 0x535d68
@@ -36,16 +38,19 @@ struct EditorFieldBackground: View {
     let palette: InputPalette
     let focused: Bool
     var invalid = false
+    /// No outline until the field is in use, or when more contrast is asked for.
+    var isQuiet = false
 
     private var borderColor: Color {
         if invalid { return InputPalette.color(palette.errorText) }
         if focused { return .accentColor }
+        if isQuiet, !palette.increasedContrast { return .clear }
         return InputPalette.color(palette.border)
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 7)
-        shape.fill(InputPalette.color(palette.fieldBackground))
+        shape.fill(InputPalette.color(isQuiet ? palette.quietFill : palette.fieldBackground))
             .overlay(shape.strokeBorder(borderColor, lineWidth: focused || invalid ? 2 : 1))
     }
 }

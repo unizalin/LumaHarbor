@@ -714,8 +714,9 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
 
         let model = await makeModel(services: services, libraryID: library.id)
         model.startScan()
-        await waitUntilAppCondition("the read-only rescan to finish") {
-            await MainActor.run { model.scanProgress?.isFinished == true }
+        // The scan counts as finished a moment before the alert appears.
+        await waitUntilAppCondition("the read-only rescan to report its problem") {
+            await MainActor.run { model.alert != nil }
         }
 
         let alert = try XCTUnwrap(model.alert, "A manifest write failure must still tell the user")

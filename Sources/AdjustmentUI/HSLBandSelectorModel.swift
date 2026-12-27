@@ -40,10 +40,13 @@ public enum HSLBandSelectorModel {
     public static var allBands: [HSLBandID] { HSLBandID.allCases }
 
     /// Spec §5.2: "At 340 points or wider, use four columns. Below 340
-    /// points, use two columns."
+    /// points, use two columns." A portrait iPad panel fits all eight.
     public static func columnCount(forAvailableWidth width: CGFloat) -> Int {
-        width >= AdaptiveRowLayout.stackedWidthThreshold ? 4 : 2
+        if width >= wideWidth { return allBands.count }
+        return width >= AdaptiveRowLayout.stackedWidthThreshold ? 4 : 2
     }
+
+    static let wideWidth: CGFloat = 700
 
     public static func isModified(_ band: HSLBandID, in hsl: HSLAdjustments) -> Bool {
         hsl[keyPath: band.keyPath] != RawProcessingCore.HSLBand()

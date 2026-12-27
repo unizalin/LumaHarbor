@@ -22,6 +22,9 @@ struct AdjustmentSliderRow: View {
     /// drag (inspector hierarchy/preview spec §5.6).
     let value: Double
     let range: ClosedRange<Double>
+    /// The value that `onReset` sets. On iPad the row offers Reset only when
+    /// the value differs.
+    let neutral: Double
     let fractionDigits: Int
     /// Fine-grained nudge and slider increment. All inspector controls use a
     /// tenth-step so the displayed one-decimal value is also the edit value.
@@ -56,7 +59,7 @@ struct AdjustmentSliderRow: View {
     var accessibilityName: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Self.sliderSpacing) {
             valueInput
             sizedSlider
         }
@@ -64,6 +67,12 @@ struct AdjustmentSliderRow: View {
             Button("\(L10n.t("Reset")) \(label)") { onReset() }
         }
     }
+
+    #if os(iOS)
+    static let sliderSpacing: CGFloat = 0
+    #else
+    static let sliderSpacing: CGFloat = 4
+    #endif
 
     private var valueInput: some View {
         AdjustmentValueInput(
@@ -78,7 +87,8 @@ struct AdjustmentSliderRow: View {
             range: range,
             fractionDigits: fractionDigits,
             step: step,
-            onReset: onReset
+            onReset: onReset,
+            isChanged: value != neutral
         )
         .layoutPriority(1)
     }
@@ -94,7 +104,7 @@ struct AdjustmentSliderRow: View {
                 .overlay(alignment: .top) { sliderTouchEdge }
                 .overlay(alignment: .bottom) { sliderTouchEdge }
         } else {
-            slider
+            slider.frame(minHeight: AdjustmentControlMetrics.sliderHeight)
         }
         #else
         slider
@@ -119,9 +129,10 @@ struct AdjustmentSliderRow: View {
     #endif
 
     private var slider: some View {
-        Slider(
+        OriginSlider(
             value: Binding(get: { value }, set: previewSliderValue),
-            in: range,
+            range: range,
+            origin: range.lowerBound < 0 ? 0 : nil,
             onEditingChanged: { isEditing in
                 sliderEditingChanged(isEditing)
             }
@@ -150,6 +161,27 @@ struct AdjustmentSliderRow: View {
     }
 }
 
+/// The system slider. On iPadOS 26 it fills from `origin`, so a value below
+/// the neutral point is as easy to see as one above it.
+struct OriginSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let origin: Double?
+    let onEditingChanged: (Bool) -> Void
+
+    var body: some View {
+        #if os(iOS)
+        if #available(iOS 26, *), let origin {
+            Slider(value: $value, in: range, neutralValue: origin, label: { EmptyView() },
+                   onEditingChanged: onEditingChanged)
+        } else {
+            Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
+        }
+        #else
+        Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
+        #endif
+    }
+}
 
 #if os(iOS)
 private struct SliderEdgeTouchTarget: UIViewRepresentable {

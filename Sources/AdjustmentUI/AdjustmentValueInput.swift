@@ -20,11 +20,12 @@ public struct AdjustmentValueInput: View {
     private let revision: UInt64
     private let unit: String
     private let onReset: () -> Void
+    private let isChanged: Bool
     @StateObject private var controller: AdjustmentInputController
 
     public init(label: String, value: Binding<Double>, range: ClosedRange<Double>,
                 fractionDigits: Int, step: Double = 0.1,
-                onReset: @escaping () -> Void,
+                onReset: @escaping () -> Void, isChanged: Bool = true,
                 identity: AnyHashable = AnyHashable("default"),
                 revision: UInt64 = 0, unit: String = "") {
         self.label = label
@@ -33,6 +34,7 @@ public struct AdjustmentValueInput: View {
         self.fractionDigits = fractionDigits
         self.step = step.isFinite && step > 0 ? step : 0.1
         self.onReset = onReset
+        self.isChanged = isChanged
         self.identity = identity
         self.revision = revision
         self.unit = unit
@@ -44,6 +46,16 @@ public struct AdjustmentValueInput: View {
     public var body: some View {
         let palette = InputPalette(colorScheme, contrast)
         VStack(alignment: .leading, spacing: 5) {
+            #if os(iOS)
+            TouchRowContainer(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
+                AdjustmentRowLabel(text: fieldLabel)
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                    .accessibilityHidden(true)
+                actionButtons(palette: palette)
+                numericField(palette: palette)
+            }
+            #else
             AdaptiveRowContainer(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
                 Text(fieldLabel)
                     .font(.callout)
@@ -53,6 +65,7 @@ public struct AdjustmentValueInput: View {
                 numericField(palette: palette)
                 actionButtons(palette: palette)
             }
+            #endif
 
             if let message = controller.presentation.message {
                 Label(message, systemImage: "exclamationmark.circle.fill")
@@ -82,25 +95,49 @@ public struct AdjustmentValueInput: View {
             range: range, fractionDigits: fractionDigits, identity: identity,
             revision: currentContext().1, unit: unit, readContext: contextReader,
             fontSize: fontSize, textColor: InputPalette.color(palette.text))
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Self.fieldPadding)
             .frame(idealWidth: fieldWidth, maxWidth: fieldWidth)
             .background {
                 EditorFieldBackground(palette: palette, focused: controller.presentation.isEditing,
-                                      invalid: controller.presentation.message != nil)
+                                      invalid: controller.presentation.message != nil, isQuiet: Self.isTouch)
+                    .frame(maxHeight: Self.isTouch ? max(fieldHeight, fontSize * 1.6) : .infinity)
             }
     }
 
+    #if os(iOS)
+    private static let isTouch = true
+    private static let fieldPadding: CGFloat = 7
+    #else
+    private static let isTouch = false
+    private static let fieldPadding: CGFloat = 10
+    #endif
+    private var fieldHeight: CGFloat { AdjustmentControlMetrics.fieldVisualHeight }
+
     private func actionButtons(palette: InputPalette) -> some View {
         HStack(spacing: AdjustmentControlMetrics.actionSpacing) {
+            #if os(iOS)
+            // It keeps its space, so nothing moves when a value changes.
+            resetButton(palette: palette)
+                .opacity(isChanged ? 1 : 0)
+                .disabled(!isChanged)
+                .accessibilityHidden(!isChanged)
+                .padding(.trailing, AdjustmentControlMetrics.resetSpacing - AdjustmentControlMetrics.actionSpacing)
+            #endif
             stepButton(systemName: "minus", accessibilityKey: "Decrease", delta: -step, palette: palette)
             stepButton(systemName: "plus", accessibilityKey: "Increase", delta: step, palette: palette)
-            actionButton(systemName: "arrow.counterclockwise", accessibilityKey: "Reset", palette: palette,
-                         hitTarget: AdjustmentControlMetrics.resetHitTarget,
-                         diameter: AdjustmentControlMetrics.resetVisualDiameter) {
-                controller.cancel()
-                onReset()
-                configureController()
-            }
+            #if os(macOS)
+            resetButton(palette: palette)
+            #endif
+        }
+    }
+
+    private func resetButton(palette: InputPalette) -> some View {
+        actionButton(systemName: "arrow.counterclockwise", accessibilityKey: "Reset", palette: palette,
+                     hitTarget: AdjustmentControlMetrics.resetHitTarget,
+                     diameter: AdjustmentControlMetrics.resetVisualDiameter, isFilled: !Self.isTouch) {
+            controller.cancel()
+            onReset()
+            configureController()
         }
     }
 
@@ -136,7 +173,7 @@ public struct AdjustmentValueInput: View {
 
     private func actionButton(
         systemName: String, accessibilityKey: String, palette: InputPalette,
-        hitTarget: CGFloat, diameter: CGFloat, action: @escaping () -> Void
+        hitTarget: CGFloat, diameter: CGFloat, isFilled: Bool = true, action: @escaping () -> Void
     ) -> some View {
         let description = "\(L10n.t(accessibilityKey)) \(label)"
         return Button(action: action) {
@@ -144,7 +181,8 @@ public struct AdjustmentValueInput: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(InputPalette.color(palette.text))
                 .frame(width: diameter, height: diameter)
-                .background(InputPalette.color(palette.fieldBackground), in: Circle())
+                .background(isFilled ? InputPalette.color(Self.isTouch ? palette.quietFill : palette.fieldBackground) : .clear,
+                            in: Circle())
                 .frame(width: hitTarget, height: hitTarget)
                 .contentShape(Rectangle())
         }

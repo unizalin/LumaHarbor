@@ -40,7 +40,11 @@ struct PadEditorFilmstrip: View {
                                     await services.thumbnailSourceURL(for: photo)
                                 }
                             )
-                            .frame(width: 116, height: 100)
+                            // Keeps the text clear of the frame around the open photo.
+                            .padding(.horizontal, 5)
+                            // The strip has a fixed height, so its two lines cannot grow.
+                            .dynamicTypeSize(...DynamicTypeSize.large)
+                            .frame(width: 116, height: 112)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 6)
                                     .stroke(
@@ -60,7 +64,7 @@ struct PadEditorFilmstrip: View {
                     if let photo { proxy.scrollTo(photo.id, anchor: .center) }
                 }
             }
-            .frame(height: 116)
+            .frame(height: 128)
             .background(.ultraThinMaterial)
             .overlay(alignment: .top) { Divider() }
             .accessibilityLabel(Text(L10n.t("Filmstrip")))

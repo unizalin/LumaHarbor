@@ -67,7 +67,7 @@ struct SkyMaskStatusView: View {
                 if case .failed = presentation, let onRetry {
                     Button(L10n.t("Try again"), action: onRetry)
                         .disabled(!retryEnabled)
-                        .frame(minHeight: 44)
+                        .panelLink()
                 }
             }
             .font(.caption)

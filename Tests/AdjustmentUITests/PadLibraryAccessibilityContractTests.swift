@@ -52,7 +52,7 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
 
     func testThumbnailCellShowsAndReadsTheRating() throws {
         let source = try Self.loadSource("PadThumbnailCell.swift")
-        XCTAssertTrue(source.contains("if !compact, photo.rating > 0 {"))
+        XCTAssertTrue(source.contains("if !compact, photo.rating > 0, closedBurst == nil {"))
         XCTAssertTrue(source.contains(#"components.append("\(L10n.t("Rating")) \(photo.rating)")"#))
     }
 

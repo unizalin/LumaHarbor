@@ -199,12 +199,28 @@ public enum PadEditorLayoutPolicy {
         min(movableInspectorHeight(for: size), max(movableInspectorMinimumHeight, size.height / 2))
     }
 
-    /// Space to leave free below the photo while the movable panel shows the
-    /// one-tap edit. A panel the user moved down needs less; one moved up never
-    /// takes more than 60% of the height, so the photo cannot disappear.
-    public static func firstEditCanvasInset(for size: CGSize, panelSize: CGSize, panelOffset: CGSize) -> CGFloat {
+    /// The movable panel in portrait. A larger iPad gives a page more room. A
+    /// short window, for example above the keyboard, keeps room for the photo.
+    public static func movablePanelHeight(_ height: PadPanelHeight, for size: CGSize) -> CGFloat {
+        let preferred: CGFloat
+        switch height {
+        case .low: preferred = 262
+        case .medium: preferred = max(484, size.height * 0.42)
+        case .high: preferred = max(605, size.height * 0.52)
+        }
+        return min(preferred, movableInspectorHeight(for: size),
+                   max(movableInspectorMinimumHeight, size.height * 0.55))
+    }
+
+    /// The gap between the photo and the movable panel below it.
+    public static let movablePanelPhotoGap: CGFloat = 12
+
+    /// Space to leave free below the photo, so that the movable panel never
+    /// covers it. A panel the user moved down needs less; one moved up never
+    /// takes more than 65% of the height, so the photo cannot disappear.
+    public static func movablePanelCanvasInset(for size: CGSize, panelSize: CGSize, panelOffset: CGSize) -> CGFloat {
         let top = movableInspectorOrigin(for: size, panelSize: panelSize).y + panelOffset.height
-        return min(max(0, size.height - top), max(0, size.height) * 0.6)
+        return min(max(0, size.height - top + movablePanelPhotoGap), max(0, size.height) * 0.65)
     }
 
     /// A downward gesture on the compact Inspector header is an intentional

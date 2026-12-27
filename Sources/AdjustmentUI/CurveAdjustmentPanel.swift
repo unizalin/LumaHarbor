@@ -180,7 +180,7 @@ public struct CurveAdjustmentPanel: View {
                 Menu(L10n.t("Reset")) {
                     resetButtons
                 }
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
+                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
             }
 
             HStack {
@@ -255,14 +255,14 @@ public struct CurveAdjustmentPanel: View {
             }
             .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity(for: selectedChannel))
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
 
             Button(L10n.t("Reset All")) {
                 editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = .neutral }
             }
             .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity)
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
     }
 

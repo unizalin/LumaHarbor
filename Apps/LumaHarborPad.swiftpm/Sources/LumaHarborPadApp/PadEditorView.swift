@@ -208,6 +208,8 @@ struct PadEditorView: View {
                 hasAdjustmentsClipboard: adjustmentClipboard != nil,
                 onAdjustmentAction: { adjustmentAction = $0 },
                 onClose: closeEditor,
+                neighbors: photoNeighbors,
+                onOpenPhoto: openFilmstripPhoto,
                 onPresentInspector: presentInspectorFromToolbar,
                 onSaveToPhotos: saveToPhotos,
                 onBatchMessage: { batchMessage = $0 },
@@ -285,6 +287,7 @@ struct PadEditorView: View {
             }
             #endif
         }
+        .onChange(of: batchCoordinator.sourcePhotoID, initial: true) { _, _ in loadMorePhotosIfNeeded() }
         .onChange(of: showsFirstEdit) { _, isShown in
             if !isShown, inspector.activeDomain == .firstEdit { inspector.selectDomain(.adjust) }
         }
@@ -311,7 +314,8 @@ struct PadEditorView: View {
             sources: action == .sync ? [indexedPhoto].compactMap { $0 } : [],
             preferredSource: indexedSource,
             targetIDs: targets,
-            defaults: services.userDefaults
+            defaults: services.userDefaults,
+            loadThumbnail: services.loadThumbnailData(for:)
         ) { groups, _ in
             guard model.document?.id == openedDocument else { return }
             switch action {
@@ -404,7 +408,12 @@ struct PadEditorView: View {
                     PadToolRail(
                         selection: Binding(
                             get: { inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit) },
-                            set: { inspector.selectDomain($0) }
+                            set: {
+                                // The open page can also be chosen, to leave a search.
+                                inspectorNavigation.clearSearch()
+                                // Also the page to show after a turn to portrait.
+                                inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))
+                            }
                         ),
                         showsFirstEdit: showsFirstEdit
                     )
@@ -447,7 +456,7 @@ struct PadEditorView: View {
                     focusZoomTrigger: focusZoomTrigger
                 )
                 .overlay(alignment: .top) { editingTogetherBanner }
-                .padding(.bottom, firstEditCanvasInset(for: size))
+                .padding(.bottom, movablePanelCanvasInset(for: size))
                 .background(Color.black, ignoresSafeAreaEdges: [])
                 if !isInspectorMinimized {
                     inspectorContainer(
@@ -506,10 +515,10 @@ struct PadEditorView: View {
         }
     }
 
-    /// Keeps the photo above the movable panel while the one-tap edit is open.
-    private func firstEditCanvasInset(for size: CGSize) -> CGFloat {
-        guard editor.firstEdit?.isReviewing == true, !isInspectorMinimized else { return 0 }
-        return PadEditorLayoutPolicy.firstEditCanvasInset(
+    /// The photo ends above the movable panel, whatever page is open.
+    private func movablePanelCanvasInset(for size: CGSize) -> CGFloat {
+        guard !isInspectorMinimized else { return 0 }
+        return PadEditorLayoutPolicy.movablePanelCanvasInset(
             for: size, panelSize: floatingPanelMeasuredSize, panelOffset: workspaceState.floatingPanelOffset
         )
     }
@@ -562,6 +571,25 @@ struct PadEditorView: View {
         let start = max(0, index - 4)
         let end = min(library.photos.count, index + 5)
         return Array(library.photos[start..<end])
+    }
+
+    private var photoNeighbors: PadPhotoNeighbors? {
+        let photos = library.photos
+        guard let currentID = batchCoordinator.sourcePhotoID,
+              let index = photos.firstIndex(where: { $0.id == currentID }) else { return nil }
+        return PadPhotoNeighbors(
+            previous: index > 0 ? photos[index - 1] : nil,
+            next: index + 1 < photos.count ? photos[index + 1] : nil
+        )
+    }
+
+    /// The library loads its list in pages while the grid scrolls. Stepping
+    /// through the photos in the editor has to ask for the next one too.
+    private func loadMorePhotosIfNeeded() {
+        guard let currentID = batchCoordinator.sourcePhotoID,
+              let index = library.photos.firstIndex(where: { $0.id == currentID }),
+              index + 5 >= library.photos.count else { return }
+        library.loadNextPage()
     }
 
     private func openFilmstripPhoto(_ photo: PhotoAsset) {

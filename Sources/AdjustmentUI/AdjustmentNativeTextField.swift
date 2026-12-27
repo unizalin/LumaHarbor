@@ -177,6 +177,7 @@ struct AdjustmentNativeTextField: UIViewRepresentable {
         field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
         field.onCancel = { [weak controller] in controller?.cancel() }
 
+        controller.showsSign = true
         controller.render = { [weak field] text, error in
             guard let field else { return }
             if field.markedTextRange == nil, field.text != text { field.text = text }

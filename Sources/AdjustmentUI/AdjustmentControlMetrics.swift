@@ -38,7 +38,7 @@ public enum AdjustmentControlMetrics {
     /// Baseline numeric field width, including side padding. Larger text can grow it.
     public static var numericFieldWidth: CGFloat {
         #if os(iOS)
-        96
+        72
         #else
         84
         #endif
@@ -51,6 +51,17 @@ public enum AdjustmentControlMetrics {
         32
         #endif
     }
+
+    /// The visible height of the iPad value field inside its 44pt touch target.
+    static let fieldVisualHeight: CGFloat = 32
+
+    /// iPad row: the header and the slider each keep their own touch area, so
+    /// a finger on the slider never lands on the buttons above it.
+    static let rowHeaderHeight: CGFloat = 48
+    static let sliderHeight: CGFloat = 44
+
+    /// Keeps the iPad reset button away from the minus button beside it.
+    static let resetSpacing: CGFloat = 16
 
     static var numericFontSize: CGFloat {
         #if os(iOS)

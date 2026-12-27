@@ -26,6 +26,10 @@ public final class PadInspectorCoordinator: ObservableObject {
     @Published public var adjustSubmode: PadAdjustSubmode
     @Published public var inspectorPresentation: PadInspectorPresentation
     @Published public var isInspectorVisible: Bool
+    /// The portrait panel can show the list of all tools in place of a page.
+    @Published public private(set) var isShowingTools = true
+    /// Whether that list has only the tools that this photo uses.
+    @Published public var showsOnlyAdjustedTools = false
     @Published public private(set) var sectionSelectionRequest: PadInspectorSectionSelection?
 
     public static let initial = PadInspectorCoordinator()
@@ -48,6 +52,21 @@ public final class PadInspectorCoordinator: ObservableObject {
         activeDomain = domain
     }
 
+    /// The page on screen. The landscape panel has no list of tools: its rail
+    /// and tabs are always in view.
+    public func page(isCompact: Bool, showsFirstEdit: Bool) -> PadPanelPage {
+        isCompact && isShowingTools
+            ? .tools
+            : PadPanelPage(domain: activeDomain.displayed(showsFirstEdit: showsFirstEdit), submode: adjustSubmode)
+    }
+
+    /// Opens one entry of the portrait tool row.
+    public func selectPage(_ page: PadPanelPage) {
+        isShowingTools = page == .tools
+        if let domain = page.domain { selectDomain(domain) }
+        if let submode = page.submode { selectAdjustSubmode(submode) }
+    }
+
     /// Selects the Adjust submode. Ignored if the active domain is not `.adjust`
     /// from the caller's perspective, but the value is always retained so
     /// switching back to `.adjust` later restores the last-used submode.
@@ -59,6 +78,7 @@ public final class PadInspectorCoordinator: ObservableObject {
     /// a fresh request for the host to reveal and scroll to the mounted group.
     public func selectSection(_ sectionID: InspectorSectionID) {
         synchronizeSection(sectionID)
+        isShowingTools = false
         sectionSelectionRequest = PadInspectorSectionSelection(sectionID: sectionID)
     }
 

@@ -36,7 +36,7 @@ public struct EditorMetadataSnapshot: Equatable, Sendable {
         focalLengthDescription = metadata.focalLengthMillimeters.map(Self.focalLengthDescription(millimeters:))
         apertureDescription = metadata.aperture.map(Self.apertureDescription(fNumber:))
         shutterSpeedDescription = metadata.shutterSpeed.map(Self.shutterSpeedDescription(seconds:))
-        isoDescription = metadata.isoSpeed.map { "ISO \($0)" }
+        isoDescription = metadata.isoSpeed.map { "\($0)" }
         captureDateDescription = metadata.captureDate.map { Self.captureDateFormatter.string(from: $0) }
         orientationDescription = Self.orientationDescription(width: size.width, height: size.height)
     }

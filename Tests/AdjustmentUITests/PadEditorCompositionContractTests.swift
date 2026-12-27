@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import AdjustmentUI
 
 /// The editor root composes the universal workspace; feature-heavy view
 /// implementations live in focused files so iPad and future iPhone shells
@@ -80,7 +81,8 @@ final class PadEditorCompositionContractTests: XCTestCase {
         let inspector = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift")
 
         XCTAssertFalse(inspector.contains(#"L10n.t("Light")"#))
-        XCTAssertTrue(inspector.contains(#"case .light: return L10n.t("Tone")"#))
+        XCTAssertTrue(inspector.contains("PadPanelPage(domain: .adjust, submode: page).titleKey"))
+        XCTAssertEqual(PadPanelPage.light.titleKey, "Tone")
     }
 
     func testAdjustmentClipboardLivesAcrossTheLibraryAndEditorRoutes() throws {

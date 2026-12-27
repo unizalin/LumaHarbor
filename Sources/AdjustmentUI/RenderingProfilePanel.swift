@@ -29,12 +29,13 @@ public struct RenderingProfilePanel: View {
                 }
             }
             .pickerStyle(.menu)
+            .adjustmentMenuRow(L10n.t("Rendering Profile"))
             .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
 
             if editor.adjustments.renderingProfile.profileID != nil {
                 AdjustmentSliderRow(
                     label: L10n.t("Amount"), value: editor.displayedAdjustments.renderingProfile.amount,
-                    range: 0...100, fractionDigits: 1,
+                    range: 0...100, neutral: 100, fractionDigits: 1,
                     onChange: { newValue in editor.updateAdjustments { $0.renderingProfile.amount = newValue } },
                     onReset: { editor.updateAdjustmentsWithAutoSync { $0.renderingProfile.amount = 100 } },
                     onEditingChanged: editor.adjustmentSliderEditingChanged,

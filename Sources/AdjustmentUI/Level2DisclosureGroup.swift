@@ -48,6 +48,13 @@ public enum InspectorHierarchyMetrics {
     /// target requirements.
     public static let level1MinRowHeight: CGFloat = 44
 
+    /// The margins of an iPad panel. Headers, search and tabs start at the
+    /// title margin. Section names and all controls share the content margin.
+    public static let touchTitleInset: CGFloat = 16
+    public static let touchContentInset: CGFloat = 28
+    public static let touchTrailingInset: CGFloat = 16
+    public static let touchSectionBottom: CGFloat = 8
+
     /// Level 2 headings are full-width controls on iPad, not just the height
     /// of their glyphs. macOS keeps a denser pointer-oriented row while the
     /// shared hierarchy still guarantees a comfortable touch target on iPad.
@@ -84,7 +91,17 @@ private struct InspectorContentInsetKey: EnvironmentKey {
     static let defaultValue = InspectorHierarchyMetrics.level1ContentLeadingInset
 }
 
+private struct InspectorIsNestedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 public extension EnvironmentValues {
+    /// Whether a section sits inside another iPad section.
+    internal var isNestedInspectorSection: Bool {
+        get { self[InspectorIsNestedKey.self] }
+        set { self[InspectorIsNestedKey.self] = newValue }
+    }
+
     /// Leading inset of an expanded Level 1 group's content.
     var inspectorContentInset: CGFloat {
         get { self[InspectorContentInsetKey.self] }
@@ -98,6 +115,14 @@ public extension EnvironmentValues {
 public enum InspectorSectionExpansionPolicy {
     public static let initialExpanded: Set<InspectorSectionID> = [.basic]
 
+    /// An iPad page shows its main sections open. The Mac pane, which lists
+    /// every section in one column, starts with them closed.
+    #if os(iOS)
+    public static let opensPageSections = true
+    #else
+    public static let opensPageSections = false
+    #endif
+
     public static func toggled(
         _ section: InspectorSectionID,
         in expanded: Set<InspectorSectionID>
@@ -109,6 +134,45 @@ public enum InspectorSectionExpansionPolicy {
             next.insert(section)
         }
         return next
+    }
+}
+
+/// The header of an iPad section: the name at the leading edge, in line with
+/// the section's content, and the arrow at the trailing edge.
+struct TouchSectionHeader: View {
+    let title: String
+    var summary: String?
+    /// `nil` for a section that is always open.
+    let isExpanded: Bool?
+    @Environment(\.isNestedInspectorSection) private var isNested
+    @ScaledMetric(relativeTo: .headline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level2TitleBaseSize
+    @ScaledMetric(relativeTo: .subheadline) private var nestedFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .caption) private var summaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: isNested ? nestedFontSize : titleFontSize, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(isNested ? 0.6 : 0.8))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let summary {
+                Text(summary)
+                    .font(.system(size: summaryFontSize))
+                    .foregroundStyle(.secondary)
+            }
+            if let isExpanded {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: InspectorHierarchyMetrics.level1MinRowHeight, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -132,6 +196,18 @@ public struct Level2Section<Trailing: View, Content: View>: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                TouchSectionHeader(title: title, isExpanded: nil)
+                    .accessibilityAddTraits(.isHeader)
+                trailing()
+            }
+            VStack(alignment: .leading, spacing: 8) { content() }
+                .padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
+            Divider()
+        }
+        #else
         // The Level 1 group that hosts this subsection (`InspectorView
         // .inspectorGroup`) already applies the Level 2 cumulative inset to
         // its whole expanded-content container, so this view only adds the
@@ -156,6 +232,7 @@ public struct Level2Section<Trailing: View, Content: View>: View {
 
             Divider().opacity(0.4)
         }
+        #endif
     }
 }
 
@@ -186,6 +263,9 @@ public struct Level2DisclosureGroup<Content: View>: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        InspectorLevel1DisclosureGroup(titleKey, isExpanded: $isExpanded, content: content)
+        #else
         // As in `Level2Section` above, the Level 1 host already supplies the
         // Level 2 cumulative inset for this whole subsection (header and
         // content alike); only the extra relative step down to Level 3 is
@@ -222,5 +302,6 @@ public struct Level2DisclosureGroup<Content: View>: View {
                 Divider().opacity(0.4)
             }
         }
+        #endif
     }
 }

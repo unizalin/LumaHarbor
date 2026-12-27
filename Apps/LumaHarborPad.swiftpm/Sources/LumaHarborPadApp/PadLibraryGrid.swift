@@ -89,6 +89,12 @@ struct PadLibraryGrid: View {
         let missingIDs = library.selectedPhotoIDs.subtracting(library.photos.lazy.map(\.id))
         innerContent
             .safeAreaInset(edge: .top, spacing: 0) {
+                // The page without photos names the filters itself.
+                if library.currentQuery.hasFilters, !isShowingEmptyState {
+                    ActiveLibraryFilterBar(library: library)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
                 let count = library.newPhotoCount
                 if count > 0 {
                     NewPhotosBanner(
@@ -230,6 +236,8 @@ struct PadLibraryGrid: View {
             }
     }
 
+    private var isShowingEmptyState: Bool { library.loadState == .loaded && library.photos.isEmpty }
+
     @ViewBuilder
     private var innerContent: some View {
         switch library.loadState {
@@ -245,7 +253,7 @@ struct PadLibraryGrid: View {
         case .loaded, .loadingNextPage:
             if !library.photos.isEmpty {
                 gridScrollView
-            } else if library.loadState == .loaded {
+            } else if isShowingEmptyState {
                 emptyState
             } else {
                 // The flag filter hid every loaded photo; more are on their way.
@@ -277,7 +285,10 @@ struct PadLibraryGrid: View {
         if library.currentQuery.hasFilters {
             return (
                 L10n.t("No photos match these filters"),
-                L10n.t("Clear the filters to see every photo here."),
+                String(
+                    format: L10n.t("Current filters: %@"),
+                    library.activeFilters.map(\.title).joined(separator: L10n.t(", "))
+                ),
                 "line.3.horizontal.decrease.circle",
                 false
             )
@@ -343,7 +354,8 @@ struct PadLibraryGrid: View {
         } actions: {
             if library.currentQuery.hasFilters {
                 Button(L10n.t("Clear Filters")) { library.clearCatalogFilters() }
-                    .frame(minWidth: 44, minHeight: 44)
+                    .buttonStyle(PanelButtonStyle())
+                    .frame(maxWidth: 200)
             }
             if content.showsAddSource {
                 Button(L10n.t("Add Source"), action: onAddSource)
@@ -655,9 +667,11 @@ struct PadLibraryGrid: View {
         } label: {
             CaptionedToolbarLabel(
                 L10n.t("Filter"),
+                caption: L10n.t(library.currentQuery.hasFilters ? "Filtered" : "Filter"),
                 systemImage: library.currentQuery.hasFilters
                     ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
             )
+            .foregroundStyle(library.currentQuery.hasFilters ? Color.accentColor : Color.primary)
         }
         .frame(minWidth: 44, minHeight: 44)
         .accessibilityAddTraits(library.currentQuery.hasFilters ? .isSelected : [])
@@ -897,7 +911,8 @@ struct PadLibraryGrid: View {
         let targets = library.selectedPhotoIDs
         let sources = library.photos.filter { targets.contains($0.id) }
         return AdjustmentSettingsSheet(
-            action: .sync, sources: sources, targetIDs: targets, defaults: services.userDefaults
+            action: .sync, sources: sources, targetIDs: targets, defaults: services.userDefaults,
+            loadThumbnail: services.loadThumbnailData(for:)
         ) { groups, source in
             guard let source else { return }
             Task {

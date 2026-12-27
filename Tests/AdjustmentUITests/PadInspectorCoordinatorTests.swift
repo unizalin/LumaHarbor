@@ -49,7 +49,9 @@ final class PadInspectorCoordinatorTests: XCTestCase {
         let host = try String(contentsOf: app.appendingPathComponent("PadInspectorHost.swift"), encoding: .utf8)
         XCTAssertFalse(host.contains("switch inspector.activeDomain"))
         XCTAssertTrue(host.contains("inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit)"))
-        XCTAssertTrue(host.contains("selectedEntry == .domain(.firstEdit) && !showsFirstEdit ? .tools : selectedEntry"))
+        XCTAssertTrue(host.contains("inspector.page(isCompact: showsDomainBar, showsFirstEdit: showsFirstEdit)"))
+        let coordinator = try String(contentsOf: app.appendingPathComponent("PadInspectorCoordinator.swift"), encoding: .utf8)
+        XCTAssertTrue(coordinator.contains("activeDomain.displayed(showsFirstEdit: showsFirstEdit)"))
         let editor = try String(contentsOf: app.appendingPathComponent("PadEditorView.swift"), encoding: .utf8)
         XCTAssertTrue(editor.contains("get: { inspector.activeDomain.displayed(showsFirstEdit: showsFirstEdit) }"))
     }

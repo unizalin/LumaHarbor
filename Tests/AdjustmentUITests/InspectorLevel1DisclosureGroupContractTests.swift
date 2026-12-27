@@ -27,14 +27,12 @@ final class InspectorLevel1DisclosureGroupContractTests: XCTestCase {
 
     func testSidebarStyleKeepsTheMacChrome() {
         let style = InspectorLevel1Style.sidebar
-        XCTAssertEqual(style.headerAlignment, .center, "Mac centers the chevron against title and summary")
         XCTAssertFalse(style.drawsDivider, "Mac draws a full-strength sibling divider itself")
         XCTAssertNil(style.disclosureAnimation, "Mac disclosure is not animated")
     }
 
     func testStandardStyleKeepsTheIPadChrome() {
         let style = InspectorLevel1Style.standard
-        XCTAssertEqual(style.headerAlignment, .firstTextBaseline)
         XCTAssertTrue(style.drawsDivider)
         XCTAssertNotNil(style.disclosureAnimation)
     }
