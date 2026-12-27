@@ -129,7 +129,10 @@ public struct PhotoColorLabelMenu: View {
                     }
                 }
             }
-            .frame(minWidth: minimumTargetSize, maxWidth: isNamedRow ? .infinity : nil, minHeight: minimumTargetSize, alignment: .leading)
+            .frame(
+                minWidth: minimumTargetSize, maxWidth: isNamedRow ? .infinity : nil, minHeight: minimumTargetSize,
+                alignment: isNamedRow ? .leading : .center
+            )
             .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Color Label")))

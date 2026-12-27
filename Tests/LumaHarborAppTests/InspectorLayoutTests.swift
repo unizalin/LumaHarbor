@@ -74,10 +74,14 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         model.editor.close()
     }
 
-    /// Every group open, and every group closed with the text "3 Adjusted"
-    /// beside its title. Run it with `LUMAHARBOR_TEST_LANGUAGE=de` and so on to
-    /// check the longer words of another language.
+    /// The groups as they start, and then every group open. Run it with
+    /// `LUMAHARBOR_TEST_LANGUAGE=de` and so on to check the longer words of
+    /// another language.
     func testNothingReachesOutOfTheNarrowestPane() async throws {
+        if let language = ProcessInfo.processInfo.environment["LUMAHARBOR_TEST_LANGUAGE"] {
+            let shown = L10n.bundle.bundleURL.deletingPathExtension().lastPathComponent
+            XCTAssertEqual(shown.lowercased(), language.lowercased(), "Another test asked for a word first")
+        }
         let model = try await makeModelWithOpenPhoto()
         model.editor.updateAdjustments {
             $0.exposure = 1
@@ -93,9 +97,6 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         // last point of the curve is wider than the point.
         let point = L10n.t("Control point %d of %d").components(separatedBy: "%")[0]
         XCTAssertFalse(point.isEmpty)
-        func mayReachIntoTheMargin(_ element: Element) -> Bool {
-            element.text.isEmpty || element.label.hasPrefix(point) || InspectorTab.allCases.contains { $0.title == element.label }
-        }
         for tab in InspectorTab.allCases {
             let window = host(InspectorView(width: width, initialTab: tab), width: width, height: 2400, model: model)
             defer { window.close() }
@@ -104,6 +105,10 @@ final class InspectorLayoutTests: AppViewModelTestCase {
                 try await settle(window)
                 let elements = accessibleElements(in: content)
                 let tabBar = try XCTUnwrap(elements.first { $0.label == tab.title && $0.frame.height >= 44 }).frame
+                func mayReachIntoTheMargin(_ element: Element) -> Bool {
+                    element.text.isEmpty || element.label.hasPrefix(point)
+                        || (element.frame.minY == tabBar.minY && InspectorTab.allCases.contains { $0.title == element.label })
+                }
                 for element in elements where element.frame.width > 0 && !mayReachIntoTheMargin(element) {
                     let name = "\(element.text) in \(tab)"
                     // Search and the apply mode of the presets are outside the boxes.

@@ -83,9 +83,10 @@ final class InspectorMetadataContractTests: XCTestCase {
         let macSource = try Self.loadSource("InspectorView.swift")
         let padHostSource = try String(contentsOf: Self.padSourceURL("PadInspectorHost.swift"), encoding: .utf8)
 
-        XCTAssertTrue(macSource.contains("isExpanded: $infoSections.renderDiagnostics"))
-        XCTAssertTrue(macSource.contains("latestRawRenderRecipe"))
-        XCTAssertTrue(padHostSource.contains("latestRawRenderRecipe"))
-        XCTAssertTrue(padHostSource.contains("isExpanded: $infoSections.renderDiagnostics"))
+        for source in [macSource, padHostSource] {
+            XCTAssertTrue(source.contains("RawRenderDiagnosticsPanel("))
+            XCTAssertTrue(source.contains("latestRawRenderRecipe, isExpanded: $infoSections.renderDiagnostics"))
+            XCTAssertTrue(source.contains("showsProfessionalPreview: $infoSections.professionalPreview"))
+        }
     }
 }

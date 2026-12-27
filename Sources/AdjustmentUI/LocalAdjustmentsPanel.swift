@@ -727,8 +727,7 @@ public struct LocalAdjustmentsPanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             if let components = mask.components, let base = components.first {
                 Text(L10n.t("Mask Components"))
-                    .panelNoteFont()
-                    .foregroundStyle(.secondary)
+                    .panelTitle(.part)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(components) { component in
                     componentRow(component, in: mask, isBase: component.id == base.id, selected: component.id == active.componentID)
