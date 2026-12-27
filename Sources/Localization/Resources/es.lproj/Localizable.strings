@@ -619,7 +619,6 @@
 "Include rejected photos" = "Incluir fotos rechazadas";
 "Advanced Filters" = "Filtros avanzados";
 "Clear Filters" = "Borrar filtros";
-"File facts" = "Información del archivo";
 "Keyword" = "Palabra clave";
 "Keywords" = "Palabras clave";
 "Matches photos that contain this keyword." = "Muestra fotos que contienen esta palabra clave.";
@@ -1197,7 +1196,6 @@
 "Rating %d or Higher" = "Valoración %d o superior";
 "Exactly %d" = "Exactamente %d";
 "Exact Rating" = "Valoración exacta";
-"Photos That Will Change" = "Fotos que cambiarán";
 "No Profile" = "Sin perfil";
 "More" = "Más";
 "Longest Side in Pixels" = "Lado más largo en píxeles";
@@ -1227,3 +1225,6 @@
 "Photos with this keyword" = "Fotos con esta palabra clave";
 "Apply to 1 Photo" = "Aplicar a 1 foto";
 "Apply to %d Photos" = "Aplicar a %d fotos";
+"Copy (button)" = "Copiar";
+"Files" = "Archivos";
+"Show One-Tap Edit (Trial)" = "Mostrar Edición con un toque (prueba)";

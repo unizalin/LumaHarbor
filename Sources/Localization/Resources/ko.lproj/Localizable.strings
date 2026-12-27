@@ -619,7 +619,6 @@
 "Include rejected photos" = "거부된 사진 포함";
 "Advanced Filters" = "고급 필터";
 "Clear Filters" = "필터 지우기";
-"File facts" = "파일 정보";
 "Keyword" = "키워드";
 "Keywords" = "키워드";
 "Matches photos that contain this keyword." = "이 키워드가 포함된 사진을 표시합니다.";
@@ -1197,7 +1196,6 @@
 "Rating %d or Higher" = "평점 %d 이상";
 "Exactly %d" = "정확히 %d";
 "Exact Rating" = "정확한 평점";
-"Photos That Will Change" = "변경될 사진 수";
 "No Profile" = "프로필 없음";
 "More" = "더 보기";
 "Longest Side in Pixels" = "긴 변(픽셀)";
@@ -1227,3 +1225,6 @@
 "Photos with this keyword" = "이 키워드가 포함된 사진";
 "Apply to 1 Photo" = "사진 1장에 적용";
 "Apply to %d Photos" = "사진 %d장에 적용";
+"Copy (button)" = "복사";
+"Files" = "파일";
+"Show One-Tap Edit (Trial)" = "원탭 편집 표시(체험)";

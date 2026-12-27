@@ -19,51 +19,39 @@ struct LibraryFilterSheet: View {
     @State private var endDate = Date()
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(L10n.t("File facts")) {
-                    EditorTextField(L10n.t("Format"), text: $format, showsLabel: true)
-                    EditorTextField(L10n.t("Camera"), text: $camera, showsLabel: true)
-                    EditorTextField(L10n.t("Lens"), text: $lens, showsLabel: true)
+        SheetWindow(
+            L10n.t("Advanced Filters"),
+            trailing: SheetAction(L10n.t("Clear Filters")) {
+                model.clearCatalogFilters()
+                dismiss()
+            },
+            leave: SheetAction(L10n.t("Cancel")) { dismiss() },
+            main: SheetAction(L10n.t("Apply")) {
+                apply()
+                dismiss()
+            }
+        ) {
+            SheetRow(L10n.t("Format")) { EditorTextField(L10n.t("Format"), text: $format, prompt: "") }
+            SheetRow(L10n.t("Camera")) { EditorTextField(L10n.t("Camera"), text: $camera, prompt: "") }
+            SheetRow(L10n.t("Lens")) { EditorTextField(L10n.t("Lens"), text: $lens, prompt: "") }
+            SheetRow(L10n.t("Keyword")) {
+                EditorTextField(L10n.t("Keyword"), text: $keyword, prompt: "")
+                Text(L10n.t("Matches photos that contain this keyword."))
+                    .editorSupportingText()
+            }
+            SheetRow(L10n.t("Capture Date"), showsControlLabel: true) {
+                Toggle(L10n.t("Limit by capture date"), isOn: $limitsDateRange)
+            }
+            if limitsDateRange {
+                SheetRow(L10n.t("From")) {
+                    DatePicker(L10n.t("From"), selection: $startDate, displayedComponents: [.date])
                 }
-
-                Section(L10n.t("Keywords")) {
-                    EditorTextField(L10n.t("Keyword"), text: $keyword, showsLabel: true)
-                    Text(L10n.t("Matches photos that contain this keyword."))
-                        .editorSupportingText()
-                }
-
-                Section(L10n.t("Capture Date")) {
-                    Toggle(L10n.t("Limit by capture date"), isOn: $limitsDateRange)
-                    if limitsDateRange {
-                        DatePicker(L10n.t("From"), selection: $startDate, displayedComponents: [.date])
-                        DatePicker(L10n.t("To"), selection: $endDate, displayedComponents: [.date])
-                    }
+                SheetRow(L10n.t("To")) {
+                    DatePicker(L10n.t("To"), selection: $endDate, displayedComponents: [.date])
                 }
             }
-            .formStyle(.grouped)
-            .navigationTitle(L10n.t("Advanced Filters"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .automatic) {
-                    Button(L10n.t("Clear")) {
-                        model.clearCatalogFilters()
-                        dismiss()
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("Apply")) {
-                        apply()
-                        dismiss()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .onAppear(perform: loadCurrentValues)
         }
-        .frame(minWidth: 390, minHeight: 360)
+        .onAppear(perform: loadCurrentValues)
     }
 
     private func loadCurrentValues() {
@@ -122,31 +110,22 @@ struct PhotoKeywordEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(L10n.t("Keywords")) {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 90)
-                    Text(L10n.t("Separate keywords with commas or new lines."))
-                        .editorSupportingText()
-                }
+        SheetWindow(
+            L10n.t("Edit Keywords"),
+            leave: SheetAction(L10n.t("Cancel")) { dismiss() },
+            main: SheetAction(L10n.t("Save")) {
+                onSave(parseKeywords(text))
+                dismiss()
             }
-            .formStyle(.grouped)
-            .navigationTitle(L10n.t("Edit Keywords"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("Save")) {
-                        onSave(parseKeywords(text))
-                        dismiss()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
+        ) {
+            SheetTextRow(L10n.t("Photo"), value: photo.variantName ?? photo.filename)
+            SheetRow(L10n.t("Keywords")) {
+                EditorTextBox(L10n.t("Keywords"), text: $text)
+                    .frame(height: 72)
+                Text(L10n.t("Separate keywords with commas or new lines."))
+                    .editorSupportingText()
             }
         }
-        .frame(minWidth: 360, minHeight: 260)
     }
 
     private func parseKeywords(_ value: String) -> [String] {

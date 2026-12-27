@@ -619,7 +619,6 @@
 "Include rejected photos" = "Include rejected photos";
 "Advanced Filters" = "Advanced Filters";
 "Clear Filters" = "Clear Filters";
-"File facts" = "File facts";
 "Keyword" = "Keyword";
 "Keywords" = "Keywords";
 "Matches photos that contain this keyword." = "Matches photos that contain this keyword.";
@@ -1197,7 +1196,6 @@
 "Rating %d or Higher" = "Rating %d or Higher";
 "Exactly %d" = "Exactly %d";
 "Exact Rating" = "Exact Rating";
-"Photos That Will Change" = "Photos That Will Change";
 "No Profile" = "No Profile";
 "More" = "More";
 "Longest Side in Pixels" = "Longest Side in Pixels";
@@ -1227,3 +1225,6 @@
 "Photos with this keyword" = "Photos with this keyword";
 "Apply to 1 Photo" = "Apply to 1 Photo";
 "Apply to %d Photos" = "Apply to %d Photos";
+"Copy (button)" = "Copy";
+"Files" = "Files";
+"Show One-Tap Edit (Trial)" = "Show One-Tap Edit (Trial)";

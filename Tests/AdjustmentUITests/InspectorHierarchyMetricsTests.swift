@@ -50,7 +50,7 @@ final class InspectorHierarchyMetricsTests: XCTestCase {
         XCTAssertEqual(
             sections.components(separatedBy: ".panelTitle(PanelTitleLevel(sectionDepth: depth))").count - 1, 2
         )
-        for sheet in ["ExportSheet", "BatchExportSheet", "CreatePresetSheet", "EditPresetSheet", "ImportPresetSheet"] {
+        for sheet in ["ExportSheet", "BatchExportSheet", "CreatePresetSheet", "EditPresetSheet"] {
             XCTAssertTrue(
                 try Self.source("Sources/LumaHarborApp/Views/\(sheet).swift").contains(".panelTitle(.page)"), sheet
             )

@@ -16,6 +16,9 @@ public struct LightroomImportView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var selectedID: PhotoID?
     @State private var pair: Pair?
+    #if os(macOS)
+    @State private var contentHeight: CGFloat?
+    #endif
 
     private struct Pair {
         let photoID: PhotoID
@@ -83,49 +86,28 @@ public struct LightroomImportView: View {
     }
     #else
     private var window: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.t("Bring Over Lightroom Edits"))
-                .panelTitle(.page)
-                .accessibilityAddTraits(.isHeader)
-                .padding([.horizontal, .top], 20)
-                .padding(.bottom, 8)
+        SheetWindow(
+            L10n.t("Bring Over Lightroom Edits"), width: 620, leave: isPastImport ? nil : leaveAction,
+            main: isPastImport || isImporting || model.items.isEmpty
+                ? nil : SheetAction(startTitle, isEnabled: model.phase == .ready, run: start),
+            mainNote: leftOutNote
+        ) {
+            // As tall as its content. It only scrolls when that is too tall.
+            // `ViewThatFits` would load everything again when that changes.
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) { content }
+                VStack(alignment: .leading, spacing: 10) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
             }
-            Divider()
-            if let leftOutNote {
-                Text(leftOutNote)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
-            }
-            if !isPastImport { buttons.padding(.horizontal, 20).padding(.vertical, 12) }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(idealHeight: contentHeight, maxHeight: contentHeight)
         }
+        .frame(maxHeight: 680)
     }
 
-    private var buttons: some View {
-        HStack {
-            Spacer()
-            if isImporting {
-                Button(L10n.t("Stop")) { model.stop() }
-                    .keyboardShortcut(.cancelAction)
-            } else if model.items.isEmpty {
-                Button(L10n.t("Close")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-            } else {
-                Button(L10n.t("Cancel")) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(startTitle, action: start)
-                .buttonStyle(.borderedProminent)
-                .tint(Color.accentFill)
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.phase != .ready)
-            }
-        }
+    private var leaveAction: SheetAction {
+        if isImporting { return SheetAction(L10n.t("Stop")) { model.stop() } }
+        return SheetAction(L10n.t(model.items.isEmpty ? "Close" : "Cancel")) { dismiss() }
     }
     #endif
 
@@ -166,7 +148,7 @@ public struct LightroomImportView: View {
 
     private var fileNote: some View {
         Text(L10n.t("LumaHarbor only reads the .xmp files beside the photos and never changes them. In Lightroom, select the photos and press ⌘S (Ctrl+S) to write these files."))
-            .font(.caption)
+            .importNoteFont()
             .foregroundStyle(.secondary)
     }
 
@@ -191,14 +173,14 @@ public struct LightroomImportView: View {
                 if let image {
                     Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
                 } else if isUnavailable {
-                    Text(L10n.t("Preview unavailable")).font(.caption).foregroundStyle(.white)
+                    Text(L10n.t("Preview unavailable")).importNoteFont().foregroundStyle(.white)
                 } else {
                     ProgressView().controlSize(.small).tint(.white)
                 }
             }
             .aspectRatio(3 / 2, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).importNoteFont().foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -242,10 +224,10 @@ public struct LightroomImportView: View {
                         }
                     }
                     if model.replacesEdits {
-                        Text(L10n.t("Crops and masks made here stay.")).font(.caption).foregroundStyle(.secondary)
+                        Text(L10n.t("Crops and masks made here stay.")).importNoteFont().foregroundStyle(.secondary)
                     }
                 }
-                .padding(10)
+                .importRowInsets()
             }
             if model.unsupportedCount > 0 {
                 Divider()
@@ -258,7 +240,11 @@ public struct LightroomImportView: View {
                 ))
             }
         }
+        #if os(iOS)
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary) }
+        #else
+        .panelBox()
+        #endif
     }
 
     private var editedChoice: some View {
@@ -272,12 +258,15 @@ public struct LightroomImportView: View {
     }
 
     private func row(_ count: Int, _ text: String) -> some View {
-        rowText(count, text).padding(10)
+        rowText(count, text).importRowInsets()
     }
 
     private func rowText(_ count: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(String(format: L10n.t("%d photos"), count)).bold().monospacedDigit().fixedSize()
+                #if os(macOS)
+                .frame(minWidth: 40, alignment: .leading)
+                #endif
             Text(text)
         }
         .accessibilityElement(children: .combine)
@@ -332,6 +321,25 @@ public struct LightroomImportView: View {
             guard !Task.isCancelled else { return }
             pair = Pair(photoID: item.id, isUnavailable: true)
         }
+    }
+}
+
+private extension View {
+    func importNoteFont() -> some View {
+        #if os(iOS)
+        font(.caption)
+        #else
+        panelNoteFont()
+        #endif
+    }
+
+    /// The box of the Mac has its own margin at the sides.
+    func importRowInsets() -> some View {
+        #if os(iOS)
+        padding(10)
+        #else
+        padding(.vertical, 8)
+        #endif
     }
 }
 

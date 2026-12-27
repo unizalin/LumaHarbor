@@ -117,7 +117,6 @@ struct RootView: View {
                 model: lightroom, loadThumbnail: model.loadThumbnailData(for:),
                 start: { Task { await model.runLightroomImport(lightroom) } }
             )
-            .frame(width: 620, height: 680)
             .preferredColorScheme(theme.colorScheme)
         }
         .sheet(isPresented: $model.isShowingExportSheet) {
@@ -147,10 +146,11 @@ struct RootView: View {
     private func adjustmentSettings(for action: AdjustmentTransferAction) -> some View {
         let capturedTargets = model.selectedPhotoIDs
         let openedPhotoID = model.editor.photo?.id
+        let copySources = model.editor.photo.map { [$0] } ?? []
         return AdjustmentSettingsSheet(
             action: action,
             available: action == .paste ? (model.adjustmentClipboard?.groups ?? []) : AdjustmentSyncGroup.all,
-            sources: action == .sync ? model.syncSettingsSources : [],
+            sources: action == .sync ? model.syncSettingsSources : action == .copy ? copySources : [],
             preferredSource: openedPhotoID ?? model.selectionAnchor,
             targetIDs: capturedTargets
         ) { groups, source in

@@ -36,9 +36,10 @@ final class PhotoRatingFilterPickerTests: XCTestCase {
         let sheet = try String(
             contentsOf: root.appendingPathComponent("Sources/AdjustmentUI/AdjustmentSettingsSheet.swift"), encoding: .utf8
         )
-        XCTAssertTrue(sheet.contains(#"LabeledContent(L10n.t("Photos That Will Change"))"#))
+        XCTAssertEqual(sheet.components(separatedBy: "(confirmTitle, isEnabled: canConfirm, run: confirm)").count - 1, 2,
+                       "the main button of both platforms says how many photos change")
         for key in ["Copy from %@", "Applies to 1 other photo", "Applies to %d other photos", "Sync to 1 Photo", "Sync to %d Photos"] {
-            XCTAssertTrue(sheet.contains(#"L10n.t("\#(key)")"#), "the iPad sheet names the source and the number: \(key)")
+            XCTAssertTrue(sheet.contains(#"L10n.t("\#(key)")"#), "the sheet names the source and the number: \(key)")
         }
         for name in ["PadLibraryGrid", "PadEditorView"] {
             let path = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/\(name).swift"
