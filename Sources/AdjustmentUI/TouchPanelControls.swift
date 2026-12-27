@@ -196,9 +196,12 @@ public extension View {
     func panelBox() -> some View { modifier(PanelBoxModifier()) }
     #endif
 
-    /// The margins shared by all controls of an iPad panel page.
+    /// The margins shared by all controls of an iPad panel page. A row, switch
+    /// or button without a font of its own is as large as the settings, so it
+    /// cannot be larger than the title above it.
     func panelContentInsets() -> some View {
-        padding(.leading, InspectorHierarchyMetrics.touchContentInset)
+        panelSettingFont()
+            .padding(.leading, InspectorHierarchyMetrics.touchContentInset)
             .padding(.trailing, InspectorHierarchyMetrics.touchTrailingInset)
     }
 }

@@ -143,4 +143,24 @@ final class InspectorHierarchyMetricsTests: XCTestCase {
     private static func level1ComponentsSource() throws -> String {
         try source("Sources/AdjustmentUI/InspectorLevel1DisclosureGroup.swift")
     }
+
+    /// The system default of the iPad is larger than the smallest title.
+    @MainActor
+    func testARowWithoutAFontOfItsOwnIsAsLargeAsTheSettings() {
+        final class Seen { var fonts: [Font?] = [] }
+        struct Probe: View {
+            let seen: Seen
+            @Environment(\.font) private var font
+            var body: some View {
+                seen.fonts.append(font)
+                return Color.clear
+            }
+        }
+        let page = Seen(), setting = Seen()
+        for view in [AnyView(Probe(seen: page).panelContentInsets()), AnyView(Probe(seen: setting).panelSettingFont())] {
+            NSHostingView(rootView: view).layoutSubtreeIfNeeded()
+        }
+        XCTAssertNotNil(page.fonts.last ?? nil)
+        XCTAssertEqual(page.fonts.last, setting.fonts.last)
+    }
 }
