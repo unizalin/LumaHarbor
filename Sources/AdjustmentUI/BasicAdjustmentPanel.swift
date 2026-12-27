@@ -105,7 +105,7 @@ public struct BasicAdjustmentPanel: View {
         )
         let sliderRange = WhiteBalancePresentation.sliderRange(baselineKelvin: baselineKelvin)
 
-        return VStack(alignment: .leading, spacing: AdjustmentSliderRow.sliderSpacing) {
+        return VStack(alignment: .leading, spacing: 0) {
             AdjustmentValueInput(
                 label: definition.kind.displayName, value: kelvinBinding,
                 range: WhiteBalancePresentation.minimumKelvin...WhiteBalancePresentation.maximumKelvin,

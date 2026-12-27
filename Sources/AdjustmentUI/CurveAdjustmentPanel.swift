@@ -239,6 +239,12 @@ public struct CurveAdjustmentPanel: View {
                     Spacer(minLength: 0)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                curveTitle
+                resetButtons
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

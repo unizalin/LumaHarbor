@@ -151,9 +151,10 @@ public struct LocalAdjustmentsPanel: View {
             Button(L10n.t("Background")) { addMask(kind: .background) }
             Button(L10n.t("Sky")) { addMask(kind: .sky) }
         } label: {
-            PanelAddLabel(accessibilityLabel: L10n.t("Add Mask"))
+            PanelAddLabel()
         }
         .sectionAction()
+        .accessibilityLabel(Text(L10n.t("Add Mask")))
         .disabled(editor.photo == nil)
     }
 
@@ -185,9 +186,10 @@ public struct LocalAdjustmentsPanel: View {
             editor.selectedLocalAdjustmentID = newHeal.id
             editor.setToolMode(.spotHeal)
         } label: {
-            PanelAddLabel(accessibilityLabel: L10n.t("Add Spot Heal"))
+            PanelAddLabel()
         }
         .sectionAction()
+        .accessibilityLabel(Text(L10n.t("Add Spot Heal")))
         .disabled(editor.photo == nil)
     }
 
@@ -1405,9 +1407,10 @@ public struct LocalAdjustmentsPanel: View {
             )
             editor.setToolMode(.brushMask)
         } label: {
-            PanelAddLabel(accessibilityLabel: L10n.t("Add Adjustment Brush"))
+            PanelAddLabel()
         }
         .sectionAction()
+        .accessibilityLabel(Text(L10n.t("Add Adjustment Brush")))
         .disabled(editor.photo == nil)
         .accessibilityIdentifier("add-adjustment-brush")
     }

@@ -32,6 +32,7 @@ struct PadInspectorHost: View {
     // Basic and White Balance open their pages. The other sections of a page
     // are one tap away.
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded.union([.whiteBalance])
+    @State private var infoSections = InfoSectionExpansion()
 
     var body: some View {
         if editor.firstEdit?.isReviewing == true {
@@ -618,7 +619,9 @@ struct PadInspectorHost: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 EditorRenderObservedContent(renderState: editor.renderState) {
-                    PadHistogramBlock(histogram: editor.histogram, vectorscope: editor.vectorscope)
+                    PadHistogramBlock(
+                        histogram: editor.histogram, vectorscope: editor.vectorscope, isExpanded: $infoSections.histogram
+                    )
                 }
                 if let photo = editor.photo {
                     // The open file knows more about the photo, such as its
@@ -627,7 +630,8 @@ struct PadInspectorHost: View {
                     PadMetadataBlock(
                         snapshot: EditorMetadataSnapshot(photo: details),
                         photo: libraryPhoto,
-                        batchCoordinator: batchCoordinator
+                        batchCoordinator: batchCoordinator,
+                        sections: $infoSections
                     )
                     .id(libraryPhotoID ?? photo.id)
                     SnapshotsPanel(editor: editor)

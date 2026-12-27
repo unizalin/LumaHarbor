@@ -248,21 +248,35 @@ extension View {
     }
 
     /// Puts the name of a menu picker at the leading edge, in line with the
-    /// names of the other settings, and the menu at the trailing edge.
+    /// names of the other settings, and the menu at the trailing edge. A menu
+    /// that does not fit beside its name goes below it.
     func adjustmentMenuRow(_ title: String) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .panelSettingFont()
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
-            #if os(iOS)
-            // The system's menu button has a margin of its own. Without it the
-            // value ends where the other rows end.
-            labelsHidden().accessibilityLabel(Text(title)).padding(.trailing, -12)
-            #else
-            labelsHidden().accessibilityLabel(Text(title)).fixedSize()
-            #endif
+        let name = Text(title)
+            .panelSettingFont()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
+        let menu = labelsHidden().accessibilityLabel(Text(title))
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                name
+                Spacer(minLength: 0)
+                #if os(iOS)
+                // The system's menu button has a margin of its own. Without it
+                // the value ends where the other rows end.
+                menu.padding(.trailing, -12)
+                #else
+                menu.fixedSize()
+                #endif
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                name
+                #if os(iOS)
+                menu.padding(.leading, -12)
+                #else
+                menu
+                #endif
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
@@ -281,14 +295,10 @@ struct PanelSectionActions<Content: View>: View {
     }
 }
 
-/// "Add" beside a section title that already names what is added.
+/// "Add" beside a section title that already names what is added. The button
+/// around it needs a VoiceOver name of its own, for example "Add Mask".
 struct PanelAddLabel: View {
-    /// What VoiceOver reads, for example "Add Mask".
-    let accessibilityLabel: String
-
     var body: some View {
-        Label(L10n.t("Add Item"), systemImage: "plus")
-            .labelStyle(.titleAndIcon)
-            .accessibilityLabel(Text(accessibilityLabel))
+        Label(L10n.t("Add Item"), systemImage: "plus").labelStyle(.titleAndIcon)
     }
 }

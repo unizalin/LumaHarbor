@@ -1,5 +1,20 @@
 import SwiftUI
 
+/// Which sections of the Info page are open. The host keeps it, so another tab
+/// or another photo does not open them again.
+public struct InfoSectionExpansion: Equatable, Sendable {
+    /// Closed on the Mac, where the "Adjustments" tab shows the same histogram.
+    #if os(iOS)
+    public var histogram = true
+    #else
+    public var histogram = false
+    #endif
+    public var curation = true
+    public var fileInfo = true
+
+    public init() {}
+}
+
 /// A section that opens and closes, used by the Mac and the iPad. The host owns
 /// the expansion binding, so changing tabs, rotating the iPad, or resizing a
 /// Mac window never resets adjustment values or section state.

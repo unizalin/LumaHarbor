@@ -72,7 +72,8 @@ struct SheetPercentSlider: View {
                 .accessibilityValue(Text(verbatim: percent))
             Text(verbatim: percent)
                 .monospacedDigit()
-                .frame(width: 40, alignment: .trailing)
+                .fixedSize()
+                .frame(minWidth: 40, alignment: .trailing)
                 .accessibilityHidden(true)
         }
     }

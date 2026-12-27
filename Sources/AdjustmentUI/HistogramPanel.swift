@@ -20,19 +20,20 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
 /// iPad Info domain. The data still comes from the rendered preview, while the
 /// mode switch and clipping readout make the graph useful during exposure work.
 ///
-/// Collapsing/expanding is purely local `@State` (inspector hierarchy/
-/// preview spec §5.5): `histogram` itself only ever changes because the
-/// caller passed a new value from a delivered preview frame, so toggling
-/// `isCollapsed` can never submit a preview or recompute a histogram --
+/// Collapsing/expanding is pure view state, here or in the host (inspector
+/// hierarchy/preview spec §5.5): `histogram` itself only ever changes because
+/// the caller passed a new value from a delivered preview frame, so toggling
+/// `isExpanded` can never submit a preview or recompute a histogram --
 /// there is nothing in this type that could do either.
 public struct HistogramPanel: View {
     let histogram: HistogramData?
     let vectorscope: VectorscopeData?
     @State private var mode: HistogramDisplayMode = .rgb
     /// Local view choice: shows the Cb/Cr vectorscope instead of the curve.
-    /// Like `isCollapsed`, flipping it never submits a preview.
+    /// Like `isExpanded`, flipping it never submits a preview.
     @State private var showsVectorscope = false
-    @State private var isCollapsed: Bool
+    @State private var isExpandedHere = true
+    private let hostExpansion: Binding<Bool>?
 
     #if os(iOS)
     private static let plotHeight: CGFloat = 110
@@ -45,11 +46,16 @@ public struct HistogramPanel: View {
     private static let showsOpenArrow = true
     #endif
 
-    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil, initiallyCollapsed: Bool = false) {
+    /// - Parameter isExpanded: From a host that remembers it. Without one the
+    ///   panel starts open.
+    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil, isExpanded: Binding<Bool>? = nil) {
         self.histogram = histogram
         self.vectorscope = vectorscope
-        _isCollapsed = State(initialValue: initiallyCollapsed)
+        hostExpansion = isExpanded
     }
+
+    private var isExpanded: Binding<Bool> { hostExpansion ?? $isExpandedHere }
+    private var isCollapsed: Bool { !isExpanded.wrappedValue }
 
     public var body: some View {
         PanelSection(showsContent: !isCollapsed || hasClipping) {
@@ -119,7 +125,7 @@ public struct HistogramPanel: View {
     private func titleRow<Trailing: View>(@ViewBuilder trailing: @escaping () -> Trailing) -> some View {
         PanelDisclosureHeader(
             title: L10n.t("Histogram"),
-            isExpanded: Binding(get: { !isCollapsed }, set: { isCollapsed = !$0 }),
+            isExpanded: isExpanded,
             showsOpenArrow: Self.showsOpenArrow, trailing: trailing
         )
     }

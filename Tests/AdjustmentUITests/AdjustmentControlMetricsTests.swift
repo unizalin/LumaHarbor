@@ -16,7 +16,9 @@ final class AdjustmentControlMetricsTests: XCTestCase {
         let font = NSFont.monospacedDigitSystemFont(ofSize: AdjustmentControlMetrics.numericFontSize, weight: .regular)
         for value in ["-100.0", "+100.0", "50000", "+5.00"] {
             let width = (value as NSString).size(withAttributes: [.font: font]).width
+            // While the field has the keyboard, a border of 2 points is inside each edge.
             XCTAssertLessThanOrEqual(width + 2 * AdjustmentValueInput.fieldPadding, AdjustmentControlMetrics.numericFieldWidth, value)
+            XCTAssertLessThanOrEqual(width + 2 * 2, AdjustmentControlMetrics.numericFieldWidth, value)
         }
     }
 

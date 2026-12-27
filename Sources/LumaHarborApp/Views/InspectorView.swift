@@ -19,6 +19,7 @@ struct InspectorView: View {
     /// (`InspectorSectionExpansionPolicy.hostSection(for:)`), the same
     /// vocabulary the iPad host uses.
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
+    @State private var infoSections = InfoSectionExpansion()
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
@@ -283,17 +284,18 @@ struct InspectorView: View {
 
     private var infoContent: some View {
         page {
-            // Closed, because the "Adjustments" tab shows the same histogram.
             EditorRenderObservedContent(renderState: model.editor.renderState) {
                 HistogramPanel(
-                    histogram: model.editor.histogram, vectorscope: model.editor.vectorscope, initiallyCollapsed: true
+                    histogram: model.editor.histogram, vectorscope: model.editor.vectorscope,
+                    isExpanded: $infoSections.histogram
                 )
             }
             if let photo = model.editor.photo {
                 MetadataPanel(
                     snapshot: EditorMetadataSnapshot(photo: photo),
                     photo: model.selectedPhoto ?? photo,
-                    model: model
+                    model: model,
+                    sections: $infoSections
                 )
             }
             SnapshotsPanel(editor: model.editor)
@@ -366,7 +368,7 @@ struct InspectorView: View {
     }
 
     private func header(showsStateText: Bool, showsActionsTitle: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: showsActionsTitle ? 8 : 4) {
             adjustmentActionsMenu(showsTitle: showsActionsTitle)
             if model.editor.photo != nil {
                 EditorHistoryObservedContent(historyState: model.editor.historyState) {
@@ -415,7 +417,7 @@ struct InspectorView: View {
         .fixedSize()
         .help(L10n.t("Adjustments Actions"))
         .accessibilityLabel(Text(L10n.t("Adjustments Actions")))
-        // Geometry and Local have no group menu of their own to reset them.
+        // The Geometry and Local tabs have no other button that resets all of them.
         .disabled([.firstEdit, .presets, .info].contains(displayedTab))
     }
 
@@ -517,19 +519,24 @@ private struct MetadataPanel: View {
     let snapshot: EditorMetadataSnapshot
     let photo: PhotoAsset
     @ObservedObject var model: LibraryViewModel
+    @Binding var sections: InfoSectionExpansion
     @State private var keywordText: String
 
     private static let labelWidth: CGFloat = 88
 
-    init(snapshot: EditorMetadataSnapshot, photo: PhotoAsset, model: LibraryViewModel) {
+    init(
+        snapshot: EditorMetadataSnapshot, photo: PhotoAsset, model: LibraryViewModel,
+        sections: Binding<InfoSectionExpansion>
+    ) {
         self.snapshot = snapshot
         self.photo = photo
         self.model = model
+        _sections = sections
         _keywordText = State(initialValue: Self.text(of: photo.keywords))
     }
 
     var body: some View {
-        Level2DisclosureGroup(L10n.t("File Info"), initiallyExpanded: true) {
+        InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $sections.fileInfo) {
             ForEach(fileInfo, id: \.label) { item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     rowLabel(item.label)
@@ -541,7 +548,7 @@ private struct MetadataPanel: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        Level2DisclosureGroup(L10n.t("Curation"), initiallyExpanded: true) {
+        InspectorLevel1DisclosureGroup(L10n.t("Curation"), isExpanded: $sections.curation) {
             controlRow(L10n.t("Rating")) { ratingButtons }
             controlRow(L10n.t("Color Label")) {
                 PhotoColorLabelMenu(current: photo.colorLabel, isNamedRow: true) {

@@ -109,8 +109,10 @@ final class InspectorHierarchyMetricsTests: XCTestCase {
     func testOnlyAnOpenGroupPushesTheNextTitleDown() throws {
         XCTAssertEqual(InspectorHierarchyMetrics.touchGroupGap, 12)
         XCTAssertTrue(try Self.level2ComponentsSource().contains(
-            "Divider().padding(.bottom, showsContent && depth == 0 ? InspectorHierarchyMetrics.touchGroupGap : 0)"
+            "Divider().padding(.bottom, showsContent ? InspectorHierarchyMetrics.touchGroupGap : 0)"
         ))
+        // The parts of a group have a line above, so the last one does not end with two.
+        XCTAssertTrue(try Self.level2ComponentsSource().contains("if depth > 0, !isFirst { Divider() }"))
     }
 
     func testIPadInspectorStartsWithOnlyBasicExpanded() {

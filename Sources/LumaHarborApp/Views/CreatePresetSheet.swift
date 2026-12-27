@@ -107,13 +107,11 @@ struct CreatePresetSheet: View {
                 .panelTitle(.page)
 
             SheetRow(L10n.t("Name")) {
-                EditorTextField(L10n.t("Name"), text: $name, prompt: "")
-                    .accessibilityLabel(L10n.t("Preset name"))
+                EditorTextField(L10n.t("Preset name"), text: $name, prompt: "")
             }
 
             SheetRow(L10n.t("Group (optional)")) {
                 EditorTextField(L10n.t("Preset group"), text: $groupPathText, prompt: "")
-                    .accessibilityLabel(L10n.t("Preset group"))
                 Text(L10n.t("Use / to nest groups."))
                     .panelNoteFont()
                     .foregroundStyle(.secondary)

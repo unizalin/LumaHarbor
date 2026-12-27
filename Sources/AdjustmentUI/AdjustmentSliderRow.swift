@@ -59,7 +59,7 @@ struct AdjustmentSliderRow: View {
     var accessibilityName: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.sliderSpacing) {
+        VStack(alignment: .leading, spacing: 0) {
             valueInput
             sizedSlider
         }
@@ -67,12 +67,6 @@ struct AdjustmentSliderRow: View {
             Button("\(L10n.t("Reset")) \(label)") { onReset() }
         }
     }
-
-    #if os(iOS)
-    static let sliderSpacing: CGFloat = 0
-    #else
-    static let sliderSpacing: CGFloat = 0
-    #endif
 
     private var valueInput: some View {
         AdjustmentValueInput(

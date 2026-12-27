@@ -56,9 +56,9 @@ final class CurveHistogramContractTests: XCTestCase {
         let host = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift")
         let inlinedHost = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorInfoViews.swift")
 
-        XCTAssertTrue(host.contains("PadHistogramBlock(histogram: editor.histogram, vectorscope: editor.vectorscope)"))
+        XCTAssertTrue(host.contains("histogram: editor.histogram, vectorscope: editor.vectorscope, isExpanded: $infoSections.histogram"))
         XCTAssertFalse(host.contains("EXIF metadata and histogram are not yet wired."))
-        XCTAssertTrue(inlinedHost.contains("HistogramPanel(histogram: histogram, vectorscope: vectorscope)"))
+        XCTAssertTrue(inlinedHost.contains("HistogramPanel(histogram: histogram, vectorscope: vectorscope, isExpanded: $isExpanded)"))
     }
 
     func testHistogramModePickerUsesPlatformTouchMetrics() throws {

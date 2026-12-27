@@ -214,11 +214,16 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
     func testEachGeometrySectionResetsItselfAndOnlyItself() {
         var changed = PhotoAdjustments.neutral
         changed.geometry = changed.geometry.rotatedClockwise().flippingHorizontal()
+        changed.geometry.flipVertical = true
         changed.geometry.straightenDegrees = 2
+        changed.geometry.perspectiveHorizontal = 4
         changed.geometry.perspectiveVertical = 5
         changed.geometry.crop = NormalizedCropRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+        changed.geometry.cropAspectRatio = .square
         changed.lensCorrection.mode = .manual
         changed.lensCorrection.distortionAmount = 10
+        changed.lensCorrection.vignettingAmount = 11
+        changed.lensCorrection.tcaAmount = 12
         for section in GeometrySection.allCases {
             XCTAssertTrue(section.isNeutral(in: .neutral), "\(section)")
             XCTAssertFalse(section.isNeutral(in: changed), "\(section)")
@@ -231,5 +236,19 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
         }
         for section in GeometrySection.allCases { section.reset(&changed) }
         XCTAssertEqual(changed, .neutral)
+    }
+
+    /// A menu has no items until somebody opens it, so a test cannot press its
+    /// Reset. This checks what each menu is connected to.
+    func testTheResetInTheMenuOfAGeometrySectionResetsThatSectionOnAllSelectedPhotos() throws {
+        let source = try Self.loadSource("GeometryAdjustmentPanel.swift")
+        XCTAssertTrue(source.contains("editor.updateAdjustmentsWithAutoSync(isReset: true, section.reset)"))
+        XCTAssertTrue(source.contains(".disabled(section.isNeutral(in: editor.adjustments))"))
+        for (section, title) in [
+            ("rotateAndFlip", "Rotate & Flip"), ("straighten", "Straighten"), ("perspective", "Perspective"),
+            ("crop", "Crop"), ("lensCorrection", "Lens Correction"),
+        ] {
+            XCTAssertTrue(source.contains("section(.\(section), L10n.t(\"\(title)\")"), section)
+        }
     }
 }

@@ -207,11 +207,11 @@ struct PresetBrowserView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
                 EditorTextField(
-                    L10n.t("Search presets"),
+                    L10n.t("Search presets by name or group"),
                     text: Binding(get: { presetLibrary.searchText }, set: { presetLibrary.searchText = $0 }),
+                    prompt: L10n.t("Search presets"),
                     systemImage: "magnifyingglass"
                 )
-                .accessibilityLabel(L10n.t("Search presets by name or group"))
 
                 Menu {
                     ForEach(PresetLibraryViewModel.ScopeFilter.allCases, id: \.self) { filter in
@@ -227,60 +227,75 @@ struct PresetBrowserView: View {
                 .accessibilityLabel(L10n.t("Filter presets"))
             }
 
-            HStack(spacing: 4) {
-                Picker(L10n.t("Apply mode"), selection: $applicationModeRaw) {
-                    Text(L10n.t("Merge")).tag(PresetApplicationMode.merge.rawValue)
-                    Text(L10n.t("Replace")).tag(PresetApplicationMode.replace.rawValue)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    applyModePicker
+                    Spacer(minLength: 0)
+                    libraryActions
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help(L10n.t("Merge keeps fields the preset doesn't set; Replace starts from neutral"))
-
-                Spacer()
-
-                Button {
-                    isShowingCreateSheet = true
-                } label: {
-                    icon("plus")
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t("Create a preset from this photo"))
-                .accessibilityLabel(L10n.t("Create a preset from this photo"))
-                .disabled(model.editor.photo == nil)
-
-                Button {
-                    isShowingImportSheet = true
-                } label: {
-                    icon("square.and.arrow.down")
-                }
-                .buttonStyle(.plain)
-                .help(L10n.t("Import develop presets"))
-                .accessibilityLabel(L10n.t("Import develop presets"))
-
-                // Task 3.2: backup/restore a whole scope at once -- distinct
-                // from Export…/Import above, which are one preset at a time.
-                Menu {
-                    Button(L10n.t("Backup My Presets…")) { backupPresets(scope: .mine) }
-                    if presetLibrary.hasLibraryScope {
-                        Button(L10n.t("Backup This Library's Presets…")) { backupPresets(scope: .library) }
+                VStack(alignment: .leading, spacing: 4) {
+                    applyModePicker
+                    HStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        libraryActions
                     }
-                    Divider()
-                    // Restore always targets "My Presets" -- the one scope
-                    // guaranteed to exist, matching `confirmImport`'s own
-                    // `.keepBoth` policy so a restore can never silently
-                    // overwrite an existing preset.
-                    Button(L10n.t("Restore Presets…")) { restorePresets() }
-                } label: {
-                    icon("tray.and.arrow.up")
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L10n.t("Backup or restore presets"))
-                .accessibilityLabel(L10n.t("Backup or restore presets"))
             }
         }
+    }
+
+    private var applyModePicker: some View {
+        Picker(L10n.t("Apply mode"), selection: $applicationModeRaw) {
+            Text(L10n.t("Merge")).tag(PresetApplicationMode.merge.rawValue)
+            Text(L10n.t("Replace")).tag(PresetApplicationMode.replace.rawValue)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .help(L10n.t("Merge keeps fields the preset doesn't set; Replace starts from neutral"))
+    }
+
+    @ViewBuilder private var libraryActions: some View {
+        Button {
+            isShowingCreateSheet = true
+        } label: {
+            icon("plus")
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t("Create a preset from this photo"))
+        .accessibilityLabel(L10n.t("Create a preset from this photo"))
+        .disabled(model.editor.photo == nil)
+
+        Button {
+            isShowingImportSheet = true
+        } label: {
+            icon("square.and.arrow.down")
+        }
+        .buttonStyle(.plain)
+        .help(L10n.t("Import develop presets"))
+        .accessibilityLabel(L10n.t("Import develop presets"))
+
+        // Task 3.2: backup/restore a whole scope at once -- distinct
+        // from Export…/Import above, which are one preset at a time.
+        Menu {
+            Button(L10n.t("Backup My Presets…")) { backupPresets(scope: .mine) }
+            if presetLibrary.hasLibraryScope {
+                Button(L10n.t("Backup This Library's Presets…")) { backupPresets(scope: .library) }
+            }
+            Divider()
+            // Restore always targets "My Presets" -- the one scope
+            // guaranteed to exist, matching `confirmImport`'s own
+            // `.keepBoth` policy so a restore can never silently
+            // overwrite an existing preset.
+            Button(L10n.t("Restore Presets…")) { restorePresets() }
+        } label: {
+            icon("tray.and.arrow.up")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.t("Backup or restore presets"))
+        .accessibilityLabel(L10n.t("Backup or restore presets"))
     }
 
     private func icon(_ systemName: String) -> some View {

@@ -21,9 +21,9 @@ struct HSLBandGridSelector: View {
         // All eight in one row, or in two rows where the names are long.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 2) { buttons }
-            Grid(horizontalSpacing: 2, verticalSpacing: 4) {
-                GridRow { buttons(for: HSLBandSelectorModel.allBands.prefix(4)) }
-                GridRow { buttons(for: HSLBandSelectorModel.allBands.suffix(4)) }
+            Grid(horizontalSpacing: 0, verticalSpacing: 4) {
+                GridRow { buttons(for: HSLBandSelectorModel.allBands.prefix(4), shrinksNames: true) }
+                GridRow { buttons(for: HSLBandSelectorModel.allBands.suffix(4), shrinksNames: true) }
             }
         }
         #endif
@@ -31,13 +31,13 @@ struct HSLBandGridSelector: View {
 
     private var buttons: some View { buttons(for: HSLBandSelectorModel.allBands[...]) }
 
-    private func buttons(for bands: ArraySlice<HSLBandID>) -> some View {
+    private func buttons(for bands: ArraySlice<HSLBandID>, shrinksNames: Bool = false) -> some View {
         ForEach(bands) { band in
             let isSelected = selection == band
             Button {
                 selection = band
             } label: {
-                face(of: band, isSelected: isSelected)
+                face(of: band, isSelected: isSelected, shrinksName: shrinksNames)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(L10n.t(band.labelKey)))
@@ -47,7 +47,7 @@ struct HSLBandGridSelector: View {
     }
 
     #if os(iOS)
-    private func face(of band: HSLBandID, isSelected: Bool) -> some View {
+    private func face(of band: HSLBandID, isSelected: Bool, shrinksName: Bool) -> some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(band.displayColor)
@@ -83,7 +83,7 @@ struct HSLBandGridSelector: View {
         )
     }
     #else
-    private func face(of band: HSLBandID, isSelected: Bool) -> some View {
+    private func face(of band: HSLBandID, isSelected: Bool, shrinksName: Bool) -> some View {
         VStack(spacing: 3) {
             Circle()
                 .fill(band.displayColor)
@@ -98,7 +98,9 @@ struct HSLBandGridSelector: View {
             Text(L10n.t(band.labelKey))
                 .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
                 .foregroundStyle(isSelected ? .primary : .secondary)
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: !shrinksName, vertical: true)
         }
         .frame(maxWidth: .infinity, minHeight: 40)
         .contentShape(Rectangle())

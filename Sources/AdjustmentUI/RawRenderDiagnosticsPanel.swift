@@ -8,6 +8,7 @@ import SwiftUI
 /// never changes the recipe or adjustment state.
 public struct RawRenderDiagnosticsPanel: View {
     private let recipe: ResolvedRawRenderRecipe?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 132
 
     public init(recipe: ResolvedRawRenderRecipe?) {
@@ -19,16 +20,20 @@ public struct RawRenderDiagnosticsPanel: View {
             // Closed until somebody looks for it.
             Level2DisclosureGroup(L10n.t("Render Diagnostics")) {
                 ForEach(RawRenderDiagnosticsPresenter.rows(for: recipe)) { row in
-                    HStack(alignment: .top, spacing: 8) {
+                    let isStacked = dynamicTypeSize.isAccessibilitySize
+                    let layout = isStacked
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                    layout {
                         Text(L10n.t(row.labelKey))
                             .foregroundStyle(.secondary)
-                            .frame(width: labelWidth, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: isStacked ? nil : labelWidth, alignment: .leading)
                         Text(row.displayValue)
                             .foregroundStyle(.primary)
-                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .panelNoteFont()
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(row.identifier)

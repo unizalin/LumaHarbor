@@ -51,7 +51,7 @@ final class InspectorLevel1DisclosureGroupContractTests: XCTestCase {
     /// own buttons are beside it, so a click on one never opens or closes.
     func testHeaderRowHasAFullHitTargetAndKeepsAccessoriesOutsideTheToggle() throws {
         let title = try Self.part("PanelSectionTitle")
-        XCTAssertTrue(title.contains("Spacer(minLength: 8)"))
+        XCTAssertTrue(title.contains(".frame(maxWidth: .infinity, minHeight:"))
         XCTAssertTrue(title.contains("minHeight: InspectorHierarchyMetrics.headerRowHeight"))
         XCTAssertTrue(title.contains(".contentShape(Rectangle())"))
 

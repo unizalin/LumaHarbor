@@ -24,9 +24,10 @@ public struct SnapshotsPanel: View {
                     Button {
                         editor.createSnapshot(name: "")
                     } label: {
-                        PanelAddLabel(accessibilityLabel: L10n.t("Create Snapshot"))
+                        PanelAddLabel()
                     }
                     .sectionAction()
+                    .accessibilityLabel(Text(L10n.t("Create Snapshot")))
                     .help(L10n.t("Create Snapshot"))
                 }
             }) {

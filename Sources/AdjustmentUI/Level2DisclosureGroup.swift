@@ -98,20 +98,43 @@ struct PanelSectionTitle: View {
     @ScaledMetric(relativeTo: .caption) private var summaryFontSize = InspectorHierarchyMetrics.summaryFontSize
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .panelTitle(PanelTitleLevel(sectionDepth: depth))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+        Group {
             if let summary {
-                Text(summary)
-                    .font(.system(size: summaryFontSize))
-                    .foregroundStyle(.secondary)
+                // In a narrow pane, or at a large text size, the summary goes
+                // below the title.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        name
+                        Spacer(minLength: 0)
+                        note(summary)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        name
+                        note(summary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                name
             }
         }
         .frame(maxWidth: .infinity, minHeight: InspectorHierarchyMetrics.headerRowHeight, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private var name: some View {
+        Text(title)
+            .panelTitle(PanelTitleLevel(sectionDepth: depth))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: summaryFontSize))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -244,8 +267,8 @@ struct PanelDisclosureHeader<Trailing: View>: View {
 }
 
 /// The frame of every section: its title row, and its settings on the same
-/// leading edge. The iPad draws a line below each section. The Mac draws a box
-/// around a group, and a line above each part of a group except the first.
+/// leading edge. The iPad draws a line below each group, the Mac a box around
+/// it. Both draw a line above each part of a group except the first.
 struct PanelSection<Header: View, Content: View>: View {
     let showsContent: Bool
     var isFirst = false
@@ -256,11 +279,14 @@ struct PanelSection<Header: View, Content: View>: View {
     var body: some View {
         #if os(iOS)
         VStack(alignment: .leading, spacing: 0) {
+            if depth > 0, !isFirst { Divider() }
             header()
             if showsContent {
                 settings.padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
             }
-            Divider().padding(.bottom, showsContent && depth == 0 ? InspectorHierarchyMetrics.touchGroupGap : 0)
+            if depth == 0 {
+                Divider().padding(.bottom, showsContent ? InspectorHierarchyMetrics.touchGroupGap : 0)
+            }
         }
         #else
         if depth == 0 {
