@@ -10,16 +10,16 @@ import UniformTypeIdentifiers
 
 /// The adaptive editing surface: one Inspector content hierarchy whose
 /// container adapts to the available size. `PadEditorLayoutPolicy` decides
-/// trailing dock vs. movable compact overlay purely from width/height; the
-/// overlay's drag and minimize actions only change presentation state.
+/// trailing dock vs. bottom panel purely from width/height; the panel's drag
+/// and minimize actions only change presentation state.
 ///
 /// `editor` — and therefore the open photo, its adjustments, and its undo
 /// stack — is the same `EditorSession` instance across every layout this
-/// view ever renders; resizing, rotating, moving, or minimizing only changes
+/// view ever renders; resizing, rotating, or minimizing only changes
 /// where the same controls render, never what document is open or what state
 /// it holds.
 ///
-/// `workspaceState` (canvas zoom, floating-panel offset) is
+/// `workspaceState` (canvas zoom) is
 /// deliberately scoped to *one specific document*, not to this view's own
 /// lifetime: `PadEditorView` is not recreated when `model.document` changes
 /// from one document to another (`PadRootView` keeps showing the same
@@ -38,7 +38,7 @@ struct PadEditorView: View {
     @Binding private var sceneWorkspaceState: PadWorkspaceState
     @Binding private var adjustmentClipboard: PadAdjustmentClipboard?
 
-    /// Document-scoped canvas scale and floating-panel position.
+    /// Document-scoped canvas scale.
     @State private var workspaceState = PadDocumentScopedWorkspaceState.initial
 
     /// Owns all inspector presentation state (active domain, Adjust submode,
@@ -61,21 +61,6 @@ struct PadEditorView: View {
     /// adjustment values remain owned by `EditorSession`.
     @State private var isInspectorMinimized = false
 
-    /// The most recent size `GeometryReader` reported. Kept as `@State`
-    /// (rather than threaded through every computed property that needs
-    /// it) so gesture callbacks — which run outside `body`'s own
-    /// evaluation — can still read "what's the available size right now."
-    @State private var availableSize: CGSize = .zero
-
-    /// The floating panel's own measured size, captured by the Inspector
-    /// container. Used only for clamping; defaults to a
-    /// reasonable estimate so a re-clamp before the very first real
-    /// measurement still behaves
-    /// sanely rather than clamping against a degenerate zero-size box.
-    @State private var floatingPanelMeasuredSize = CGSize(
-        width: PadEditorLayoutPolicy.minimumInspectorWidth,
-        height: 400
-    )
     @State private var exportedURL: URL?
     @State private var isExporting = false
     @State private var exportTask: Task<Void, Never>?
@@ -95,9 +80,6 @@ struct PadEditorView: View {
     /// never a second export path, only a second *destination picker* over
     /// the same already-exported file at `exportedURL`.
     @State private var isPresentingFileExporter = false
-    /// How much of the floating panel must stay reachable within the
-    /// available area at all times — see `PadFloatingPanelLayout`.
-    private static let floatingPanelMinimumVisibleEdge = PadEditorLayoutPolicy.floatingPanelMinimumVisibleEdge
 
     init(
         model: PadEditorModel,
@@ -126,20 +108,8 @@ struct PadEditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // Use the same live size for the layout decision that SwiftUI is
-            // currently proposing. `availableSize` is retained for gesture
-            // callbacks, but it can lag one render behind during rotation or
-            // Split View changes and must not decide whether the dock fits.
             workspaceContent(for: proxy.size)
                 .accessibilityHidden(isExportStatusPresented)
-                .onAppear {
-                    availableSize = proxy.size
-                    reclampFloatingPanelOffset(for: proxy.size)
-                }
-                .onChange(of: proxy.size) { _, newSize in
-                    availableSize = newSize
-                    reclampFloatingPanelOffset(for: newSize)
-                }
         }
         .overlay {
             if isExportStatusPresented {
@@ -353,7 +323,6 @@ struct PadEditorView: View {
 
     private func restoreInspector() {
         isInspectorMinimized = false
-        reclampFloatingPanelOffset(for: availableSize)
     }
 
     /// The toolbar action selects the Adjustments domain and restores the
@@ -365,27 +334,6 @@ struct PadEditorView: View {
         if isInspectorMinimized {
             restoreInspector()
         }
-    }
-
-    /// Commits a direct drag of the compact Inspector without entering a
-    /// second workspace mode. The offset is relative to the adaptive
-    /// bottom-centered origin, so the panel keeps its current visual place
-    /// when the available width changes.
-    private func commitMovableInspectorDrag(with translation: CGSize, in size: CGSize) {
-        let proposed = CGSize(
-            width: workspaceState.floatingPanelOffset.width + translation.width,
-            height: workspaceState.floatingPanelOffset.height + translation.height
-        )
-        workspaceState.floatingPanelOffset = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: PadEditorLayoutPolicy.movableInspectorOrigin(
-                for: size,
-                panelSize: floatingPanelMeasuredSize
-            ),
-            panelSize: floatingPanelMeasuredSize,
-            availableSize: size,
-            minimumVisibleEdge: Self.floatingPanelMinimumVisibleEdge
-        )
     }
 
     private var showsFirstEdit: Bool {
@@ -443,29 +391,32 @@ struct PadEditorView: View {
                     }
                 }
             case .bottomDrawer:
-                PadEditorCanvasView(
-                    editor: editor,
-                    library: library,
-                    services: services,
-                    canvasViewport: $workspaceState.canvasViewport,
-                    size: size,
-                    filmstripPhotos: filmstripPhotos,
-                    filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID,
-                    showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
-                    onSelectFilmstripPhoto: openFilmstripPhoto,
-                    focusZoomTrigger: focusZoomTrigger
-                )
-                .overlay(alignment: .top) { editingTogetherBanner }
-                .padding(.bottom, movablePanelCanvasInset(for: size))
-                .background(Color.black, ignoresSafeAreaEdges: [])
-                if !isInspectorMinimized {
-                    inspectorContainer(
-                        presentation: .bottomDrawer,
-                        dockWidth: nil,
-                        availableSize: size,
-                        isRestoreTile: false
+                // The panel takes its room from the photo and never covers it.
+                VStack(spacing: 0) {
+                    PadEditorCanvasView(
+                        editor: editor,
+                        library: library,
+                        services: services,
+                        canvasViewport: $workspaceState.canvasViewport,
+                        size: size,
+                        filmstripPhotos: filmstripPhotos,
+                        filmstripCurrentPhotoID: batchCoordinator.sourcePhotoID,
+                        showsFilmstrip: shouldShowFilmstrip(forWidth: size.width),
+                        onSelectFilmstripPhoto: openFilmstripPhoto,
+                        focusZoomTrigger: focusZoomTrigger
                     )
+                    .overlay(alignment: .top) { editingTogetherBanner }
+                    .padding(.bottom, isInspectorMinimized ? 0 : PadEditorLayoutPolicy.bottomPanelPhotoGap)
+                    if !isInspectorMinimized {
+                        inspectorContainer(
+                            presentation: .bottomDrawer,
+                            dockWidth: nil,
+                            availableSize: size,
+                            isRestoreTile: false
+                        )
+                    }
                 }
+                .background(Color.black, ignoresSafeAreaEdges: .bottom)
             }
 
             if isInspectorMinimized {
@@ -515,16 +466,8 @@ struct PadEditorView: View {
         }
     }
 
-    /// The photo ends above the movable panel, whatever page is open.
-    private func movablePanelCanvasInset(for size: CGSize) -> CGFloat {
-        guard !isInspectorMinimized else { return 0 }
-        return PadEditorLayoutPolicy.movablePanelCanvasInset(
-            for: size, panelSize: floatingPanelMeasuredSize, panelOffset: workspaceState.floatingPanelOffset
-        )
-    }
-
     /// Builds the one Inspector surface used by both adaptive presentations.
-    /// The root only supplies shared state and event closures; movement,
+    /// The root only supplies shared state and event closures; the height,
     /// drag-dismiss, and panel chrome live in `PadEditorInspectorContainer`.
     private func inspectorContainer(
         presentation: PadInspectorPresentation,
@@ -539,19 +482,10 @@ struct PadEditorView: View {
             presetLibrary: presetLibrary,
             library: library,
             batchCoordinator: batchCoordinator,
-            isMinimized: $isInspectorMinimized,
-            floatingPanelOffset: $workspaceState.floatingPanelOffset,
+            chosenPanelHeight: $sceneWorkspaceState.panelHeight,
             availableSize: availableSize,
-            floatingPanelMeasuredSize: floatingPanelMeasuredSize,
             presentation: presentation,
             dockWidth: dockWidth,
-            onMeasurePanel: { measuredSize in
-                floatingPanelMeasuredSize = measuredSize
-                reclampFloatingPanelOffset(for: availableSize)
-            },
-            onCommitDrag: { translation, dragSize in
-                commitMovableInspectorDrag(with: translation, in: dragSize)
-            },
             onMinimize: minimizeInspector,
             onRestore: restoreInspector,
             isRestoreTile: isRestoreTile
@@ -599,23 +533,6 @@ struct PadEditorView: View {
             guard let asset = await library.openAsset(for: photo) else { return }
             model.openLibraryAsset(asset)
         }
-    }
-
-    /// Re-clamps the stored panel offset whenever the available area or the
-    /// measured content size changes, keeping the drag handle reachable after
-    /// rotation, Split View, or dynamic type changes.
-    private func reclampFloatingPanelOffset(for size: CGSize) {
-        guard size != .zero else { return }
-        workspaceState.floatingPanelOffset = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: workspaceState.floatingPanelOffset,
-            panelOrigin: PadEditorLayoutPolicy.movableInspectorOrigin(
-                for: size,
-                panelSize: floatingPanelMeasuredSize
-            ),
-            panelSize: floatingPanelMeasuredSize,
-            availableSize: size,
-            minimumVisibleEdge: Self.floatingPanelMinimumVisibleEdge
-        )
     }
 
     // MARK: - Full-resolution export

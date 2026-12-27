@@ -30,7 +30,7 @@ public struct ColorAdjustmentPanel: View {
             bandEditor(selectedBand)
         }
 
-        Level2Section(L10n.t("Black & White"), trailing: {
+        Level2Section(L10n.t("Black & White"), showsContent: editor.adjustments.monochrome.isEnabled, trailing: {
             Toggle("", isOn: monochromeEnabledBinding)
                 .labelsHidden()
         }) {

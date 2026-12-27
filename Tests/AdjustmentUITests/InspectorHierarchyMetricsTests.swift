@@ -122,6 +122,53 @@ final class InspectorHierarchyMetricsTests: XCTestCase {
         XCTAssertEqual(InspectorHierarchyMetrics.level1SummaryBaseSize, 13)
     }
 
+    /// User feedback on 2026-12-27: "Basic" looked like the settings below it,
+    /// because both were 16 points.
+    func testEveryTitleLevelOfAnIPadPanelLooksDifferentFromTheSettings() {
+        let settingSize: CGFloat = 16
+        XCTAssertEqual(PanelTitleLevel.allCases.map(\.size), [20, 18, 14])
+        XCTAssertFalse(PanelTitleLevel.allCases.map(\.size).contains(settingSize))
+        XCTAssertEqual(PanelTitleLevel.allCases.map(\.weight), [.bold, .bold, .semibold])
+        XCTAssertEqual(PanelTitleLevel.allCases.map(\.opacity), [1, 1, 0.6])
+    }
+
+    func testEveryIPadPanelTitleUsesASharedLevel() throws {
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(path), encoding: .utf8)
+        }
+        let pad = "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/"
+        XCTAssertTrue(try source(pad + "PadEditorInspectorContainer.swift")
+            .contains("Text(headerTitle)\n                .panelTitle(.page)"))
+        XCTAssertTrue(try source(pad + "PadInspectorHost.swift")
+            .contains("Text(title)\n                .panelTitle(.group)"))
+        XCTAssertTrue(try source("Sources/AdjustmentUI/Level2DisclosureGroup.swift")
+            .contains(".panelTitle(isNested ? .subgroup : .group)"))
+        XCTAssertTrue(try source("Sources/AdjustmentUI/DetailAdjustmentPanel.swift")
+            .contains(".panelTitle(.subgroup, macFont: .callout.weight(.semibold))"))
+        XCTAssertTrue(try source("Sources/AdjustmentUI/FirstEditPanel.swift")
+            .contains("Text(L10n.t(title)).panelTitle(.group)"))
+        // Shadows and Highlights sit under the "Split Toning" title.
+        XCTAssertTrue(try source("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
+            .contains(".fontWeight(.regular)\n            .panelTitle(.subgroup, macFont: .subheadline)"))
+        // The parts of a mask that open, and the two colors inside one of them.
+        XCTAssertEqual(
+            try source("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
+                .components(separatedBy: "maskSectionLabel(").count - 1, 4
+        )
+        XCTAssertTrue(try source("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
+            .contains("Text(title).panelTitle(.subgroup).frame(minHeight: maskSectionLabelHeight)"))
+        XCTAssertTrue(try source("Sources/AdjustmentUI/CurveAdjustmentPanel.swift")
+            .contains("systemImage: \"chart.xyaxis.line\")\n            .panelTitle(.subgroup)"))
+    }
+
+    /// Closed groups stay one row high, so a page of closed groups is not longer.
+    func testOnlyAnOpenGroupPushesTheNextTitleDown() throws {
+        XCTAssertEqual(InspectorHierarchyMetrics.touchGroupGap, 12)
+        XCTAssertTrue(try Self.level1ComponentsSource().contains(
+            "Divider().padding(.bottom, isExpanded && !isNested ? InspectorHierarchyMetrics.touchGroupGap : 0)"
+        ))
+    }
+
     func testLevel1HeaderKeepsAReadableGapBetweenDisclosureAndTitle() {
         XCTAssertGreaterThanOrEqual(InspectorHierarchyMetrics.level1HeaderSpacing, 12)
     }

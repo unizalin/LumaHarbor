@@ -55,13 +55,18 @@ public struct PadWorkspaceLayout: Equatable, Sendable {
 public struct PadWorkspaceState: Equatable, Sendable {
     public var isSidebarVisible: Bool
     public var isFilmstripVisible: Bool
+    /// The height the user gave the panel in portrait. It stays the same for
+    /// every page and photo. `nil` until the user changes it.
+    public var panelHeight: PadPanelHeight?
 
     public init(
         isSidebarVisible: Bool,
-        isFilmstripVisible: Bool
+        isFilmstripVisible: Bool,
+        panelHeight: PadPanelHeight? = nil
     ) {
         self.isSidebarVisible = isSidebarVisible
         self.isFilmstripVisible = isFilmstripVisible
+        self.panelHeight = panelHeight
     }
 
     public static let initial = PadWorkspaceState(
@@ -156,94 +161,50 @@ public enum PadEditorLayoutPolicy {
     /// belongs to the canvas rather than making every control row oversized.
     public static let maximumInspectorWidth: CGFloat = 440
 
-    /// The legacy floating-panel clamp keeps at least this much of the
-    /// Inspector reachable after a drag or a resize.
-    public static let floatingPanelMinimumVisibleEdge: CGFloat = 44
+    /// The lowest useful panel in portrait: the title, the page buttons, a
+    /// group title and the first setting with its slider.
+    public static let bottomPanelMinimumHeight: CGFloat = 300
 
-    /// The movable Inspector keeps the wide bottom-drawer treatment when it
-    /// leaves the bottom edge. It must not collapse to the narrow trailing
-    /// dock width just because its position changed.
-    public static let movableInspectorHorizontalInset: CGFloat = 24
-    public static let movableInspectorMaximumWidth: CGFloat = 960
-    public static let movableInspectorMinimumHeight: CGFloat = 280
-    public static let movableInspectorMaximumHeight: CGFloat = 720
-    public static let movableInspectorDismissDragThreshold: CGFloat = 100
+    /// The gap between the photo and the panel, so that a finger can take the
+    /// lower crop handles without taking the panel.
+    public static let bottomPanelPhotoGap: CGFloat = 12
 
-    public static func floatingPanelWidth(for size: CGSize) -> CGFloat {
-        let availableWidth = max(0, size.width - (2 * floatingPanelMinimumVisibleEdge))
-        return min(maximumInspectorWidth, max(minimumInspectorWidth, availableWidth))
-    }
+    /// How far below its lowest height the panel is pulled to close it.
+    public static let bottomPanelCloseDistance: CGFloat = 60
 
-    /// Prefer the usual readable width and insets. A narrow multitasking
-    /// window takes precedence over the preferred minimum.
-    public static func movableInspectorWidth(for size: CGSize) -> CGFloat {
-        let viewportWidth = max(0, size.width)
-        let insetWidth = viewportWidth - (2 * movableInspectorHorizontalInset)
-        return min(viewportWidth, movableInspectorMaximumWidth, max(minimumInspectorWidth, insetWidth))
-    }
-
-    /// Keep the body scrollable within the current viewport, including when
-    /// the on-screen keyboard takes up much of a short window.
-    public static func movableInspectorHeight(for size: CGSize) -> CGFloat {
-        let viewportHeight = max(0, size.height)
-        let insetHeight = viewportHeight - (2 * movableInspectorHorizontalInset)
-        return min(
-            viewportHeight, movableInspectorMaximumHeight,
-            max(movableInspectorMinimumHeight, insetHeight)
-        )
-    }
-
-    /// The one-tap edit needs the whole photo in view, because its subjects are
-    /// tapped there. The movable panel then takes at most half of the height.
-    public static func firstEditInspectorHeight(for size: CGSize) -> CGFloat {
-        min(movableInspectorHeight(for: size), max(movableInspectorMinimumHeight, size.height / 2))
-    }
-
-    /// The movable panel in portrait. A larger iPad gives a page more room. A
-    /// short window, for example above the keyboard, keeps room for the photo.
-    public static func movablePanelHeight(_ height: PadPanelHeight, for size: CGSize) -> CGFloat {
-        let preferred: CGFloat
+    /// The height of the panel in portrait. It is attached to the bottom edge
+    /// and the photo gets the rest. A short window, for example above the
+    /// keyboard, keeps the panel useful first.
+    public static func bottomPanelHeight(_ height: PadPanelHeight, for size: CGSize) -> CGFloat {
+        let share: CGFloat
         switch height {
-        case .low: preferred = 262
-        case .medium: preferred = max(484, size.height * 0.42)
-        case .high: preferred = max(605, size.height * 0.52)
+        case .low: share = 0.27
+        case .medium: share = 0.44
+        case .high: share = 0.64
         }
-        return min(preferred, movableInspectorHeight(for: size),
-                   max(movableInspectorMinimumHeight, size.height * 0.55))
+        return min(max(0, size.height), max(bottomPanelMinimumHeight, size.height * share))
     }
 
-    /// The gap between the photo and the movable panel below it.
-    public static let movablePanelPhotoGap: CGFloat = 12
-
-    /// Space to leave free below the photo, so that the movable panel never
-    /// covers it. A panel the user moved down needs less; one moved up never
-    /// takes more than 65% of the height, so the photo cannot disappear.
-    public static func movablePanelCanvasInset(for size: CGSize, panelSize: CGSize, panelOffset: CGSize) -> CGFloat {
-        let top = movableInspectorOrigin(for: size, panelSize: panelSize).y + panelOffset.height
-        return min(max(0, size.height - top + movablePanelPhotoGap), max(0, size.height) * 0.65)
+    /// The height while a finger drags the panel's title. Down is positive.
+    public static func bottomPanelHeight(
+        _ height: PadPanelHeight, draggedBy translation: CGFloat, for size: CGSize
+    ) -> CGFloat {
+        min(max(0, bottomPanelHeight(height, for: size) - translation), bottomPanelHeight(.high, for: size))
     }
 
-    /// A downward gesture on the compact Inspector header is an intentional
-    /// dismissal only when it is long enough and predominantly vertical. This
-    /// keeps a short adjustment-panel drag or a horizontal repositioning drag
-    /// from unexpectedly hiding the Inspector.
-    public static func shouldDismissMovableInspector(for translation: CGSize) -> Bool {
-        translation.height >= movableInspectorDismissDragThreshold
-            && translation.height >= abs(translation.width)
-    }
-
-    /// Places a compact Inspector at the bottom center before its stored
-    /// document-scoped offset is applied. Keeping this origin pure lets the
-    /// same geometry be reused for first display, rotation, and Split View
-    /// re-clamping without knowing anything about SwiftUI containers.
-    public static func movableInspectorOrigin(
-        for size: CGSize,
-        panelSize: CGSize
-    ) -> CGPoint {
-        CGPoint(
-            x: max(0, (size.width - panelSize.width) / 2),
-            y: max(0, size.height - panelSize.height - movableInspectorHorizontalInset)
-        )
+    /// The height the panel settles at after a drag, or `nil` if the drag
+    /// closes it. A quick drag counts as going on to `predictedTranslation`;
+    /// only the real distance closes the panel.
+    public static func bottomPanelHeight(
+        after height: PadPanelHeight, translation: CGFloat, predictedTranslation: CGFloat, for size: CGSize
+    ) -> PadPanelHeight? {
+        let start = bottomPanelHeight(height, for: size)
+        guard start - translation >= bottomPanelHeight(.low, for: size) - bottomPanelCloseDistance else { return nil }
+        func distance(_ other: PadPanelHeight) -> CGFloat {
+            abs(bottomPanelHeight(other, for: size) - (start - predictedTranslation))
+        }
+        // In a short window some heights are the same; the current one wins.
+        return PadPanelHeight.allCases.reduce(height) { distance($1) < distance($0) ? $1 : $0 }
     }
 
     /// The width, in points, at or above which the Expanded profile gets a
@@ -311,95 +272,9 @@ public enum PadEditorLayoutPolicy {
 /// the view makes the portrait presentation easy to verify without a live
 /// sheet and prevents the surface treatment from drifting between hosts.
 public enum PadBottomDrawerMetrics {
-    /// The initial peek keeps the unified Inspector header and domain bar
-    /// entirely inside the sheet. A smaller detent would clip the save row or
-    /// place it beneath the system drag indicator on portrait iPad.
-    public static let peekHeight: CGFloat = 280
-
     /// A slightly softened corner keeps the drawer distinct from the canvas
     /// without turning it into a floating card.
     public static let cornerRadius: CGFloat = 22
-}
-
-// MARK: - Floating panel position clamping
-
-/// Keeps a focus-mode floating panel draggable back into view from
-/// wherever it was left, rather than lettable to be dragged fully off
-/// the available area with no way back short of a document switch or a
-/// resize.
-public enum PadFloatingPanelLayout {
-    /// Clamps a proposed offset (relative to `panelOrigin`, the panel's
-    /// position with zero offset) so that at least `minimumVisibleEdge`
-    /// points of the panel remain within `[0, availableSize]` on both
-    /// axes — enough of the panel (which always has its draggable header
-    /// spanning its full width, at its top edge) stays on-screen and
-    /// reachable to grab and drag back, regardless of which direction it
-    /// was dragged toward or how the available area has since changed.
-    ///
-    /// Pure geometry: no view hierarchy, no device/orientation lookup, no
-    /// timing of any kind — safe to call both from a drag gesture's own
-    /// `onEnded` and again whenever `availableSize` changes (a resize or
-    /// rotation), re-clamping whatever offset was already committed.
-    ///
-    /// - Parameters:
-    ///   - proposedOffset: The offset being considered — either a fresh
-    ///     drag's final translation added to the previously committed
-    ///     offset, or the already-committed offset being re-checked after
-    ///     `availableSize` changed.
-    ///   - panelOrigin: Where the panel sits before any offset is applied.
-    ///   - panelSize: The panel's current measured size.
-    ///   - availableSize: The size of the area the panel must stay
-    ///     reachable within.
-    ///   - minimumVisibleEdge: How much of the panel, along whichever
-    ///     edge is nearest the boundary, must remain visible. Must be
-    ///     positive for the clamp to guarantee any part of the panel stays
-    ///     reachable; a value larger than `panelSize` on an axis is
-    ///     harmless (the clamp still resolves to a single valid position
-    ///     on that axis rather than an empty range).
-    public static func clampedOffset(
-        proposedOffset: CGSize,
-        panelOrigin: CGPoint,
-        panelSize: CGSize,
-        availableSize: CGSize,
-        minimumVisibleEdge: CGFloat
-    ) -> CGSize {
-        let proposedX = panelOrigin.x + proposedOffset.width
-        let proposedY = panelOrigin.y + proposedOffset.height
-
-        let clampedX = Self.clampedPosition(
-            proposed: proposedX,
-            extent: panelSize.width,
-            availableExtent: availableSize.width,
-            minimumVisibleEdge: minimumVisibleEdge
-        )
-        let clampedY = Self.clampedPosition(
-            proposed: proposedY,
-            extent: panelSize.height,
-            availableExtent: availableSize.height,
-            minimumVisibleEdge: minimumVisibleEdge
-        )
-
-        return CGSize(width: clampedX - panelOrigin.x, height: clampedY - panelOrigin.y)
-    }
-
-    /// One axis of the clamp: `position` is the panel's top/left
-    /// coordinate along this axis. The panel's trailing/bottom edge must
-    /// not retreat past `minimumVisibleEdge` from the container's
-    /// leading/top edge, and the panel's leading/top edge must not
-    /// advance past `availableExtent - minimumVisibleEdge` — the two
-    /// bounds `max`-clamped against each other so an oversized panel (or
-    /// an undersized container) still yields a single well-defined
-    /// position instead of an inverted, empty range.
-    private static func clampedPosition(
-        proposed: CGFloat,
-        extent: CGFloat,
-        availableExtent: CGFloat,
-        minimumVisibleEdge: CGFloat
-    ) -> CGFloat {
-        let lowerBound = minimumVisibleEdge - extent
-        let upperBound = max(lowerBound, availableExtent - minimumVisibleEdge)
-        return min(max(proposed, lowerBound), upperBound)
-    }
 }
 
 // MARK: - Document-scoped workspace state
@@ -410,14 +285,12 @@ public enum PadFloatingPanelLayout {
 /// untouched by anything here.
 public struct PadDocumentScopedWorkspaceState: Equatable, Sendable {
     public var canvasViewport: PadCanvasViewport
-    public var floatingPanelOffset: CGSize
 
-    public init(canvasViewport: PadCanvasViewport, floatingPanelOffset: CGSize) {
+    public init(canvasViewport: PadCanvasViewport) {
         self.canvasViewport = canvasViewport
-        self.floatingPanelOffset = floatingPanelOffset
     }
 
-    public static let initial = PadDocumentScopedWorkspaceState(canvasViewport: .fit, floatingPanelOffset: .zero)
+    public static let initial = PadDocumentScopedWorkspaceState(canvasViewport: .fit)
 }
 
 /// Decides whether `PadDocumentScopedWorkspaceState` must reset to

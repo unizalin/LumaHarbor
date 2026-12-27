@@ -19,14 +19,6 @@ final class PadPanelPageTests: XCTestCase {
         XCTAssertEqual(Set(PadPanelPage.allCases.map(\.titleKey)).count, PadPanelPage.allCases.count)
     }
 
-    func testShortPagesLeaveTheRoomToThePhoto() {
-        XCTAssertEqual(PadPanelPage.firstEdit.height(isCropping: false), .low)
-        XCTAssertEqual(PadPanelPage.geometry.height(isCropping: true), .low)
-        XCTAssertEqual(PadPanelPage.geometry.height(isCropping: false), .medium)
-        XCTAssertEqual(PadPanelPage.light.height(isCropping: false), .medium)
-        XCTAssertEqual(PadPanelPage.tools.height(isCropping: false), .high)
-    }
-
     // MARK: Crop
 
     func testTheRatiosFollowTheShapeOfThePhotoAndCanTurn() {

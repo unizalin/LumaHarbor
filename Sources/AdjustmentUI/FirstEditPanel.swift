@@ -177,7 +177,7 @@ public struct FirstEditReviewPanel: View {
     private func card<Content: View>(_ title: String, hint: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(L10n.t(title)).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(L10n.t(title)).panelTitle(.group).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Text(L10n.t(hint)).font(.callout)
                     // Plain yellow cannot be read on a light panel.
@@ -233,7 +233,7 @@ public struct FirstEditReviewPanel: View {
         let cloudReason = state.hasNoSky ? nil : state.cloudRefusal
         if !showsLevel || cloudReason != nil || state.emphasisRefusal != nil {
             if !shown.isEmpty { Divider() }
-            Text(L10n.t("Not Needed for This Photo")).font(.subheadline.weight(.semibold))
+            Text(L10n.t("Not Needed for This Photo")).panelTitle(.subgroup, macFont: .subheadline.weight(.semibold))
             if !showsLevel {
                 skipped("Level Horizon", state.levelExplanation)
                 if state.level != .keptOwn {

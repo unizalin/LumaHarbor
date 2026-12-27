@@ -243,7 +243,7 @@ public struct CurveAdjustmentPanel: View {
 
     private var curveTitle: some View {
         Label(L10n.t("Tone curve"), systemImage: "chart.xyaxis.line")
-            .font(.headline)
+            .panelTitle(.subgroup)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
     }

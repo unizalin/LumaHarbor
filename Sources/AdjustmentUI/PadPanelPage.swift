@@ -80,21 +80,22 @@ public enum PadPanelPage: String, CaseIterable, Identifiable, Sendable {
         case .info: return "info.circle"
         }
     }
-
-    /// The page's height in portrait: pages that need no scrolling are low, so
-    /// that the photo gets the room, and lists are high.
-    public func height(isCropping: Bool) -> PadPanelHeight {
-        switch self {
-        case .firstEdit: return .low
-        case .geometry: return isCropping ? .low : .medium
-        case .light, .color, .detail, .local: return .medium
-        case .tools, .preset, .info: return .high
-        }
-    }
 }
 
-public enum PadPanelHeight: Equatable, Sendable {
+/// How much of the screen the panel takes in portrait.
+public enum PadPanelHeight: CaseIterable, Equatable, Sendable {
     case low
     case medium
     case high
+
+    public var titleKey: String {
+        switch self {
+        case .low: return "Small"
+        case .medium: return "Medium"
+        case .high: return "Large"
+        }
+    }
+
+    public var higher: PadPanelHeight { self == .low ? .medium : .high }
+    public var lower: PadPanelHeight { self == .high ? .medium : .low }
 }

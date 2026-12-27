@@ -35,6 +35,7 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
     private let headerAccessibilityFocus: AccessibilityFocusState<Bool>.Binding?
     @Binding private var isExpanded: Bool
     @Environment(\.inspectorContentInset) private var contentInset
+    @Environment(\.isNestedInspectorSection) private var isNested
     @ScaledMetric(relativeTo: .headline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level1TitleBaseSize
     @ScaledMetric(relativeTo: .caption) private var summaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
     @ViewBuilder private let content: () -> Content
@@ -85,7 +86,9 @@ public struct InspectorLevel1DisclosureGroup<Content: View, Trailing: View>: Vie
                     .environment(\.isNestedInspectorSection, true)
                     .padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
             }
-            if style.drawsDivider { Divider() }
+            if style.drawsDivider {
+                Divider().padding(.bottom, isExpanded && !isNested ? InspectorHierarchyMetrics.touchGroupGap : 0)
+            }
         }
         .animation(style.disclosureAnimation, value: isExpanded)
     }

@@ -72,7 +72,7 @@ struct PadMetadataBlock: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 8)
             }
-            Divider()
+            Divider().padding(.bottom, InspectorHierarchyMetrics.touchGroupGap)
             InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $showsFileInfo) {
                 LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 0) {
                     ForEach(fileInfo, id: \.label) { item in

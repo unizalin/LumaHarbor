@@ -11,7 +11,7 @@ import UIKit
 /// The Adjust and Preset domains are fully wired. Never holds a second copy
 /// of `PhotoAdjustments`.
 ///
-/// `showsDomainBar`: pass `true` for the movable portrait panel, which has no
+/// `showsDomainBar`: pass `true` for the bottom panel in portrait, which has no
 /// vertical `PadToolRail` beside it and shows a row of pages instead.
 struct PadInspectorHost: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -401,11 +401,12 @@ struct PadInspectorHost: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.callout.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .panelTitle(.group)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             toolResults(sections)
         }
+        .padding(.bottom, InspectorHierarchyMetrics.touchGroupGap)
     }
 
     @ViewBuilder
@@ -430,6 +431,7 @@ struct PadInspectorHost: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.t(section.titleKey))
+                    .font(.callout)
                 if showsMaskSummary {
                     Text(L10n.t("Uses Masks"))
                         .font(.footnote.weight(.semibold))

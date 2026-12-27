@@ -61,7 +61,50 @@ private struct PanelLinkButtonStyle: ButtonStyle {
 }
 #endif
 
+/// The titles of an iPad panel, from the page down to a part of a group. The
+/// names of the settings themselves are `.callout`, 16 points and regular.
+public enum PanelTitleLevel: CaseIterable, Sendable {
+    /// The name of the page, for example "Adjustments".
+    case page
+    /// A group of settings, for example "Basic".
+    case group
+    /// A part of a group, for example "Luminance" in "Noise Reduction".
+    case subgroup
+
+    var size: CGFloat {
+        switch self {
+        case .page: 20
+        case .group: 18
+        case .subgroup: 14
+        }
+    }
+
+    var weight: Font.Weight { self == .subgroup ? .semibold : .bold }
+    var opacity: Double { self == .subgroup ? 0.6 : 1 }
+}
+
+private struct PanelTitleModifier: ViewModifier {
+    let level: PanelTitleLevel
+    let macFont: Font
+    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .font(.system(size: level.size * scale, weight: level.weight))
+            .foregroundStyle(Color.primary.opacity(level.opacity))
+        #else
+        content.font(macFont)
+        #endif
+    }
+}
+
 public extension View {
+    /// Gives a title the look of its level on iPad. The Mac keeps its own font.
+    func panelTitle(_ level: PanelTitleLevel, macFont: Font = .headline) -> some View {
+        modifier(PanelTitleModifier(level: level, macFont: macFont))
+    }
+
     /// The margins shared by all controls of an iPad panel page.
     func panelContentInsets() -> some View {
         padding(.leading, InspectorHierarchyMetrics.touchContentInset)
