@@ -78,7 +78,7 @@ struct PadMetadataBlock: View {
                     ForEach(fileInfo, id: \.label) { item in
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(item.label).foregroundStyle(.secondary).frame(width: 96, alignment: .leading)
+                                Text(item.label).foregroundStyle(.secondary).fixedSize().frame(minWidth: 96, alignment: .leading)
                                 Text(item.value).fixedSize()
                                 Spacer(minLength: 0)
                             }
@@ -138,7 +138,7 @@ struct PadMetadataBlock: View {
     private var keywordControls: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                rowLabel(L10n.t("Keywords")).frame(width: 96, alignment: .leading)
+                rowLabel(L10n.t("Keywords")).fixedSize().frame(minWidth: 96, alignment: .leading)
                 keywordEditor.frame(minWidth: 220)
             }
             VStack(alignment: .leading, spacing: 0) {

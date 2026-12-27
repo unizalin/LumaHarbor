@@ -52,7 +52,8 @@ struct PadInspectorHost: View {
                 Divider()
             } else if showsCatalogNavigation, !isCropping {
                 catalogToolbar
-                if activeDomain == .adjust { adjustSubmodePicker }
+                // Search results come from every tab, so no tab is the open one.
+                if activeDomain == .adjust, !isSearching { adjustSubmodePicker }
                 Divider()
             }
             if page == .tools {
@@ -72,6 +73,11 @@ struct PadInspectorHost: View {
             // The crop frame belongs to the Geometry page. Another page would
             // leave it on the photo without a way to finish.
             if editor.toolMode == .crop, page != .geometry { editor.setToolMode(.adjust) }
+        }
+        .onChange(of: isSearching) { _, isSearching in
+            // A search that starts in the list of tools also needs a page with
+            // a search field after a turn to landscape.
+            if isSearching, page == .tools, !showsCatalogNavigation { inspector.selectDomain(.adjust) }
         }
         .onChange(of: inspector.activeDomain) { _, domain in
             if domain != .local {

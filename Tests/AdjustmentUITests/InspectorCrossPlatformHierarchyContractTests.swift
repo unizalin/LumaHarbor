@@ -247,9 +247,12 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
     func testChoicesInLandscapeAlsoSetThePortraitPage() throws {
         let editor = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
             "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift"), encoding: .utf8)
-        XCTAssertTrue(editor.contains("set: { inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode)) }"))
+        XCTAssertTrue(editor.contains("inspector.selectPage(PadPanelPage(domain: $0, submode: inspector.adjustSubmode))"))
+        XCTAssertTrue(editor.contains("inspectorNavigation.clearSearch()"), "the open page ends the search too")
         let host = try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(
             "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadInspectorHost.swift"), encoding: .utf8)
         XCTAssertTrue(host.contains("set: { selectPage(PadPanelPage(domain: .adjust, submode: $0)) }"), "a tab also ends the search")
+        XCTAssertTrue(host.contains("if activeDomain == .adjust, !isSearching { adjustSubmodePicker }"))
+        XCTAssertTrue(host.contains("if isSearching, page == .tools, !showsCatalogNavigation { inspector.selectDomain(.adjust) }"))
     }
 }

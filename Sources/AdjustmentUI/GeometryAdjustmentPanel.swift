@@ -220,7 +220,8 @@ public struct GeometryAdjustmentPanel: View {
             aspectRatioPicker.pickerStyle(.inline)
         } label: {
             HStack(spacing: 8) {
-                Text(L10n.t("Aspect Ratio")).foregroundStyle(Color.primary).fixedSize(horizontal: !wraps, vertical: true)
+                Text(L10n.t("Aspect Ratio")).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: !wraps, vertical: true)
                 Spacer(minLength: 0)
                 Text(verbatim: CropRatioChoices.title(of: editor.adjustments.geometry.cropAspectRatio))
                     .fixedSize(horizontal: !wraps, vertical: true)
