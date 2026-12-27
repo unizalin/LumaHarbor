@@ -455,9 +455,11 @@ public struct LocalAdjustmentsPanel: View {
             colorSwatch(L10n.t("Color"), color: patch.colorOverlay, for: mask.id,
                         read: { $0.colorOverlay }, write: { $0.colorOverlay = $1 })
             if mask.kind == .linearGradient {
-                DisclosureGroup(L10n.t("Gradient Colors")) {
+                DisclosureGroup {
                     gradientColorSwatch(L10n.t("Start Color"), field: \.start, colors: patch.gradientColors, for: mask.id)
                     gradientColorSwatch(L10n.t("End Color"), field: \.end, colors: patch.gradientColors, for: mask.id)
+                } label: {
+                    maskSectionLabel(L10n.t("Gradient Colors"))
                 }
             }
             splitToningControls(patch.splitToning ?? .neutral, for: mask.id)
@@ -492,7 +494,7 @@ public struct LocalAdjustmentsPanel: View {
         _ label: String, field: WritableKeyPath<LinearGradientColors, LocalColorOverlay?>,
         colors: LinearGradientColors?, for id: UUID
     ) -> some View {
-        colorSwatch(label, color: colors?[keyPath: field], for: id, read: { $0.gradientColors?[keyPath: field] }) { patch, swatch in
+        colorSwatch(label, isSetting: true, color: colors?[keyPath: field], for: id, read: { $0.gradientColors?[keyPath: field] }) { patch, swatch in
             var colors = patch.gradientColors ?? LinearGradientColors()
             colors[keyPath: field] = swatch
             patch.gradientColors = colors.start == nil && colors.end == nil ? nil : colors
@@ -500,19 +502,51 @@ public struct LocalAdjustmentsPanel: View {
     }
 
     private func splitToningControls(_ tone: SplitToning, for id: UUID) -> some View {
-        DisclosureGroup(L10n.t("Split Toning")) {
+        DisclosureGroup {
             VStack(alignment: .leading, spacing: 8) {
                 AdjustmentRowGrid {
-                    Text(L10n.t("Shadows")).font(.subheadline).accessibilityAddTraits(.isHeader).spansAdjustmentColumns()
+                    splitToningHeading(L10n.t("Shadows"))
                     splitToningSlider(L10n.t("Hue"), section: L10n.t("Shadows"), tone: tone, field: \.shadowHue, range: 0...360, for: id)
                     splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Shadows"), tone: tone, field: \.shadowSaturation, range: 0...100, for: id)
-                    Text(L10n.t("Highlights")).font(.subheadline).accessibilityAddTraits(.isHeader).spansAdjustmentColumns()
+                    splitToningHeading(L10n.t("Highlights"))
                     splitToningSlider(L10n.t("Hue"), section: L10n.t("Highlights"), tone: tone, field: \.highlightHue, range: 0...360, for: id)
                     splitToningSlider(L10n.t("Color Saturation"), section: L10n.t("Highlights"), tone: tone, field: \.highlightSaturation, range: 0...100, for: id)
                     splitToningSlider(L10n.t("Balance"), tone: tone, field: \.balance, range: -100...100, for: id)
                 }
             }
+        } label: {
+            maskSectionLabel(L10n.t("Split Toning"))
         }
+    }
+
+    /// iPadOS adds 12 points to the row of a part that opens, so that the row
+    /// can be tapped over 44 points.
+    private var maskSectionLabelHeight: CGFloat {
+        #if os(iOS)
+        32
+        #else
+        44
+        #endif
+    }
+
+    /// The name of a part of a mask that opens. A plain label would take the
+    /// accent color on iPad and look like a button.
+    @ViewBuilder
+    private func maskSectionLabel(_ title: String) -> some View {
+        #if os(iOS)
+        Text(title).panelTitle(.subgroup).frame(minHeight: maskSectionLabelHeight)
+        #else
+        Text(title)
+        #endif
+    }
+
+    /// Lighter than the "Split Toning" title above it, which is one level up.
+    private func splitToningHeading(_ title: String) -> some View {
+        Text(title)
+            .fontWeight(.regular)
+            .panelTitle(.subgroup, macFont: .subheadline)
+            .accessibilityAddTraits(.isHeader)
+            .spansAdjustmentColumns()
     }
 
     private func splitToningSlider(
@@ -536,8 +570,10 @@ public struct LocalAdjustmentsPanel: View {
         )
     }
 
+    /// - Parameter isSetting: `true` for a color inside another part, whose
+    ///   name then looks like the name of a setting.
     private func colorSwatch(
-        _ label: String, color: LocalColorOverlay?, for id: UUID,
+        _ label: String, isSetting: Bool = false, color: LocalColorOverlay?, for id: UUID,
         read: @escaping (LocalAdjustmentPatch) -> LocalColorOverlay?,
         write: @escaping (inout LocalAdjustmentPatch, LocalColorOverlay?) -> Void
     ) -> some View {
@@ -584,7 +620,15 @@ public struct LocalAdjustmentsPanel: View {
             }
         } label: {
             HStack {
-                Text(label)
+                if isSetting {
+                    #if os(iOS)
+                    Text(label).font(.callout).foregroundStyle(Color.primary)
+                    #else
+                    Text(label)
+                    #endif
+                } else {
+                    maskSectionLabel(label)
+                }
                 Spacer(minLength: 8)
                 if let color {
                     RoundedRectangle(cornerRadius: 4)
@@ -593,10 +637,10 @@ public struct LocalAdjustmentsPanel: View {
                         .frame(width: 32, height: 20)
                         .accessibilityHidden(true)
                 } else {
-                    Text(L10n.t("Off")).foregroundStyle(.secondary)
+                    Text(L10n.t("Off")).foregroundStyle(Color.secondary)
                 }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: maskSectionLabelHeight)
         }
     }
 

@@ -13,42 +13,108 @@ import XCTest
 /// `EditorSessionEditingTests` suite; this class owns only layout policy.
 @MainActor
 final class PadEditorLayoutPolicyTests: XCTestCase {
-    func testThePhotoEndsAboveTheMovablePanel() {
-        for size in [CGSize(width: 907, height: 1222), CGSize(width: 700, height: 900), CGSize(width: 400, height: 500)] {
-            for height in [PadEditorLayoutPolicy.firstEditInspectorHeight(for: size)]
-                + [.low, .medium, .high].map({ PadEditorLayoutPolicy.movablePanelHeight($0, for: size) }) {
-                XCTAssertLessThanOrEqual(height, PadEditorLayoutPolicy.movableInspectorHeight(for: size))
-                let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: size), height: height)
-                func inset(_ y: CGFloat) -> CGFloat {
-                    PadEditorLayoutPolicy.movablePanelCanvasInset(
-                        for: size, panelSize: panel, panelOffset: CGSize(width: 0, height: y)
-                    )
-                }
-                let top = PadEditorLayoutPolicy.movableInspectorOrigin(for: size, panelSize: panel).y
-                XCTAssertGreaterThanOrEqual(size.height - inset(0), size.height * 0.35 - 0.001)
-                if size.height - top + 12 <= size.height * 0.65 {
-                    XCTAssertEqual(size.height - inset(0), top - 12, accuracy: 0.001)
-                }
-                XCTAssertLessThan(inset(200), inset(0), "a panel moved down gives the photo more room")
-                XCTAssertEqual(inset(-2_000), size.height * 0.65, accuracy: 0.001)
-                XCTAssertEqual(inset(2_000), 0)
-            }
+    // MARK: - The panel in portrait
+
+    func testThePanelHasThreeHeightsAndLeavesRoomForThePhoto() {
+        // 8.3, 11 and 13-inch iPads in portrait, below the toolbar.
+        for size in [CGSize(width: 744, height: 1_040), CGSize(width: 834, height: 1_120), CGSize(width: 1_032, height: 1_290)] {
+            let heights = PadPanelHeight.allCases.map { PadEditorLayoutPolicy.bottomPanelHeight($0, for: size) }
+            XCTAssertEqual(heights, heights.sorted())
+            XCTAssertEqual(Set(heights).count, 3)
+            XCTAssertGreaterThanOrEqual(heights[0], PadEditorLayoutPolicy.bottomPanelMinimumHeight)
+            XCTAssertLessThanOrEqual(heights[2], size.height * 0.64 + 0.001, "a third of the height stays with the photo")
         }
     }
 
-    func testAPageIsOnlyAsHighAsItsContentNeeds() {
-        // An 11-inch iPad in portrait, below the toolbar.
-        let eleven = CGSize(width: 834, height: 1_120)
-        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.low, for: eleven), 262)
-        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.medium, for: eleven), 484)
-        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.high, for: eleven), 605)
+    func testThePanelStaysUsefulAndInsideAShortWindow() {
+        let gap = PadEditorLayoutPolicy.bottomPanelPhotoGap
+        for height in [CGFloat(12), 220, 300, 312, 350, 500, 700] {
+            let size = CGSize(width: 320, height: height)
+            for step in PadPanelHeight.allCases {
+                let panel = PadEditorLayoutPolicy.bottomPanelHeight(step, for: size)
+                XCTAssertLessThanOrEqual(panel + gap, height, "the panel and the gap above it must fit above the keyboard")
+                XCTAssertGreaterThanOrEqual(panel, min(height - gap, PadEditorLayoutPolicy.bottomPanelMinimumHeight))
+            }
+        }
+        XCTAssertEqual(PadEditorLayoutPolicy.bottomPanelHeight(.low, for: .zero), 0)
+    }
 
-        let thirteen = CGSize(width: 1_032, height: 1_290)
-        XCTAssertGreaterThan(PadEditorLayoutPolicy.movablePanelHeight(.medium, for: thirteen), 484)
-        XCTAssertGreaterThan(PadEditorLayoutPolicy.movablePanelHeight(.high, for: thirteen), 605)
+    func testThePanelFollowsTheFingerButNotPastItsHighestPoint() {
+        let size = CGSize(width: 834, height: 1_120)
+        func height(_ step: PadPanelHeight, _ translation: CGFloat) -> CGFloat {
+            PadEditorLayoutPolicy.bottomPanelHeight(step, draggedBy: translation, for: size)
+        }
+        let medium = PadEditorLayoutPolicy.bottomPanelHeight(.medium, for: size)
+        XCTAssertEqual(height(.medium, 0), medium)
+        XCTAssertEqual(height(.medium, -50), medium + 50, accuracy: 0.001)
+        XCTAssertEqual(height(.medium, 50), medium - 50, accuracy: 0.001)
+        XCTAssertEqual(height(.medium, -2_000), PadEditorLayoutPolicy.bottomPanelHeight(.high, for: size))
+        XCTAssertEqual(height(.low, 2_000), 0)
+    }
 
-        let short = CGSize(width: 834, height: 700)
-        XCTAssertEqual(PadEditorLayoutPolicy.movablePanelHeight(.high, for: short), 385, accuracy: 0.001)
+    func testADragSettlesAtTheNearestHeight() {
+        let size = CGSize(width: 834, height: 1_120)
+        func settled(_ step: PadPanelHeight, _ translation: CGFloat, predicted: CGFloat? = nil) -> PadPanelHeight? {
+            PadEditorLayoutPolicy.bottomPanelHeight(
+                after: step, translation: translation, predictedTranslation: predicted ?? translation, for: size
+            )
+        }
+        XCTAssertEqual(settled(.medium, 30), .medium)
+        XCTAssertEqual(settled(.medium, -30), .medium)
+        XCTAssertEqual(settled(.medium, -200), .high)
+        XCTAssertEqual(settled(.medium, 200), .low)
+        XCTAssertEqual(settled(.high, 440), .low)
+        XCTAssertEqual(settled(.low, -2_000), .high)
+        // A short, quick drag goes one step on.
+        XCTAssertEqual(settled(.medium, -40, predicted: -240), .high)
+        XCTAssertEqual(settled(.medium, 40, predicted: 240), .low)
+    }
+
+    func testOnlyADragBelowTheLowestHeightClosesThePanel() {
+        let size = CGSize(width: 834, height: 1_120)
+        func settled(_ step: PadPanelHeight, _ translation: CGFloat, predicted: CGFloat) -> PadPanelHeight? {
+            PadEditorLayoutPolicy.bottomPanelHeight(
+                after: step, translation: translation, predictedTranslation: predicted, for: size
+            )
+        }
+        XCTAssertEqual(settled(.low, 59, predicted: 59), .low)
+        XCTAssertNil(settled(.low, 61, predicted: 61))
+        XCTAssertEqual(settled(.high, 150, predicted: 2_000), .low, "a quick drag alone must not close it")
+        let highToLow = PadEditorLayoutPolicy.bottomPanelHeight(.high, for: size)
+            - PadEditorLayoutPolicy.bottomPanelHeight(.low, for: size)
+        XCTAssertNil(settled(.high, highToLow + 61, predicted: highToLow + 61))
+    }
+
+    func testADragKeepsTheChosenHeightWhereAShortWindowMakesThemEqual() {
+        let short = CGSize(width: 834, height: 380)
+        for step in PadPanelHeight.allCases {
+            XCTAssertEqual(
+                PadEditorLayoutPolicy.bottomPanelHeight(after: step, translation: 10, predictedTranslation: 10, for: short),
+                step
+            )
+        }
+    }
+
+    func testTheHeightsCanBeChangedStepByStep() {
+        XCTAssertEqual(PadPanelHeight.allCases.map(\.higher), [.medium, .high, .high])
+        XCTAssertEqual(PadPanelHeight.allCases.map(\.lower), [.low, .low, .medium])
+        XCTAssertEqual(Set(PadPanelHeight.allCases.map(\.titleKey)).count, 3)
+    }
+
+    func testThePanelIsAttachedToTheBottomAndTheHeightOutlastsPagesAndPhotos() throws {
+        let source = try Self.padEditorViewSource()
+        XCTAssertNil(PadWorkspaceState.initial.panelHeight)
+        XCTAssertTrue(source.contains("chosenPanelHeight: $sceneWorkspaceState.panelHeight"))
+        XCTAssertTrue(source.contains("VStack(spacing: 0) {\n                    PadEditorCanvasView("), "the panel must not cover the photo")
+        XCTAssertTrue(source.contains("isInspectorMinimized ? 0 : PadEditorLayoutPolicy.bottomPanelPhotoGap"), "the lower crop handles need room")
+        XCTAssertTrue(source.contains(".ignoresSafeArea(edges: .bottom)"), "no gap below the panel")
+        XCTAssertFalse(source.contains("floatingPanelOffset"), "the panel must not be moved away from the bottom")
+        XCTAssertTrue(source.contains("coordinateSpace: .global"), "the title moves with the finger")
+        XCTAssertTrue(source.contains("private var panelHeight: PadPanelHeight { heightRule.shown }"))
+        XCTAssertTrue(source.contains("chosenPanelHeight = heightRule.chosen(asking: height)"))
+        XCTAssertEqual(source.components(separatedBy: "chosenPanelHeight = ").count - 1, 1, "only the rule may change the chosen height")
+        XCTAssertTrue(source.contains("isCropping: isCropping,\n            isReviewingSuggestions: isReviewingFirstEdit,\n            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize"))
+        XCTAssertTrue(source.contains("UIAccessibility.isReduceMotionEnabled ? nil : .snappy"), "no animation with Reduce Motion")
     }
 
     // MARK: - Landscape / portrait (spec examples)
@@ -66,12 +132,11 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertFalse(source.contains(".sheet(isPresented: $isDrawerPresented"))
         XCTAssertFalse(source.contains(".presentationDetents"))
         XCTAssertTrue(source.contains("PadEditorInspectorContainer"))
-        XCTAssertTrue(source.contains(".frame(height: movablePanelHeight)"))
-        XCTAssertTrue(source.contains("PadEditorLayoutPolicy.movablePanelHeight(height, for: availableSize)"))
-        XCTAssertTrue(source.contains("ScrollView"), "the compact Inspector must scroll inside its bounded overlay")
+        XCTAssertTrue(source.contains("PadEditorLayoutPolicy.bottomPanelHeight(panelHeight, draggedBy: dragTranslation, for: availableSize)"))
+        XCTAssertTrue(source.contains("ScrollView"), "the compact Inspector must scroll inside its bounded panel")
     }
 
-    func testDockAndMovableInspectorShareOneContentComposition() throws {
+    func testDockAndBottomPanelShareOneContentComposition() throws {
         let source = try Self.padEditorViewSource()
         XCTAssertTrue(source.contains("private var inspectorPanelHeader: some View"))
         XCTAssertTrue(source.contains("private func inspectorPanelContent(showsDomainBar: Bool)"))
@@ -79,7 +144,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(
             source.components(separatedBy: "inspectorPanelContent").count - 1,
             2,
-            "the trailing dock and movable overlay must render one shared Inspector surface"
+            "the trailing dock and the bottom panel must render one shared Inspector surface"
         )
         XCTAssertEqual(
             source.components(separatedBy: "PadInspectorHost(").count - 1,
@@ -88,15 +153,17 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         )
     }
 
-    func testCompactInspectorMovesWithoutChangingDocumentState() throws {
+    func testCompactInspectorIsResizedByItsHeader() throws {
         let source = try Self.padEditorViewSource()
         XCTAssertFalse(source.contains("isDrawerDismissedByUser"))
         XCTAssertFalse(source.contains("moveDrawerToFocus(with:"))
-        XCTAssertTrue(source.contains("commitMovableInspectorDrag(with:"))
-        XCTAssertTrue(source.contains("inspectorPanelDragHandle"), "the compact Inspector should move through its own header")
-        XCTAssertTrue(source.contains("DragGesture(minimumDistance: 8)"))
-        XCTAssertTrue(source.contains(#"L10n.t("Drag to move this panel.")"#), "the Inspector must expose the drag affordance in visible or accessibility text")
-        XCTAssertTrue(source.contains("workspaceState.floatingPanelOffset"), "moving the Inspector must update only its document-scoped position")
+        XCTAssertTrue(source.contains(".gesture(panelDrag, including: presentation == .bottomDrawer ? .all : .subviews)"))
+        XCTAssertTrue(source.contains("DragGesture(minimumDistance: 8, coordinateSpace: .global)"))
+        XCTAssertTrue(source.contains(#"L10n.t("Panel Size")"#), "the height must have a name for VoiceOver")
+        XCTAssertTrue(source.contains(".accessibilityAdjustableAction"), "the height must not need a drag")
+        XCTAssertEqual(source.components(separatedBy: "headerGap\n                    pageActions").count + source.components(separatedBy: "headerGap\n            pageActions").count - 2, 2, "VoiceOver changes the height beside the buttons, not on top of them")
+        XCTAssertTrue(source.contains(".padding(.top, presentation == .bottomDrawer && dynamicTypeSize.isAccessibilitySize ? 10 : 0)"), "the largest texts must not run into the grabber")
+        XCTAssertTrue(source.contains(".frame(height: 44)\n                .contentShape(.accessibility, Rectangle())"), "VoiceOver must find it by touch")
         XCTAssertFalse(source.contains(".interactiveDismissDisabled(true)"))
     }
 
@@ -107,6 +174,10 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(source.contains(".foregroundStyle(.primary)"))
         XCTAssertTrue(source.contains(".strokeBorder(Color.accentColor)"))
         XCTAssertTrue(source.contains("isSelected ? .semibold : .regular"))
+        XCTAssertTrue(
+            source.contains(".fixedSize(horizontal: true, vertical: false)\n            .frame(maxWidth: .infinity)"),
+            "large names must not run into each other"
+        )
     }
 
     func testInspectorHeaderOffersAnExplicitMinimizeAction() throws {
@@ -120,26 +191,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
     func testPortraitInspectorCanBeDismissedWithADownwardHeaderSwipe() throws {
         let source = try Self.padEditorViewSource()
 
-        XCTAssertTrue(source.contains("shouldDismissMovableInspector(for:"))
-        XCTAssertTrue(source.contains("minimizeInspector()"))
-    }
-
-    func testDownwardInspectorDismissalRequiresAPredominantlyVerticalDrag() {
-        XCTAssertTrue(
-            PadEditorLayoutPolicy.shouldDismissMovableInspector(
-                for: CGSize(width: 8, height: 120)
-            )
-        )
-        XCTAssertFalse(
-            PadEditorLayoutPolicy.shouldDismissMovableInspector(
-                for: CGSize(width: 140, height: 120)
-            )
-        )
-        XCTAssertFalse(
-            PadEditorLayoutPolicy.shouldDismissMovableInspector(
-                for: CGSize(width: 0, height: 99)
-            )
-        )
+        XCTAssertTrue(source.contains("if let height { choosePanelHeight(height) } else { onMinimize() }"))
     }
 
     func testInspectorHasOneMinimizableSurfaceWithAVisibleRestoreTile() throws {
@@ -166,19 +218,16 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(source.contains(#"Label(L10n.t("Adjustments"), systemImage: "slider.horizontal.3")"#))
         XCTAssertTrue(source.contains(#".accessibilityHint(Text(L10n.t("Show Inspector")))"#))
         let toolbarStart = try XCTUnwrap(source.range(of: "private func presentInspectorFromToolbar()"))
-        let dragStart = try XCTUnwrap(source.range(of: "private func commitMovableInspectorDrag"))
-        let toolbarBody = source[toolbarStart.lowerBound..<dragStart.lowerBound]
-        XCTAssertFalse(toolbarBody.contains("floatingPanelOffset"), "the entry point must not relocate a visible Inspector")
+        let toolbarEnd = try XCTUnwrap(source.range(of: "private var showsFirstEdit"))
+        let toolbarBody = source[toolbarStart.lowerBound..<toolbarEnd.lowerBound]
+        XCTAssertFalse(toolbarBody.contains("panelHeight"), "the entry point must not resize a visible Inspector")
     }
 
-    func testAdjustmentEntryDoesNotExposeACompetingFocusToggleAndFloatingPanelUsesVisibleOrigin() throws {
+    func testAdjustmentEntryDoesNotExposeACompetingFocusToggle() throws {
         let source = try Self.padEditorViewSource()
 
-        XCTAssertFalse(source.contains("workspaceModeToggle"), "Focus must be entered by dragging the Inspector, not a competing toolbar toggle")
-        XCTAssertTrue(source.contains("ZStack(alignment: .topLeading)"), "floating coordinates must be based on a visible top-leading origin")
-        XCTAssertTrue(source.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)"), "the minimized restore tile must remain reachable without affecting floating coordinates")
-        XCTAssertTrue(source.contains("movableInspectorWidth(for: availableSize)"), "moving the panel must preserve the bottom-drawer width")
-        XCTAssertTrue(source.contains("PadEditorLayoutPolicy.movableInspectorOrigin("), "the overlay must start from an adaptive bottom-centered origin")
+        XCTAssertFalse(source.contains("workspaceModeToggle"), "there is no separate Focus mode")
+        XCTAssertTrue(source.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)"), "the minimized restore tile must remain reachable")
         XCTAssertFalse(source.contains("focusLayout(for:"), "the compact Inspector must not have a separate Focus-mode rendering path")
     }
 
@@ -285,78 +334,6 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertNil(plan.canvasWidth)
     }
 
-    func testFocusPanelWidthStaysReadableAndCapsOnWideScreens() {
-        XCTAssertEqual(
-            PadEditorLayoutPolicy.floatingPanelWidth(for: CGSize(width: 400, height: 700)),
-            PadEditorLayoutPolicy.minimumInspectorWidth,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            PadEditorLayoutPolicy.floatingPanelWidth(for: CGSize(width: 1_180, height: 820)),
-            PadEditorLayoutPolicy.maximumInspectorWidth,
-            accuracy: 0.01
-        )
-    }
-
-    func testMovableInspectorKeepsTheWideBottomDrawerTreatment() {
-        let portrait = PadEditorLayoutPolicy.movableInspectorWidth(for: CGSize(width: 820, height: 1_180))
-        XCTAssertEqual(portrait, 772, accuracy: 0.01)
-
-        let wide = PadEditorLayoutPolicy.movableInspectorWidth(for: CGSize(width: 1_400, height: 820))
-        XCTAssertEqual(wide, PadEditorLayoutPolicy.movableInspectorMaximumWidth, accuracy: 0.01)
-        XCTAssertGreaterThan(portrait, PadEditorLayoutPolicy.maximumInspectorWidth)
-    }
-
-    func testMovableInspectorHeightIsBoundedByAvailableHeight() {
-        XCTAssertEqual(
-            PadEditorLayoutPolicy.movableInspectorHeight(for: CGSize(width: 820, height: 1_180)),
-            PadEditorLayoutPolicy.movableInspectorMaximumHeight,
-            accuracy: 0.01
-        )
-        XCTAssertEqual(
-            PadEditorLayoutPolicy.movableInspectorHeight(for: CGSize(width: 750, height: 700)),
-            652,
-            accuracy: 0.01
-        )
-        XCTAssertGreaterThanOrEqual(
-            PadEditorLayoutPolicy.movableInspectorHeight(for: CGSize(width: 320, height: 300)),
-            PadEditorLayoutPolicy.movableInspectorMinimumHeight
-        )
-    }
-
-    func testMovableInspectorOriginIsBottomCenteredWithSafeInsets() {
-        let origin = PadEditorLayoutPolicy.movableInspectorOrigin(
-            for: CGSize(width: 820, height: 1_180),
-            panelSize: CGSize(width: 772, height: 652)
-        )
-
-        XCTAssertEqual(origin.x, 24, accuracy: 0.01)
-        XCTAssertEqual(origin.y, 504, accuracy: 0.01)
-    }
-
-    func testMovableInspectorFitsTheActualSplitViewPane() {
-        for width in [CGFloat(320), 344, 360, 380, 407, 504] {
-            let viewport = CGSize(width: width, height: 1_136)
-            let panel = CGSize(width: PadEditorLayoutPolicy.movableInspectorWidth(for: viewport), height: 680)
-            let origin = PadEditorLayoutPolicy.movableInspectorOrigin(for: viewport, panelSize: panel)
-
-            XCTAssertGreaterThanOrEqual(origin.x, 0)
-            XCTAssertLessThanOrEqual(origin.x + panel.width, width, "Inspector must stay inside the \(width) pt pane")
-            XCTAssertEqual(origin.x, (width - panel.width) / 2, accuracy: 0.01)
-        }
-    }
-
-    func testMovableInspectorFitsWhenKeyboardReducesAvailableHeight() {
-        for height in [CGFloat(220), 248, 280, 300, 350] {
-            let viewport = CGSize(width: 320, height: height)
-            let panel = CGSize(width: 320, height: PadEditorLayoutPolicy.movableInspectorHeight(for: viewport))
-            let origin = PadEditorLayoutPolicy.movableInspectorOrigin(for: viewport, panelSize: panel)
-
-            XCTAssertGreaterThanOrEqual(origin.y, 0)
-            XCTAssertLessThanOrEqual(origin.y + panel.height, height, "Inspector must fit above the keyboard")
-        }
-    }
-
     // MARK: - Square
 
     func testSquareBelowTheExpandedWidthThresholdUsesBottomDrawer() {
@@ -429,157 +406,11 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         )
     }
 
-    // MARK: - PadFloatingPanelLayout.clampedOffset (Codex round-2 review)
-
-    private let sampleAvailableSize = CGSize(width: 1_180, height: 820)
-    private let samplePanelOrigin = CGPoint(x: 24, y: 24)
-    private let samplePanelSize = CGSize(width: 320, height: 400)
-    private let sampleMinimumVisibleEdge: CGFloat = 44
-
-    func testUnclampedOffsetWithinBoundsIsReturnedUnchanged() {
-        let proposed = CGSize(width: 100, height: 60)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        XCTAssertEqual(result, proposed, "an offset that's already fully on-screen must not be altered")
-    }
-
-    func testClampsAPanelDraggedPastTheLeadingEdge() {
-        let proposed = CGSize(width: -10_000, height: 0)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        let resultingLeft = samplePanelOrigin.x + result.width
-        let resultingRight = resultingLeft + samplePanelSize.width
-        XCTAssertGreaterThanOrEqual(resultingRight, sampleMinimumVisibleEdge, "at least the minimum visible edge of the panel must remain on-screen from the left")
-    }
-
-    func testClampsAPanelDraggedPastTheTrailingEdge() {
-        let proposed = CGSize(width: 10_000, height: 0)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        let resultingLeft = samplePanelOrigin.x + result.width
-        XCTAssertLessThanOrEqual(resultingLeft, sampleAvailableSize.width - sampleMinimumVisibleEdge, "at least the minimum visible edge of the panel must remain on-screen from the right")
-    }
-
-    func testClampsAPanelDraggedPastTheTopEdge() {
-        let proposed = CGSize(width: 0, height: -10_000)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        let resultingTop = samplePanelOrigin.y + result.height
-        let resultingBottom = resultingTop + samplePanelSize.height
-        XCTAssertGreaterThanOrEqual(resultingBottom, sampleMinimumVisibleEdge, "at least the minimum visible edge of the panel (including its header) must remain on-screen from the top")
-    }
-
-    func testClampsAPanelDraggedPastTheBottomEdge() {
-        let proposed = CGSize(width: 0, height: 10_000)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        let resultingTop = samplePanelOrigin.y + result.height
-        XCTAssertLessThanOrEqual(resultingTop, sampleAvailableSize.height - sampleMinimumVisibleEdge, "at least the minimum visible edge of the panel's header must remain on-screen from the bottom")
-    }
-
-    /// All four directions at once (a diagonal drag far past the corner)
-    /// must still resolve to a single, fully-defined position — not NaN,
-    /// not an inverted range.
-    func testClampsADiagonalDragPastAllFourEdges() {
-        let proposed = CGSize(width: -10_000, height: -10_000)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: proposed,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        XCTAssertFalse(result.width.isNaN)
-        XCTAssertFalse(result.height.isNaN)
-        let resultingLeft = samplePanelOrigin.x + result.width
-        let resultingTop = samplePanelOrigin.y + result.height
-        XCTAssertGreaterThanOrEqual(resultingLeft + samplePanelSize.width, sampleMinimumVisibleEdge)
-        XCTAssertGreaterThanOrEqual(resultingTop + samplePanelSize.height, sampleMinimumVisibleEdge)
-    }
-
-    /// A panel wider (and taller) than the entire available area — e.g. a
-    /// Split View pane suddenly much smaller than the panel's own fixed
-    /// 320pt width — must still clamp to a single well-defined position
-    /// with some of the panel's header reachable, never an empty/inverted
-    /// range.
-    func testClampsWhenThePanelIsLargerThanTheAvailableArea() {
-        let tinyAvailableSize = CGSize(width: 200, height: 300)
-        let result = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: .zero,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: tinyAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        XCTAssertFalse(result.width.isNaN)
-        XCTAssertFalse(result.height.isNaN)
-        let resultingLeft = samplePanelOrigin.x + result.width
-        let resultingTop = samplePanelOrigin.y + result.height
-        // Some part of the panel must overlap the available rectangle.
-        XCTAssertLessThan(resultingLeft, tinyAvailableSize.width)
-        XCTAssertGreaterThan(resultingLeft + samplePanelSize.width, 0)
-        XCTAssertLessThan(resultingTop, tinyAvailableSize.height)
-        XCTAssertGreaterThan(resultingTop + samplePanelSize.height, 0)
-    }
-
-    /// Re-clamping after a size change (rotation/Split View resize): a
-    /// position that was valid for the old available size but is now out
-    /// of bounds must be pulled back in when re-clamped against the new,
-    /// smaller size.
-    func testRecampsAnAlreadyValidOffsetAfterTheAvailableAreaShrinks() {
-        let roomyOffset = CGSize(width: 700, height: 300)
-        let stillWithinTheOriginalSize = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: roomyOffset,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: sampleAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        XCTAssertEqual(stillWithinTheOriginalSize, roomyOffset, "premise: this offset is valid before the resize")
-
-        let shrunkAvailableSize = CGSize(width: 500, height: 400)
-        let reclamped = PadFloatingPanelLayout.clampedOffset(
-            proposedOffset: stillWithinTheOriginalSize,
-            panelOrigin: samplePanelOrigin,
-            panelSize: samplePanelSize,
-            availableSize: shrunkAvailableSize,
-            minimumVisibleEdge: sampleMinimumVisibleEdge
-        )
-        let resultingLeft = samplePanelOrigin.x + reclamped.width
-        XCTAssertLessThanOrEqual(resultingLeft, shrunkAvailableSize.width - sampleMinimumVisibleEdge, "the offset that was valid before the resize must be pulled back in for the new, smaller size")
-    }
-
     // MARK: - PadDocumentScopedWorkspacePolicy (Codex round-2 review)
 
     func testStateResetsToInitialWhenTheOpenDocumentChanges() {
         let dirty = PadDocumentScopedWorkspaceState(
-            canvasViewport: PadCanvasViewport(scale: 3.5, offset: CGSize(width: 80, height: -25)),
-            floatingPanelOffset: CGSize(width: 120, height: -40)
+            canvasViewport: PadCanvasViewport(scale: 3.5, offset: CGSize(width: 80, height: -25))
         )
         let idA = UUID()
         let idB = UUID()
@@ -596,8 +427,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
 
     func testStateIsUntouchedWhenClosingToNoDocument() {
         let dirty = PadDocumentScopedWorkspaceState(
-            canvasViewport: PadCanvasViewport(scale: 2, offset: CGSize(width: 20, height: -15)),
-            floatingPanelOffset: CGSize(width: 10, height: 10)
+            canvasViewport: PadCanvasViewport(scale: 2, offset: CGSize(width: 20, height: -15))
         )
         let id = UUID()
         let result = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(dirty, previousDocumentID: id, currentDocumentID: nil)
@@ -606,8 +436,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
 
     func testStateIsUntouchedWhenTheDocumentIDIsUnchanged() {
         let dirty = PadDocumentScopedWorkspaceState(
-            canvasViewport: PadCanvasViewport(scale: 2.2, offset: CGSize(width: 30, height: 15)),
-            floatingPanelOffset: CGSize(width: 5, height: 5)
+            canvasViewport: PadCanvasViewport(scale: 2.2, offset: CGSize(width: 30, height: 15))
         )
         let id = UUID()
         let result = PadDocumentScopedWorkspacePolicy.resettingIfNeeded(dirty, previousDocumentID: id, currentDocumentID: id)

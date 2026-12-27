@@ -54,6 +54,9 @@ public enum InspectorHierarchyMetrics {
     public static let touchContentInset: CGFloat = 28
     public static let touchTrailingInset: CGFloat = 16
     public static let touchSectionBottom: CGFloat = 8
+    /// The extra space between the settings of an open iPad group and the
+    /// title of the next one. A closed group is one row and needs none.
+    public static let touchGroupGap: CGFloat = 12
 
     /// Level 2 headings are full-width controls on iPad, not just the height
     /// of their glyphs. macOS keeps a denser pointer-oriented row while the
@@ -145,15 +148,12 @@ struct TouchSectionHeader: View {
     /// `nil` for a section that is always open.
     let isExpanded: Bool?
     @Environment(\.isNestedInspectorSection) private var isNested
-    @ScaledMetric(relativeTo: .headline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level2TitleBaseSize
-    @ScaledMetric(relativeTo: .subheadline) private var nestedFontSize: CGFloat = 15
     @ScaledMetric(relativeTo: .caption) private var summaryFontSize: CGFloat = InspectorHierarchyMetrics.level1SummaryBaseSize
 
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.system(size: isNested ? nestedFontSize : titleFontSize, weight: .semibold))
-                .foregroundStyle(Color.primary.opacity(isNested ? 0.6 : 0.8))
+                .panelTitle(isNested ? .subgroup : .group)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
@@ -181,16 +181,21 @@ struct TouchSectionHeader: View {
 /// but do not benefit from adding another disclosure interaction.
 public struct Level2Section<Trailing: View, Content: View>: View {
     private let title: String
+    private let showsContent: Bool
     @ScaledMetric(relativeTo: .subheadline) private var titleFontSize: CGFloat = InspectorHierarchyMetrics.level2TitleBaseSize
     @ViewBuilder private let trailing: () -> Trailing
     @ViewBuilder private let content: () -> Content
 
+    /// - Parameter showsContent: `false` while the section is only its header,
+    ///   for example a switch that is off.
     public init(
         _ title: String,
+        showsContent: Bool = true,
         @ViewBuilder trailing: @escaping () -> Trailing,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
+        self.showsContent = showsContent
         self.trailing = trailing
         self.content = content
     }
@@ -203,9 +208,11 @@ public struct Level2Section<Trailing: View, Content: View>: View {
                     .accessibilityAddTraits(.isHeader)
                 trailing()
             }
-            VStack(alignment: .leading, spacing: 8) { content() }
-                .padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
-            Divider()
+            if showsContent {
+                VStack(alignment: .leading, spacing: 8) { content() }
+                    .padding(.bottom, InspectorHierarchyMetrics.touchSectionBottom)
+            }
+            Divider().padding(.bottom, showsContent ? InspectorHierarchyMetrics.touchGroupGap : 0)
         }
         #else
         // The Level 1 group that hosts this subsection (`InspectorView

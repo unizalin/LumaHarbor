@@ -80,21 +80,62 @@ public enum PadPanelPage: String, CaseIterable, Identifiable, Sendable {
         case .info: return "info.circle"
         }
     }
-
-    /// The page's height in portrait: pages that need no scrolling are low, so
-    /// that the photo gets the room, and lists are high.
-    public func height(isCropping: Bool) -> PadPanelHeight {
-        switch self {
-        case .firstEdit: return .low
-        case .geometry: return isCropping ? .low : .medium
-        case .light, .color, .detail, .local: return .medium
-        case .tools, .preset, .info: return .high
-        }
-    }
 }
 
-public enum PadPanelHeight: Equatable, Sendable {
+/// How much of the screen the panel takes in portrait.
+public enum PadPanelHeight: CaseIterable, Equatable, Sendable {
     case low
     case medium
     case high
+
+    public var titleKey: String {
+        switch self {
+        case .low: return "Small"
+        case .medium: return "Medium"
+        case .high: return "Large"
+        }
+    }
+
+    public var higher: PadPanelHeight { self == .low ? .medium : .high }
+    public var lower: PadPanelHeight { self == .high ? .medium : .low }
+}
+
+/// The height of the panel in portrait: what the user chose, and what the open
+/// page makes of it. The chosen height comes back when the page is done.
+public struct PadPanelHeightRule: Equatable, Sendable {
+    /// `nil` until the user changes the height.
+    public var chosen: PadPanelHeight?
+    public var isCropping: Bool
+    public var isReviewingSuggestions: Bool
+    public var isAccessibilitySize: Bool
+
+    public init(
+        chosen: PadPanelHeight?, isCropping: Bool = false,
+        isReviewingSuggestions: Bool = false, isAccessibilitySize: Bool = false
+    ) {
+        self.chosen = chosen
+        self.isCropping = isCropping
+        self.isReviewingSuggestions = isReviewingSuggestions
+        self.isAccessibilitySize = isAccessibilitySize
+    }
+
+    /// The crop controls fit the lowest height and the photo needs the rest.
+    /// The largest text sizes need the room for the controls.
+    private var isFixed: Bool { isCropping && !isReviewingSuggestions && !isAccessibilitySize }
+
+    /// The suggestions stand above a fixed row of buttons and need more than
+    /// the lowest height.
+    private func isTooLow(_ height: PadPanelHeight) -> Bool { isReviewingSuggestions && height == .low }
+
+    public var shown: PadPanelHeight {
+        if isFixed { return .low }
+        let height = chosen ?? (isAccessibilitySize ? .high : .medium)
+        return isTooLow(height) ? .medium : height
+    }
+
+    /// The height to keep after the user asks for `height`. A height that the
+    /// open page does not show, or shows already, changes nothing.
+    public func chosen(asking height: PadPanelHeight) -> PadPanelHeight? {
+        isFixed || isTooLow(height) || height == shown ? chosen : height
+    }
 }

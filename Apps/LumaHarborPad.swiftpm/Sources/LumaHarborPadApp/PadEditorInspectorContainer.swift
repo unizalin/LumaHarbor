@@ -4,9 +4,9 @@ import Localization
 import PresetCore
 import SwiftUI
 
-/// Owns the one Inspector surface in both its trailing-dock and movable
-/// compact presentations. The parent owns only document-scoped geometry and
-/// receives movement/minimize events through closures.
+/// Owns the one Inspector surface in both its trailing-dock and bottom-panel
+/// presentations. The parent owns the panel's chosen height and receives
+/// minimize events through closures.
 struct PadEditorInspectorContainer: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var inspector: PadInspectorCoordinator
@@ -15,20 +15,21 @@ struct PadEditorInspectorContainer: View {
     @ObservedObject var presetLibrary: PadPresetLibrary
     @ObservedObject var library: PadLibraryModel
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
-    @Binding var isMinimized: Bool
-    @Binding var floatingPanelOffset: CGSize
+    @Binding var chosenPanelHeight: PadPanelHeight?
     let availableSize: CGSize
-    let floatingPanelMeasuredSize: CGSize
     let presentation: PadInspectorPresentation
     let dockWidth: CGFloat?
-    let onMeasurePanel: (CGSize) -> Void
-    let onCommitDrag: (CGSize, CGSize) -> Void
     let onMinimize: () -> Void
     let onRestore: () -> Void
     let isRestoreTile: Bool
 
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
-    @GestureState private var dragTranslation: CGSize = .zero
+    @GestureState(reset: { _, transaction in transaction.animation = Self.panelAnimation })
+    private var dragTranslation: CGFloat = 0
+
+    private static var panelAnimation: Animation? {
+        UIAccessibility.isReduceMotionEnabled ? nil : .snappy(duration: 0.25)
+    }
 
     private var page: PadPanelPage {
         inspector.page(
@@ -49,58 +50,47 @@ struct PadEditorInspectorContainer: View {
                     .frame(width: dockWidth ?? PadEditorLayoutPolicy.minimumInspectorWidth)
                     .background(Self.panelColor)
             case .bottomDrawer:
-                movablePanel
+                bottomPanel
+                    .transition(.move(edge: .bottom))
             }
         }
     }
 
-    private var movablePanel: some View {
-        inspectorPanelContent(showsDomainBar: true)
-            .frame(width: PadEditorLayoutPolicy.movableInspectorWidth(for: availableSize))
-            .frame(height: movablePanelHeight)
-            .clipShape(RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius))
-            .background {
-                RoundedRectangle(cornerRadius: PadBottomDrawerMetrics.cornerRadius)
-                    .fill(Self.panelColor)
-                    .shadow(color: .black.opacity(0.24), radius: 12, y: 4)
-            }
-            .background(sizeReader)
-            .offset(
-                x: movableInspectorOrigin.x + floatingPanelOffset.width + dragTranslation.width,
-                y: movableInspectorOrigin.y + floatingPanelOffset.height + dragTranslation.height
-            )
+    /// Attached to the bottom and side edges. Below its lowest height it
+    /// slides out instead of squeezing its content.
+    private var bottomPanel: some View {
+        let height = PadEditorLayoutPolicy.bottomPanelHeight(panelHeight, draggedBy: dragTranslation, for: availableSize)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: PadBottomDrawerMetrics.cornerRadius,
+            topTrailingRadius: PadBottomDrawerMetrics.cornerRadius
+        )
+        return inspectorPanelContent(showsDomainBar: true)
+            .frame(maxWidth: .infinity)
+            .frame(height: max(height, PadEditorLayoutPolicy.bottomPanelHeight(.low, for: availableSize)))
+            .frame(height: height, alignment: .top)
+            .clipShape(shape)
+            .background { shape.fill(Self.panelColor).ignoresSafeArea(edges: .bottom) }
     }
 
     /// White on the light canvas, dark grey on the black one.
     private static let panelColor = Color(.secondarySystemGroupedBackground)
 
-    /// The photo is fitted into the space above the panel, so every page is
-    /// only as high as it needs to be.
-    private var movablePanelHeight: CGFloat {
-        if isReviewingFirstEdit { return PadEditorLayoutPolicy.firstEditInspectorHeight(for: availableSize) }
-        let height = dynamicTypeSize.isAccessibilitySize ? .high : page.height(isCropping: isCropping)
-        return PadEditorLayoutPolicy.movablePanelHeight(height, for: availableSize)
-    }
-
-    private var isReviewingFirstEdit: Bool { editor.firstEdit?.isReviewing == true }
-
-    private var movableInspectorOrigin: CGPoint {
-        PadEditorLayoutPolicy.movableInspectorOrigin(
-            for: availableSize,
-            panelSize: floatingPanelMeasuredSize
+    private var heightRule: PadPanelHeightRule {
+        PadPanelHeightRule(
+            chosen: chosenPanelHeight,
+            isCropping: isCropping,
+            isReviewingSuggestions: isReviewingFirstEdit,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
         )
     }
 
-    private var sizeReader: some View {
-        GeometryReader { proxy in
-            Color.clear
-                .preference(key: FloatingPanelSizeKey.self, value: proxy.size)
-        }
-        .onPreferenceChange(FloatingPanelSizeKey.self) { size in
-            guard size != .zero else { return }
-            onMeasurePanel(size)
-        }
+    private var panelHeight: PadPanelHeight { heightRule.shown }
+
+    private func choosePanelHeight(_ height: PadPanelHeight) {
+        chosenPanelHeight = heightRule.chosen(asking: height)
     }
+
+    private var isReviewingFirstEdit: Bool { editor.firstEdit?.isReviewing == true }
 
     @ViewBuilder
     private func inspectorPanelContent(showsDomainBar: Bool) -> some View {
@@ -143,14 +133,16 @@ struct PadEditorInspectorContainer: View {
                     inspectorMinimizeButton
                 }
                 HStack(spacing: 0) {
-                    Spacer(minLength: 0)
+                    headerGap
                     pageActions
                     undoRedoButtons
                 }
             }
             // Room for the grabber above a title that uses the whole line.
-            .padding(.top, presentation == .bottomDrawer ? 10 : 0)
+            .padding(.top, presentation == .bottomDrawer && !dynamicTypeSize.isAccessibilitySize ? 10 : 0)
         }
+        // The largest texts reach the grabber on one line too.
+        .padding(.top, presentation == .bottomDrawer && dynamicTypeSize.isAccessibilitySize ? 10 : 0)
         .padding(.leading, InspectorHierarchyMetrics.touchTitleInset)
         .padding(.trailing, 6)
         .frame(minHeight: presentation == .bottomDrawer ? 56 : 60)
@@ -161,7 +153,6 @@ struct PadEditorInspectorContainer: View {
                     .frame(width: 40, height: 5)
                     .padding(.top, 6)
                     .allowsHitTesting(false)
-                    .accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
@@ -171,10 +162,35 @@ struct PadEditorInspectorContainer: View {
     private func headerLine(showsStatusText: Bool) -> some View {
         HStack(spacing: 0) {
             inspectorPanelDragHandle(showsStatusText: showsStatusText).fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 8)
+            headerGap
             pageActions
             undoRedoButtons
             inspectorMinimizeButton.padding(.leading, 4)
+        }
+    }
+
+    /// The free part of the title bar. VoiceOver changes the height here,
+    /// because the grabber is small and a larger one would cover the buttons.
+    @ViewBuilder
+    private var headerGap: some View {
+        if presentation == .bottomDrawer {
+            Color.clear
+                .frame(minWidth: 8, maxWidth: .infinity)
+                .frame(height: 44)
+                .contentShape(.accessibility, Rectangle())
+                .allowsHitTesting(false)
+                .accessibilityElement()
+                .accessibilityLabel(Text(L10n.t("Panel Size")))
+                .accessibilityValue(Text(L10n.t(panelHeight.titleKey)))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: choosePanelHeight(panelHeight.higher)
+                    case .decrement: choosePanelHeight(panelHeight.lower)
+                    @unknown default: break
+                    }
+                }
+        } else {
+            Spacer(minLength: 8)
         }
     }
 
@@ -190,10 +206,9 @@ struct PadEditorInspectorContainer: View {
     private func inspectorPanelDragHandle(showsStatusText: Bool) -> some View {
         HStack(spacing: 10) {
             Text(headerTitle)
-                .font(.headline)
+                .panelTitle(.page)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityHint(Text(presentation == .bottomDrawer ? L10n.t("Drag to move this panel.") : ""))
             EditorHistoryObservedContent(historyState: editor.historyState) {
                 saveStatusLabel(showsText: showsStatusText)
             }
@@ -202,19 +217,22 @@ struct PadEditorInspectorContainer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Measured on the screen, because the title moves with the finger.
     private var panelDrag: some Gesture {
-        DragGesture(minimumDistance: 8)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .updating($dragTranslation) { value, state, _ in
-                if presentation == .bottomDrawer {
-                    state = value.translation
-                }
+                if presentation == .bottomDrawer { state = value.translation.height }
             }
             .onEnded { value in
                 guard presentation == .bottomDrawer else { return }
-                if PadEditorLayoutPolicy.shouldDismissMovableInspector(for: value.translation) {
-                    onMinimize()
-                } else {
-                    onCommitDrag(value.translation, availableSize)
+                let height = PadEditorLayoutPolicy.bottomPanelHeight(
+                    after: panelHeight,
+                    translation: value.translation.height,
+                    predictedTranslation: value.predictedEndTranslation.height,
+                    for: availableSize
+                )
+                withAnimation(Self.panelAnimation) {
+                    if let height { choosePanelHeight(height) } else { onMinimize() }
                 }
             }
     }
@@ -229,7 +247,6 @@ struct PadEditorInspectorContainer: View {
         .buttonStyle(.plain)
         .foregroundStyle(Color.primary)
         .accessibilityLabel(Text(L10n.t("Hide Inspector")))
-        .accessibilityHint(Text(L10n.t("Show Inspector")))
         .help(Text(L10n.t("Minimize Inspector")))
     }
 
@@ -297,13 +314,5 @@ struct PadEditorInspectorContainer: View {
         }
         .disabled(!enabled)
         .accessibilityLabel(Text(L10n.t(title)))
-    }
-}
-
-private struct FloatingPanelSizeKey: PreferenceKey {
-    static var defaultValue: CGSize = .zero
-
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
-        value = nextValue()
     }
 }

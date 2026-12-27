@@ -131,7 +131,10 @@ struct PadPanelToolRow: View {
                     .fixedSize()
             }
             .padding(.horizontal, 6)
-            .frame(minWidth: 56, maxWidth: .infinity, minHeight: 48)
+            .frame(minWidth: 56, minHeight: 48)
+            // A cell is never narrower than its name.
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity)
             .background(
                 isSelected ? Color.accentColor.opacity(0.14) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)

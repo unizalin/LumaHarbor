@@ -43,8 +43,9 @@ public struct DetailAdjustmentPanel: View {
 
     private func level3Heading(_ title: String) -> some View {
         Text(title)
-            .font(.callout.weight(.semibold))
+            .panelTitle(.subgroup, macFont: .callout.weight(.semibold))
             .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func row(
