@@ -68,8 +68,10 @@ final class SaveFailureAlertPresentationTests: AppViewModelTestCase {
         }
 
         try pressDefaultButton(in: window)
-        try await waitUntil("the last error closes") { window.attachedSheet == nil }
-        XCTAssertNil(model.presetLibrary.alert)
+        // The sheet closes just before the alert is cleared.
+        try await waitUntil("the last error closes and is cleared") {
+            window.attachedSheet == nil && model.presetLibrary.alert == nil
+        }
     }
 
     func testPresetErrorsShareOneAlertAndLeaveOpenSheetsToShowTheirOwn() {
