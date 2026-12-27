@@ -198,13 +198,31 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             case .calibration:
                 return ["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue",
                         "BlueSaturation"].contains { isSet($0) }
-            case .pointColor: return hasItems("PointColors")
+            case .pointColor: return hasPointColor
             case .defringe: return isSet("DefringePurpleAmount") || isSet("DefringeGreenAmount")
             case .lensBlur:
                 guard case .text(let active)? = field("Active", of: "LensBlur") else { return false }
                 return active.lowercased() == "true"
             case .hdr: return isSet("HDREditMode")
             }
+        }
+
+        /// Lightroom fills a slot that nobody uses with -1. Anything else in
+        /// the list counts as an edit, also when it cannot be read.
+        private var hasPointColor: Bool {
+            func isPicked(_ value: XMPValue) -> Bool {
+                switch value {
+                case .text(let numbers):
+                    return numbers.split(separator: ",", omittingEmptySubsequences: false).contains {
+                        Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) != -1
+                    }
+                case .array(_, let colors): return colors.contains(where: isPicked)
+                case .structure(let fields): return !fields.isEmpty
+                case .qualified(let base, _): return isPicked(base)
+                }
+            }
+            guard let colors = value("PointColors"), text("PointColors") != "" else { return false }
+            return isPicked(colors)
         }
 
         private var lookName: String {

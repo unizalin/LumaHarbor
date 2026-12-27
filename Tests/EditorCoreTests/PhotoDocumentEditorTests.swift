@@ -1613,6 +1613,44 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertEqual(activeID, creation.document.id)
     }
 
+    /// Opening another photo while the pointer is written takes over. When
+    /// that fails, the prompt must not come back after the photo is closed.
+    func testARelinkThatIsTakenOverDuringThePointerWriteLeavesNoPrompt() async throws {
+        let harness = Harness()
+        let sourceURL = harness.makeSourceFile()
+        let creation = try await makeUnbookmarkedInPlaceDocument(harness, sourceURL: sourceURL, adjustments: .neutral)
+        try await harness.setActiveDocumentID(creation.document.id)
+
+        let editor = harness.makeEditor()
+        editor.performStartupSequence()
+        try await waitUntil { editor.pendingRelink != nil }
+        editor.alert = nil
+        let other = harness.makeSourceFile(named: "other.ARW")
+        let takenOver = DispatchSemaphore(value: 0)
+        harness.writeFailureInjector.setPredicate { _, url in
+            if url.lastPathComponent == "ActiveDocument.json" { _ = takenOver.wait(timeout: .now() + 10) }
+            return false
+        }
+
+        editor.beginRelinkSelection(sourceURL)
+        try await waitUntil { editor.document != nil }
+        XCTAssertNil(editor.pendingRelink, "the prompt has to go away together with the document appearing")
+        XCTAssertTrue(editor.isPreparingDocument, "the write has to be running, or this test proves nothing")
+
+        harness.bookmarkCreationResult = .failure(CocoaError(.fileReadNoPermission))
+        editor.beginSelecting(other)
+        editor.beginOpeningPendingSelection(mode: .inPlace)
+        takenOver.signal()
+        harness.writeFailureInjector.setPredicate(nil)
+        try await waitUntil { editor.alert != nil && !editor.isPreparingDocument }
+        XCTAssertEqual(editor.document?.id, creation.document.id)
+
+        let closed = await editor.closeCurrentDocument()
+        XCTAssertTrue(closed)
+        XCTAssertNil(editor.document)
+        XCTAssertNil(editor.pendingRelink)
+    }
+
     func testRelinkingToTheWrongFileIsRejectedAndLeavesExistingDataUntouched() async throws {
         let harness = Harness()
         let sourceURL = harness.makeSourceFile(named: "original.ARW", pattern: 0xAA)
