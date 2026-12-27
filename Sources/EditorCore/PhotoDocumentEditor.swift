@@ -1462,6 +1462,9 @@ public final class PhotoDocumentEditor: ObservableObject {
             photo: state.photo, sourceURL: document.workingURL,
             adjustments: state.adjustments, isReadOnly: false, snapshots: state.snapshots
         )
+        // Together with the document: a newer operation can take over during
+        // the write below, and nothing would clear the prompt after that.
+        pendingRelink = nil
         do {
             try await dependencies.store.saveActiveDocumentID(document.id)
         } catch {
@@ -1470,7 +1473,6 @@ public final class PhotoDocumentEditor: ObservableObject {
         }
         guard isCurrent(token), !Task.isCancelled else { return }
         isPreparingDocument = false
-        pendingRelink = nil
     }
 
     // MARK: - Closing
