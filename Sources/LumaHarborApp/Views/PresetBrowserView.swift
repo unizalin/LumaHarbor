@@ -600,6 +600,8 @@ private struct PresetRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    // In a list row the menu takes the name of its symbol.
+                    .accessibilityLabel(L10n.t("More preset actions"))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
