@@ -103,13 +103,6 @@ final class LinearGradientOverlayContractTests: XCTestCase {
         XCTAssertTrue(source.contains("editor.setToolMode(") && source.contains(".linearGradient"))
     }
 
-    /// Non-destructive copy, matching `GeometryAdjustmentPanel`'s own
-    /// established wording exactly.
-    func testPanelStatesTheEditIsNonDestructive() throws {
-        let source = try Self.loadSource("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
-        XCTAssertTrue(source.contains("Your RAW original was not changed."))
-    }
-
     func testPanelExposesAnExposureSliderForTheSelectedGradient() throws {
         let source = try Self.loadSource("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
         XCTAssertTrue(source.contains("selectedLocalAdjustmentID"))

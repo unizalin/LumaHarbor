@@ -55,9 +55,9 @@ struct BatchExportSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(L10n.t("Export Photos"))
-                .font(.title3.weight(.semibold))
+                .panelTitle(.page)
 
             Text(selectionCountLabel)
                 .font(.callout)
@@ -75,10 +75,12 @@ struct BatchExportSheet: View {
                 exifPolicyPicker
                 namingPicker
                 collisionPolicyPicker
-                Toggle(
-                    L10n.t("Include rejected photos"),
-                    isOn: $model.includeRejectedInBatchExport
-                )
+                SheetRow(L10n.t("Reject"), showsControlLabel: true) {
+                    Toggle(
+                        L10n.t("Include rejected photos"),
+                        isOn: $model.includeRejectedInBatchExport
+                    )
+                }
                 watermarkSection
             } else {
                 progressList
@@ -123,15 +125,16 @@ struct BatchExportSheet: View {
     }
 
     private var formatPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SheetRow(L10n.t("Format")) {
             Picker(L10n.t("Format"), selection: $format) {
                 ForEach(ExportFormat.allCases, id: \.self) { candidate in
                     Text(formatLabel(candidate)).tag(candidate)
                 }
             }
+            .frame(height: SheetRowMetrics.controlHeight)
             if !format.isSupported() {
                 Text(L10n.t("This Mac can't export this format."))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.red)
             }
         }
@@ -142,25 +145,20 @@ struct BatchExportSheet: View {
     }
 
     private var qualitySlider: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(L10n.t("Quality"))
-                Spacer()
-                Text(verbatim: "\(Int((quality * 100).rounded()))%")
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-            }
-            Slider(value: $quality, in: 0.4...1.0)
+        SheetRow(L10n.t("Quality")) {
+            SheetPercentSlider(label: L10n.t("Quality"), value: $quality, range: 0.4...1.0)
         }
     }
 
     private var bitDepthPicker: some View {
-        Picker(L10n.t("Bit Depth"), selection: $bitDepth) {
-            ForEach(ExportBitDepth.allCases, id: \.self) { candidate in
-                Text(candidate.displayName).tag(candidate)
+        SheetRow(L10n.t("Bit Depth")) {
+            Picker(L10n.t("Bit Depth"), selection: $bitDepth) {
+                ForEach(ExportBitDepth.allCases, id: \.self) { candidate in
+                    Text(candidate.displayName).tag(candidate)
+                }
             }
+            .pickerStyle(.segmented)
         }
-        .pickerStyle(.segmented)
     }
 
     private var exportSizeFields: some View {
@@ -170,35 +168,39 @@ struct BatchExportSheet: View {
     }
 
     private var exifPolicyPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SheetRow(L10n.t("EXIF")) {
             Picker(L10n.t("EXIF"), selection: $exifRetentionPolicy) {
                 ForEach(ExifRetentionPolicy.allCases, id: \.self) { candidate in
                     Text(candidate.displayName).tag(candidate)
                 }
             }
+            .frame(height: SheetRowMetrics.controlHeight)
             Text(L10n.t("Your RAW original was not changed."))
                 .editorSupportingText()
         }
     }
 
     private var namingPicker: some View {
-        Picker(L10n.t("Rename"), selection: $namingTemplate) {
-            ForEach(ExportNamingTemplate.allCases, id: \.self) { candidate in
-                Text(candidate.displayName).tag(candidate)
+        SheetRow(L10n.t("Rename")) {
+            Picker(L10n.t("Rename"), selection: $namingTemplate) {
+                ForEach(ExportNamingTemplate.allCases, id: \.self) { candidate in
+                    Text(candidate.displayName).tag(candidate)
+                }
             }
         }
     }
 
     private var collisionPolicyPicker: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SheetRow(L10n.t("If a File Exists")) {
             Picker(L10n.t("If a File Exists"), selection: $collisionPolicy) {
                 ForEach(ExportCollisionPolicy.allCases, id: \.self) { candidate in
                     Text(collisionPolicyLabel(candidate)).tag(candidate)
                 }
             }
+            .frame(height: SheetRowMetrics.controlHeight)
             if collisionPolicy == .ask {
                 Text(L10n.t("Asking before each export isn't supported yet."))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.red)
             }
         }
@@ -208,28 +210,28 @@ struct BatchExportSheet: View {
         candidate == .ask ? "\(candidate.displayName) (\(L10n.t("Not Supported")))" : candidate.displayName
     }
 
-    private var watermarkSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    @ViewBuilder private var watermarkSection: some View {
+        SheetRow(L10n.t("Watermark"), showsControlLabel: true) {
             Toggle(L10n.t("Add Watermark"), isOn: $watermarkEnabled)
-            if watermarkEnabled {
-                EditorTextField(L10n.t("Watermark Text"), text: $watermarkText, showsLabel: true)
+        }
+        if watermarkEnabled {
+            SheetRow(L10n.t("Watermark Text")) {
+                EditorTextField(L10n.t("Watermark Text"), text: $watermarkText, prompt: "")
+            }
+            SheetRow(L10n.t("Position")) {
                 Picker(L10n.t("Position"), selection: $watermarkPosition) {
                     ForEach(Watermark.Position.allCases, id: \.self) { candidate in
                         Text(candidate.displayName).tag(candidate)
                     }
                 }
-                .pickerStyle(.segmented)
-                HStack {
-                    Text(L10n.t("Opacity"))
-                    Slider(value: $watermarkOpacity, in: 0.1...1.0)
-                }
-                HStack {
-                    Text(L10n.t("Watermark Size"))
-                    Slider(value: $watermarkSizeFraction, in: 0.01...0.2)
-                }
+            }
+            SheetRow(L10n.t("Opacity")) {
+                SheetPercentSlider(label: L10n.t("Opacity"), value: $watermarkOpacity, range: 0.1...1.0)
+            }
+            SheetRow(L10n.t("Watermark Size")) {
+                SheetPercentSlider(label: L10n.t("Watermark Size"), value: $watermarkSizeFraction, range: 0.01...0.2)
             }
         }
-        .font(.body)
     }
 
     private var progressList: some View {

@@ -67,7 +67,7 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
 
         for (page, panel) in [("geometry", "GeometryAdjustmentPanel"), ("local", "LocalAdjustmentsPanel")] {
             XCTAssertTrue(source.contains(
-                "case .\(page):\n                    ScrollView {\n                        \(panel)(editor: model.editor)"
+                "case .\(page):\n                    page { \(panel)(editor: model.editor"
             ), page)
         }
     }
@@ -229,7 +229,8 @@ final class InspectorCrossPlatformHierarchyContractTests: XCTestCase {
         for relativePath in [
             "Sources/AdjustmentUI/GeometryAdjustmentPanel.swift",
             "Sources/AdjustmentUI/LocalAdjustmentsPanel.swift",
-            "Sources/AdjustmentUI/RenderingProfilePanel.swift"
+            // `adjustmentMenuRow`, the row of every picker with a name.
+            "Sources/AdjustmentUI/TouchPanelControls.swift"
         ] {
             let source = try String(
                 contentsOf: Self.repositoryRootURL.appendingPathComponent(relativePath),

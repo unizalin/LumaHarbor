@@ -12,6 +12,15 @@ import RawProcessingCore
 /// went wrong only at certain sizes.
 @MainActor
 final class InspectorLayoutTests: AppViewModelTestCase {
+    /// Before anything asks for a word: `L10n` picks its language only once.
+    override class func setUp() {
+        super.setUp()
+        guard let language = ProcessInfo.processInfo.environment["LUMAHARBOR_TEST_LANGUAGE"] else { return }
+        var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments["AppleLanguages"] = [language]
+        UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
+
     func testPresetsStartAtTheTopAndOnlyTheListScrolls() async throws {
         let model = try await makeModelWithOpenPhoto()
         await model.presetLibrary.load()
@@ -60,6 +69,57 @@ final class InspectorLayoutTests: AppViewModelTestCase {
                     XCTAssertGreaterThanOrEqual(element.frame.minX, window.frame.minX, "\(element.label) at \(width)")
                     XCTAssertLessThanOrEqual(element.frame.maxX, window.frame.maxX, "\(element.label) at \(width)")
                 }
+            }
+        }
+        model.editor.close()
+    }
+
+    /// The groups as they start, and then every group open. Run it with
+    /// `LUMAHARBOR_TEST_LANGUAGE=de` and so on to check the longer words of
+    /// another language.
+    func testNothingReachesOutOfTheNarrowestPane() async throws {
+        if let language = ProcessInfo.processInfo.environment["LUMAHARBOR_TEST_LANGUAGE"] {
+            let shown = L10n.bundle.bundleURL.deletingPathExtension().lastPathComponent
+            XCTAssertEqual(shown.lowercased(), language.lowercased(), "Another test asked for a word first")
+        }
+        let model = try await makeModelWithOpenPhoto()
+        model.editor.updateAdjustments {
+            $0.exposure = 1
+            $0.temperature = 5000
+            $0.colorGrading.global.saturation = 10
+            $0.geometry.straightenDegrees = 2
+            $0.lensCorrection.mode = .manual
+            $0.monochrome.isEnabled = true
+        }
+        let width = WorkspaceLayoutState.minimumInspectorWidth
+        let inset = InspectorHierarchyMetrics.panelInset(paneWidth: width)
+        // The tabs have a smaller margin, and the area around the first and the
+        // last point of the curve is wider than the point.
+        let point = L10n.t("Control point %d of %d").components(separatedBy: "%")[0]
+        XCTAssertFalse(point.isEmpty)
+        for tab in InspectorTab.allCases {
+            let window = host(InspectorView(width: width, initialTab: tab), width: width, height: 2400, model: model)
+            defer { window.close() }
+            let content = try XCTUnwrap(window.contentView)
+            for round in 0...3 {
+                try await settle(window)
+                let elements = accessibleElements(in: content)
+                let tabBar = try XCTUnwrap(elements.first { $0.label == tab.title && $0.frame.height >= 44 }).frame
+                func mayReachIntoTheMargin(_ element: Element) -> Bool {
+                    element.text.isEmpty || element.label.hasPrefix(point)
+                        || (element.frame.minY == tabBar.minY && InspectorTab.allCases.contains { $0.title == element.label })
+                }
+                for element in elements where element.frame.width > 0 && !mayReachIntoTheMargin(element) {
+                    let name = "\(element.text) in \(tab)"
+                    // Search and the apply mode of the presets are outside the boxes.
+                    let isInBox = element.frame.maxY < tabBar.minY && tab != .presets
+                    let margin = isInBox ? 2 * inset : inset
+                    XCTAssertGreaterThanOrEqual(element.frame.minX, window.frame.minX + margin - 0.5, name)
+                    XCTAssertLessThanOrEqual(element.frame.maxX, window.frame.maxX - margin + 0.5, name)
+                }
+                let closed = elements.filter { $0.value == L10n.t("Collapsed") }
+                if round == 3 { XCTAssertEqual(closed.map(\.label), [], "\(tab)") }
+                for element in closed { element.press() }
             }
         }
         model.editor.close()
@@ -173,7 +233,17 @@ final class InspectorLayoutTests: AppViewModelTestCase {
 
     private struct Element {
         let label: String
+        let value: String
         let frame: CGRect
+        let node: NSObject
+
+        /// Plain text has its words in the value.
+        var text: String { label.isEmpty ? value : label }
+
+        func press() {
+            let action = NSSelectorFromString("accessibilityPerformPress")
+            if node.responds(to: action) { node.perform(action) }
+        }
     }
 
     /// SwiftUI's nodes answer the accessibility messages without declaring
@@ -185,7 +255,8 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         }
         let labels = ["accessibilityLabel", "accessibilityTitle"].compactMap { value($0) as? String }
         let frame = (value("accessibilityFrame") as? NSValue)?.rectValue ?? .zero
-        return [Element(label: labels.first { !$0.isEmpty } ?? "", frame: frame)]
+        let state = value("accessibilityValue") as? String ?? ""
+        return [Element(label: labels.first { !$0.isEmpty } ?? "", value: state, frame: frame, node: node)]
             + (value("accessibilityChildren") as? [Any] ?? []).flatMap(accessibleElements)
     }
 

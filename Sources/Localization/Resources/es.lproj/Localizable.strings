@@ -221,7 +221,6 @@
 "Free up space or choose a different destination, then export again." = "Libera espacio o elige un destino diferente y vuelve a exportar.";
 "Grain" = "Grano";
 "Green" = "Verde";
-"Group (optional, use / for nesting)" = "Grupo (opcional, usa / para anidar)";
 "Highlights" = "Luces";
 "Histogram" = "Histograma";
 "Hold to compare with the original, or click to pin it" = "Mantén pulsado para comparar con el original, o haz clic para fijarlo";
@@ -520,7 +519,6 @@
 "Crop bottom left" = "Recorte abajo a la izquierda";
 "Crop bottom right" = "Recorte abajo a la derecha";
 "Move crop" = "Mover recorte";
-"Geometry adjustments are non-destructive." = "Los ajustes de geometría no son destructivos.";
 "White Balance Eyedropper" = "Cuentagotas de balance de blancos";
 "Cancel Eyedropper" = "Cancelar cuentagotas";
 "Click a point that should be neutral gray" = "Haz clic en un punto que debería ser gris neutro";
@@ -532,7 +530,6 @@
 "Gradient (Off)" = "Degradado (desactivado)";
 "Enabled" = "Activado";
 "Delete Gradient" = "Eliminar degradado";
-"Local adjustments are non-destructive." = "Los ajustes locales no son destructivos.";
 "Gradient Position" = "Posición del degradado";
 "Gradient Direction and Range" = "Dirección y alcance del degradado";
 "Add Spot Heal" = "Añadir corrección puntual";
@@ -740,8 +737,6 @@
 
 "Not Adjusted" = "Sin ajustar";
 "%d Adjusted" = "%d ajustado(s)";
-"Collapse Histogram" = "Contraer histograma";
-"Expand Histogram" = "Expandir histograma";
 "Expanded" = "Expandido";
 "Collapsed" = "Contraído";
 "HSL" = "HSL (Tono/Saturación/Luminancia)";
@@ -1229,3 +1224,8 @@
 "Sync to 1 Photo" = "Sincronizar con 1 foto";
 "Sync to %d Photos" = "Sincronizar con %d fotos";
 "Placed differently in each photo" = "La posición cambia en cada foto";
+"Actions" = "Acciones";
+"Add Item" = "Añadir";
+"Masks" = "Máscaras";
+"Watermark" = "Marca de agua";
+"Use / to nest groups." = "Usa / para anidar grupos.";

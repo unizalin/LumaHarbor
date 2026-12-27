@@ -147,49 +147,73 @@ final class BatchAdjustmentGestureIntegrationTests: AppViewModelTestCase {
         model.editor.close()
     }
 
-    /// A crop belongs to one photo, but lens correction is synced. So both
-    /// geometry resets must clear it on the other selected photos too.
-    func testGeometryResetsClearLensCorrectionOnTheOtherSelectedPhotos() async throws {
+    /// A crop belongs to one photo, but lens correction is synced. So a reset
+    /// of the whole tab must clear it on the other selected photos too.
+    func testGeometryResetClearsLensCorrectionOnTheOtherSelectedPhotos() async throws {
         let (model, store, target) = try await openSelectionOfTwo()
-        let window = showPanels { GeometryAdjustmentPanel(editor: model.editor) }
-        defer { window.close() }
-        var ownGeometry = PhotoAdjustments.neutral
-        ownGeometry.geometry.flipHorizontal = true
-        await store.set(target.id, ownGeometry)
+        let ownGeometry = try await changeGeometryAndLens(model, store, target)
 
-        let resets: [(name: String, run: () async throws -> Void)] = [
-            ("domain", { model.editor.resetInspectorDomain(.geometry) }),
-            ("panel", { try await self.press(L10n.t("Reset"), in: window) })
-        ]
-        for reset in resets {
-            model.editor.updateAdjustments { $0.geometry.flipVertical = true }
-            model.editor.updateAdjustmentsWithAutoSync {
-                $0.lensCorrection.mode = .manual
-                $0.lensCorrection.distortionAmount = 20
-            }
-            await model.finishBatchWork()
-            var saved = await store.get(target.id)
-            XCTAssertEqual(saved.lensCorrection.distortionAmount, 20, reset.name)
+        model.editor.resetInspectorDomain(.geometry)
+        await model.finishBatchWork()
+        var saved = await store.get(target.id)
+        XCTAssertTrue(model.editor.adjustments.lensCorrection.isIdentity)
+        XCTAssertTrue(model.editor.adjustments.geometry.isIdentity)
+        XCTAssertTrue(saved.lensCorrection.isIdentity)
+        XCTAssertEqual(saved.geometry, ownGeometry, "its own flip stays")
 
-            try await reset.run()
-            await model.finishBatchWork()
-            saved = await store.get(target.id)
-            XCTAssertTrue(model.editor.adjustments.lensCorrection.isIdentity, reset.name)
-            XCTAssertTrue(model.editor.adjustments.geometry.isIdentity, reset.name)
-            XCTAssertTrue(saved.lensCorrection.isIdentity, reset.name)
-            XCTAssertEqual(saved.geometry, ownGeometry.geometry, "\(reset.name): its own flip stays")
-
-            model.editor.undo()
-            await model.finishBatchWork()
-            saved = await store.get(target.id)
-            XCTAssertEqual(model.editor.adjustments.lensCorrection.distortionAmount, 20, reset.name)
-            XCTAssertTrue(model.editor.adjustments.geometry.flipVertical, reset.name)
-            XCTAssertEqual(saved.lensCorrection.distortionAmount, 20, "\(reset.name): one undo restores both photos")
-            model.editor.undo()
-            model.editor.undo()
-            await model.finishBatchWork()
-        }
+        model.editor.undo()
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertEqual(model.editor.adjustments.lensCorrection.distortionAmount, 20)
+        XCTAssertTrue(model.editor.adjustments.geometry.flipVertical)
+        XCTAssertEqual(saved.lensCorrection.distortionAmount, 20, "one undo restores both photos")
         model.editor.close()
+    }
+
+    /// Each section of the Mac's Geometry tab has its own Reset in its menu.
+    /// It leaves the other sections alone.
+    func testTheResetOfAGeometrySectionLeavesTheOtherSectionsAlone() async throws {
+        let (model, store, target) = try await openSelectionOfTwo()
+        let ownGeometry = try await changeGeometryAndLens(model, store, target)
+        model.editor.updateAdjustments { $0.geometry.straightenDegrees = 3 }
+
+        model.editor.updateAdjustmentsWithAutoSync(isReset: true, GeometrySection.lensCorrection.reset)
+        await model.finishBatchWork()
+        var saved = await store.get(target.id)
+        XCTAssertTrue(model.editor.adjustments.lensCorrection.isIdentity)
+        XCTAssertTrue(saved.lensCorrection.isIdentity, "lens correction is synced")
+        XCTAssertTrue(model.editor.adjustments.geometry.flipVertical)
+        XCTAssertEqual(model.editor.adjustments.geometry.straightenDegrees, 3)
+
+        model.editor.updateAdjustmentsWithAutoSync(isReset: true, GeometrySection.rotateAndFlip.reset)
+        await model.finishBatchWork()
+        saved = await store.get(target.id)
+        XCTAssertFalse(model.editor.adjustments.geometry.flipVertical)
+        XCTAssertEqual(model.editor.adjustments.geometry.straightenDegrees, 3)
+        XCTAssertEqual(saved.geometry, ownGeometry, "a flip belongs to one photo")
+
+        model.editor.undo()
+        XCTAssertTrue(model.editor.adjustments.geometry.flipVertical, "one undo takes one reset back")
+        model.editor.close()
+    }
+
+    /// The other photo has a flip of its own. The open photo gets a flip, and
+    /// both photos get lens correction.
+    private func changeGeometryAndLens(
+        _ model: LibraryViewModel, _ store: AdjustmentStore, _ target: PhotoAsset
+    ) async throws -> GeometryAdjustments {
+        var own = PhotoAdjustments.neutral
+        own.geometry.flipHorizontal = true
+        await store.set(target.id, own)
+        model.editor.updateAdjustments { $0.geometry.flipVertical = true }
+        model.editor.updateAdjustmentsWithAutoSync {
+            $0.lensCorrection.mode = .manual
+            $0.lensCorrection.distortionAmount = 20
+        }
+        await model.finishBatchWork()
+        let saved = await store.get(target.id)
+        XCTAssertEqual(saved.lensCorrection.distortionAmount, 20)
+        return own.geometry
     }
 
     /// Reset of the Local tab changes masks, and masks belong to one photo.

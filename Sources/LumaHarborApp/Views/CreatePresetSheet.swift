@@ -1,3 +1,4 @@
+import AdjustmentUI
 import Localization
 import PresetCore
 import RawProcessingCore
@@ -101,21 +102,22 @@ struct CreatePresetSheet: View {
     private var adjustments: PhotoAdjustments { model.editor.adjustments }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(L10n.t("Create Preset"))
-                .font(.title3.weight(.semibold))
+                .panelTitle(.page)
 
-            TextField(L10n.t("Name"), text: $name)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(L10n.t("Preset name"))
+            SheetRow(L10n.t("Name")) {
+                EditorTextField(L10n.t("Preset name"), text: $name, prompt: "")
+            }
 
-            TextField(L10n.t("Group (optional, use / for nesting)"), text: $groupPathText)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(L10n.t("Preset group"))
+            SheetRow(L10n.t("Group (optional)")) {
+                EditorTextField(L10n.t("Preset group"), text: $groupPathText, prompt: "")
+                Text(L10n.t("Use / to nest groups."))
+                    .panelNoteFont()
+                    .foregroundStyle(.secondary)
+            }
 
-            HStack {
-                Toggle(L10n.t("Favorite"), isOn: $isFavorite)
-                Spacer()
+            SheetRow(L10n.t("Save to")) {
                 // The "This Library" segment only exists when there's a
                 // library scope to save into -- rather than disabling the
                 // whole picker after the fact (which used to trap `scope`
@@ -129,13 +131,17 @@ struct CreatePresetSheet: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 260)
+                .fixedSize()
+            }
+
+            SheetRow(L10n.t("Favorite"), showsControlLabel: true) {
+                Toggle(L10n.t("Add to Favorites"), isOn: $isFavorite)
             }
 
             Divider()
 
             Text(L10n.t("Include in this preset"))
-                .font(.callout.weight(.semibold))
+                .panelTitle(.subgroup)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
@@ -148,7 +154,7 @@ struct CreatePresetSheet: View {
             .frame(height: 220)
 
             Text("\(L10n.t("Fields included:")) \(selectedFields.count)")
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
 
             Divider()

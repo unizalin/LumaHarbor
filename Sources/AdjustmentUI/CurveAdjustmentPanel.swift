@@ -180,16 +180,16 @@ public struct CurveAdjustmentPanel: View {
                 Menu(L10n.t("Reset")) {
                     resetButtons
                 }
-                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .panelLink()
             }
 
             HStack {
                 Text(statusText)
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text(L10n.t("Drag control point"))
-                    .font(.caption2)
+                    .panelNoteFont()
                     .foregroundStyle(.tertiary)
             }
         }
@@ -218,6 +218,7 @@ public struct CurveAdjustmentPanel: View {
                 Text(L10n.t(channel.localizationKey)).tag(channel)
             }
         }
+        .labelsHidden()
     }
 
     /// Reset actions remain beside the title when the inspector is wide, but
@@ -238,11 +239,17 @@ public struct CurveAdjustmentPanel: View {
                     Spacer(minLength: 0)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 8) {
+                curveTitle
+                resetButtons
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private var curveTitle: some View {
-        Label(L10n.t("Tone curve"), systemImage: "chart.xyaxis.line")
+        Text(L10n.t("Tone curve"))
             .panelTitle(.subgroup)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -253,16 +260,14 @@ public struct CurveAdjustmentPanel: View {
             Button(L10n.t("Reset Channel")) {
                 editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = $0.advancedToneCurve.resetting(selectedChannel) }
             }
-            .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity(for: selectedChannel))
-            .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .panelLink()
 
             Button(L10n.t("Reset All")) {
                 editor.updateAdjustmentsWithAutoSync { $0.advancedToneCurve = .neutral }
             }
-            .controlSize(.small)
             .disabled(editor.adjustments.advancedToneCurve.isIdentity)
-            .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .panelLink()
         }
     }
 

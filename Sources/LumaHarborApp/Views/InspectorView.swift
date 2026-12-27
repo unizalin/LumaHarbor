@@ -19,9 +19,11 @@ struct InspectorView: View {
     /// (`InspectorSectionExpansionPolicy.hostSection(for:)`), the same
     /// vocabulary the iPad host uses.
     @State private var expandedSections = InspectorSectionExpansionPolicy.initialExpanded
+    @State private var infoSections = InfoSectionExpansion()
     @StateObject private var navigation = InspectorNavigationModel()
     @State private var pendingScrollRequest: InspectorSelectionRequest?
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(width: Double, initialTab: InspectorTab = .adjustments) {
         self.width = width
@@ -41,43 +43,27 @@ struct InspectorView: View {
             if model.editor.photo == nil {
                 ContentUnavailableMessage()
             } else if model.editor.firstEdit?.isReviewing == true {
-                ScrollView {
-                    FirstEditReviewPanel(editor: model.editor).padding(14)
-                }
+                page { FirstEditReviewPanel(editor: model.editor) }
                 Divider()
                 FirstEditActionBar(editor: model.editor)
             } else {
                 switch displayedTab {
                 case .firstEdit:
-                    ScrollView {
-                        FirstEditStartPanel(editor: model.editor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                    }
+                    page { FirstEditStartPanel(editor: model.editor).padding(.vertical, 12).panelBox() }
                 case .adjustments:
                     adjustmentContent
                 case .presets:
                     PresetBrowserView()
                 case .geometry:
-                    ScrollView {
-                        GeometryAdjustmentPanel(editor: model.editor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                    }
+                    page { GeometryAdjustmentPanel(editor: model.editor, opensSections: true) }
                 case .local:
-                    ScrollView {
-                        LocalAdjustmentsPanel(editor: model.editor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
-                    }
+                    page { LocalAdjustmentsPanel(editor: model.editor) }
                 case .info:
                     infoContent
                 }
             }
         }
-        .environment(\.inspectorContentInset, InspectorHierarchyMetrics.contentInset(
-            paneWidth: width, minimumPaneWidth: WorkspaceLayoutState.minimumInspectorWidth
-        ))
+        .environment(\.panelInset, inset)
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -91,6 +77,18 @@ struct InspectorView: View {
         .onChange(of: navigation.activeSectionID) { _, newValue in
             selectedTab = macTab(for: newValue)
             expandedSections.insert(InspectorSectionExpansionPolicy.hostSection(for: newValue))
+        }
+    }
+
+    /// The margin around the boxes, and between a box and what it holds.
+    private var inset: CGFloat { InspectorHierarchyMetrics.panelInset(paneWidth: width) }
+
+    /// Every tab is a column of boxes with the same margins.
+    private func page<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: InspectorHierarchyMetrics.boxSpacing, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(inset)
         }
     }
 
@@ -113,8 +111,7 @@ struct InspectorView: View {
         }
         // A tab with a two-line title sets the height of the others too.
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
+        .padding(8)
     }
 
     private func tabButton(_ tab: InspectorTab) -> some View {
@@ -139,12 +136,12 @@ struct InspectorView: View {
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
         .background(
-            displayedTab == tab ? Color.accentColor.opacity(0.12) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            displayedTab == tab ? Color.accentColor.opacity(0.25) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
         )
         .overlay {
-            if displayedTab == tab {
-                RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor)
+            if displayedTab == tab, contrast == .increased {
+                RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.accentColor)
             }
         }
         .help(tab.title)
@@ -167,8 +164,8 @@ struct InspectorView: View {
 
     private var adjustmentContent: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+            page {
+                Group {
                     searchField
                     if !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         searchResultsList
@@ -185,7 +182,7 @@ struct InspectorView: View {
                             .whiteBalance, title: L10n.t("Color"),
                             summarySections: [.whiteBalance, .hsl]
                         ) {
-                            Level2Section(L10n.t("White Balance"), trailing: {
+                            Level2Section(L10n.t("White Balance"), isFirst: true, trailing: {
                                 WhiteBalanceEyedropperButton(editor: model.editor)
                             }) {
                                 BasicAdjustmentPanel(editor: model.editor, kinds: MacBasicAdjustmentPanel.whiteBalanceKinds)
@@ -217,7 +214,6 @@ struct InspectorView: View {
                         }
                     }
                 }
-                .padding(14)
             }
             .task(id: pendingScrollRequest?.id) {
                 guard let request = pendingScrollRequest else { return }
@@ -287,44 +283,34 @@ struct InspectorView: View {
     }
 
     private var infoContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                EditorRenderObservedContent(renderState: model.editor.renderState) {
-                    HistogramPanel(histogram: model.editor.histogram, vectorscope: model.editor.vectorscope)
-                }
-                Divider()
-                if let photo = model.editor.photo {
-                    EditorRenderObservedContent(renderState: model.editor.renderState) {
-                        MetadataPanel(
-                            snapshot: EditorMetadataSnapshot(photo: photo),
-                            photo: model.selectedPhoto ?? photo,
-                            model: model,
-                            recipe: model.editor.latestRawRenderRecipe
-                        )
-                    }
-                }
-                Divider()
-                EditorHistoryObservedContent(historyState: model.editor.historyState) {
-                    SaveStatePanel(state: model.editor.saveState)
-                }
-                Divider()
-                SnapshotsPanel(editor: model.editor)
+        page {
+            EditorRenderObservedContent(renderState: model.editor.renderState) {
+                HistogramPanel(
+                    histogram: model.editor.histogram, vectorscope: model.editor.vectorscope,
+                    isExpanded: $infoSections.histogram
+                )
             }
-            .padding(14)
+            if let photo = model.editor.photo {
+                MetadataPanel(
+                    snapshot: EditorMetadataSnapshot(photo: photo),
+                    photo: model.selectedPhoto ?? photo,
+                    model: model,
+                    sections: $infoSections
+                )
+            }
+            SnapshotsPanel(editor: model.editor, showsProfessionalPreview: $infoSections.professionalPreview)
+            EditorRenderObservedContent(renderState: model.editor.renderState) {
+                RawRenderDiagnosticsPanel(
+                    recipe: model.editor.latestRawRenderRecipe, isExpanded: $infoSections.renderDiagnostics
+                )
+            }
         }
     }
 
-    /// Level 1 feature group (inspector hierarchy/typography spec §5.1),
-    /// rendered by the shared `InspectorLevel1DisclosureGroup` in its Mac
-    /// `.sidebar` style. `summarySections` lets one visual group (e.g.
-    /// "Color", which bundles `.whiteBalance` and `.hsl`) report a combined
-    /// modified count and reset every bundled section, while `sectionID`
-    /// still targets the favorite action.
-    ///
-    /// The `Divider()` is a sibling of the group, so `adjustmentContent`'s
-    /// 12pt stack spacing sits on both sides of it in either disclosure
-    /// state instead of gluing it to the last content row.
-    @ViewBuilder
+    /// One group of the "Adjustments" tab, in its own box. `summarySections`
+    /// lets one group (e.g. "Color", which bundles `.whiteBalance` and `.hsl`)
+    /// report a combined modified count and reset every bundled section, while
+    /// `sectionID` still targets the favorite action.
     private func inspectorGroup<Content: View>(
         _ sectionID: InspectorSectionID,
         title: String,
@@ -333,11 +319,11 @@ struct InspectorView: View {
     ) -> some View {
         let sections = summarySections ?? [sectionID]
         let host = InspectorSectionExpansionPolicy.hostSection(for: sectionID)
-        InspectorLevel1DisclosureGroup(
+        let summary = InspectorGroupSummary.combined(sections, in: model.editor.adjustments)
+        return InspectorLevel1DisclosureGroup(
             title,
-            summary: InspectorGroupSummary.combined(sections, in: model.editor.adjustments).localizedText,
+            summary: summary == .notAdjusted ? nil : summary.localizedText,
             isExpanded: $expandedSections.isExpanded(host),
-            style: .sidebar,
             content: content
         ) {
             if navigation.isFavorite(sectionID) {
@@ -348,20 +334,16 @@ struct InspectorView: View {
             groupActionsMenu(sectionID, actionSectionIDs: sections, title: title)
         }
         .id(GroupAnchor(host: host))
-        Divider()
     }
 
     /// Reset and favorite live in a trailing menu (spec §5.1).
-    /// `.menuIndicator(.hidden)` suppresses the automatic caret that read as
-    /// a second disclosure chevron. The square frame keeps the menu's own
-    /// independent 44x44 hit target beside the disclosure button.
     private func groupActionsMenu(
         _ sectionID: InspectorSectionID,
         actionSectionIDs: [InspectorSectionID],
         title: String
     ) -> some View {
         let isFavorite = navigation.isFavorite(sectionID)
-        return Menu {
+        return PanelActionsMenu(title) {
             Button {
                 navigation.toggleFavorite(sectionID)
             } label: {
@@ -374,52 +356,42 @@ struct InspectorView: View {
                 Label(L10n.t("Reset"), systemImage: "arrow.counterclockwise")
             }
             .disabled(InspectorCatalog.isNeutral(actionSectionIDs, in: model.editor.adjustments))
-        } label: {
-            Image(systemName: "ellipsis.circle")
-                .foregroundStyle(.secondary)
-                .frame(
-                    width: InspectorHierarchyMetrics.level1MinRowHeight,
-                    height: InspectorHierarchyMetrics.level1MinRowHeight
-                )
-                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel(Text(String(format: L10n.t("%@ Actions"), title)))
-        .help(String(format: L10n.t("%@ Actions"), title))
     }
 
+    /// The selected tab names the page. In a narrow pane the words give way to
+    /// their symbols before anything is cut off.
     private var header: some View {
-        // The actions menu gives up its title before anything is cut off.
         ViewThatFits(in: .horizontal) {
-            header(showsActionsTitle: true)
-            header(showsActionsTitle: false)
+            header(showsStateText: true, showsActionsTitle: true)
+            header(showsStateText: false, showsActionsTitle: true)
+            header(showsStateText: false, showsActionsTitle: false)
         }
     }
 
-    private func header(showsActionsTitle: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(displayedTab.title)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: 6)
-            pinButton
+    private func header(showsStateText: Bool, showsActionsTitle: Bool) -> some View {
+        HStack(spacing: showsActionsTitle ? 8 : 4) {
             adjustmentActionsMenu(showsTitle: showsActionsTitle)
+            if model.editor.photo != nil {
+                EditorHistoryObservedContent(historyState: model.editor.historyState) {
+                    SaveStateLabel(state: model.editor.saveState, showsText: showsStateText)
+                }
+            }
+            Spacer(minLength: 0)
+            pinButton
             Button(L10n.t("Reset All")) {
                 model.editor.resetAll()
             }
-            .controlSize(.small)
+            .fixedSize()
             .disabled(displayedTab != .adjustments || model.editor.photo == nil || !model.editor.hasEdits)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, inset)
+        .padding(.vertical, 8)
     }
 
     private var pinButton: some View {
         InspectorPinButton(navigation: navigation, metrics: .pointer)
-            .controlSize(.small)
+            .buttonStyle(.borderless)
             .disabled(displayedTab != .adjustments)
     }
 
@@ -439,16 +411,16 @@ struct InspectorView: View {
             domainResetButton(.local, title: L10n.t("Reset Local Adjustments"))
         } label: {
             if showsTitle {
-                Label(L10n.t("Adjustments Actions"), systemImage: "doc.on.doc")
+                Text(L10n.t("Actions"))
             } else {
-                Image(systemName: "doc.on.doc")
+                // Without words of its own the menu takes the name of its symbol.
+                Image(systemName: "doc.on.doc").accessibilityLabel(Text(L10n.t("Adjustments Actions")))
             }
         }
-        .controlSize(.small)
         .fixedSize()
         .help(L10n.t("Adjustments Actions"))
         .accessibilityLabel(Text(L10n.t("Adjustments Actions")))
-        // Geometry and Local have no group menu of their own to reset them.
+        // The Geometry and Local tabs have no other button that resets all of them.
         .disabled([.firstEdit, .presets, .info].contains(displayedTab))
     }
 
@@ -516,29 +488,28 @@ private enum MacBasicAdjustmentPanel {
     static var whiteBalanceKinds: [AdjustmentKind] { InspectorCatalog.section(.whiteBalance).adjustmentKinds }
 }
 
-private struct SaveStatePanel: View {
+/// Whether the edits of the open photo are saved. Only the symbol has a color,
+/// as in the panel of the iPad.
+private struct SaveStateLabel: View {
     let state: SaveState
+    let showsText: Bool
 
     var body: some View {
-        switch state {
-        case .unchanged, .saved:
-            Label(L10n.t("Saved"), systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .font(.caption)
-        case .pending:
-            Label(L10n.t("Unsaved changes"), systemImage: "clock")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-        case .saving:
-            Label(L10n.t("Saving…"), systemImage: "arrow.clockwise")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-        case .failed(let message):
-            Label(L10n.t("Save failed"), systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-                .font(.caption)
-                .help(message)
+        let (text, symbol, tint, detail): (String, String, Color, String?) = switch state {
+        case .unchanged, .saved: (L10n.t("Saved"), "checkmark.circle.fill", .green, nil)
+        case .pending: (L10n.t("Unsaved changes"), "clock", .secondary, nil)
+        case .saving: (L10n.t("Saving…"), "arrow.clockwise", .secondary, nil)
+        case .failed(let message): (L10n.t("Save failed"), "exclamationmark.triangle.fill", .orange, message)
         }
+        HStack(spacing: 4) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            if showsText { Text(text).foregroundStyle(.secondary).fixedSize() }
+        }
+        .panelNoteFont()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
+        .accessibilityValue(Text(detail ?? ""))
+        .help(detail ?? text)
     }
 }
 
@@ -551,177 +522,141 @@ private struct MetadataPanel: View {
     let snapshot: EditorMetadataSnapshot
     let photo: PhotoAsset
     @ObservedObject var model: LibraryViewModel
-    let recipe: ResolvedRawRenderRecipe?
+    @Binding var sections: InfoSectionExpansion
     @State private var keywordText: String
 
+    /// As wide as the longest single word in any language, so none is split.
+    private static let labelWidth: CGFloat = 100
+
     init(
-        snapshot: EditorMetadataSnapshot,
-        photo: PhotoAsset,
-        model: LibraryViewModel,
-        recipe: ResolvedRawRenderRecipe?
+        snapshot: EditorMetadataSnapshot, photo: PhotoAsset, model: LibraryViewModel,
+        sections: Binding<InfoSectionExpansion>
     ) {
         self.snapshot = snapshot
         self.photo = photo
         self.model = model
-        self.recipe = recipe
-        _keywordText = State(initialValue: photo.keywords.map(\.displayValue).joined(separator: ", "))
+        _sections = sections
+        _keywordText = State(initialValue: Self.text(of: photo.keywords))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.t("File Info"))
-                .font(.subheadline.weight(.semibold))
-            row(L10n.t("Filename"), snapshot.filename)
-            row(L10n.t("Format"), snapshot.formatDescription)
-            row(L10n.t("Dimensions"), snapshot.pixelDimensions)
-            row(L10n.t("File Size"), snapshot.fileSizeDescription)
-            row(L10n.t("Camera"), snapshot.cameraDescription)
-            row(L10n.t("Lens"), snapshot.lensDescription)
-            row(L10n.t("Focal Length"), snapshot.focalLengthDescription)
-            row(L10n.t("Aperture"), snapshot.apertureDescription)
-            row(L10n.t("Shutter Speed"), snapshot.shutterSpeedDescription)
-            row(L10n.t("ISO"), snapshot.isoDescription)
-            row(L10n.t("Capture Date"), snapshot.captureDateDescription)
-            row(L10n.t("Orientation"), snapshot.orientationDescription)
-
-            RawRenderDiagnosticsPanel(recipe: recipe)
-
-            Divider()
-            Text(L10n.t("Curation"))
-                .font(.subheadline.weight(.semibold))
-            ratingControls
-            PhotoColorLabelMenu(current: photo.colorLabel) {
-                model.setColorLabel($0, for: [photo])
-            }
-            flagControl
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L10n.t("Keywords"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                keywordEditor
+        InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $sections.fileInfo) {
+            ForEach(fileInfo, id: \.label) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    rowLabel(item.label)
+                    Text(item.value)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
             }
         }
+        InspectorLevel1DisclosureGroup(L10n.t("Curation"), isExpanded: $sections.curation) {
+            controlRow(L10n.t("Rating")) { ratingButtons }
+            controlRow(L10n.t("Color Label")) {
+                PhotoColorLabelMenu(current: photo.colorLabel, isNamedRow: true) {
+                    model.setColorLabel($0, for: [photo])
+                }
+            }
+            controlRow(L10n.t("Flag")) { flagMenu }
+            controlRow(L10n.t("Keywords")) { keywordEditor }
+        }
         .onChange(of: photo.id) { _, _ in
-            keywordText = photo.keywords.map(\.displayValue).joined(separator: ", ")
+            keywordText = Self.text(of: photo.keywords)
+        }
+        .onChange(of: photo.keywords) { _, keywords in
+            keywordText = Self.text(of: keywords)
         }
     }
 
-    private func row(_ label: String, _ value: String?) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(label)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 96, alignment: .leading)
-                Text(value ?? "—")
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
+    /// Fields that the file does not have are left out, as on iPad.
+    private var fileInfo: [(label: String, value: String)] {
+        let rows: [(label: String, value: String?)] = [
+            (L10n.t("Filename"), snapshot.filename),
+            (L10n.t("Format"), snapshot.formatDescription),
+            (L10n.t("Dimensions"), snapshot.pixelDimensions),
+            (L10n.t("File Size"), snapshot.fileSizeDescription),
+            (L10n.t("Camera"), snapshot.cameraDescription),
+            (L10n.t("Lens"), snapshot.lensDescription),
+            (L10n.t("Focal Length"), snapshot.focalLengthDescription),
+            (L10n.t("Aperture"), snapshot.apertureDescription),
+            (L10n.t("Shutter Speed"), snapshot.shutterSpeedDescription),
+            (L10n.t("ISO"), snapshot.isoDescription),
+            (L10n.t("Capture Date"), snapshot.captureDateDescription),
+            (L10n.t("Orientation"), snapshot.orientationDescription),
+        ]
+        return rows.compactMap { row in row.value.map { (row.label, $0) } }
+    }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .foregroundStyle(.secondary)
-                Text(value ?? "—")
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+    private static func text(of keywords: [PhotoKeyword]) -> String {
+        keywords.map(\.displayValue).joined(separator: ", ")
+    }
+
+    private func rowLabel(_ title: String) -> some View {
+        Text(title)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: Self.labelWidth, alignment: .leading)
+    }
+
+    private func controlRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 8) {
+            rowLabel(title)
+            control().frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.caption)
+        .frame(minHeight: 24)
     }
 
     private var keywordEditor: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                keywordField
-                saveKeywordsButton
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                keywordField
-                HStack {
-                    Spacer(minLength: 0)
-                    saveKeywordsButton
+        HStack(spacing: 6) {
+            EditorTextField(L10n.t("Keyword"), text: $keywordText)
+                .disableAutocorrection(true)
+                .onSubmit(saveKeywords)
+            if keywordText != Self.text(of: photo.keywords) {
+                Button(action: saveKeywords) {
+                    Image(systemName: "checkmark")
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityLabel(Text(L10n.t("Save Keywords")))
+                .help(L10n.t("Save Keywords"))
             }
         }
     }
 
-    private var keywordField: some View {
-        TextField(L10n.t("Keyword"), text: $keywordText)
-            .textFieldStyle(.roundedBorder)
-            .disableAutocorrection(true)
+    private func saveKeywords() {
+        let inputs = keywordText
+            .split(separator: ",", omittingEmptySubsequences: true)
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        model.setKeywordsForPhoto(photo.id, inputs: inputs)
+        keywordText = inputs.joined(separator: ", ")
     }
 
-    private var saveKeywordsButton: some View {
-        Button {
-            let inputs = keywordText
-                .split(separator: ",", omittingEmptySubsequences: true)
-                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-            model.setKeywordsForPhoto(photo.id, inputs: inputs)
-            keywordText = inputs.joined(separator: ", ")
-        } label: {
-            Image(systemName: "checkmark")
-        }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.small)
-        .accessibilityLabel(Text(L10n.t("Save Keywords")))
-    }
-
-    private var ratingControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
-                Text(L10n.t("Rating"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 96, alignment: .leading)
-                ratingButtons
-                Spacer(minLength: 0)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.t("Rating"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ratingButtons
-            }
-        }
-    }
-
+    /// The star that shows the current rating takes the rating away.
     private var ratingButtons: some View {
         HStack(spacing: 0) {
-            ForEach(0...5, id: \.self) { value in
+            ForEach(1...5, id: \.self) { value in
+                // With several photos selected, a star first gives all of them
+                // the same rating.
+                let isCurrent = value == photo.rating && model.curationTargets.allSatisfy { $0.rating == value }
                 Button {
-                    model.setRatingForSelectedPhoto(value)
+                    model.setRatingForSelectedPhoto(isCurrent ? 0 : value)
                 } label: {
-                    Image(systemName: value == 0 ? "xmark.circle" : "star.fill")
+                    Image(systemName: value > photo.rating ? "star" : "star.fill")
                         .foregroundStyle(value > photo.rating ? Color.secondary : Color.yellow)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .frame(minWidth: 30, minHeight: 30)
                 .accessibilityLabel(Text("\(L10n.t("Rating")) \(value)"))
+                .accessibilityHint(Text(isCurrent ? L10n.t("Clears the rating.") : ""))
+                .accessibilityAddTraits(isCurrent ? .isSelected : [])
             }
         }
-    }
-
-    private var flagControl: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
-                Text(L10n.t("Flag"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 96, alignment: .leading)
-                flagMenu
-                Spacer(minLength: 0)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.t("Flag"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                flagMenu
-            }
-        }
+        // The first star starts where the other controls start.
+        .padding(.leading, -4)
     }
 
     private var flagMenu: some View {
@@ -735,8 +670,10 @@ private struct MetadataPanel: View {
             }
         } label: {
             Label(flagTitle(photo.flag), systemImage: flagSymbol(photo.flag))
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .controlSize(.small)
+        .accessibilityLabel(Text(L10n.t("Flag")))
+        .accessibilityValue(Text(flagTitle(photo.flag)))
     }
 
     private func flagTitle(_ flag: PhotoFlag) -> String {

@@ -1,5 +1,7 @@
 import Foundation
+import RawProcessingCore
 import XCTest
+@testable import AdjustmentUI
 
 /// AwayPhotoRawEditor parity Phase 1 Task 3: reset-to-neutral is a required,
 /// visible affordance for every adjustment (plan acceptance: "Each
@@ -180,10 +182,9 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
     /// `updateAdjustments(_:)` like every other grouped panel; "Edit Crop"
     /// is the one control that instead switches `EditorSession.toolMode`
     /// (§6.5 needs an on-canvas overlay, not a slider, for the crop rect
-    /// itself -- see `CropOverlayView`). The panel must also carry the
-    /// required non-destructive safety copy and its own visible, disableable
-    /// Reset, matching every other group's affordances.
-    func testGeometryPanelCoversRotateFlipStraightenCropAndSafetyCopy() throws {
+    /// itself -- see `CropOverlayView`). Every section has its own Reset that
+    /// is off while there is nothing to reset.
+    func testGeometryPanelCoversRotateFlipStraightenAndCrop() throws {
         let source = try Self.loadSource("GeometryAdjustmentPanel.swift")
 
         XCTAssertTrue(source.contains("rotatedClockwise()"), "must expose a rotate-right action")
@@ -204,19 +205,50 @@ final class AdjustmentGroupPanelsContractTests: XCTestCase {
         XCTAssertTrue(source.contains("ratioChoices(CropAspectRatio.portraitRatios)"))
         XCTAssertTrue(source.contains("editor.uncroppedFrameSize"), "a ratio must not depend on the crop that is on screen")
         XCTAssertTrue(
-            source.contains("GridItem(.adaptive(minimum: 96)") && source.contains(".frame(maxWidth: .infinity, minHeight: 44)"),
-            "rotate and flip controls must reflow into readable, tappable cells on narrow iPad inspectors"
+            source.contains(".buttonStyle(PanelButtonStyle())"),
+            "rotate and flip are buttons of the shared size, in two columns"
         )
+        XCTAssertTrue(source.contains("Label(L10n.t(\"Reset\")"))
+    }
 
-        XCTAssertTrue(
-            source.contains("L10n.t(\"Geometry adjustments are non-destructive.\")"),
-            "the panel must state the edit is non-destructive"
-        )
-        XCTAssertTrue(
-            source.contains("L10n.t(\"Your RAW original was not changed.\")"),
-            "the panel must state the RAW original is unchanged"
-        )
-        XCTAssertTrue(source.contains("Button(L10n.t(\"Reset\")"))
-        XCTAssertTrue(source.contains("isIdentity"), "the panel's own Reset must disable once geometry is already neutral")
+    func testEachGeometrySectionResetsItselfAndOnlyItself() {
+        var changed = PhotoAdjustments.neutral
+        changed.geometry = changed.geometry.rotatedClockwise().flippingHorizontal()
+        changed.geometry.flipVertical = true
+        changed.geometry.straightenDegrees = 2
+        changed.geometry.perspectiveHorizontal = 4
+        changed.geometry.perspectiveVertical = 5
+        changed.geometry.crop = NormalizedCropRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+        changed.geometry.cropAspectRatio = .square
+        changed.lensCorrection.mode = .manual
+        changed.lensCorrection.distortionAmount = 10
+        changed.lensCorrection.vignettingAmount = 11
+        changed.lensCorrection.tcaAmount = 12
+        for section in GeometrySection.allCases {
+            XCTAssertTrue(section.isNeutral(in: .neutral), "\(section)")
+            XCTAssertFalse(section.isNeutral(in: changed), "\(section)")
+            var reset = changed
+            section.reset(&reset)
+            XCTAssertTrue(section.isNeutral(in: reset), "\(section)")
+            for other in GeometrySection.allCases where other != section {
+                XCTAssertFalse(other.isNeutral(in: reset), "\(section) also reset \(other)")
+            }
+        }
+        for section in GeometrySection.allCases { section.reset(&changed) }
+        XCTAssertEqual(changed, .neutral)
+    }
+
+    /// A menu has no items until somebody opens it, so a test cannot press its
+    /// Reset. This checks what each menu is connected to.
+    func testTheResetInTheMenuOfAGeometrySectionResetsThatSectionOnAllSelectedPhotos() throws {
+        let source = try Self.loadSource("GeometryAdjustmentPanel.swift")
+        XCTAssertTrue(source.contains("editor.updateAdjustmentsWithAutoSync(isReset: true, section.reset)"))
+        XCTAssertTrue(source.contains(".disabled(section.isNeutral(in: editor.adjustments))"))
+        for (section, title) in [
+            ("rotateAndFlip", "Rotate & Flip"), ("straighten", "Straighten"), ("perspective", "Perspective"),
+            ("crop", "Crop"), ("lensCorrection", "Lens Correction"),
+        ] {
+            XCTAssertTrue(source.contains("section(.\(section), L10n.t(\"\(title)\")"), section)
+        }
     }
 }

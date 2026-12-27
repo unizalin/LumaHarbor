@@ -62,10 +62,10 @@ final class AdvancedMaskPanelContractTests: XCTestCase {
     func testMaskAndSpotHealRowsExposeTheWholeStableTouchTarget() throws {
         let source = try Self.panelSource()
         let buttons = [
-            ("func maskSelectionButton", "func maskActions", ".frame(minHeight: 44, alignment: .leading)"),
-            ("func spotHealSelectionButton", "func spotHealActions", ".frame(minHeight: 44, alignment: .leading)"),
-            ("func adjustmentBrushRow", "adjustment-brush-enabled-", ".frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)"),
-            ("if showsBrushMaskPreview, selected", "brush-mask-preview-toggle", ".frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)")
+            ("func maskSelectionButton", "func maskActions", "minHeight: AdjustmentControlMetrics.actionMinimumHeight"),
+            ("func spotHealSelectionButton", "func spotHealActions", "minHeight: AdjustmentControlMetrics.actionMinimumHeight"),
+            ("func adjustmentBrushRow", "adjustment-brush-enabled-", "minHeight: AdjustmentControlMetrics.actionMinimumHeight"),
+            ("if showsBrushMaskPreview, selected", "brush-mask-preview-toggle", "minHeight: AdjustmentControlMetrics.actionMinimumHeight")
         ]
         for (start, end, frame) in buttons {
             let startRange = try XCTUnwrap(source.range(of: start))

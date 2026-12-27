@@ -13,23 +13,10 @@ import SwiftUI
 struct PadHistogramBlock: View {
     let histogram: HistogramData?
     let vectorscope: VectorscopeData?
+    @Binding var isExpanded: Bool
 
     var body: some View {
-        HistogramPanel(histogram: histogram, vectorscope: vectorscope)
-    }
-}
-
-/// How the RAW file was read. Closed until somebody looks for it.
-struct PadRenderDiagnosticsBlock: View {
-    let recipe: ResolvedRawRenderRecipe?
-    @State private var isExpanded = false
-
-    var body: some View {
-        if recipe != nil {
-            InspectorLevel1DisclosureGroup(L10n.t("Render Diagnostics"), isExpanded: $isExpanded) {
-                RawRenderDiagnosticsPanel(recipe: recipe, showsTitle: false)
-            }
-        }
+        HistogramPanel(histogram: histogram, vectorscope: vectorscope, isExpanded: $isExpanded)
     }
 }
 
@@ -40,7 +27,7 @@ struct PadMetadataBlock: View {
     let photo: PhotoAsset?
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
 
-    @State private var showsFileInfo = true
+    @Binding var sections: InfoSectionExpansion
     @State private var keywordText: String
     @State private var shownKeywords: [PhotoKeyword]?
     @State private var isSavingKeywords = false
@@ -49,8 +36,10 @@ struct PadMetadataBlock: View {
     init(
         snapshot: EditorMetadataSnapshot,
         photo: PhotoAsset?,
-        batchCoordinator: PadBatchAdjustmentCoordinator
+        batchCoordinator: PadBatchAdjustmentCoordinator,
+        sections: Binding<InfoSectionExpansion>
     ) {
+        _sections = sections
         self.snapshot = snapshot
         self.photo = photo
         self.batchCoordinator = batchCoordinator
@@ -61,19 +50,19 @@ struct PadMetadataBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // What the user sets for the photo comes first, then what the file says.
-            AdjustmentRowGrid {
-                ratingControls
-                flagControl
+            InspectorLevel1DisclosureGroup(L10n.t("Curation"), isExpanded: $sections.curation) {
+                AdjustmentRowGrid {
+                    ratingControls
+                    flagControl
+                }
+                keywordControls
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
-            keywordControls
-            if let message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-            }
-            Divider().padding(.bottom, InspectorHierarchyMetrics.touchGroupGap)
-            InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $showsFileInfo) {
+            InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $sections.fileInfo) {
                 LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 0) {
                     ForEach(fileInfo, id: \.label) { item in
                         ViewThatFits(in: .horizontal) {

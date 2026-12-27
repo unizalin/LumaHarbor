@@ -1,18 +1,25 @@
+import AppKit
 import XCTest
 @testable import AdjustmentUI
 
-/// Inspector hierarchy/typography spec (2026-09-14) §5.4's platform metrics
-/// table. These tests run on the macOS host, so they pin the macOS branch of
+/// The sizes of a setting's row (user decision of 2026-12-27). These tests run on the macOS host, so they pin the macOS branch of
 /// each constant; the iOS branch is exercised by the iPad Simulator
 /// `xcodebuild` used elsewhere in this repo's verification, not by
 /// `swift test` on macOS.
 final class AdjustmentControlMetricsTests: XCTestCase {
-    func testMacOSNudgeHitTargetIsWithinTheSpecifiedRange() {
-        XCTAssertTrue((28...32).contains(AdjustmentControlMetrics.nudgeHitTarget), "macOS nudge/reset hit target must be 28-32pt")
+    func testMacButtonsOfASettingKeepAPointerSizedTarget() {
+        XCTAssertEqual(AdjustmentControlMetrics.nudgeHitTarget, 24)
+        XCTAssertEqual(AdjustmentControlMetrics.resetHitTarget, 24)
     }
 
-    func testMacNumericFieldLeavesRoomForReadableSignedValues() {
-        XCTAssertGreaterThanOrEqual(AdjustmentControlMetrics.numericFieldWidth, 84)
+    func testMacNumericFieldShowsTheLongestValues() {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: AdjustmentControlMetrics.numericFontSize, weight: .regular)
+        for value in ["-100.0", "+100.0", "50000", "+5.00"] {
+            let width = (value as NSString).size(withAttributes: [.font: font]).width
+            XCTAssertLessThanOrEqual(width + 2 * AdjustmentValueInput.fieldPadding, AdjustmentControlMetrics.numericFieldWidth, value)
+        }
+        // While the field has the keyboard, a border of 2 points is inside each edge.
+        XCTAssertGreaterThan(AdjustmentValueInput.fieldPadding, 2)
     }
 
     func testMacOSRowVerticalGapIsWithinTheSpecifiedRange() {
@@ -24,6 +31,6 @@ final class AdjustmentControlMetricsTests: XCTestCase {
     }
 
     func testMacOSActionHeightStaysCompact() {
-        XCTAssertEqual(AdjustmentControlMetrics.actionMinimumHeight, 36)
+        XCTAssertEqual(AdjustmentControlMetrics.actionMinimumHeight, 28)
     }
 }

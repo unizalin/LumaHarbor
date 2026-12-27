@@ -54,7 +54,7 @@ public struct LightroomImportView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(L10n.t("Bring Over Lightroom Edits"))
-                .font(.headline)
+                .panelTitle(.page)
                 .accessibilityAddTraits(.isHeader)
                 .padding([.horizontal, .top], 20)
                 .padding(.bottom, 8)

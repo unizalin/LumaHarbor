@@ -8,34 +8,34 @@ import SwiftUI
 /// never changes the recipe or adjustment state.
 public struct RawRenderDiagnosticsPanel: View {
     private let recipe: ResolvedRawRenderRecipe?
+    @Binding private var isExpanded: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 132
 
-    private let showsTitle: Bool
-
-    public init(recipe: ResolvedRawRenderRecipe?, showsTitle: Bool = true) {
+    public init(recipe: ResolvedRawRenderRecipe?, isExpanded: Binding<Bool>) {
         self.recipe = recipe
-        self.showsTitle = showsTitle
+        _isExpanded = isExpanded
     }
 
     public var body: some View {
         if let recipe {
-            VStack(alignment: .leading, spacing: 8) {
-                if showsTitle {
-                    Text(L10n.t("Render Diagnostics"))
-                        .font(.subheadline.weight(.semibold))
-                }
+            InspectorLevel1DisclosureGroup(L10n.t("Render Diagnostics"), isExpanded: $isExpanded) {
                 ForEach(RawRenderDiagnosticsPresenter.rows(for: recipe)) { row in
-                    HStack(alignment: .top, spacing: 8) {
+                    let isStacked = dynamicTypeSize >= .xxLarge
+                    let layout = isStacked
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                    layout {
                         Text(L10n.t(row.labelKey))
                             .foregroundStyle(.secondary)
-                            .frame(width: labelWidth, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: isStacked ? nil : labelWidth, alignment: .leading)
                         Text(row.displayValue)
                             .foregroundStyle(.primary)
-                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
                     }
-                    .font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .panelNoteFont()
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(row.identifier)
                 }

@@ -30,7 +30,6 @@ public struct RenderingProfilePanel: View {
             }
             .pickerStyle(.menu)
             .adjustmentMenuRow(L10n.t("Rendering Profile"))
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
 
             if editor.adjustments.renderingProfile.profileID != nil {
                 AdjustmentSliderRow(
@@ -46,7 +45,7 @@ public struct RenderingProfilePanel: View {
 
             if let reason = editor.adjustments.renderingProfile.fallbackReason, reason == "unknownProfile" {
                 Text(L10n.t("No Matching Profile"))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
             }
         }

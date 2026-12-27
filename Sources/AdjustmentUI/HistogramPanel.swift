@@ -20,37 +20,47 @@ public enum HistogramDisplayMode: String, CaseIterable, Identifiable, Sendable {
 /// iPad Info domain. The data still comes from the rendered preview, while the
 /// mode switch and clipping readout make the graph useful during exposure work.
 ///
-/// Collapsing/expanding is purely local `@State` (inspector hierarchy/
-/// preview spec §5.5): `histogram` itself only ever changes because the
-/// caller passed a new value from a delivered preview frame, so toggling
-/// `isCollapsed` can never submit a preview or recompute a histogram --
+/// Collapsing/expanding is pure view state, here or in the host (inspector
+/// hierarchy/preview spec §5.5): `histogram` itself only ever changes because
+/// the caller passed a new value from a delivered preview frame, so toggling
+/// `isExpanded` can never submit a preview or recompute a histogram --
 /// there is nothing in this type that could do either.
 public struct HistogramPanel: View {
     let histogram: HistogramData?
     let vectorscope: VectorscopeData?
     @State private var mode: HistogramDisplayMode = .rgb
     /// Local view choice: shows the Cb/Cr vectorscope instead of the curve.
-    /// Like `isCollapsed`, flipping it never submits a preview.
+    /// Like `isExpanded`, flipping it never submits a preview.
     @State private var showsVectorscope = false
-    @State private var isCollapsed = false
+    @State private var isExpandedHere = true
+    private let hostExpansion: Binding<Bool>?
 
     #if os(iOS)
     private static let plotHeight: CGFloat = 110
     /// The iPad panel is white in the light appearance.
     private static let luminanceColor = Color.gray
+    private static let showsOpenArrow = false
     #else
     private static let plotHeight: CGFloat = 132
-    private static let luminanceColor = Color.white
+    private static let luminanceColor = Color.primary
+    private static let showsOpenArrow = true
     #endif
 
-    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil) {
+    /// - Parameter isExpanded: From a host that remembers it. Without one the
+    ///   panel starts open.
+    public init(histogram: HistogramData?, vectorscope: VectorscopeData? = nil, isExpanded: Binding<Bool>? = nil) {
         self.histogram = histogram
         self.vectorscope = vectorscope
+        hostExpansion = isExpanded
     }
 
+    private var isExpanded: Binding<Bool> { hostExpansion ?? $isExpandedHere }
+    private var isCollapsed: Bool { !isExpanded.wrappedValue }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        PanelSection(showsContent: !isCollapsed || hasClipping) {
             header
+        } content: {
             if isCollapsed {
                 // The clipping readout stays visible in both scope modes.
                 if let histogram {
@@ -71,7 +81,7 @@ public struct HistogramPanel: View {
                 clippingSummary(histogram)
             } else {
                 Text(L10n.t("No histogram available yet"))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
                     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
@@ -90,7 +100,7 @@ public struct HistogramPanel: View {
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
         } else {
             Text(L10n.t("No vectorscope available yet"))
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 96, alignment: .center)
                 .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
@@ -99,28 +109,25 @@ public struct HistogramPanel: View {
 
     private var header: some View {
         ViewThatFits(in: .horizontal) {
-            HStack {
-                headerButton
-                Spacer(minLength: 8)
-                if !showsVectorscope {
-                    modePicker
-                        .frame(maxWidth: 190)
-                }
-                scopeToggle
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    headerButton
-                    Spacer(minLength: 8)
+            titleRow {
+                HStack(spacing: 4) {
+                    if !showsVectorscope { modePicker.frame(maxWidth: 190) }
                     scopeToggle
                 }
-                if !showsVectorscope {
-                    modePicker
-                        .frame(maxWidth: .infinity)
-                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                titleRow { scopeToggle }
+                if !showsVectorscope { modePicker }
             }
         }
+    }
+
+    private func titleRow<Trailing: View>(@ViewBuilder trailing: @escaping () -> Trailing) -> some View {
+        PanelDisclosureHeader(
+            title: L10n.t("Histogram"),
+            isExpanded: isExpanded,
+            showsOpenArrow: Self.showsOpenArrow, trailing: trailing
+        )
     }
 
     /// Icon-only toggle between the histogram curve and the vectorscope, so
@@ -144,32 +151,6 @@ public struct HistogramPanel: View {
         .help(L10n.t("Vectorscope"))
     }
 
-    private var headerButton: some View {
-        Button {
-            isCollapsed.toggle()
-        } label: {
-            #if os(iOS)
-            // The picker is at the trailing edge, so only a closed histogram
-            // shows the arrow, next to its name.
-            TouchSectionHeader(title: L10n.t("Histogram"), isExpanded: isCollapsed ? false : nil).fixedSize()
-            #else
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                    .foregroundStyle(.secondary)
-                Label(L10n.t("Histogram"), systemImage: "chart.bar.xaxis")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .contentShape(Rectangle())
-            #endif
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(isCollapsed ? L10n.t("Expand Histogram") : L10n.t("Collapse Histogram")))
-        .help(isCollapsed ? L10n.t("Expand Histogram") : L10n.t("Collapse Histogram"))
-        .frame(minHeight: 44)
-    }
-
     private var modePicker: some View {
         Picker(L10n.t("Histogram"), selection: $mode) {
             ForEach(HistogramDisplayMode.allCases) { item in
@@ -179,6 +160,9 @@ public struct HistogramPanel: View {
         .pickerStyle(.segmented)
         // The panel header already shows the same word.
         .labelsHidden()
+        #if os(macOS)
+        .fixedSize()
+        #endif
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 
@@ -194,8 +178,14 @@ public struct HistogramPanel: View {
                     clippingLabel(shadows: clipping.shadows, highlights: clipping.highlights)
                 }
             }
-            .font(.caption2)
+            .panelNoteFont()
         }
+    }
+
+    private var hasClipping: Bool {
+        guard let histogram else { return false }
+        let clipping = HistogramPresentationMetrics.clippingCounts(histogram)
+        return clipping.shadows > 0 || clipping.highlights > 0
     }
 
     @ViewBuilder

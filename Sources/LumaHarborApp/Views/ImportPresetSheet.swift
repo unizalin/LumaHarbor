@@ -22,7 +22,7 @@ struct ImportPresetSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(isShowingResults ? L10n.t("Preset Import Results") : L10n.t("Import Develop Presets"))
-                .font(.title3.weight(.semibold))
+                .panelTitle(.page)
 
             switch presetLibrary.importState {
             case .idle:
@@ -140,7 +140,7 @@ private struct ImportItemSummaryRow: View {
 
             if !item.preview.hasApplicableAdjustments {
                 Text(L10n.t("This preset has no adjustments LumaHarbor can apply yet."))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
             }
 
@@ -155,7 +155,7 @@ private struct ImportItemSummaryRow: View {
                     )
                 )
                 .toggleStyle(.checkbox)
-                .font(.caption)
+                .panelNoteFont()
             }
         }
     }

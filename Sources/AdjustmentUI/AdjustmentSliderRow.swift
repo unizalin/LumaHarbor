@@ -22,8 +22,8 @@ struct AdjustmentSliderRow: View {
     /// drag (inspector hierarchy/preview spec §5.6).
     let value: Double
     let range: ClosedRange<Double>
-    /// The value that `onReset` sets. On iPad the row offers Reset only when
-    /// the value differs.
+    /// The value that `onReset` sets. The row offers Reset only when the value
+    /// differs.
     let neutral: Double
     let fractionDigits: Int
     /// Fine-grained nudge and slider increment. All inspector controls use a
@@ -59,7 +59,7 @@ struct AdjustmentSliderRow: View {
     var accessibilityName: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.sliderSpacing) {
+        VStack(alignment: .leading, spacing: 0) {
             valueInput
             sizedSlider
         }
@@ -67,12 +67,6 @@ struct AdjustmentSliderRow: View {
             Button("\(L10n.t("Reset")) \(label)") { onReset() }
         }
     }
-
-    #if os(iOS)
-    static let sliderSpacing: CGFloat = 0
-    #else
-    static let sliderSpacing: CGFloat = 4
-    #endif
 
     private var valueInput: some View {
         AdjustmentValueInput(
@@ -161,7 +155,7 @@ struct AdjustmentSliderRow: View {
     }
 }
 
-/// The system slider. On iPadOS 26 it fills from `origin`, so a value below
+/// The system slider. On version 26 it fills from `origin`, so a value below
 /// the neutral point is as easy to see as one above it.
 struct OriginSlider: View {
     @Binding var value: Double
@@ -170,16 +164,12 @@ struct OriginSlider: View {
     let onEditingChanged: (Bool) -> Void
 
     var body: some View {
-        #if os(iOS)
-        if #available(iOS 26, *), let origin {
+        if #available(iOS 26, macOS 26, *), let origin {
             Slider(value: $value, in: range, neutralValue: origin, label: { EmptyView() },
                    onEditingChanged: onEditingChanged)
         } else {
             Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
         }
-        #else
-        Slider(value: $value, in: range, onEditingChanged: onEditingChanged)
-        #endif
     }
 }
 

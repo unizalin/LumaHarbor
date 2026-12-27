@@ -22,8 +22,8 @@ public struct ColorGradingAdjustmentPanel: View {
     ]
 
     public var body: some View {
-        ForEach(Array(Self.zones.enumerated()), id: \.offset) { _, zone in
-            Level2DisclosureGroup(L10n.t(zone.labelKey)) {
+        ForEach(Array(Self.zones.enumerated()), id: \.offset) { index, zone in
+            Level2DisclosureGroup(L10n.t(zone.labelKey), isFirst: index == 0) {
                 AdjustmentRowGrid {
                     zoneRow(zone.keyPath, fieldKey: "Hue", range: 0...360) { $0.hue }
                     zoneRow(zone.keyPath, fieldKey: "Saturation", range: 0...100) { $0.saturation }
@@ -31,6 +31,7 @@ public struct ColorGradingAdjustmentPanel: View {
                 }
             }
         }
+        Divider()
         AdjustmentRowGrid {
             AdjustmentSliderRow(
                 label: L10n.t("Balance"), value: editor.displayedAdjustments.colorGrading.balance,

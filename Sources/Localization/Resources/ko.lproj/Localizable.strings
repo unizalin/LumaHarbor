@@ -221,7 +221,6 @@
 "Free up space or choose a different destination, then export again." = "공간을 확보하거나 다른 위치를 선택한 후 다시 내보내세요.";
 "Grain" = "그레인";
 "Green" = "초록";
-"Group (optional, use / for nesting)" = "그룹 (선택 사항, /로 중첩)";
 "Highlights" = "하이라이트";
 "Histogram" = "히스토그램";
 "Hold to compare with the original, or click to pin it" = "길게 눌러 원본과 비교하거나 클릭하여 고정하세요";
@@ -520,7 +519,6 @@
 "Crop bottom left" = "자르기 왼쪽 아래";
 "Crop bottom right" = "자르기 오른쪽 아래";
 "Move crop" = "자르기 영역 이동";
-"Geometry adjustments are non-destructive." = "기하학적 조정은 비파괴적입니다.";
 "White Balance Eyedropper" = "화이트 밸런스 스포이드";
 "Cancel Eyedropper" = "스포이드 취소";
 "Click a point that should be neutral gray" = "중립 회색이어야 하는 지점을 클릭하세요";
@@ -532,7 +530,6 @@
 "Gradient (Off)" = "그레이디언트 (꺼짐)";
 "Enabled" = "사용함";
 "Delete Gradient" = "그레이디언트 삭제";
-"Local adjustments are non-destructive." = "부분 조정은 비파괴적입니다.";
 "Gradient Position" = "그레이디언트 위치";
 "Gradient Direction and Range" = "그레이디언트 방향 및 범위";
 "Add Spot Heal" = "스팟 힐링 추가";
@@ -740,8 +737,6 @@
 
 "Not Adjusted" = "조정 안 됨";
 "%d Adjusted" = "%d개 조정됨";
-"Collapse Histogram" = "히스토그램 접기";
-"Expand Histogram" = "히스토그램 펼치기";
 "Expanded" = "펼침";
 "Collapsed" = "접힘";
 "HSL" = "HSL(색조/채도/광도)";
@@ -1229,3 +1224,8 @@
 "Sync to 1 Photo" = "사진 1장에 동기화";
 "Sync to %d Photos" = "사진 %d장에 동기화";
 "Placed differently in each photo" = "사진마다 위치가 다름";
+"Actions" = "작업";
+"Add Item" = "추가";
+"Masks" = "마스크";
+"Watermark" = "워터마크";
+"Use / to nest groups." = "/로 하위 그룹을 만들 수 있습니다.";
