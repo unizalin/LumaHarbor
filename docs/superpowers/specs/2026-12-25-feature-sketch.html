@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LumaHarbor 新功能操作草圖</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#d9dade, #0e0e10);
+  --window: light-dark(#ececee, #1e1e20);
+  --side: light-dark(#dfe0e4, #28282b);
+  --bar: light-dark(#f7f7f8, #2d2d30);
+  --raised: light-dark(#ffffff, #3a3a3e);
+  --line: light-dark(#c4c5ca, #47474c);
+  --text: light-dark(#1b1b1e, #f0f0f2);
+  --soft: light-dark(#55565c, #b0b0b7);
+  --accent: light-dark(#0a62c9, #2f86ea);
+  --accent-text: light-dark(#0a56b0, #7cb8ff);
+  --well: light-dark(#d2d3d8, #151517);
+  --warn: #ffd166;
+  --keep: #7fe08f;
+  --drop: #ff9a92;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.5 -apple-system, "PingFang TC", sans-serif; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; background: var(--raised); border: 1px solid var(--line); border-radius: 7px; padding: 5px 12px; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+img { display: block; }
+
+/* What belongs to the sketch and not to the app */
+.guide { padding: 12px 16px; display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; }
+.guide nav { display: flex; gap: 6px; flex-wrap: wrap; }
+.guide nav button[aria-current=true] { background: var(--text); color: var(--window); border-color: var(--text); }
+.guide .device { margin-left: auto; }
+#try { flex-basis: 100%; margin: 0; min-height: 42px; }
+
+/* The app */
+.app { flex: 1; min-height: 0; margin: 0 16px 16px; background: var(--window); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; position: relative; container-type: inline-size; }
+.toolbar { display: flex; align-items: center; gap: 2px; min-height: 54px; padding: 4px 12px; background: var(--bar); border-bottom: 1px solid var(--line); }
+.lights { display: flex; gap: 8px; margin-right: 14px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i + i { background: #febc2e; }
+.lights i + i + i { background: #28c840; }
+.toolbar h1 { font-size: 15px; margin: 0 auto 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool { background: none; border-color: transparent; padding: 3px 7px; display: grid; justify-items: center; font-size: 11px; line-height: 1.3; gap: 1px; }
+.tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tool.on { color: var(--accent-text); }
+.library { flex: 1; min-height: 0; display: flex; }
+.side { width: 210px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 10px; }
+.side h2 { font-size: 12px; color: var(--soft); margin: 2px 6px 6px; }
+.folder { display: flex; align-items: center; gap: 4px; background: light-dark(#c3c5cc, #434349); border-radius: 7px; padding: 5px 4px 5px 10px; }
+.folder b { font-weight: 500; margin-right: auto; }
+.folder button { padding: 0 8px; border-color: transparent; background: none; font-weight: 700; }
+.count { background: var(--accent); color: #fff; border-radius: 9px; padding: 0 7px; font-size: 12px; }
+.foot { margin-top: auto; font-size: 12px; color: var(--soft); padding: 6px; }
+.content { flex: 1; min-width: 0; overflow: auto; }
+.banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 16px 0; padding: 7px 8px 7px 14px; border-radius: 9px; background: light-dark(#d6e6fb, #1c3654); }
+.banner b { margin-right: auto; font-weight: 500; }
+#sum { margin: 12px 16px 0; font-size: 12px; color: var(--soft); }
+#grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--cell, 165px), 1fr)); gap: 16px; padding: 12px 16px 20px; }
+.cell { min-width: 0; font-size: 12px; color: var(--soft); }
+.pic { display: block; position: relative; width: 100%; aspect-ratio: 3 / 2; padding: 0; background: var(--well); border: 2px solid transparent; border-radius: 6px; margin-bottom: 5px; color: #fff; }
+.pic img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.pic[aria-pressed=true] { border-color: var(--accent); }
+.stack .pic { box-shadow: 4px -4px 0 -1px var(--well), 4px -4px 0 0 var(--soft); }
+.tag { position: absolute; background: #000c; color: #fff; border-radius: 10px; padding: 0 8px; font-size: 12px; line-height: 20px; pointer-events: none; }
+.tag.tr { right: 5px; top: 5px; }
+.tag.tl { left: 5px; top: 5px; }
+.tag.bl { left: 5px; bottom: 5px; }
+.tag.new { background: var(--accent); }
+.tag.warn { color: var(--warn); }
+.keep { color: var(--keep); }
+.drop { color: var(--drop); }
+.menu { position: absolute; z-index: 5; min-width: 230px; background: var(--bar); border: 1px solid var(--line); border-radius: 9px; padding: 6px; box-shadow: 0 8px 30px #0006; }
+.menu button { display: flex; width: 100%; background: none; border-color: transparent; gap: 8px; text-align: left; }
+.menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.menu button::before { content: ""; width: 14px; }
+.menu button[aria-checked=true]::before { content: "✓"; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 8px; }
+
+/* Picking */
+#pick { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.head { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
+.head div { flex: 1; text-align: center; min-width: 0; }
+.head small { display: block; color: var(--soft); }
+#big { flex: 1; min-height: 120px; background: #000; overflow: hidden; position: relative; border: 0; border-radius: 0; padding: 0; cursor: zoom-in; }
+#big.zoomed { cursor: zoom-out; }
+#big img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#state { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); background: #000b; color: #fff; border-radius: 15px; padding: 4px 14px; display: flex; gap: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.see { display: flex; align-items: center; justify-content: center; gap: 8px 22px; flex-wrap: wrap; padding: 9px 16px 2px; }
+.seg { display: inline-flex; background: var(--well); border-radius: 8px; padding: 2px; }
+.seg button { border-color: transparent; background: none; padding: 3px 14px; }
+.seg button[aria-pressed=true] { background: var(--raised); border-color: var(--line); }
+.see label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
+.see input { width: 17px; height: 17px; accent-color: var(--accent); }
+#strip { display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; justify-content: safe center; flex: none; }
+#strip button { position: relative; width: 104px; height: 84px; flex: none; padding: 0; background: #000; border: 3px solid transparent; border-radius: 7px; overflow: hidden; }
+#strip button[aria-current=true] { border-color: var(--accent); }
+#strip img { width: 100%; height: 100%; object-fit: contain; }
+#strip.faces button { height: 104px; }
+#strip.faces img { object-fit: cover; }
+.out img { opacity: .35; }
+.keys { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 4px 16px 6px; }
+kbd { font: 12px ui-monospace, monospace; color: var(--soft); margin-left: 6px; }
+.fine { text-align: center; font-size: 12px; color: var(--soft); margin: 0; padding: 0 16px 10px; }
+
+/* Bringing over Lightroom edits */
+dialog { width: min(660px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; background: var(--window); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; }
+dialog::backdrop { background: #0008; }
+dialog h2 { font-size: 17px; margin: 0 0 4px; }
+dialog p { margin: 0 0 12px; }
+dialog small { color: var(--soft); font-size: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.pair figure { margin: 0; }
+.pair img { width: 100%; aspect-ratio: 3 / 2; border-radius: 6px; }
+.pair figcaption { font-size: 12px; color: var(--soft); text-align: center; margin-top: 3px; }
+.few { display: flex; gap: 8px; justify-content: center; margin-bottom: 16px; }
+.few button { padding: 0; width: 76px; border: 3px solid transparent; overflow: hidden; }
+.few button[aria-pressed=true] { border-color: var(--accent); }
+.few img { width: 100%; }
+.rows { border: 1px solid var(--line); border-radius: 9px; margin-bottom: 14px; }
+.rows > div { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; }
+.rows > div + div { border-top: 1px solid var(--line); }
+.rows b { min-width: 46px; font-variant-numeric: tabular-nums; }
+.rows span { flex: 1; min-width: 180px; }
+.rows select { font: inherit; padding: 3px; }
+.end { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* iPad: no window buttons or key hints, larger targets */
+.pad { border-radius: 22px; border: 8px solid #08080a; }
+.pad .lights, .pad kbd { display: none; }
+.pad button, .pad ~ dialog button { min-height: 44px; min-width: 44px; }
+.pad .see label { min-height: 44px; }
+
+@container (max-width: 720px) {
+  .side { width: 150px; }
+  .toolbar h1, .lights { display: none; }
+  .toolbar { justify-content: space-between; padding: 4px 6px; }
+  .tool { padding: 3px 4px; }
+  .head small { display: none; }
+}
+@container (max-width: 520px) {
+  .library { flex-direction: column; }
+  .side { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side h2, .foot { display: none; }
+  .toolbar { overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+<header class="guide">
+  <nav aria-label="功能">
+    <button data-tab="hint">1 閉眼與模糊提示</button>
+    <button data-tab="fresh">2 新照片自動出現</button>
+    <button data-tab="look">3 縮圖顯示修圖後</button>
+    <button data-tab="lr">4 搬入 Lightroom 修圖</button>
+  </nav>
+  <div class="seg device" role="group" aria-label="裝置"><button data-device="mac">Mac</button><button data-device="pad">iPad</button></div>
+  <p id="try" aria-live="polite"></p>
+</header>
+
+<main class="app" id="app">
+  <div class="toolbar" id="toolbar">
+    <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <h1>東岸旅行</h1>
+  </div>
+  <div class="library" id="library">
+    <aside class="side">
+      <h2>照片資料夾</h2>
+      <div class="folder"><b>東岸旅行</b><span class="count" id="count" hidden></span><button data-menu="folder" aria-label="東岸旅行的選單" aria-haspopup="menu">⋯</button></div>
+      <div class="foot" id="foot"></div>
+    </aside>
+    <div class="content" id="content">
+      <div class="banner" id="banner" hidden></div>
+      <p id="sum"></p>
+      <div id="grid"></div>
+    </div>
+  </div>
+  <section id="pick" hidden>
+    <div class="head"><button data-do="back">回到相片庫</button><div><b id="title"></b><small>點照片可以放大，換張時位置不變。</small></div><button data-do="same">編輯這張</button></div>
+    <button id="big" aria-label="放大或縮小照片"><img id="photo" alt=""><span id="state"></span></button>
+    <div class="see">
+      <div class="seg" role="group" aria-label="小圖顯示"><button data-strip="whole">整張</button><button data-strip="faces">只看臉</button></div>
+      <label><input type="checkbox" id="hints" checked>閉眼與模糊提示</label>
+    </div>
+    <div id="strip"></div>
+    <div class="keys">
+      <button data-do="prev">上一張照片<kbd>←</kbd></button><button data-do="next">下一張照片<kbd>→</kbd></button>
+      <button data-flag="pick"><span class="keep">⚑</span> 挑選<kbd>P</kbd></button><button data-flag="reject"><span class="drop">✕</span> 拒絕<kbd>X</kbd></button><button data-flag="">清除旗標<kbd>U</kbd></button>
+      <button class="main" data-do="only">只留這張，其他拒絕</button><button data-do="undo">復原</button><button data-do="group">下一組</button>
+    </div>
+    <p class="fine">提示只供參考，App 不會自己挑選或拒絕。「拒絕」只是做記號，不會刪除照片。</p>
+  </section>
+</main>
+<dialog id="lr" aria-labelledby="lrTitle"></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---------- Drawn photos: no real person or place ----------
+function person(x, y, size, p) {
+  const eye = side => p.eyes === 'shut'
+    ? `<path d="M${side * 15 - 7} -3q7 6 14 0" stroke="#3a2a25" stroke-width="2.4" fill="none"/>`
+    : `<ellipse cx="${side * 15}" cy="-4" rx="7" ry="4.6" fill="#fff"/><circle cx="${side * 15 + (p.look || 0)}" cy="-4" r="3.6" fill="#3a2a25"/><circle cx="${side * 15 + (p.look || 0) + 1}" cy="-5.2" r="1.1" fill="#fff"/><path d="M${side * 15 - 7.5} -6q7.5 -5 15 0" stroke="#3a2a25" stroke-width="2" fill="none"/>`;
+  return `<g transform="translate(${x} ${y}) scale(${size}) rotate(${p.tilt || 0})">
+    <path d="M-78 150c0 -58 30 -78 78 -78s78 20 78 78z" fill="${p.shirt}"/><path d="M-13 38h26v36q-13 14 -26 0z" fill="#d49f7f"/>
+    <path d="M-44 6c-4 -46 14 -66 44 -66s48 20 44 66c2 30 6 44 -4 56h-80c-10 -12 -6 -26 -4 -56z" fill="${p.hair}"/>
+    <ellipse cy="4" rx="34" ry="42" fill="#e8b795"/><path d="M-36 -8c4 -30 20 -38 38 -38s32 10 34 38c-16 -4 -28 -12 -36 -22 -8 12 -20 20 -36 22z" fill="${p.hair}"/>
+    ${eye(-1)}${eye(1)}<path d="M-23 -15q8 -5 15 -1M8 -16q8 -4 15 1" stroke="${p.hair}" stroke-width="2.6" fill="none"/>
+    <path d="M0 0q-5 12 1 13" stroke="#bf8566" stroke-width="2" fill="none"/>
+    ${p.smile ? '<path d="M-13 22q13 15 26 0z" fill="#fff" stroke="#a54b48" stroke-width="2"/>' : '<path d="M-9 25q9 5 18 0" stroke="#a54b48" stroke-width="3" fill="none"/>'}</g>`;
+}
+const SCENES = {
+  sea: (a, b) => `<rect width="600" height="260" fill="url(#g)"/><circle cx="${120 + a * 330}" cy="${110 + b * 50}" r="34" fill="#f3dfb4"/><path d="M0 235L90 205 190 225 300 ${190 + b * 20} 430 228 600 200V262H0z" fill="#6d7a84"/><rect y="255" width="600" height="145" fill="#59788a"/><path d="M0 285h230M280 300h320M60 325h260M380 340h180" stroke="#8fa9b5" stroke-width="3"/><path d="M0 372q150 -34 300 -12t300 -10V400H0z" fill="#b3a58e"/>`,
+  hill: (a, b) => `<rect width="600" height="400" fill="url(#g)"/><path d="M0 250L${110 + a * 60} 95 250 235 ${370 + b * 50} 70 600 260V400H0z" fill="#75808f"/><path d="M${110 + a * 60} 95l-34 54 34 -12 26 24zM${370 + b * 50} 70l-44 62 40 -14 40 26z" fill="#dfe3e8"/><path d="M0 290q160 -60 320 -10t280 -20V400H0z" fill="#5f7360"/><path d="M0 345q220 -50 600 0V400H0z" fill="#485b48"/>`,
+  town: (a, b) => { let s = '<rect width="600" height="400" fill="url(#n)"/>'; for (let i = 0; i < 11; i++) { const h = 90 + ((i * 67 + a * 190) % 170), x = i * 56 - 8; s += `<rect x="${x}" y="${330 - h}" width="52" height="${h}" fill="#${['343a4a', '3f4657', '2c3140'][i % 3]}"/>`; for (let j = 0; j < h / 24 - 1; j++) for (let k = 0; k < 3; k++) if ((i * 7 + j * 5 + k * 3 + (b * 9 | 0)) % 4) s += `<rect x="${x + 8 + k * 14}" y="${342 - h + j * 23}" width="8" height="11" fill="#c9b07c"/>`; } return s + '<rect y="330" width="600" height="70" fill="#262a36"/><path d="M40 345v40M170 345v48M330 345v36M480 345v46" stroke="#a89468" stroke-width="7" opacity=".55"/>'; },
+  wood: (a, b) => { let s = '<rect width="600" height="400" fill="url(#w)"/><path d="M250 400L292 215h22L400 400z" fill="#a19780"/>'; for (let i = 0; i < 12; i++) { const x = (i * 53 + a * 50) % 620 - 10, far = Math.abs(x - 300) / 300, h = 130 + far * 230; if (far > .16) s += `<rect x="${x - 4 - far * 5}" y="${330 - h * .5}" width="${8 + far * 10}" height="${h * .55}" fill="#5b4d40"/><ellipse cx="${x}" cy="${290 - h * .55}" rx="${34 + far * 46}" ry="${58 + far * 62}" fill="#${['5f7352', '6f8058', '536848'][i % 3]}"/>`; } return s; },
+  boat: (a, b) => `<rect width="600" height="400" fill="url(#g)"/><path d="M0 180L140 120 270 172 420 105 600 176V210H0z" fill="#7c8b8d"/><rect y="205" width="600" height="195" fill="#5d7d80"/><path d="M0 240h170M330 250h270M60 372h230M400 360h170" stroke="#86a3a4" stroke-width="3"/><g transform="translate(${150 + a * 200} ${270 + b * 25})"><path d="M0 26h170l-28 36H26z" fill="#a4574a"/><path d="M76 24V-86l64 96zM68 24V-60L22 12z" fill="#e6e0d2"/></g>`,
+};
+const DEFS = `<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#8fa3b4"/><stop offset="1" stop-color="#d6cfc2"/></linearGradient><linearGradient id="n" x2="0" y2="1"><stop stop-color="#2b3145"/><stop offset="1" stop-color="#6b6272"/></linearGradient><linearGradient id="w" x2="0" y2="1"><stop stop-color="#b9c2ab"/><stop offset="1" stop-color="#7d8567"/></linearGradient>
+<filter id="soft"><feGaussianBlur stdDeviation="4.5"/></filter><filter id="shake"><feGaussianBlur stdDeviation="9 1"/></filter>
+<filter id="vivid" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="2"/><feComponentTransfer><feFuncR type="linear" slope="1.4" intercept="-.13"/><feFuncG type="linear" slope="1.32" intercept="-.12"/><feFuncB type="linear" slope="1.3" intercept="-.13"/></feComponentTransfer></filter>
+<filter id="gold" color-interpolation-filters="sRGB"><feColorMatrix values="1.4 .1 0 0 -.02 .08 1.12 0 0 -.05 0 0 .84 0 -.08 0 0 0 1 0"/></filter>
+<filter id="mono" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="1.7" intercept="-.33"/><feFuncG type="linear" slope="1.7" intercept="-.33"/><feFuncB type="linear" slope="1.7" intercept="-.33"/></feComponentTransfer></filter></defs>`;
+const cache = {};
+function picture(p, look, faces) {
+  const key = [p.id, look, !!faces].join();
+  if (cache[key]) return cache[key];
+  const body = SCENES[p.scene](p.a, p.b) + (p.people || []).map(q => person(q.x, q.y, q.size, q)).join('');
+  let box = '0 0 600 400', w = 1200, h = 800;
+  if (faces) { const c = p.people.reduce((s, q) => s + q.x, 0) / p.people.length, r = p.people.length > 1 ? 145 : 82; box = `${c - r} ${p.people[0].y - r} ${2 * r} ${2 * r}`; w = h = 500; }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${box}">${DEFS}<g${look ? ` filter="url(#${look})"` : ''}><g${p.blur ? ` filter="url(#${p.blur})"` : ''}>${body}</g></g></svg>`;
+  return cache[key] = 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+
+// ---------- State ----------
+const ann = o => ({ x: 300, y: 185, size: 1.25, hair: '#3b2a26', shirt: '#b9655a', ...o });
+const two = (a, b) => [ann({ x: 215, y: 200, size: 1.1, ...a }), ann({ x: 385, y: 192, size: 1.1, hair: '#1f2126', shirt: '#4c6a86', ...b })];
+let photos, state, last;
+function reset() {
+  photos = [
+    ['sea', .2, .5, '10:24:31', { burst: 0, people: [ann({ smile: 1 })] }],
+    ['sea', .2, .5, '10:24:32', { burst: 0, people: [ann({ eyes: 'shut', smile: 1, x: 304 })], hint: '可能閉眼' }],
+    ['sea', .2, .5, '10:24:33', { burst: 0, people: [ann({ tilt: -7, x: 292 })], blur: 'shake', hint: '可能模糊' }],
+    ['sea', .2, .5, '10:24:34', { burst: 0, people: [ann({ tilt: 5, smile: 1, look: 1 })] }],
+    ['sea', .2, .5, '10:24:35', { burst: 0, people: [ann({ look: 3, tilt: 2 })] }],
+    ['hill', .4, .3, '11:02:10', { edit: 'vivid' }],
+    ['boat', .3, .6, '11:15:48', { lr: 'gold' }],
+    ['wood', .5, .2, '11:40:05', {}],
+    ['wood', .1, .8, '12:06:20', { burst: 1, people: two({ smile: 1 }, { eyes: 'shut' }), hint: '1 人可能閉眼' }],
+    ['wood', .1, .8, '12:06:21', { burst: 1, people: two({ smile: 1 }, { smile: 1 }) }],
+    ['wood', .1, .8, '12:06:22', { burst: 1, people: two({ eyes: 'shut' }, { eyes: 'shut', smile: 1 }), hint: '2 人可能閉眼' }],
+    ['wood', .1, .8, '12:06:23', { burst: 1, people: two({ smile: 1, tilt: 4 }, { smile: 1, tilt: -4 }), blur: 'soft', hint: '可能模糊' }],
+    ['sea', .8, .2, '14:20:41', { edit: 'gold' }],
+    ['hill', .9, .8, '14:51:12', { lr: 'mono' }],
+    ['town', .3, .4, '18:47:02', { lr: 'vivid' }],
+    ['boat', .9, .1, '19:03:55', { edit: 'mono', lr: 'vivid' }],
+    ['town', .8, .9, '19:32:18', { lr: 'broken' }],
+    ['hill', .1, .5, '19:40:09', { lr: 'gold' }],
+  ].map(([scene, a, b, time, more], i) => ({ id: 1001 + i, scene, a, b, time, flag: '', edit: '', ...more }));
+  state = { tab: 'hint', device: state?.device || 'mac', bursts: true, looks: true, size: 'normal', onlyNew: false, selected: null, group: 0, index: 0, strip: 'whole', hints: true, zoom: '', moved: null, lrIndex: 0, conflict: 'keep' };
+  last = null;
+}
+const group = n => photos.filter(p => p.burst === n);
+const found = kind => photos.filter(p => p.lr && (kind === 'broken' ? p.lr === 'broken' : p.lr !== 'broken' && !!p.edit === (kind === 'conflict')));
+const flagText = f => f === 'pick' ? '<span class="keep">⚑ 挑選</span>' : f === 'reject' ? '<span class="drop">✕ 拒絕</span>' : '';
+
+// ---------- Library ----------
+const ICONS = {
+  選取: '<circle cx="10" cy="10" r="7.5"/><path d="M6.5 10l2.5 2.5 4.5 -5"/>',
+  連拍: '<rect x="2.5" y="8" width="15" height="9.5" rx="1.5"/><path d="M4.5 5.2h11M6.5 2.5h7"/>',
+  排序: '<path d="M6.5 16V4M3.5 7l3 -3 3 3M13.5 4v12M10.500 13l3 3 3 -3"/>',
+  篩選: '<circle cx="10" cy="10" r="7.5"/><path d="M6 8h8M7.500 10.800h5M9 13.500h2"/>',
+  關鍵字: '<path d="M3 3h6.500l7.500 7.500 -6.500 6.500L3 9.500z"/><circle cx="6.600" cy="6.600" r="1"/>',
+  縮圖: '<rect x="3" y="3" width="5.800" height="5.800" rx="1"/><rect x="11.200" y="3" width="5.800" height="5.800" rx="1"/><rect x="3" y="11.200" width="5.800" height="5.800" rx="1"/><rect x="11.200" y="11.200" width="5.800" height="5.800" rx="1"/>',
+  匯出: '<path d="M10 12V2.500M7 5l3 -3 3 3M5 8.500H3.500v9h13v-9H15"/>',
+  重新掃描: '<path d="M16.500 10a6.500 6.500 0 1 1 -2 -4.700M16.800 2.500v3.500h-3.500"/>',
+};
+$('toolbar').insertAdjacentHTML('beforeend', Object.entries(ICONS).map(([name, icon]) =>
+  `<button class="tool" ${name === '縮圖' ? 'data-menu="size" aria-haspopup="menu"' : name === '連拍' ? 'data-do="bursts"' : 'data-do="same"'} id="tool-${name}"><svg viewBox="0 0 20 20" aria-hidden="true">${icon}</svg>${name}</button>`).join(''));
+
+function drawLibrary() {
+  const fresh = photos.filter(p => p.isNew);
+  if (!fresh.length) state.onlyNew = false;
+  $('banner').hidden = !fresh.length;
+  $('banner').innerHTML = `<b>新增 ${fresh.length} 張照片</b><button data-do="onlyNew">${state.onlyNew ? '看全部' : '只看新的'}</button><button data-do="seen" aria-label="關閉通知">✕</button>`;
+  $('count').hidden = !fresh.length;
+  $('count').textContent = '+' + fresh.length;
+  $('foot').textContent = fresh.length ? '剛剛更新' : '已是最新';
+  $('tool-連拍').classList.toggle('on', state.bursts);
+  $('tool-連拍').setAttribute('aria-pressed', state.bursts);
+  $('grid').style.setProperty('--cell', { small: '120px', normal: '165px', large: '250px' }[state.size]);
+  let tiles = 0;
+  const shown = photos.filter(p => !state.onlyNew || p.isNew);
+  $('grid').innerHTML = shown.map(p => {
+    const all = p.burst == null ? null : group(p.burst), closed = all && state.bursts;
+    if (closed && all[0] !== p) return '';
+    tiles++;
+    const cover = closed ? all.find(x => x.flag === 'pick') || all.find(x => x.flag !== 'reject') || p : p;
+    const look = state.looks ? cover.edit : '';
+    const kept = closed && all.filter(x => x.flag === 'pick').length, out = closed && all.filter(x => x.flag === 'reject').length;
+    const marks = closed ? [kept && `<span class="keep">⚑ ${kept}</span>`, out && `<span class="drop">✕ ${out}</span>`].filter(Boolean).join(' ') : flagText(p.flag);
+    return `<div class="cell ${closed ? 'stack' : ''}"><button class="pic ${!closed && p.flag === 'reject' ? 'out' : ''}" ${all ? `data-open="${p.id}"` : `data-select="${p.id}" aria-pressed="${state.selected === p.id}"`} aria-label="${closed ? `連拍 ${all.length} 張` : `LH0${p.id}`}">
+      <img src="${picture(cover, look)}" alt="">${closed ? `<span class="tag tr">${all.length} 張</span>` : ''}${cover.edit ? `<span class="tag ${closed ? 'tl' : 'tr'}">已編輯</span>` : ''}${p.isNew ? '<span class="tag tl new">新</span>' : ''}${marks ? `<span class="tag bl">${marks}</span>` : ''}</button>LH0${p.id}</div>`;
+  }).join('');
+  $('sum').textContent = tiles === shown.length ? `${shown.length} 張照片` : `${shown.length} 張照片，收成 ${tiles} 格`;
+}
+
+// ---------- Picking ----------
+function drawPick() {
+  const all = group(state.group), p = all[state.index], hint = q => state.hints && q.hint;
+  $('title').textContent = `第 ${state.group + 1} 組，共 2 組`;
+  $('photo').src = picture(p, state.looks ? p.edit : '');
+  $('photo').alt = `LH0${p.id}`;
+  $('photo').style.transform = state.zoom ? 'scale(2.5)' : '';
+  if (state.zoom) $('photo').style.transformOrigin = state.zoom;
+  $('big').classList.toggle('zoomed', !!state.zoom);
+  $('state').innerHTML = `<span>${state.index + 1} / ${all.length}</span><span>${p.time}</span><span>${flagText(p.flag) || '無旗標'}</span>${hint(p) ? `<span style="color:var(--warn)">${p.hint}</span>` : ''}`;
+  $('strip').className = state.strip;
+  $('strip').innerHTML = all.map((q, i) => `<button data-index="${i}" aria-current="${i === state.index}" class="${q.flag === 'reject' ? 'out' : ''}" aria-label="第 ${i + 1} 張${hint(q) ? '，' + q.hint : ''}"><img src="${picture(q, '', state.strip === 'faces')}" alt="">${hint(q) ? `<span class="tag tl warn">${q.hint.replace('可能', '')}</span>` : ''}${q.flag ? `<span class="tag bl">${flagText(q.flag).replace(/ (挑選|拒絕)/, '')}</span>` : ''}</button>`).join('');
+  $('strip').children[state.index].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  document.querySelectorAll('[data-strip]').forEach(b => b.setAttribute('aria-pressed', b.dataset.strip === state.strip));
+  $('hints').checked = state.hints;
+  const button = name => document.querySelector(`[data-do=${name}]`);
+  button('prev').disabled = !state.index;
+  button('next').disabled = state.index === all.length - 1;
+  button('group').disabled = state.group === 1;
+  button('undo').disabled = !last;
+}
+function setFlags(change) {
+  const all = group(state.group);
+  last = all.map(p => [p, p.flag, state.index]);
+  change(all);
+}
+
+// ---------- Lightroom ----------
+function drawLightroom() {
+  const ready = found('ready'), conflict = found('conflict'), broken = found('broken');
+  const list = [...ready, ...(state.conflict === 'replace' ? conflict : [])];
+  state.lrIndex = Math.min(state.lrIndex, list.length - 1);
+  const p = list[state.lrIndex];
+  $('lr').innerHTML = `<h2 id="lrTitle">搬入 Lightroom 修圖</h2><p>在「東岸旅行」找到 ${ready.length + conflict.length + broken.length} 張有 Lightroom 修圖的照片。先看結果，按下搬入前什麼都不會改。</p>
+    <div class="pair"><figure><img src="${picture(p, p.edit)}" alt=""><figcaption>現在</figcaption></figure><figure><img src="${picture(p, p.lr)}" alt=""><figcaption>搬入後</figcaption></figure></div>
+    <div class="few">${list.map((q, i) => `<button data-lr="${i}" aria-pressed="${i === state.lrIndex}" aria-label="預覽 LH0${q.id}"><img src="${picture(q, q.lr)}" alt=""></button>`).join('')}</div>
+    <div class="rows"><div><b>${ready.length} 張</b><span>可以搬入</span></div>
+    <div><b>${conflict.length} 張</b><span>你在這裡已經修過</span><select id="conflict" aria-label="已經修過的照片"><option value="keep">保留這裡的</option><option value="replace">改用 Lightroom 的</option></select></div>
+    <div><b>${broken.length} 張</b><span>LH0${broken[0].id} 的 Lightroom 檔案損壞，會略過</span></div></div>
+    <p><b>會搬：</b>曝光、白平衡、色調、曲線、顏色、銳化與降噪。看起來會接近，但不會完全相同。<br><b>不會搬：</b>遮罩、去汙點、裁切。<br><small>只讀照片旁邊的 .xmp 檔，不會改動它。在 Lightroom 選取照片按 ⌘S 就會產生。</small></p>
+    <div class="end"><button data-do="lrCancel">取消</button><button class="main" data-do="lrGo">搬入 ${list.length} 張</button></div>`;
+  $('conflict').value = state.conflict;
+}
+
+// ---------- Everything ----------
+const TRY = {
+  hint: '看下面的小圖：黃字標出可能閉眼或模糊的照片。按「只看臉」可以一次比較每張的表情，按 P 挑選、X 拒絕。',
+  fresh: '<button data-do="arrive" class="main">把 6 張新照片放進資料夾</button>　按下後不用重新掃描，照片會自己出現。',
+  look: '修過的照片現在直接顯示修好的樣子。按工具列的「縮圖」，可以切回原始樣子。',
+  lr: '按左邊資料夾旁的「⋯」，選「搬入 Lightroom 修圖…」。搬完會直接在縮圖上看到結果。',
+};
+function draw() {
+  $('app').className = 'app ' + (state.device === 'pad' ? 'pad' : '');
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-current', b.dataset.tab === state.tab));
+  document.querySelectorAll('[data-device]').forEach(b => b.setAttribute('aria-pressed', b.dataset.device === state.device));
+  const picking = state.view === 'pick';
+  $('pick').hidden = !picking;
+  $('library').hidden = $('toolbar').hidden = picking;
+  picking ? drawPick() : drawLibrary();
+}
+function say(html) { $('try').innerHTML = html; }
+function openTab(tab) {
+  reset();
+  state.tab = tab;
+  state.view = tab === 'hint' ? 'pick' : 'library';
+  closeMenu();
+  say(TRY[tab]);
+  draw();
+  $('content').scrollTop = 0;
+}
+function closeMenu() { document.querySelector('.menu')?.remove(); }
+function openMenu(button) {
+  const same = document.querySelector('.menu')?.dataset.kind === button.dataset.menu;
+  closeMenu();
+  if (same) return;
+  const kind = button.dataset.menu, item = (label, act, on) => `<button role="${on == null ? 'menuitem' : 'menuitemradio'}" ${on == null ? '' : `aria-checked="${on}"`} data-do="${act}">${label}</button>`;
+  const html = kind === 'size'
+    ? item('精簡', 'size-small', state.size === 'small') + item('預設', 'size-normal', state.size === 'normal') + item('大', 'size-large', state.size === 'large') + '<hr>' + item('顯示修圖後的樣子', 'looks', state.looks)
+    : item('重新掃描', 'same') + item('搬入 Lightroom 修圖…', 'lrOpen') + '<hr>' + item('從 LumaHarbor 移除', 'same');
+  $('app').insertAdjacentHTML('beforeend', `<div class="menu" role="menu" data-kind="${kind}">${html}</div>`);
+  const menu = document.querySelector('.menu'), a = $('app').getBoundingClientRect(), r = button.getBoundingClientRect();
+  menu.style.top = r.bottom - a.top + 4 + 'px';
+  menu.style.left = Math.max(8, Math.min(r.left - a.left, a.width - menu.offsetWidth - 24)) + 'px';
+  menu.querySelector('button').focus();
+}
+const ACTIONS = {
+  same: () => say('這個按鈕和現在的 App 一樣，草圖沒有做。'),
+  back: () => { state.view = 'library'; say('挑片的結果會留在相片庫。再點一次連拍就能回來。'); },
+  prev: () => state.index--,
+  next: () => state.index++,
+  only: () => setFlags(all => all.forEach((p, i) => p.flag = i === state.index ? 'pick' : 'reject')),
+  undo: () => { last.forEach(([p, flag, index]) => { p.flag = flag; state.index = index; }); last = null; },
+  group: () => { state.group = 1; state.index = 0; state.zoom = ''; last = null; },
+  bursts: () => state.bursts = !state.bursts,
+  onlyNew: () => state.onlyNew = !state.onlyNew,
+  seen: () => photos.forEach(p => p.isNew = false),
+  looks: () => { state.looks = !state.looks; say(state.looks ? '現在顯示修圖後的樣子。' : '現在顯示相機拍下的原始樣子。修圖還在，只是縮圖不顯示。'); },
+  'size-small': () => state.size = 'small',
+  'size-normal': () => state.size = 'normal',
+  'size-large': () => state.size = 'large',
+  arrive: () => {
+    [['sea', .5, .9], ['town', .5, .1], ['boat', .6, .4], ['wood', .9, .5], ['hill', .6, .1], ['sea', .95, .7]].forEach(([scene, a, b], i) =>
+      photos.unshift({ id: 1024 - i, scene, a, b, time: '20:1' + i + ':00', flag: '', edit: '', isNew: true }));
+    photos.sort((x, y) => !!y.isNew - !!x.isNew || x.id - y.id);
+    say('照片自己出現了，並標上「新」。按「只看新的」可以先看這 6 張，按 ✕ 就收起通知。');
+  },
+  lrOpen: () => { drawLightroom(); $('lr').showModal(); },
+  lrCancel: () => { $('lr').close(); say('已取消，照片都沒有改變。'); },
+  lrGo: () => {
+    const list = [...found('ready'), ...(state.conflict === 'replace' ? found('conflict') : [])];
+    state.moved = list.map(p => [p, p.edit]);
+    list.forEach(p => p.edit = p.lr);
+    $('lr').close();
+    say(`搬入了 ${list.length} 張，縮圖已經換成新的樣子。　<button data-do="lrUndo">復原這次搬入</button>`);
+  },
+  lrUndo: () => { state.moved.forEach(([p, edit]) => p.edit = edit); say('已復原，照片回到搬入前的樣子。'); },
+};
+function flag(value) {
+  setFlags(all => { all[state.index].flag = value; if (value && state.index < all.length - 1) state.index++; });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || !b.dataset.menu) if (!e.target.closest('.menu') || b) closeMenu();
+  if (!b) return;
+  const d = b.dataset;
+  if (d.menu) return openMenu(b);
+  if (d.tab) return openTab(d.tab);
+  if (d.device) state.device = d.device;
+  else if (d.do) ACTIONS[d.do]();
+  else if (d.flag != null) flag(d.flag);
+  else if (d.index) state.index = +d.index;
+  else if (d.strip) state.strip = d.strip;
+  else if (d.lr) { state.lrIndex = +d.lr; return drawLightroom(); }
+  else if (d.select) state.selected = +d.select;
+  else if (d.open) { const p = photos.find(x => x.id === +d.open); Object.assign(state, { view: 'pick', group: p.burst, index: state.bursts ? 0 : group(p.burst).indexOf(p), zoom: '' }); last = null; say(TRY.hint); }
+  else if (b.id === 'big') { const r = b.getBoundingClientRect(); state.zoom = state.zoom ? '' : `${(e.clientX - r.left) / r.width * 100}% ${(e.clientY - r.top) / r.height * 100}%`; }
+  draw();
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'hints') { state.hints = e.target.checked; draw(); }
+  if (e.target.id === 'conflict') { state.conflict = e.target.value; drawLightroom(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.querySelector('.menu')) return closeMenu();
+  if (state.view !== 'pick' || $('lr').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const all = group(state.group), key = e.key.toLowerCase();
+  if (key === 'arrowright' && state.index < all.length - 1) state.index++;
+  else if (key === 'arrowleft' && state.index) state.index--;
+  else if (key === 'p') flag('pick');
+  else if (key === 'x') flag('reject');
+  else if (key === 'u') flag('');
+  else if (key === 'escape') ACTIONS.back();
+  else return;
+  draw();
+});
+openTab('hint');
+</script>
+</body>
+</html>
