@@ -9,11 +9,16 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，僅本機，未推送。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
+- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
   - 本頁改短，舊紀錄原文搬到封存檔。
   - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。
   - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
   - `NOT RUN`：另一個代理的審查。
+- 2026-12-27 新增兩份參考文件，沒有改程式。撰寫者 Claude，分支 `claude/ui-rules-and-map`，基底 `09502d8b`，以 PR 送審，合併由使用者決定。
+  - [畫面規則表](../development/ui-rules.md)：Mac 和 iPad 的字級、間距、設定列與視窗並排，已對到 [D-072](DECISIONS.md) 與 [D-073](DECISIONS.md)，並列出還不一致的地方。改版面前先看。
+  - [修改地圖](../development/change-map.md)：想改什麼、去哪裡改、會不會影響另一個平台。
+  - `PASS`：兩份文件提到的檔案與連結都存在，數字對照 `54f44737` 的程式。建置與測試 `NOT RUN`，因為沒有改程式。
+  - 下一步：Mac 其他視窗要不要跟著改，等使用者決定，先畫草圖。
 - 2026-12-27 安裝 `54f44737`（iPad 所有視窗與圖庫側欄，[D-073](DECISIONS.md)，[PR #184](https://github.com/unizalin/LumaHarbor/pull/184)）。使用者同意兩台都裝，撰寫者 Claude。
   - iPad 與 Mac 的 Release 版都從 `54f44737` 建置，版本 0.3.2 (8)，簽章有效，都附天空模型。
   - 21:53 實體 iPad 安裝 `PASS`：安裝前完整備份；安裝後資料與備份相同；能啟動，沒有當機紀錄。啟動後照片紀錄只有 10 張的「最後看到時間」改變。App 內的 319 張照片檔逐檔比對，沒有增減或改變。描述檔仍是 2026-12-30 21:37 UTC 到期。
@@ -44,7 +49,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `claude/faster-dev-loop-2` | 以分支最新提交為準 | Claude Code | 僅本機，未推送。基底 `09502d8b`。精簡本頁、測試分組同時跑，不改產品程式碼，見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)。取代 `claude/faster-dev-loop`（舊基底 `a3cf03c1`，保留為快照） |
+| `claude/faster-dev-loop-2` | 以分支最新提交為準 | Claude Code | 基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。精簡本頁、測試分組同時跑，不改產品程式碼，見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)。取代 `claude/faster-dev-loop`（舊基底 `a3cf03c1`，保留為快照） |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
