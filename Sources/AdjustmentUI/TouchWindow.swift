@@ -64,6 +64,11 @@ public struct TouchWindow<Content: View>: View {
 
     private var hasMoreRows: Bool { contentHeight > visibleHeight + 1 }
 
+    private var hasMainArea: Bool { main != nil || mainNote != nil }
+
+    /// The Escape key closes the window, also when its way out is on the right.
+    private var trailingShortcut: KeyboardShortcut? { leading == nil ? .cancelAction : nil }
+
     public var body: some View {
         NavigationStack {
             ScrollView {
@@ -89,7 +94,7 @@ public struct TouchWindow<Content: View>: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { barHeight = $0 }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { visibleHeight = $0 }
             .safeAreaInset(edge: .bottom, spacing: 0) { mainButton }
-            .safeAreaInset(edge: .top, spacing: 0) { if drawsOwnBar { ownBar } }
+            .safeAreaInset(edge: .top, spacing: 0) { if drawsOwnBar, leading != nil || trailing != nil { ownBar } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(drawsOwnBar ? .hidden : .visible, for: .navigationBar)
@@ -98,11 +103,11 @@ public struct TouchWindow<Content: View>: View {
                     ToolbarItem(placement: .cancellationAction) { barButton(leading).keyboardShortcut(.cancelAction) }
                 }
                 if let trailing, !drawsOwnBar {
-                    ToolbarItem(placement: .topBarTrailing) { barButton(trailing) }
+                    ToolbarItem(placement: .topBarTrailing) { barButton(trailing).keyboardShortcut(trailingShortcut) }
                 }
             }
         }
-        .modifier(FittedWindow(height: fitsContent ? barHeight + contentHeight + mainActionHeight : nil))
+        .modifier(FittedWindow(height: fitsContent ? barHeight + contentHeight + (hasMainArea ? mainActionHeight : 0) : nil))
         // The system makes its windows see-through, which leaves gray text on gray.
         .presentationBackground(Color(uiColor: .systemBackground))
     }
@@ -116,17 +121,17 @@ public struct TouchWindow<Content: View>: View {
             HStack(spacing: 16) {
                 if let leading { ownBarButton(leading).fixedSize().keyboardShortcut(.cancelAction) }
                 Spacer(minLength: 0)
-                if let trailing { ownBarButton(trailing).fixedSize() }
+                if let trailing { ownBarButton(trailing).fixedSize().keyboardShortcut(trailingShortcut) }
             }
             VStack(alignment: .leading, spacing: 0) {
                 if let leading { ownBarButton(leading).keyboardShortcut(.cancelAction) }
-                if let trailing { ownBarButton(trailing) }
+                if let trailing { ownBarButton(trailing).keyboardShortcut(trailingShortcut) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, TouchWindowMetrics.inset)
         .padding(.vertical, 4)
-        .background(.bar)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func ownBarButton(_ action: TouchWindowAction) -> some View {
@@ -141,7 +146,7 @@ public struct TouchWindow<Content: View>: View {
     }
 
     @ViewBuilder private var mainButton: some View {
-        if main != nil || mainNote != nil {
+        if hasMainArea {
             VStack(alignment: .leading, spacing: 12) {
                 if let mainNote {
                     Text(mainNote).panelNoteFont().fixedSize(horizontal: false, vertical: true)
@@ -282,11 +287,11 @@ public struct TouchWindowRow<Control: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The control has the same name, so VoiceOver reads it once.
+    /// The control has the same name and tells the note, so VoiceOver reads them once.
     private var name: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            if let note { Text(note).panelNoteFont().foregroundStyle(.secondary) }
+            Text(title).accessibilityHidden(true)
+            if let note { Text(note).panelNoteFont().foregroundStyle(.secondary).accessibilityHidden(true) }
             if let message {
                 // It has no say in how the row is laid out. Another layout
                 // would take the keyboard away from the field.
@@ -296,7 +301,6 @@ public struct TouchWindowRow<Control: View>: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityHidden(true)
     }
 }
 
@@ -368,7 +372,6 @@ public struct TouchWindowField: View {
             title, message: message, controlWidth: isNumber ? numberFieldWidth : TouchWindowMetrics.fieldWidth
         ) {
             EditorTextField(title, text: $text, prompt: prompt, numeric: isNumber)
-                .accessibilityHint(Text(message ?? ""))
         }
     }
 }
@@ -398,6 +401,7 @@ public struct TouchWindowSlider: View {
                     .accessibilityValue(Text(valueText))
                 Text(valueText)
                     .monospacedDigit()
+                    .fixedSize()
                     .frame(minWidth: 48, alignment: .trailing)
                     .accessibilityHidden(true)
             }

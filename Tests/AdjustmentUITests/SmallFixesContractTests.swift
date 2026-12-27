@@ -26,10 +26,9 @@ final class SmallFixesContractTests: XCTestCase {
         for name in ["scopePicker", "applyModePicker"] {
             let picker = try XCTUnwrap(presets.components(separatedBy: "private var \(name): some View {").last?
                 .components(separatedBy: "\n    }\n").first)
-            let menu = try XCTUnwrap(picker.components(separatedBy: ".pickerStyle(.segmented)").last)
-            XCTAssertTrue(menu.contains(".pickerStyle(.menu)"))
-            let afterMenu = try XCTUnwrap(menu.components(separatedBy: ".pickerStyle(.menu)").last)
-            XCTAssertFalse(afterMenu.contains(".accessibilityLabel("), name)
+            let menu = try XCTUnwrap(picker.components(separatedBy: "Picker(L10n.t(").last)
+            XCTAssertTrue(menu.contains(".pickerStyle(.menu)"), name)
+            XCTAssertFalse(menu.contains(".accessibilityLabel("), name)
         }
     }
 
@@ -78,12 +77,15 @@ final class SmallFixesContractTests: XCTestCase {
         return (values[1] + 0.05) / (values[0] + 0.05)
     }
 
+    /// Yellow stays the color of the favorites, which only the Mac pane shows as a star.
     func testRatingStarsHaveOneColorEverywhere() throws {
-        for path in [
-            Self.pad + "PadThumbnailCell.swift", Self.pad + "PadEditorInfoViews.swift",
-            "Sources/LumaHarborApp/Views/InspectorView.swift", "Sources/LumaHarborApp/Views/ThumbnailView.swift"
+        for (path, ratings, favorites) in [
+            (Self.pad + "PadThumbnailCell.swift", 2, 0), (Self.pad + "PadEditorInfoViews.swift", 1, 0),
+            ("Sources/LumaHarborApp/Views/InspectorView.swift", 1, 2), ("Sources/LumaHarborApp/Views/ThumbnailView.swift", 1, 0)
         ] {
-            XCTAssertTrue(try Self.source(path).contains("Color.photoRating"), path)
+            let source = try Self.source(path)
+            XCTAssertEqual(source.components(separatedBy: "Color.photoRating").count - 1, ratings, path)
+            XCTAssertEqual(source.components(separatedBy: ".yellow").count - 1, favorites, path)
         }
     }
 

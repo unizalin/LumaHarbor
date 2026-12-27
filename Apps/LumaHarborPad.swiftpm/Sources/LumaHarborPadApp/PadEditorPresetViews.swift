@@ -698,14 +698,19 @@ struct PadPresetFieldSelection: View {
     }
 
     private var choices: some View {
-        HStack(spacing: 16) {
-            Text(verbatim: count(of: Array(available))).monospacedDigit().foregroundStyle(.secondary)
-            Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
-                .disabled(available.isSubset(of: selectedFields))
-            Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
-                .disabled(available.isDisjoint(with: selectedFields))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { choiceControls }
+            VStack(alignment: .leading, spacing: 0) { choiceControls }
         }
         .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder private var choiceControls: some View {
+        Text(verbatim: count(of: Array(available))).monospacedDigit().foregroundStyle(.secondary)
+        Button { selectedFields.formUnion(available) } label: { largeLabel(L10n.t("Check All")) }
+            .disabled(available.isSubset(of: selectedFields))
+        Button { selectedFields.subtract(available) } label: { largeLabel(L10n.t("Check None")) }
+            .disabled(available.isDisjoint(with: selectedFields))
     }
 
     private func count(of fields: [AdjustmentFieldID]) -> String {
@@ -756,6 +761,7 @@ private struct PadPresetFieldGroup<Fields: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
         .accessibilityValue(Text(verbatim: "\(summary), \(L10n.t(isExpanded ? "Expanded" : "Collapsed"))"))
         if isExpanded { fields() }
     }
