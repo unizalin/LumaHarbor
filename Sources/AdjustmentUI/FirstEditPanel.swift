@@ -42,20 +42,16 @@ public struct FirstEditStartPanel: View {
                     ProgressView().controlSize(.small)
                     Text(L10n.t("Analyzing…"))
                     Spacer()
-                    Button(L10n.t("Cancel")) { editor.cancelFirstEdit() }.panelLink(alignment: .trailing, macHeight: nil)
+                    Button(L10n.t("Cancel")) { editor.cancelFirstEdit() }.panelLink(alignment: .trailing)
                 }
                 .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
             } else if let summary = editor.appliedFirstEdit {
                 applied(summary)
             } else {
                 Button { editor.startFirstEdit() } label: {
-                    Label(L10n.t("Start Analysis"), systemImage: FirstEditPreference.symbol).frame(maxWidth: .infinity)
+                    Label(L10n.t("Start Analysis"), systemImage: FirstEditPreference.symbol)
                 }
-                .buttonStyle(.borderedProminent)
-                #if os(iOS)
-                .buttonBorderShape(.capsule)
-                #endif
-                .controlSize(.large)
+                .buttonStyle(PanelButtonStyle(isProminent: true))
                 .disabled(!editor.canStartFirstEdit)
                 #if os(iOS)
                 ForEach(Self.touchNotes, id: \.self) { key in
@@ -67,7 +63,7 @@ public struct FirstEditStartPanel: View {
                 #else
                 note(L10n.t("Analyzes this photo and shows suggestions first. Nothing changes until you apply them."))
                 ForEach(Array(Self.steps.enumerated()), id: \.offset) { index, step in
-                    Text("\(index + 1). " + L10n.t(step)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text("\(index + 1). " + L10n.t(step)).panelSettingFont().fixedSize(horizontal: false, vertical: true)
                 }
                 #endif
             }
@@ -85,7 +81,7 @@ public struct FirstEditStartPanel: View {
 
     private func applied(_ summary: FirstEditSummary) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(L10n.t("Applied"), systemImage: "checkmark.circle.fill").font(.headline)
+            Label(L10n.t("Applied"), systemImage: "checkmark.circle.fill").panelTitle(.group)
             if summary.degrees != 0 { Text(L10n.t("Level Horizon") + "  " + signed(summary.degrees)) }
             if summary.hasClouds {
                 Text(L10n.t("Bring Out Clouds") + "  \(Int(summary.strength.rounded()))")
@@ -103,10 +99,7 @@ public struct FirstEditStartPanel: View {
                 Button { editor.undo() } label: { Text(L10n.t("Undo")).frame(maxWidth: .infinity) }
                 Button { editor.startFirstEdit() } label: { Text(L10n.t("Adjust Again")).frame(maxWidth: .infinity) }
             }
-            #if os(iOS)
             .buttonStyle(PanelButtonStyle())
-            #endif
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
     }
 }
@@ -185,9 +178,14 @@ public struct FirstEditReviewPanel: View {
             }
             content()
         }
+        #if os(iOS)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        #else
+        .padding(.vertical, 12)
+        .panelBox()
+        #endif
     }
 
     /// The name on the left and the switch on the right, on the Mac too.
@@ -233,11 +231,11 @@ public struct FirstEditReviewPanel: View {
         let cloudReason = state.hasNoSky ? nil : state.cloudRefusal
         if !showsLevel || cloudReason != nil || state.emphasisRefusal != nil {
             if !shown.isEmpty { Divider() }
-            Text(L10n.t("Not Needed for This Photo")).panelTitle(.subgroup, macFont: .subheadline.weight(.semibold))
+            Text(L10n.t("Not Needed for This Photo")).panelTitle(.subgroup)
             if !showsLevel {
                 skipped("Level Horizon", state.levelExplanation)
                 if state.level != .keptOwn {
-                    smallButton(L10n.t("Set the Angle Yourself")) { setsAngle = true }.controlSize(.small)
+                    smallButton(L10n.t("Set the Angle Yourself")) { setsAngle = true }
                 }
             }
             if let cloudReason { skipped("Bring Out Clouds", cloudReason.explanation) }
@@ -271,7 +269,7 @@ public struct FirstEditReviewPanel: View {
                 onReset: { editor.resetFirstEditAngle() }
             )
             if state.canReturnToSuggestedAngle {
-                smallButton(L10n.t("Use Suggested Angle")) { editor.resetFirstEditAngle() }.controlSize(.small)
+                smallButton(L10n.t("Use Suggested Angle")) { editor.resetFirstEditAngle() }
             }
         }
     }
@@ -306,7 +304,7 @@ public struct FirstEditReviewPanel: View {
         case .failed:
             note(L10n.t("The sky could not be analyzed. Try again."))
             Button(L10n.t("Try Again")) { editor.retryFirstEditClouds() }
-                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .panelLink()
         }
         if state.isCloudsOn, isAvailable {
             strength(state.strength, reset: 100) { editor.setFirstEditStrength($0) }
@@ -347,7 +345,7 @@ public struct FirstEditReviewPanel: View {
         case .failed:
             note(L10n.t("The subject could not be analyzed. Try again."))
             Button(L10n.t("Try Again")) { editor.retryFirstEditEmphasis() }
-                .panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)
+                .panelLink()
         }
         if state.isEmphasisOn, isAvailable {
             strength(state.emphasisStrength, reset: FirstEditState.defaultEmphasisStrength) {
@@ -371,7 +369,6 @@ public struct FirstEditReviewPanel: View {
                 Text(String(format: L10n.t("Subject %lld"), index + 1))
                 Spacer()
                 smallButton(L10n.t("Remove")) { editor.removeFirstEditSubject(subject.id) }
-                    .controlSize(.small)
                     .accessibilityLabel(Text(L10n.t("Remove") + " " + String(format: L10n.t("Subject %lld"), index + 1)))
             }
         }
@@ -424,14 +421,12 @@ public struct FirstEditReviewPanel: View {
         }
     }
 
-    /// iPad hides the label of a menu outside a form, so the name is written out.
     private func menu<Value: Hashable, Choices: View>(
         _ name: String, selection: Binding<Value>, @ViewBuilder choices: () -> Choices
     ) -> some View {
-        HStack {
-            Text(L10n.t(name)).accessibilityHidden(true)
-            Picker(L10n.t(name), selection: selection, content: choices).pickerStyle(.menu).labelsHidden()
-        }
+        Picker(L10n.t(name), selection: selection, content: choices)
+            .pickerStyle(.menu)
+            .adjustmentMenuRow(L10n.t(name))
     }
 
     private func thumbnail(
@@ -457,9 +452,9 @@ public struct FirstEditReviewPanel: View {
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
-                Text(title).font(.caption).multilineTextAlignment(.center)
-                if !detail.isEmpty { Text(detail).font(.caption) }
-                if let warning { Text(warning).font(.caption2).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                Text(title).panelNoteFont().multilineTextAlignment(.center)
+                if !detail.isEmpty { Text(detail).panelNoteFont() }
+                if let warning { Text(warning).panelNoteFont().foregroundStyle(.orange).multilineTextAlignment(.center) }
             }
             .padding(3)
             .frame(maxWidth: .infinity)

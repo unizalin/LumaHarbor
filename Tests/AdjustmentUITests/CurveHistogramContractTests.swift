@@ -34,7 +34,7 @@ final class CurveHistogramContractTests: XCTestCase {
         XCTAssertTrue(source.contains(".pickerStyle(.segmented)"))
         XCTAssertTrue(source.contains(".pickerStyle(.menu)"))
         XCTAssertTrue(source.contains(".frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)"))
-        XCTAssertTrue(source.contains(".panelLink(macHeight: AdjustmentControlMetrics.actionMinimumHeight)"))
+        XCTAssertTrue(source.contains(".panelLink()"))
     }
 
     /// A frame around a text button adds space, but only the text takes the tap.
@@ -45,7 +45,10 @@ final class CurveHistogramContractTests: XCTestCase {
         XCTAssertTrue(style.contains("minHeight: 44"))
         XCTAssertTrue(style.contains(".contentShape(Rectangle())"))
         let masks = try source("Sources/AdjustmentUI/LocalAdjustmentsPanel.swift")
-        XCTAssertGreaterThanOrEqual(masks.components(separatedBy: ".panelLink(").count - 1, 8)
+        XCTAssertGreaterThanOrEqual(
+            masks.components(separatedBy: ".panelLink(").count + masks.components(separatedBy: ".sectionAction()").count - 2, 8
+        )
+        XCTAssertTrue(controls.contains("#if os(iOS)\n        panelLink(alignment: .trailing)"))
         XCTAssertFalse(masks.contains(".disabled(editor.photo == nil)\n        .frame(minHeight: 44)"))
     }
 

@@ -61,7 +61,7 @@ final class BrushMaskContractTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(overlay.components(separatedBy: ".frame(width: imageFrame.width").count - 1, 1)
         XCTAssertTrue(overlay.contains("accessibilityLabel"))
         XCTAssertTrue(overlay.contains("accessibilityIdentifier"))
-        XCTAssertGreaterThanOrEqual(panel.components(separatedBy: ".frame(minHeight: 44").count - 1, 3)
+        XCTAssertGreaterThanOrEqual(panel.components(separatedBy: "minHeight: AdjustmentControlMetrics.actionMinimumHeight").count - 1, 3)
     }
 
     func testBrushSettingsCoverPaintEraseFootprintAndExposurePatch() throws {

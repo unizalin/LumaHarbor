@@ -221,7 +221,6 @@
 "Free up space or choose a different destination, then export again." = "空き容量を確保するか別の保存先を選び、もう一度書き出してください。";
 "Grain" = "粒状感";
 "Green" = "緑";
-"Group (optional, use / for nesting)" = "グループ（任意、/で階層化）";
 "Highlights" = "ハイライト";
 "Histogram" = "ヒストグラム";
 "Hold to compare with the original, or click to pin it" = "長押しでオリジナルと比較、クリックで固定表示";
@@ -520,7 +519,6 @@
 "Crop bottom left" = "切り抜きの左下";
 "Crop bottom right" = "切り抜きの右下";
 "Move crop" = "切り抜き範囲を移動";
-"Geometry adjustments are non-destructive." = "ジオメトリの調整は非破壊です。";
 "White Balance Eyedropper" = "ホワイトバランス スポイト";
 "Cancel Eyedropper" = "スポイトをキャンセル";
 "Click a point that should be neutral gray" = "ニュートラルグレーになるはずの点をクリックしてください";
@@ -532,7 +530,6 @@
 "Gradient (Off)" = "グラデーション（オフ）";
 "Enabled" = "有効";
 "Delete Gradient" = "グラデーションを削除";
-"Local adjustments are non-destructive." = "部分調整は非破壊です。";
 "Gradient Position" = "グラデーションの位置";
 "Gradient Direction and Range" = "グラデーションの方向と範囲";
 "Add Spot Heal" = "スポット修復を追加";
@@ -740,8 +737,6 @@
 
 "Not Adjusted" = "未調整";
 "%d Adjusted" = "%d件調整済み";
-"Collapse Histogram" = "ヒストグラムを折りたたむ";
-"Expand Histogram" = "ヒストグラムを展開";
 "Expanded" = "展開";
 "Collapsed" = "折りたたみ";
 "HSL" = "HSL（色相・彩度・輝度）";
@@ -1229,3 +1224,8 @@
 "Sync to 1 Photo" = "1 枚に同期";
 "Sync to %d Photos" = "%d 枚に同期";
 "Placed differently in each photo" = "写真ごとに位置が違います";
+"Actions" = "操作";
+"Add Item" = "追加";
+"Masks" = "マスク";
+"Watermark" = "透かし";
+"Use / to nest groups." = "「/」で階層を分けられます。";

@@ -1,6 +1,7 @@
+import Localization
 import SwiftUI
 
-/// A full-width action in an iPad panel, for example "Edit Crop".
+/// A full-width action in a panel, for example "Edit Crop".
 public struct PanelButtonStyle: ButtonStyle {
     private let isProminent: Bool
 
@@ -17,17 +18,30 @@ public struct PanelButtonStyle: ButtonStyle {
         let isProminent: Bool
         @Environment(\.isEnabled) private var isEnabled
 
+        #if os(iOS)
+        private static let textColor = Color.accentColor
+        private static let fillOpacity = 0.07
+        private static let minimumHeight: CGFloat = 44
+        private static let cornerRadius: CGFloat = 10
+        #else
+        private static let textColor = Color.primary
+        private static let fillOpacity = 0.1
+        private static let minimumHeight: CGFloat = 28
+        private static let cornerRadius: CGFloat = 7
+        #endif
+
         var body: some View {
             configuration.label
-                .font(.callout.weight(isProminent ? .semibold : .regular))
+                .panelSettingFont()
+                .fontWeight(isProminent ? .semibold : .regular)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(isProminent ? Color.white : isEnabled ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isProminent ? Color.white : isEnabled ? Self.textColor : Color.secondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
                 .background(
-                    isProminent ? Color.accentColor : Color.primary.opacity(0.07),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    isProminent ? Color.accentColor : Color.primary.opacity(Self.fillOpacity),
+                    in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 )
                 .opacity(!isEnabled ? 0.5 : configuration.isPressed ? 0.6 : 1)
                 .contentShape(Rectangle())
@@ -61,57 +75,126 @@ private struct PanelLinkButtonStyle: ButtonStyle {
 }
 #endif
 
-/// The titles of an iPad panel, from the page down to a part of a group. The
-/// names of the settings themselves are `.callout`, 16 points and regular.
+/// The titles of a panel, from the page down to a part of a group. No title is
+/// smaller than the names of the settings below it: 16 points on iPad and 13
+/// points on the Mac.
 public enum PanelTitleLevel: CaseIterable, Sendable {
-    /// The name of the page, for example "Adjustments".
+    /// The name of an iPad page, for example "Adjustments", or of a Mac window.
     case page
     /// A group of settings, for example "Basic".
     case group
-    /// A part of a group, for example "Luminance" in "Noise Reduction".
+    /// A part of a group, for example "White Balance" in "Color".
     case subgroup
+    /// A part of a subgroup, for example "Shadows" in "Split Toning".
+    case part
 
-    var size: CGFloat {
+    var touchSize: CGFloat {
         switch self {
-        case .page: 20
-        case .group: 18
-        case .subgroup: 14
+        case .page: 22
+        case .group: 20
+        case .subgroup: 17
+        case .part: 16
         }
     }
 
-    var weight: Font.Weight { self == .subgroup ? .semibold : .bold }
-    var opacity: Double { self == .subgroup ? 0.6 : 1 }
+    var pointerSize: CGFloat {
+        switch self {
+        case .page, .group: 17
+        case .subgroup: 14
+        case .part: 13
+        }
+    }
+
+    var weight: Font.Weight {
+        switch self {
+        case .page, .group: .bold
+        case .subgroup, .part: .semibold
+        }
+    }
+
+    /// The level of a section's title follows from the number of sections around it.
+    init(sectionDepth: Int) {
+        self = sectionDepth <= 0 ? .group : sectionDepth == 1 ? .subgroup : .part
+    }
 }
 
 private struct PanelTitleModifier: ViewModifier {
     private let level: PanelTitleLevel
-    private let macFont: Font
     @ScaledMetric private var size: CGFloat
 
     /// Grows in step with the names of the settings, which are `.callout`. The
     /// system rounds a scaled value, so this scales the points, not a factor.
-    init(level: PanelTitleLevel, macFont: Font) {
+    init(level: PanelTitleLevel) {
         self.level = level
-        self.macFont = macFont
-        _size = ScaledMetric(wrappedValue: level.size, relativeTo: .callout)
+        #if os(iOS)
+        let points = level.touchSize
+        #else
+        let points = level.pointerSize
+        #endif
+        _size = ScaledMetric(wrappedValue: points, relativeTo: .callout)
     }
 
     func body(content: Content) -> some View {
-        #if os(iOS)
         content
             .font(.system(size: size, weight: level.weight))
-            .foregroundStyle(Color.primary.opacity(level.opacity))
-        #else
-        content.font(macFont)
-        #endif
+            .foregroundStyle(Color.primary)
     }
 }
 
-public extension View {
-    /// Gives a title the look of its level on iPad. The Mac keeps its own font.
-    func panelTitle(_ level: PanelTitleLevel, macFont: Font = .headline) -> some View {
-        modifier(PanelTitleModifier(level: level, macFont: macFont))
+#if os(macOS)
+private struct PanelBoxModifier: ViewModifier {
+    @Environment(\.panelInset) private var inset
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        content
+            .padding(.horizontal, inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.05), in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.4 : 0.08)))
     }
+}
+#endif
+
+public extension View {
+    /// Gives a title the look of its level.
+    func panelTitle(_ level: PanelTitleLevel) -> some View {
+        modifier(PanelTitleModifier(level: level))
+    }
+
+    /// The font of the names of the settings.
+    func panelSettingFont() -> some View {
+        #if os(iOS)
+        font(.callout)
+        #else
+        font(.body)
+        #endif
+    }
+
+    /// The name of a row with settings of its own, for example a mask. It is as
+    /// large as the titles of the parts below it.
+    func panelRowTitleFont() -> some View {
+        #if os(iOS)
+        font(.body)
+        #else
+        font(.system(size: PanelTitleLevel.subgroup.pointerSize))
+        #endif
+    }
+
+    /// The font of a note, which is smaller than the names of the settings.
+    func panelNoteFont() -> some View {
+        #if os(iOS)
+        font(.footnote)
+        #else
+        font(.callout)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The box around one group of the Mac pane. The iPad has lines between them.
+    func panelBox() -> some View { modifier(PanelBoxModifier()) }
+    #endif
 
     /// The margins shared by all controls of an iPad panel page.
     func panelContentInsets() -> some View {
@@ -123,36 +206,89 @@ public extension View {
 extension View {
     /// Gives a text button or menu a tap area of 44 points on iPad. A frame
     /// around the button would only add space: the text alone takes the tap.
-    @ViewBuilder func panelLink(alignment: Alignment = .leading, macHeight: CGFloat? = 44) -> some View {
+    @ViewBuilder func panelLink(alignment: Alignment = .leading) -> some View {
         #if os(iOS)
         menuStyle(.button).buttonStyle(PanelLinkButtonStyle(alignment: alignment))
         #else
-        frame(minHeight: macHeight)
+        frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
         #endif
+    }
+
+    /// An action in the title row of a section, for example "Add".
+    @ViewBuilder func sectionAction() -> some View {
+        #if os(iOS)
+        panelLink(alignment: .trailing)
+        #else
+        menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
+        #endif
+    }
+
+    /// The small switch of the Mac. The iPad keeps the size that a finger needs.
+    @ViewBuilder func compactSwitch() -> some View {
+        #if os(iOS)
+        self
+        #else
+        controlSize(.mini)
+        #endif
+    }
+
+    /// Marks the chosen row of a list. The color reaches into the margin, so
+    /// the text of the row stays in line with everything around it.
+    func panelRowHighlight(_ isSelected: Bool) -> some View {
+        padding(.horizontal, 8)
+            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, -8)
     }
 
     /// The whole square takes the tap, not only the symbol in it.
     func rowActionTarget() -> some View {
-        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        frame(minWidth: AdjustmentControlMetrics.actionMinimumHeight, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+            .contentShape(Rectangle())
     }
 
-    /// Puts the name of a menu picker in front of it on iPad, where a picker
-    /// shows only its value. The Mac draws the name itself.
-    @ViewBuilder func adjustmentMenuRow(_ title: String) -> some View {
-        #if os(iOS)
+    /// Puts the name of a menu picker at the leading edge, in line with the
+    /// names of the other settings, and the menu at the trailing edge.
+    func adjustmentMenuRow(_ title: String) -> some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.callout)
+                .panelSettingFont()
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
+            #if os(iOS)
             // The system's menu button has a margin of its own. Without it the
             // value ends where the other rows end.
             labelsHidden().accessibilityLabel(Text(title)).padding(.trailing, -12)
+            #else
+            labelsHidden().accessibilityLabel(Text(title)).fixedSize()
+            #endif
         }
         .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
+    }
+}
+
+/// The actions in the title row of a section, such as "Edit" and "Add".
+struct PanelSectionActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        #if os(iOS)
+        HStack(spacing: 20) { content() }.font(.callout)
         #else
-        self
+        HStack(spacing: 6) { content() }
         #endif
+    }
+}
+
+/// "Add" beside a section title that already names what is added.
+struct PanelAddLabel: View {
+    /// What VoiceOver reads, for example "Add Mask".
+    let accessibilityLabel: String
+
+    var body: some View {
+        Label(L10n.t("Add Item"), systemImage: "plus")
+            .labelStyle(.titleAndIcon)
+            .accessibilityLabel(Text(accessibilityLabel))
     }
 }

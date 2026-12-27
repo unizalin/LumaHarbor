@@ -57,7 +57,7 @@ final class ZeroRenderPresentationContractTests: XCTestCase {
     func testHistogramPanelCollapseToggleHasNoDependencyOnEditorCore() throws {
         let source = try Self.loadSource("Sources/AdjustmentUI/HistogramPanel.swift")
 
-        XCTAssertTrue(source.contains("isCollapsed.toggle()"))
+        XCTAssertTrue(source.contains("@State private var isCollapsed"))
         XCTAssertFalse(source.contains("import EditorCore"))
         XCTAssertFalse(source.contains("EditorSession"))
     }

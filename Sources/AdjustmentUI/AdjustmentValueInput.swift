@@ -58,12 +58,15 @@ public struct AdjustmentValueInput: View {
             #else
             AdaptiveRowContainer(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize) {
                 Text(fieldLabel)
-                    .font(.callout)
+                    .panelSettingFont()
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
-                numericField(palette: palette)
-                actionButtons(palette: palette)
+                HStack(spacing: AdjustmentControlMetrics.actionSpacing) {
+                    changedResetButton(palette: palette)
+                    numericField(palette: palette)
+                }
+                HStack(spacing: 2) { stepButtons(palette: palette) }
             }
             #endif
 
@@ -106,39 +109,40 @@ public struct AdjustmentValueInput: View {
 
     #if os(iOS)
     private static let isTouch = true
-    private static let fieldPadding: CGFloat = 7
+    static let fieldPadding: CGFloat = 7
     #else
     private static let isTouch = false
-    private static let fieldPadding: CGFloat = 10
+    static let fieldPadding: CGFloat = 5
     #endif
     private var fieldHeight: CGFloat { AdjustmentControlMetrics.fieldVisualHeight }
 
+    #if os(iOS)
     private func actionButtons(palette: InputPalette) -> some View {
         HStack(spacing: AdjustmentControlMetrics.actionSpacing) {
-            #if os(iOS)
-            // It keeps its space, so nothing moves when a value changes.
-            resetButton(palette: palette)
-                .opacity(isChanged ? 1 : 0)
-                .disabled(!isChanged)
-                .accessibilityHidden(!isChanged)
+            changedResetButton(palette: palette)
                 .padding(.trailing, AdjustmentControlMetrics.resetSpacing - AdjustmentControlMetrics.actionSpacing)
-            #endif
-            stepButton(systemName: "minus", accessibilityKey: "Decrease", delta: -step, palette: palette)
-            stepButton(systemName: "plus", accessibilityKey: "Increase", delta: step, palette: palette)
-            #if os(macOS)
-            resetButton(palette: palette)
-            #endif
+            stepButtons(palette: palette)
         }
     }
+    #endif
 
-    private func resetButton(palette: InputPalette) -> some View {
+    @ViewBuilder private func stepButtons(palette: InputPalette) -> some View {
+        stepButton(systemName: "minus", accessibilityKey: "Decrease", delta: -step, palette: palette)
+        stepButton(systemName: "plus", accessibilityKey: "Increase", delta: step, palette: palette)
+    }
+
+    /// It keeps its space, so nothing moves when a value changes.
+    private func changedResetButton(palette: InputPalette) -> some View {
         actionButton(systemName: "arrow.counterclockwise", accessibilityKey: "Reset", palette: palette,
                      hitTarget: AdjustmentControlMetrics.resetHitTarget,
-                     diameter: AdjustmentControlMetrics.resetVisualDiameter, isFilled: !Self.isTouch) {
+                     diameter: AdjustmentControlMetrics.resetVisualDiameter, isFilled: false) {
             controller.cancel()
             onReset()
             configureController()
         }
+        .opacity(isChanged ? 1 : 0)
+        .disabled(!isChanged)
+        .accessibilityHidden(!isChanged)
     }
 
     private func configureController() {
@@ -178,11 +182,10 @@ public struct AdjustmentValueInput: View {
         let description = "\(L10n.t(accessibilityKey)) \(label)"
         return Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: Self.isTouch ? 13 : 11, weight: .semibold))
                 .foregroundStyle(InputPalette.color(palette.text))
                 .frame(width: diameter, height: diameter)
-                .background(isFilled ? InputPalette.color(Self.isTouch ? palette.quietFill : palette.fieldBackground) : .clear,
-                            in: Circle())
+                .background(isFilled ? InputPalette.color(palette.quietFill) : .clear, in: Circle())
                 .frame(width: hitTarget, height: hitTarget)
                 .contentShape(Rectangle())
         }

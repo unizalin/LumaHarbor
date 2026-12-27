@@ -64,51 +64,49 @@ public struct LocalAdjustmentsPanel: View {
 
     #if os(iOS)
     private static let maskRowSpacing: CGFloat = 0
+    private static let maskRowHeight: CGFloat = 52
     #else
-    private static let maskRowSpacing: CGFloat = 12
+    private static let maskRowSpacing: CGFloat = 8
+    private static let maskRowHeight: CGFloat = 32
     #endif
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            maskToolbar
-
-            if masks.isEmpty {
-                Text(L10n.t("No masks yet."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
-                    ForEach(masks) { mask in
-                        maskRow(for: mask)
+        VStack(alignment: .leading, spacing: InspectorHierarchyMetrics.sectionSpacing) {
+            Level2Section(L10n.t("Masks"), isFirst: true, trailing: {
+                PanelSectionActions {
+                    editMasksButton
+                    addMaskButton
+                }
+            }) {
+                if masks.isEmpty {
+                    emptyNote("No masks yet.")
+                } else {
+                    VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
+                        ForEach(masks) { mask in
+                            maskRow(for: mask)
+                        }
                     }
                 }
             }
 
-            Divider()
             adjustmentBrushSection
 
-            Divider()
-
-            spotHealToolbar
-
-            if spotHeals.isEmpty {
-                Text(L10n.t("No spot heals yet."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
-                    ForEach(spotHeals) { heal in
-                        spotHealRow(for: heal)
+            Level2Section(L10n.t("Spot Heal"), trailing: {
+                PanelSectionActions {
+                    editSpotHealsButton
+                    addSpotHealButton
+                }
+            }) {
+                if spotHeals.isEmpty {
+                    emptyNote("No spot heals yet.")
+                } else {
+                    VStack(alignment: .leading, spacing: Self.maskRowSpacing) {
+                        ForEach(spotHeals) { heal in
+                            spotHealRow(for: heal)
+                        }
                     }
                 }
             }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.t("Local adjustments are non-destructive."))
-                Text(L10n.t("Your RAW original was not changed."))
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
         .onChange(of: selectedMaskToolMode) { _, mode in
             if canvasToolMode(for: editor.toolMode) != nil {
@@ -116,6 +114,7 @@ public struct LocalAdjustmentsPanel: View {
             }
         }
         #if os(macOS)
+        .disclosureGroupStyle(PanelDisclosureGroupStyle())
         .onChange(of: editor.isResolvingSkyMask) { _, isResolving in
             if isResolving { pendingSkyControlsID = nil }
         }
@@ -137,19 +136,8 @@ public struct LocalAdjustmentsPanel: View {
         focusedBrushID = destination.brushID
     }
 
-    private var maskToolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                addMaskButton
-                Spacer(minLength: 8)
-                editMasksButton
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                addMaskButton
-                editMasksButton
-            }
-        }
+    private func emptyNote(_ key: String) -> some View {
+        Text(L10n.t(key)).panelNoteFont().foregroundStyle(.secondary)
     }
 
     private var addMaskButton: some View {
@@ -163,44 +151,31 @@ public struct LocalAdjustmentsPanel: View {
             Button(L10n.t("Background")) { addMask(kind: .background) }
             Button(L10n.t("Sky")) { addMask(kind: .sky) }
         } label: {
-            Label(L10n.t("Add Mask"), systemImage: "plus")
+            PanelAddLabel(accessibilityLabel: L10n.t("Add Mask"))
         }
+        .sectionAction()
         .disabled(editor.photo == nil)
-        .panelLink()
     }
+
+    private var isEditingMasks: Bool { editor.toolMode == selectedMaskToolMode }
 
     private var editMasksButton: some View {
         Button {
-            if let selectedMaskToolMode,
-               editor.toolMode == selectedMaskToolMode {
+            if isEditingMasks {
                 editor.setToolMode(.adjust)
             } else if let selectedMaskToolMode {
                 editor.setToolMode(selectedMaskToolMode)
             }
         } label: {
-            Text(editor.toolMode == selectedMaskToolMode ? L10n.t("Done") : L10n.t("Edit Masks"))
+            Text(L10n.t(isEditingMasks ? "Done" : "Edit"))
         }
+        .accessibilityLabel(Text(L10n.t(isEditingMasks ? "Done" : "Edit Masks")))
+        .sectionAction()
         .disabled(
             editor.photo == nil
                 || masks.isEmpty
                 || (!selectedMaskIsLinear && selectedMaskToolMode == nil)
         )
-        .panelLink(alignment: .trailing)
-    }
-
-    private var spotHealToolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                addSpotHealButton
-                Spacer(minLength: 8)
-                editSpotHealsButton
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                addSpotHealButton
-                editSpotHealsButton
-            }
-        }
     }
 
     private var addSpotHealButton: some View {
@@ -210,20 +185,21 @@ public struct LocalAdjustmentsPanel: View {
             editor.selectedLocalAdjustmentID = newHeal.id
             editor.setToolMode(.spotHeal)
         } label: {
-            Label(L10n.t("Add Spot Heal"), systemImage: "bandage")
+            PanelAddLabel(accessibilityLabel: L10n.t("Add Spot Heal"))
         }
+        .sectionAction()
         .disabled(editor.photo == nil)
-        .panelLink()
     }
 
     private var editSpotHealsButton: some View {
         Button {
             editor.setToolMode(editor.toolMode == .spotHeal ? .adjust : .spotHeal)
         } label: {
-            Text(editor.toolMode == .spotHeal ? L10n.t("Done") : L10n.t("Edit Spot Heals"))
+            Text(L10n.t(editor.toolMode == .spotHeal ? "Done" : "Edit"))
         }
+        .accessibilityLabel(Text(L10n.t(editor.toolMode == .spotHeal ? "Done" : "Edit Spot Heals")))
+        .sectionAction()
         .disabled(editor.photo == nil || spotHeals.isEmpty)
-        .panelLink(alignment: .trailing)
     }
 
     private func addMask(kind: LocalAdjustmentKind) {
@@ -313,7 +289,8 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             }
-            .touchMaskRow(isSelected: isSelected)
+            .frame(maxWidth: .infinity, minHeight: Self.maskRowHeight)
+            .panelRowHighlight(isSelected)
 
             if isSelected {
                 SkyMaskControlsGate(isPending: isPendingSkyControls) {
@@ -432,7 +409,6 @@ public struct LocalAdjustmentsPanel: View {
                 }
             }
         }
-        .pointerMaskRow(isSelected: isSelected)
     }
 
     private func localPresetMenu(for id: UUID) -> some View {
@@ -525,26 +501,20 @@ public struct LocalAdjustmentsPanel: View {
         #if os(iOS)
         32
         #else
-        44
+        28
         #endif
     }
 
     /// The name of a part of a mask that opens. A plain label would take the
     /// accent color on iPad and look like a button.
-    @ViewBuilder
     private func maskSectionLabel(_ title: String) -> some View {
-        #if os(iOS)
-        Text(title).panelTitle(.subgroup).frame(minHeight: maskSectionLabelHeight)
-        #else
-        Text(title)
-        #endif
+        PanelPartTitle(title: title).frame(minHeight: maskSectionLabelHeight)
     }
 
-    /// Lighter than the "Split Toning" title above it, which is one level up.
+    /// One level below the "Split Toning" title above it.
     private func splitToningHeading(_ title: String) -> some View {
         Text(title)
-            .fontWeight(.regular)
-            .panelTitle(.subgroup, macFont: .subheadline)
+            .panelTitle(.part)
             .accessibilityAddTraits(.isHeader)
             .spansAdjustmentColumns()
     }
@@ -621,11 +591,7 @@ public struct LocalAdjustmentsPanel: View {
         } label: {
             HStack {
                 if isSetting {
-                    #if os(iOS)
-                    Text(label).font(.callout).foregroundStyle(Color.primary)
-                    #else
-                    Text(label)
-                    #endif
+                    Text(label).panelSettingFont().foregroundStyle(Color.primary)
                 } else {
                     maskSectionLabel(label)
                 }
@@ -664,13 +630,14 @@ public struct LocalAdjustmentsPanel: View {
                 mask.isEnabled ? title : "\(title) (\(L10n.t("Off")))",
                 systemImage: symbol
             )
+            .panelRowTitleFont()
             .fontWeight(isSelected ? .semibold : .regular)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
         // Keep the complete wrapped mask label row tappable in narrow iPad
         // drawers, not only the glyphs and text bounds.
         .contentShape(Rectangle())
@@ -690,7 +657,8 @@ public struct LocalAdjustmentsPanel: View {
             ))
             .labelsHidden()
             .toggleStyle(.switch)
-            .frame(minWidth: 44, minHeight: 44)
+            .compactSwitch()
+            .rowActionTarget()
 
             Button {
                 editor.updateAdjustments { $0.localAdjustments = $0.localAdjustments.duplicating(mask.id) }
@@ -757,7 +725,7 @@ public struct LocalAdjustmentsPanel: View {
         return VStack(alignment: .leading, spacing: 6) {
             if let components = mask.components, let base = components.first {
                 Text(L10n.t("Mask Components"))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(components) { component in
@@ -796,7 +764,7 @@ public struct LocalAdjustmentsPanel: View {
             } label: {
                 Label(title, systemImage: selected ? "checkmark.circle.fill" : "circle")
                     .fontWeight(selected ? .semibold : .regular)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -812,8 +780,7 @@ public struct LocalAdjustmentsPanel: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    .rowActionTarget()
             }
             .menuStyle(.borderlessButton)
             .accessibilityLabel(Text(title))
@@ -1050,7 +1017,7 @@ public struct LocalAdjustmentsPanel: View {
             )
         case .subject, .background:
             Text(L10n.t("Automatic"))
-                .font(.caption2)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .spansAdjustmentColumns()
 
@@ -1075,7 +1042,7 @@ public struct LocalAdjustmentsPanel: View {
         }
         if mask.kind == .brush, mask.geometry.brushStrokes.isEmpty {
             Text(L10n.t("Brush uses a circular base until a stroke is drawn."))
-                .font(.caption2)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .spansAdjustmentColumns()
         }
@@ -1202,7 +1169,8 @@ public struct LocalAdjustmentsPanel: View {
                     }
                 }
             }
-            .touchMaskRow(isSelected: isSelected)
+            .frame(maxWidth: .infinity, minHeight: Self.maskRowHeight)
+            .panelRowHighlight(isSelected)
 
             if isSelected {
                 spotHealModePicker(for: heal)
@@ -1218,7 +1186,7 @@ public struct LocalAdjustmentsPanel: View {
                         Text(L10n.t("Heal samples nearby texture automatically."))
                         Text(L10n.t("For reliable results on busy backgrounds, use Clone instead."))
                     }
-                    .font(.caption2)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                 }
 
@@ -1299,7 +1267,6 @@ public struct LocalAdjustmentsPanel: View {
                 }
             }
         }
-        .pointerMaskRow(isSelected: isSelected)
     }
 
     private func spotHealModePicker(for heal: LocalAdjustment) -> some View {
@@ -1352,13 +1319,14 @@ public struct LocalAdjustmentsPanel: View {
                 heal.isEnabled ? (heal.geometry.healMode == .redEye ? L10n.t("Red-Eye") : L10n.t("Spot Heal")) : L10n.t("Spot Heal (Off)"),
                 systemImage: heal.geometry.healMode == .redEye ? "eye" : "bandage"
             )
+            .panelRowTitleFont()
             .fontWeight(isSelected ? .semibold : .regular)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 44, alignment: .leading)
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
         // Match mask selection: the full wrapped Spot Heal row is a stable
         // touch target when the inspector switches to stacked layout.
         .contentShape(Rectangle())
@@ -1378,7 +1346,8 @@ public struct LocalAdjustmentsPanel: View {
             ))
             .labelsHidden()
             .toggleStyle(.switch)
-            .frame(minWidth: 44, minHeight: 44)
+            .compactSwitch()
+            .rowActionTarget()
 
             Button(role: .destructive) {
                 editor.updateAdjustments { $0.localAdjustments = $0.localAdjustments.removing(heal.id) }
@@ -1409,34 +1378,11 @@ public struct LocalAdjustmentsPanel: View {
     }
 
     private var adjustmentBrushSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Group {
-                #if os(iOS)
-                TouchSectionHeader(title: L10n.t("Adjustment Brush"), isExpanded: nil)
-                #else
-                Text(L10n.t("Adjustment Brush")).font(.headline)
-                #endif
-            }
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("adjustment-brush-section")
-
-            Button {
-                _ = editor.addBrushMask(
-                    name: L10n.t("Adjustment Brush"),
-                    adjustments: BrushMaskPatch(exposure: editor.brushMaskGestureSettings.adjustments.exposure)
-                )
-                editor.setToolMode(.brushMask)
-            } label: {
-                Label(L10n.t("Add Adjustment Brush"), systemImage: "plus")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .panelLink()
-            .accessibilityIdentifier("add-adjustment-brush")
-
+        Level2Section(L10n.t("Adjustment Brush"), trailing: {
+            PanelSectionActions { addAdjustmentBrushButton }
+        }) {
             if adjustmentBrushes.isEmpty {
-                Text(L10n.t("No adjustment brushes yet."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                emptyNote("No adjustment brushes yet.")
             } else {
                 ForEach(adjustmentBrushes) { brush in
                     adjustmentBrushRow(brush)
@@ -1448,6 +1394,22 @@ public struct LocalAdjustmentsPanel: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("adjustment-brush-section")
+    }
+
+    private var addAdjustmentBrushButton: some View {
+        Button {
+            _ = editor.addBrushMask(
+                name: L10n.t("Adjustment Brush"),
+                adjustments: BrushMaskPatch(exposure: editor.brushMaskGestureSettings.adjustments.exposure)
+            )
+            editor.setToolMode(.brushMask)
+        } label: {
+            PanelAddLabel(accessibilityLabel: L10n.t("Add Adjustment Brush"))
+        }
+        .sectionAction()
+        .disabled(editor.photo == nil)
+        .accessibilityIdentifier("add-adjustment-brush")
     }
 
     private func adjustmentBrushRow(_ brush: BrushMask) -> some View {
@@ -1474,8 +1436,9 @@ public struct LocalAdjustmentsPanel: View {
                                 .lineLimit(2)
                         }
                     }
+                    .panelRowTitleFont()
                     .fontWeight(selected ? .semibold : .regular)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1495,7 +1458,8 @@ public struct LocalAdjustmentsPanel: View {
                     ))
                     .labelsHidden()
                     .toggleStyle(.switch)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .compactSwitch()
+                    .rowActionTarget()
                     .accessibilityIdentifier("adjustment-brush-enabled-\(brush.id.uuidString)")
 
                     if showsBrushMaskPreview, selected {
@@ -1549,7 +1513,7 @@ public struct LocalAdjustmentsPanel: View {
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1557,8 +1521,8 @@ public struct LocalAdjustmentsPanel: View {
                 .accessibilityLabel(Text(title))
             }
         }
-        .padding(4)
-        .background(selected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .padding(.vertical, 4)
+        .panelRowHighlight(selected)
     }
 
     private func adjustmentBrushControls(for brush: BrushMask) -> some View {
@@ -1599,9 +1563,6 @@ public struct LocalAdjustmentsPanel: View {
                 )
             }
         }
-        #if os(macOS)
-        .padding(.leading, 8)
-        #endif
     }
 
     @ViewBuilder
@@ -1638,7 +1599,8 @@ public struct LocalAdjustmentsPanel: View {
             Text(L10n.t("Erase")).tag(BrushMaskStrokeMode.erase)
         }
         .pickerStyle(.segmented)
-        .frame(minHeight: 44)
+        .labelsHidden()
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
         .accessibilityLabel(Text(L10n.t("Brush Mode")))
         .accessibilityIdentifier("adjustment-brush-mode")
     }
@@ -1722,7 +1684,7 @@ private struct SkyMaskControlsGate<Content: View>: View {
         #if os(macOS)
         if isPending {
             Text(L10n.t("Preparing the sky model…"))
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         } else {
@@ -1812,30 +1774,6 @@ private struct BrushMaskRenameSheet: View {
 }
 
 private extension View {
-    /// iPad: only the line with the mask's name is highlighted. The controls
-    /// below it keep the panel's margins.
-    @ViewBuilder func touchMaskRow(isSelected: Bool) -> some View {
-        #if os(iOS)
-        frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 8)
-            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .padding(.horizontal, -8)
-        #else
-        self
-        #endif
-    }
-
-    /// Mac: the highlight holds the whole mask.
-    @ViewBuilder func pointerMaskRow(isSelected: Bool) -> some View {
-        #if os(macOS)
-        padding(6)
-            .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-        #else
-        self
-        #endif
-    }
-
     /// iPad: red, and a finger's width away from the action beside it.
     @ViewBuilder func deleteActionStyle() -> some View {
         #if os(iOS)

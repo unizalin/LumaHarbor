@@ -6,7 +6,7 @@ import CoreGraphics
 /// required 44pt minimum touch target.
 public enum AdjustmentControlMetrics {
     #if os(macOS)
-    public static let resetHitTarget: CGFloat = 30
+    public static let resetHitTarget: CGFloat = 24
     public static let resetVisualDiameter: CGFloat = 22
     public static let actionSpacing: CGFloat = 4
     #else
@@ -14,13 +14,12 @@ public enum AdjustmentControlMetrics {
     public static let resetVisualDiameter: CGFloat = 30
     public static let actionSpacing: CGFloat = 6
     #endif
-    /// Nudge/reset tappable region. Spec: "28 to 32 pt" on macOS, "At least
-    /// 44 pt" on iPad.
+    /// Nudge/reset tappable region: 24 points on macOS, 44 points on iPad.
     public static var nudgeHitTarget: CGFloat {
         #if os(iOS)
         44
         #else
-        30
+        24
         #endif
     }
 
@@ -40,7 +39,7 @@ public enum AdjustmentControlMetrics {
         #if os(iOS)
         72
         #else
-        84
+        56
         #endif
     }
 
@@ -48,7 +47,7 @@ public enum AdjustmentControlMetrics {
         #if os(iOS)
         44
         #else
-        32
+        22
         #endif
     }
 
@@ -67,7 +66,7 @@ public enum AdjustmentControlMetrics {
         #if os(iOS)
         17
         #else
-        14
+        13
         #endif
     }
 
@@ -88,7 +87,7 @@ public enum AdjustmentControlMetrics {
         #if os(iOS)
         44
         #else
-        36
+        28
         #endif
     }
 }

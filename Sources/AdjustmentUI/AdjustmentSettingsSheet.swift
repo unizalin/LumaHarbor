@@ -95,7 +95,7 @@ public struct AdjustmentSettingsSheet: View {
     private var panelBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(action.title)
-                .font(.headline)
+                .panelTitle(.page)
                 .accessibilityAddTraits(.isHeader)
                 .padding()
 

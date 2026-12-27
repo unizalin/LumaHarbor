@@ -313,7 +313,7 @@ struct PadPresetPanel: View {
             Text(presetLibrary.searchQuery.isEmpty
                  ? L10n.t("No presets.")
                  : L10n.t("No results."))
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
             Spacer()
@@ -406,20 +406,20 @@ struct PadPresetPanel: View {
     private func presetSummary(_ displayText: PresetDisplayText, isBuiltIn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(displayText.name)
-                .font(.body)
+                .panelSettingFont()
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             if !displayText.groupPath.isEmpty {
                 Text(displayText.groupPath.joined(separator: " › "))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if isBuiltIn, !displayText.groupPath.contains(L10n.t("Built-In")) {
                 Text(L10n.t("Built-In"))
-                    .font(.caption2)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
             }
         }

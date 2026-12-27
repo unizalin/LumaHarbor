@@ -65,22 +65,29 @@ public struct PhotoColorLabelMenu: View {
     private let selection: Selection
     private let minimumTargetSize: CGFloat?
     private let showsCaption: Bool
+    private let isNamedRow: Bool
     private let onSelect: (PhotoColorLabel?) -> Void
 
+    /// - Parameter isNamedRow: The row already names the menu, so a photo
+    ///   without a color shows "No Color Label", and the menu fills the row.
     public init(
-        current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false,
+        current: PhotoColorLabel?, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false, isNamedRow: Bool = false,
         onSelect: @escaping (PhotoColorLabel?) -> Void
     ) {
-        self.init(selection: .uniform(current), minimumTargetSize: minimumTargetSize, showsCaption: showsCaption, onSelect: onSelect)
+        self.init(
+            selection: .uniform(current), minimumTargetSize: minimumTargetSize, showsCaption: showsCaption,
+            isNamedRow: isNamedRow, onSelect: onSelect
+        )
     }
 
     public init(
-        selection: Selection, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false,
+        selection: Selection, minimumTargetSize: CGFloat? = nil, showsCaption: Bool = false, isNamedRow: Bool = false,
         onSelect: @escaping (PhotoColorLabel?) -> Void
     ) {
         self.selection = selection
         self.minimumTargetSize = minimumTargetSize
         self.showsCaption = showsCaption
+        self.isNamedRow = isNamedRow
         self.onSelect = onSelect
     }
 
@@ -122,7 +129,7 @@ public struct PhotoColorLabelMenu: View {
                     }
                 }
             }
-            .frame(minWidth: minimumTargetSize, minHeight: minimumTargetSize)
+            .frame(minWidth: minimumTargetSize, maxWidth: isNamedRow ? .infinity : nil, minHeight: minimumTargetSize, alignment: .leading)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(L10n.t("Color Label")))
@@ -138,6 +145,7 @@ public struct PhotoColorLabelMenu: View {
         switch selection {
         case .uniform(let color?): return color.localizedName
         case .mixed: return L10n.t("Mixed Color Labels")
+        case .uniform(nil) where isNamedRow: return L10n.t("No Color Label")
         case .uniform(nil), .unavailable: return L10n.t("Color Label")
         }
     }

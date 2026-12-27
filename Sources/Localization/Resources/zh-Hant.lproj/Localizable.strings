@@ -221,7 +221,6 @@
 "Free up space or choose a different destination, then export again." = "騰出空間，或選擇其他目的地，然後重新匯出。";
 "Grain" = "顆粒";
 "Green" = "綠";
-"Group (optional, use / for nesting)" = "群組（選填，使用 / 表示巢狀層級）";
 "Highlights" = "亮部";
 "Histogram" = "直方圖";
 "Hold to compare with the original, or click to pin it" = "按住可對照原圖，點一下可固定顯示";
@@ -520,7 +519,6 @@
 "Crop bottom left" = "裁切左下角";
 "Crop bottom right" = "裁切右下角";
 "Move crop" = "移動裁切範圍";
-"Geometry adjustments are non-destructive." = "幾何調整為非破壞式。";
 "White Balance Eyedropper" = "白平衡滴管";
 "Cancel Eyedropper" = "取消滴管";
 "Click a point that should be neutral gray" = "點選畫面上應該是中性灰的位置";
@@ -532,7 +530,6 @@
 "Gradient (Off)" = "漸層（已停用）";
 "Enabled" = "啟用";
 "Delete Gradient" = "刪除漸層";
-"Local adjustments are non-destructive." = "局部調整為非破壞式。";
 "Gradient Position" = "漸層位置";
 "Gradient Direction and Range" = "漸層方向與範圍";
 "Add Spot Heal" = "新增局部修護";
@@ -641,7 +638,7 @@
 "Enter a valid DPI." = "請輸入有效的 DPI。";
 "Leave blank to use the encoder default." = "留白以使用編碼器預設值。";
 
-"Search Adjustments" = "搜尋調整工具";
+"Search Adjustments" = "搜尋工具";
 "Tools" = "工具";
 "Clear Search" = "清除搜尋";
 "No matching tools" = "沒有符合的工具";
@@ -740,8 +737,6 @@
 
 "Not Adjusted" = "未調整";
 "%d Adjusted" = "%d 項已調整";
-"Collapse Histogram" = "收合直方圖";
-"Expand Histogram" = "展開直方圖";
 "Expanded" = "展開";
 "Collapsed" = "收合";
 "HSL" = "HSL 色相飽和度";
@@ -1229,3 +1224,8 @@
 "Sync to 1 Photo" = "同步到 1 張";
 "Sync to %d Photos" = "同步到 %d 張";
 "Placed differently in each photo" = "每張位置不同";
+"Actions" = "動作";
+"Add Item" = "新增";
+"Masks" = "遮罩";
+"Watermark" = "浮水印";
+"Use / to nest groups." = "用「/」分層。";

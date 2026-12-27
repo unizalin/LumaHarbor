@@ -3,6 +3,31 @@ import Localization
 import RawProcessingCore
 import SwiftUI
 
+/// What each section of the Geometry tab resets.
+enum GeometrySection: CaseIterable {
+    case rotateAndFlip, straighten, perspective, crop, lensCorrection
+
+    func reset(_ adjustments: inout PhotoAdjustments) {
+        let geometry = adjustments.geometry
+        switch self {
+        case .rotateAndFlip:
+            adjustments.geometry = geometry.resettingRotation()
+            adjustments.geometry.flipHorizontal = false
+            adjustments.geometry.flipVertical = false
+        case .straighten: adjustments.geometry = geometry.resettingStraighten()
+        case .perspective: adjustments.geometry = geometry.resettingPerspective()
+        case .crop: adjustments.geometry = geometry.resettingCrop()
+        case .lensCorrection: adjustments.lensCorrection = .neutral
+        }
+    }
+
+    func isNeutral(in adjustments: PhotoAdjustments) -> Bool {
+        var neutral = adjustments
+        reset(&neutral)
+        return neutral == adjustments
+    }
+}
+
 /// Crop, rotate, flip, straighten (design spec §6.5, "Geometry" — new for
 /// Phase 2, not one of §6.3's Basic/Color/Curve/Detail/Effects groups).
 /// Rotate/flip/straighten write straight through `EditorSession
@@ -13,62 +38,72 @@ import SwiftUI
 /// own.
 public struct GeometryAdjustmentPanel: View {
     @ObservedObject private var editor: EditorSession
+    private let opensSections: Bool
 
-    public init(editor: EditorSession) {
+    /// - Parameter opensSections: The page of its own opens the sections most
+    ///   used. In the Mac's "Adjustments" list they start closed.
+    public init(editor: EditorSession, opensSections: Bool = InspectorSectionExpansionPolicy.opensPageSections) {
         self.editor = editor
+        self.opensSections = opensSections
     }
 
     public var body: some View {
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: InspectorHierarchyMetrics.sectionSpacing) {
+            #if os(iOS)
             crop
             straighten
             rotateAndFlip
             perspective
+            #else
+            rotateAndFlip
+            straighten
+            perspective
+            crop
+            #endif
             lensCorrection
-            safetyNote
-                .padding(.vertical, 12)
         }
-        #else
-        VStack(alignment: .leading, spacing: 12) {
-            rotateAndFlip
-            straighten
-            perspective
-            crop
-            lensCorrection
-            safetyNote
+    }
 
-            Button(L10n.t("Reset")) {
-                editor.resetInspectorDomain(.geometry)
+    /// On the Mac each section resets itself in its own menu. The iPad has the
+    /// reset of the page in the panel's header.
+    private func section<Content: View>(
+        _ section: GeometrySection, _ title: String, isOpen: Bool, isFirst: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        #if os(iOS)
+        Level2DisclosureGroup(title, initiallyExpanded: isOpen, content: content)
+        #else
+        Level2DisclosureGroup(title, initiallyExpanded: isOpen, isFirst: isFirst, trailing: {
+            PanelActionsMenu(title) {
+                Button {
+                    editor.updateAdjustmentsWithAutoSync(isReset: true, section.reset)
+                } label: {
+                    Label(L10n.t("Reset"), systemImage: "arrow.counterclockwise")
+                }
+                .disabled(section.isNeutral(in: editor.adjustments))
             }
-            .controlSize(.small)
-            .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
-            .disabled(editor.adjustments.geometry.isIdentity && editor.adjustments.lensCorrection.isIdentity)
-        }
+        }, content: content)
         #endif
     }
 
     private var rotateAndFlip: some View {
-        Level2DisclosureGroup(L10n.t("Rotate & Flip"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        section(.rotateAndFlip, L10n.t("Rotate & Flip"), isOpen: opensSections, isFirst: true) {
             #if os(iOS)
             // Two by two in the side panel, one row in the wide portrait panel.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) { rotateAndFlipButtons }
-                .buttonStyle(PanelButtonStyle())
-                .labelStyle(.titleAndIcon)
-            #else
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 96), spacing: 8)],
-                spacing: 8
-            ) {
-                rotateAndFlipButtons
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { rotateAndFlipButtons }
+                rotateAndFlipGrid
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
             .labelStyle(.titleAndIcon)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            #else
+            rotateAndFlipGrid.labelStyle(.titleOnly)
             #endif
+        }
+    }
+
+    private var rotateAndFlipGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+            rotateAndFlipButtons
         }
     }
 
@@ -80,7 +115,7 @@ public struct GeometryAdjustmentPanel: View {
                 Label(L10n.t("Rotate Left"), systemImage: "rotate.left")
             }
             .help(L10n.t("Rotate Left"))
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
 
             Button {
                 editor.updateAdjustments { $0.geometry = $0.geometry.rotatedClockwise() }
@@ -88,7 +123,7 @@ public struct GeometryAdjustmentPanel: View {
                 Label(L10n.t("Rotate Right"), systemImage: "rotate.right")
             }
             .help(L10n.t("Rotate Right"))
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
 
             Button {
                 editor.updateAdjustments { $0.geometry = $0.geometry.flippingHorizontal() }
@@ -96,7 +131,7 @@ public struct GeometryAdjustmentPanel: View {
                 Label(L10n.t("Flip Horizontal"), systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right")
             }
             .help(L10n.t("Flip Horizontal"))
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
 
             Button {
                 editor.updateAdjustments { $0.geometry = $0.geometry.flippingVertical() }
@@ -104,14 +139,15 @@ public struct GeometryAdjustmentPanel: View {
                 Label(L10n.t("Flip Vertical"), systemImage: "arrow.up.and.down.righttriangle.up.righttriangle.down")
             }
             .help(L10n.t("Flip Vertical"))
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: AdjustmentControlMetrics.actionMinimumHeight)
         }
+        .buttonStyle(PanelButtonStyle())
     }
 
     private var straighten: some View {
-        Level2DisclosureGroup(L10n.t("Straighten"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        section(.straighten, L10n.t("Straighten"), isOpen: opensSections) {
             AdjustmentSliderRow(
-                label: L10n.t("Straighten"),
+                label: L10n.t("Angle"),
                 value: editor.adjustments.geometry.straightenDegrees,
                 range: GeometryAdjustments.straightenRange,
                 neutral: 0,
@@ -125,7 +161,7 @@ public struct GeometryAdjustmentPanel: View {
     }
 
     private var perspective: some View {
-        Level2DisclosureGroup(L10n.t("Perspective"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        section(.perspective, L10n.t("Perspective"), isOpen: InspectorSectionExpansionPolicy.opensPageSections) {
             VStack(alignment: .leading, spacing: 8) {
                 AdjustmentRowGrid {
                     AdjustmentSliderRow(
@@ -153,29 +189,19 @@ public struct GeometryAdjustmentPanel: View {
                 }
                 #if os(iOS)
                 // Each row resets itself. Only imported corner pins have no row.
-                if editor.adjustments.geometry.cornerPins != nil { resetPerspective }
-                #else
-                resetPerspective
+                if editor.adjustments.geometry.cornerPins != nil {
+                    Button(L10n.t("Reset Perspective")) {
+                        editor.updateAdjustments { $0.geometry = $0.geometry.resettingPerspective() }
+                    }
+                    .panelLink()
+                }
                 #endif
             }
         }
     }
 
-    private var resetPerspective: some View {
-        Button(L10n.t("Reset Perspective")) {
-            editor.updateAdjustments { $0.geometry = $0.geometry.resettingPerspective() }
-        }
-        #if os(macOS)
-        .controlSize(.small)
-        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
-        #else
-        .panelLink()
-        #endif
-        .disabled(editor.adjustments.geometry.perspectiveHorizontal == 0 && editor.adjustments.geometry.perspectiveVertical == 0 && editor.adjustments.geometry.cornerPins == nil)
-    }
-
     private var crop: some View {
-        Level2DisclosureGroup(L10n.t("Crop"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        section(.crop, L10n.t("Crop"), isOpen: opensSections) {
             #if os(iOS)
             // `CropEditingPanel` takes over while the crop frame is on the photo.
             ViewThatFits(in: .horizontal) {
@@ -185,25 +211,15 @@ public struct GeometryAdjustmentPanel: View {
             .menuStyle(.button)
             .buttonStyle(PanelButtonStyle())
             #else
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    editor.setToolMode(editor.toolMode == .crop ? .adjust : .crop)
-                } label: {
-                    Text(editor.toolMode == .crop ? L10n.t("Done") : L10n.t("Edit Crop"))
-                        .frame(maxWidth: .infinity)
-                }
-
-                aspectRatioPicker
-                    .pickerStyle(.menu)
-                    .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
-
-                Button(L10n.t("Reset Crop")) {
-                    editor.updateAdjustments { $0.geometry = $0.geometry.resettingCrop() }
-                }
-                .controlSize(.small)
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
-                .disabled(editor.adjustments.geometry.crop == nil)
+            Button {
+                editor.setToolMode(editor.toolMode == .crop ? .adjust : .crop)
+            } label: {
+                Text(editor.toolMode == .crop ? L10n.t("Done") : L10n.t("Edit Crop"))
             }
+            .buttonStyle(PanelButtonStyle(isProminent: editor.toolMode == .crop))
+            aspectRatioPicker
+                .pickerStyle(.menu)
+                .adjustmentMenuRow(L10n.t("Aspect Ratio"))
             #endif
         }
     }
@@ -250,7 +266,7 @@ public struct GeometryAdjustmentPanel: View {
     }
 
     private var lensCorrection: some View {
-        Level2DisclosureGroup(L10n.t("Lens Correction")) {
+        section(.lensCorrection, L10n.t("Lens Correction"), isOpen: false) {
             VStack(alignment: .leading, spacing: 8) {
                 Picker(L10n.t("Lens Correction"), selection: lensCorrectionModeBinding) {
                     Text(L10n.t("Off")).tag(LensCorrectionMode.off)
@@ -259,8 +275,7 @@ public struct GeometryAdjustmentPanel: View {
                     Text(L10n.t("Bundled Profile")).tag(LensCorrectionMode.bundledProfile)
                 }
                 .pickerStyle(.menu)
-                .adjustmentMenuRow(L10n.t("Lens Correction"))
-                .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight, alignment: .leading)
+                .adjustmentMenuRow(L10n.t("Mode"))
 
                 if editor.adjustments.lensCorrection.mode == .manual
                     || editor.adjustments.lensCorrection.mode == .bundledProfile {
@@ -296,15 +311,6 @@ public struct GeometryAdjustmentPanel: View {
                 }
             }
         }
-    }
-
-    private var safetyNote: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(L10n.t("Geometry adjustments are non-destructive."))
-            Text(L10n.t("Your RAW original was not changed."))
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
     }
 
     private var lensCorrectionModeBinding: Binding<LensCorrectionMode> {

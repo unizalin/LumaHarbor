@@ -221,7 +221,6 @@
 "Free up space or choose a different destination, then export again." = "Free up space or choose a different destination, then export again.";
 "Grain" = "Grain";
 "Green" = "Green";
-"Group (optional, use / for nesting)" = "Group (optional, use / for nesting)";
 "Highlights" = "Highlights";
 "Histogram" = "Histogram";
 "Hold to compare with the original, or click to pin it" = "Hold to compare with the original, or click to pin it";
@@ -520,7 +519,6 @@
 "Crop bottom left" = "Crop bottom left";
 "Crop bottom right" = "Crop bottom right";
 "Move crop" = "Move crop";
-"Geometry adjustments are non-destructive." = "Geometry adjustments are non-destructive.";
 "White Balance Eyedropper" = "White Balance Eyedropper";
 "Cancel Eyedropper" = "Cancel Eyedropper";
 "Click a point that should be neutral gray" = "Click a point that should be neutral gray";
@@ -532,7 +530,6 @@
 "Gradient (Off)" = "Gradient (Off)";
 "Enabled" = "Enabled";
 "Delete Gradient" = "Delete Gradient";
-"Local adjustments are non-destructive." = "Local adjustments are non-destructive.";
 "Gradient Position" = "Gradient Position";
 "Gradient Direction and Range" = "Gradient Direction and Range";
 "Add Spot Heal" = "Add Spot Heal";
@@ -740,8 +737,6 @@
 
 "Not Adjusted" = "Not Adjusted";
 "%d Adjusted" = "%d Adjusted";
-"Collapse Histogram" = "Collapse Histogram";
-"Expand Histogram" = "Expand Histogram";
 "Expanded" = "Expanded";
 "Collapsed" = "Collapsed";
 "HSL" = "HSL";
@@ -1229,3 +1224,8 @@
 "Sync to 1 Photo" = "Sync to 1 Photo";
 "Sync to %d Photos" = "Sync to %d Photos";
 "Placed differently in each photo" = "Placed differently in each photo";
+"Actions" = "Actions";
+"Add Item" = "Add";
+"Masks" = "Masks";
+"Watermark" = "Watermark";
+"Use / to nest groups." = "Use / to nest groups.";

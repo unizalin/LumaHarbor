@@ -10,20 +10,14 @@ public struct RawRenderDiagnosticsPanel: View {
     private let recipe: ResolvedRawRenderRecipe?
     @ScaledMetric(relativeTo: .caption) private var labelWidth: CGFloat = 132
 
-    private let showsTitle: Bool
-
-    public init(recipe: ResolvedRawRenderRecipe?, showsTitle: Bool = true) {
+    public init(recipe: ResolvedRawRenderRecipe?) {
         self.recipe = recipe
-        self.showsTitle = showsTitle
     }
 
     public var body: some View {
         if let recipe {
-            VStack(alignment: .leading, spacing: 8) {
-                if showsTitle {
-                    Text(L10n.t("Render Diagnostics"))
-                        .font(.subheadline.weight(.semibold))
-                }
+            // Closed until somebody looks for it.
+            Level2DisclosureGroup(L10n.t("Render Diagnostics")) {
                 ForEach(RawRenderDiagnosticsPresenter.rows(for: recipe)) { row in
                     HStack(alignment: .top, spacing: 8) {
                         Text(L10n.t(row.labelKey))
@@ -35,7 +29,7 @@ public struct RawRenderDiagnosticsPanel: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .font(.caption)
+                    .panelNoteFont()
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(row.identifier)
                 }

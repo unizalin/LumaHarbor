@@ -18,7 +18,9 @@ public struct DetailAdjustmentPanel: View {
     }
 
     public var body: some View {
-        Level2DisclosureGroup(L10n.t("Sharpening"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        Level2DisclosureGroup(
+            L10n.t("Sharpening"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections, isFirst: true
+        ) {
             AdjustmentRowGrid {
                 row(L10n.t("Amount"), value: \.sharpening.amount, range: 0...150, reset: Sharpening.neutral.amount)
                 row(L10n.t("Radius"), value: \.sharpening.radius, range: 0.5...3.0, reset: Sharpening.neutral.radius)
@@ -27,25 +29,18 @@ public struct DetailAdjustmentPanel: View {
             }
         }
         Level2DisclosureGroup(L10n.t("Noise Reduction"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
-            level3Heading(L10n.t("Luminance"))
+            PanelPartTitle(title: L10n.t("Luminance"))
             AdjustmentRowGrid {
                 row(L10n.t("Amount"), value: \.noiseReduction.luminanceAmount, range: 0...100, reset: NoiseReduction.neutral.luminanceAmount)
                 row(L10n.t("Detail"), value: \.noiseReduction.luminanceDetail, range: 0...100, reset: NoiseReduction.neutral.luminanceDetail)
             }
             Divider().opacity(0.3)
-            level3Heading(L10n.t("Color"))
+            PanelPartTitle(title: L10n.t("Color"))
             AdjustmentRowGrid {
                 row(L10n.t("Amount"), value: \.noiseReduction.colorAmount, range: 0...100, reset: NoiseReduction.neutral.colorAmount)
                 row(L10n.t("Detail"), value: \.noiseReduction.colorDetail, range: 0...100, reset: NoiseReduction.neutral.colorDetail)
             }
         }
-    }
-
-    private func level3Heading(_ title: String) -> some View {
-        Text(title)
-            .panelTitle(.subgroup, macFont: .callout.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private func row(

@@ -82,11 +82,10 @@ final class InspectorMetadataContractTests: XCTestCase {
     func testMacAndIPadInfoPanelsMountTheSharedRawDiagnosticsPanel() throws {
         let macSource = try Self.loadSource("InspectorView.swift")
         let padHostSource = try String(contentsOf: Self.padSourceURL("PadInspectorHost.swift"), encoding: .utf8)
-        let padInfoSource = try String(contentsOf: Self.padSourceURL("PadEditorInfoViews.swift"), encoding: .utf8)
 
         XCTAssertTrue(macSource.contains("RawRenderDiagnosticsPanel(recipe:"))
         XCTAssertTrue(macSource.contains("latestRawRenderRecipe"))
         XCTAssertTrue(padHostSource.contains("latestRawRenderRecipe"))
-        XCTAssertTrue(padInfoSource.contains("RawRenderDiagnosticsPanel(recipe:"))
+        XCTAssertTrue(padHostSource.contains("RawRenderDiagnosticsPanel(recipe:"))
     }
 }

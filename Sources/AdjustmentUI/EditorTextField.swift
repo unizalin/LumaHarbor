@@ -6,9 +6,15 @@ struct InputPalette {
     let increasedContrast: Bool
 
     var text: UInt32 { isDark ? 0xf4f5f6 : 0x202428 }
+    #if os(iOS)
     var fieldBackground: UInt32 { isDark ? 0x2b2e33 : 0xf7f8f9 }
     /// A quiet gray for iPad values and round buttons, which have no outline.
     var quietFill: UInt32 { isDark ? 0x3a3d42 : 0xeeeff2 }
+    #else
+    /// Deeper than the box around the field, which is a light gray itself.
+    var fieldBackground: UInt32 { isDark ? 0x1a1b1d : 0xffffff }
+    var quietFill: UInt32 { isDark ? 0x3d3f44 : 0xdfe1e5 }
+    #endif
     var supportingText: UInt32 {
         if increasedContrast { return text }
         return isDark ? 0xc0c6ce : 0x535d68
@@ -40,18 +46,36 @@ struct EditorFieldBackground: View {
     var invalid = false
     /// No outline until the field is in use, or when more contrast is asked for.
     var isQuiet = false
+    #if os(iOS)
+    private static let cornerRadius: CGFloat = 7
+    #else
+    private static let cornerRadius: CGFloat = 6
+    #endif
 
     private var borderColor: Color {
         if invalid { return InputPalette.color(palette.errorText) }
         if focused { return .accentColor }
         if isQuiet, !palette.increasedContrast { return .clear }
+        #if os(macOS)
+        // The fill already sets the field apart from its box.
+        if !palette.increasedContrast { return Color.primary.opacity(0.15) }
+        #endif
         return InputPalette.color(palette.border)
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 7)
-        shape.fill(InputPalette.color(isQuiet ? palette.quietFill : palette.fieldBackground))
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
+        shape.fill(fill)
             .overlay(shape.strokeBorder(borderColor, lineWidth: focused || invalid ? 2 : 1))
+    }
+
+    private var fill: Color {
+        guard isQuiet else { return InputPalette.color(palette.fieldBackground) }
+        #if os(iOS)
+        return InputPalette.color(palette.quietFill)
+        #else
+        return Color.primary.opacity(0.06)
+        #endif
     }
 }
 
@@ -78,6 +102,18 @@ public struct EditorTextField: View {
         self.numeric = numeric
     }
 
+    #if os(iOS)
+    private static let verticalPadding: CGFloat = 5
+    private static let minimumHeight = AdjustmentControlMetrics.fieldMinimumHeight
+    private static let searchHeight = AdjustmentControlMetrics.fieldMinimumHeight
+    private static let quietSearch = false
+    #else
+    private static let verticalPadding: CGFloat = 3
+    private static let minimumHeight: CGFloat = 24
+    private static let searchHeight: CGFloat = 30
+    private static let quietSearch = true
+    #endif
+
     public var body: some View {
         let palette = InputPalette(colorScheme, contrast)
         VStack(alignment: .leading, spacing: 4) {
@@ -102,6 +138,7 @@ public struct EditorTextField: View {
             TextField(label, text: $text, prompt: Text(prompt ?? "")
                 .foregroundStyle(InputPalette.color(palette.supportingText)))
                 .labelsHidden()
+                .accessibilityLabel(Text(label))
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .font(numeric ? .body.monospacedDigit() : .body)
@@ -109,10 +146,10 @@ public struct EditorTextField: View {
                 .multilineTextAlignment(numeric ? .trailing : .leading)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .frame(minHeight: AdjustmentControlMetrics.fieldMinimumHeight)
+        .padding(.vertical, Self.verticalPadding)
+        .frame(minHeight: systemImage == nil ? Self.minimumHeight : Self.searchHeight)
         .background {
-            EditorFieldBackground(palette: palette, focused: focused)
+            EditorFieldBackground(palette: palette, focused: focused, isQuiet: Self.quietSearch && systemImage != nil)
                 .onTapGesture { focused = true }
         }
     }
@@ -124,7 +161,11 @@ private struct EditorSupportingTextStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if os(iOS)
             .font(.footnote)
+            #else
+            .font(.callout)
+            #endif
             .foregroundStyle(InputPalette.color(InputPalette(colorScheme, contrast).supportingText))
             .fixedSize(horizontal: false, vertical: true)
     }

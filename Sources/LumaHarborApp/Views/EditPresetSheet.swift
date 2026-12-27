@@ -1,3 +1,4 @@
+import AdjustmentUI
 import Localization
 import PresetCore
 import SwiftUI
@@ -39,26 +40,33 @@ struct EditPresetSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(L10n.t("Edit Preset"))
-                .font(.title3.weight(.semibold))
+                .panelTitle(.page)
 
-            TextField(L10n.t("Name"), text: $name)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(L10n.t("Preset name"))
+            SheetRow(L10n.t("Name")) {
+                EditorTextField(L10n.t("Name"), text: $name, prompt: "")
+                    .accessibilityLabel(L10n.t("Preset name"))
+            }
 
-            TextField(L10n.t("Group (optional, use / for nesting)"), text: $groupPathText)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel(L10n.t("Preset group"))
+            SheetRow(L10n.t("Group (optional)")) {
+                EditorTextField(L10n.t("Preset group"), text: $groupPathText, prompt: "")
+                    .accessibilityLabel(L10n.t("Preset group"))
+                Text(L10n.t("Use / to nest groups."))
+                    .panelNoteFont()
+                    .foregroundStyle(.secondary)
+            }
 
-            Toggle(L10n.t("Favorite"), isOn: $isFavorite)
+            SheetRow(L10n.t("Favorite"), showsControlLabel: true) {
+                Toggle(L10n.t("Add to Favorites"), isOn: $isFavorite)
+            }
 
             Divider()
 
             Text(L10n.t("Fields in this preset"))
-                .font(.callout.weight(.semibold))
+                .panelTitle(.subgroup)
             Text(L10n.t("Uncheck a field to remove it from this preset. New fields can only be added by creating a preset from an open photo."))
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -73,7 +81,7 @@ struct EditPresetSheet: View {
             .frame(height: 220)
 
             Text("\(L10n.t("Fields included:")) \(keptFields.count)")
-                .font(.caption)
+                .panelNoteFont()
                 .foregroundStyle(.secondary)
 
             Divider()

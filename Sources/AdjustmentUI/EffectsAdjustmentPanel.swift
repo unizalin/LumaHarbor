@@ -16,7 +16,9 @@ public struct EffectsAdjustmentPanel: View {
     }
 
     public var body: some View {
-        Level2DisclosureGroup(L10n.t("Vignette"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections) {
+        Level2DisclosureGroup(
+            L10n.t("Vignette"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections, isFirst: true
+        ) {
             AdjustmentRowGrid {
                 row(L10n.t("Amount"), value: \.vignette.amount, range: -100...100, reset: Vignette.neutral.amount)
                 row(L10n.t("Midpoint"), value: \.vignette.midpoint, range: 0...100, reset: Vignette.neutral.midpoint)

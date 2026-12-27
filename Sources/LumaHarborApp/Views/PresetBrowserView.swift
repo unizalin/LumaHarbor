@@ -1,3 +1,4 @@
+import AdjustmentUI
 import AppKit
 import Localization
 import PhotoLibraryCore
@@ -115,6 +116,7 @@ struct PresetBrowserView: View {
     /// preview -- see `PresetPreviewOwner`.
     @State private var previewOwner: PresetPreviewOwner = .none
     @FocusState private var focusedPresetID: UUID?
+    @Environment(\.panelInset) private var inset
 
     private var presetLibrary: PresetLibraryViewModel { model.presetLibrary }
     private var applicationMode: PresetApplicationMode {
@@ -123,20 +125,21 @@ struct PresetBrowserView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 controls
                 previewDiagnostic
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            Divider()
+            .padding(.horizontal, inset)
+            .padding(.top, inset)
+            .padding(.bottom, InspectorHierarchyMetrics.boxSpacing)
             // Only the list scrolls, so search and the apply mode stay in reach.
             ScrollViewReader { proxy in
                 ScrollView {
                     list
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .panelBox()
+                        .padding(.horizontal, inset)
+                        .padding(.bottom, inset)
                 }
                 .onChange(of: focusedPresetID) { _, id in
                     if let id { proxy.scrollTo(id) }
@@ -202,12 +205,12 @@ struct PresetBrowserView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                TextField(
+            HStack(spacing: 4) {
+                EditorTextField(
                     L10n.t("Search presets"),
-                    text: Binding(get: { presetLibrary.searchText }, set: { presetLibrary.searchText = $0 })
+                    text: Binding(get: { presetLibrary.searchText }, set: { presetLibrary.searchText = $0 }),
+                    systemImage: "magnifyingglass"
                 )
-                .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(L10n.t("Search presets by name or group"))
 
                 Menu {
@@ -215,9 +218,7 @@ struct PresetBrowserView: View {
                         Button(filter.title) { presetLibrary.scopeFilter = filter }
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .frame(minWidth: 24, minHeight: 24)
-                        .contentShape(Rectangle())
+                    icon("line.3.horizontal.decrease.circle")
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -226,13 +227,14 @@ struct PresetBrowserView: View {
                 .accessibilityLabel(L10n.t("Filter presets"))
             }
 
-            HStack {
+            HStack(spacing: 4) {
                 Picker(L10n.t("Apply mode"), selection: $applicationModeRaw) {
                     Text(L10n.t("Merge")).tag(PresetApplicationMode.merge.rawValue)
                     Text(L10n.t("Replace")).tag(PresetApplicationMode.replace.rawValue)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .fixedSize()
                 .help(L10n.t("Merge keeps fields the preset doesn't set; Replace starts from neutral"))
 
                 Spacer()
@@ -240,8 +242,9 @@ struct PresetBrowserView: View {
                 Button {
                     isShowingCreateSheet = true
                 } label: {
-                    Image(systemName: "plus")
+                    icon("plus")
                 }
+                .buttonStyle(.plain)
                 .help(L10n.t("Create a preset from this photo"))
                 .accessibilityLabel(L10n.t("Create a preset from this photo"))
                 .disabled(model.editor.photo == nil)
@@ -249,8 +252,9 @@ struct PresetBrowserView: View {
                 Button {
                     isShowingImportSheet = true
                 } label: {
-                    Image(systemName: "square.and.arrow.down")
+                    icon("square.and.arrow.down")
                 }
+                .buttonStyle(.plain)
                 .help(L10n.t("Import develop presets"))
                 .accessibilityLabel(L10n.t("Import develop presets"))
 
@@ -268,14 +272,21 @@ struct PresetBrowserView: View {
                     // overwrite an existing preset.
                     Button(L10n.t("Restore Presets…")) { restorePresets() }
                 } label: {
-                    Image(systemName: "tray.and.arrow.up")
+                    icon("tray.and.arrow.up")
                 }
                 .menuStyle(.borderlessButton)
-                .frame(width: 20)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help(L10n.t("Backup or restore presets"))
                 .accessibilityLabel(L10n.t("Backup or restore presets"))
             }
         }
+    }
+
+    private func icon(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
     }
 
     /// Non-modal, hover-driven notice for the *currently previewed* preset
@@ -300,14 +311,14 @@ struct PresetBrowserView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let message = model.editor.presetPreviewMessage {
                     Text(message)
-                        .font(.caption)
+                        .panelNoteFont()
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(message)
                 }
                 if let failure = model.editor.previewRenderFailureMessage {
                     Text(failure)
-                        .font(.caption)
+                        .panelNoteFont()
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(failure)
@@ -317,14 +328,15 @@ struct PresetBrowserView: View {
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
             if presetLibrary.filteredItems.isEmpty {
                 Text(L10n.t("No presets yet"))
-                    .font(.caption)
+                    .panelNoteFont()
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             }
             ForEach(presetLibrary.filteredItems) { item in
+                if item.id != presetLibrary.filteredItems.first?.id { Divider() }
                 PresetRow(
                     item: item,
                     applicationMode: applicationMode,
@@ -489,28 +501,33 @@ private struct PresetRow: View {
         return nil
     }
 
+    /// The group of a preset, or `nil` where it only repeats the badge.
+    static func groupLine(_ path: [String], badge: String?) -> String? {
+        path.isEmpty || path == [badge] ? nil : path.joined(separator: " / ")
+    }
+
     var body: some View {
         let displayText = item.displayText
-        HStack {
+        HStack(spacing: 4) {
             Button {
                 model.editor.commitPreset(item.document, mode: applicationMode)
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(displayText.name)
-                            .font(.callout)
+                            .panelSettingFont()
                         if let sourceBadge {
                             Text(sourceBadge)
-                                .font(.caption2.weight(.semibold))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Color.secondary.opacity(0.15), in: Capsule())
                         }
                     }
-                    if !displayText.groupPath.isEmpty {
-                        Text(displayText.groupPath.joined(separator: " / "))
-                            .font(.caption2)
+                    if let group = Self.groupLine(displayText.groupPath, badge: sourceBadge) {
+                        Text(group)
+                            .panelNoteFont()
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -525,6 +542,8 @@ private struct PresetRow: View {
                 Task { await presetLibrary.toggleFavorite(item) }
             } label: {
                 Image(systemName: item.document.isFavorite ? "star.fill" : "star")
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(item.document.isFavorite ? .yellow : .secondary)
@@ -563,15 +582,19 @@ private struct PresetRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
-            .frame(width: 20)
+            .menuIndicator(.hidden)
+            .fixedSize()
             .help(L10n.t("More preset actions"))
             .accessibilityLabel(L10n.t("More preset actions"))
         }
         .contentShape(Rectangle())
         .onHover(perform: onHoverChanged)
-        .padding(.vertical, 2)
+        .frame(minHeight: 36)
         .accessibilityHint(L10n.t("Use the up and down arrow keys to preview presets in this list"))
     }
 }

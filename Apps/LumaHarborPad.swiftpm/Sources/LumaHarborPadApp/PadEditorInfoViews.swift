@@ -19,20 +19,6 @@ struct PadHistogramBlock: View {
     }
 }
 
-/// How the RAW file was read. Closed until somebody looks for it.
-struct PadRenderDiagnosticsBlock: View {
-    let recipe: ResolvedRawRenderRecipe?
-    @State private var isExpanded = false
-
-    var body: some View {
-        if recipe != nil {
-            InspectorLevel1DisclosureGroup(L10n.t("Render Diagnostics"), isExpanded: $isExpanded) {
-                RawRenderDiagnosticsPanel(recipe: recipe, showsTitle: false)
-            }
-        }
-    }
-}
-
 /// Displays safe EditorMetadataSnapshot fields (no path, bookmark, or signing info).
 struct PadMetadataBlock: View {
     let snapshot: EditorMetadataSnapshot
@@ -40,6 +26,7 @@ struct PadMetadataBlock: View {
     let photo: PhotoAsset?
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
 
+    @State private var showsCuration = true
     @State private var showsFileInfo = true
     @State private var keywordText: String
     @State private var shownKeywords: [PhotoKeyword]?
@@ -61,18 +48,18 @@ struct PadMetadataBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // What the user sets for the photo comes first, then what the file says.
-            AdjustmentRowGrid {
-                ratingControls
-                flagControl
+            InspectorLevel1DisclosureGroup(L10n.t("Curation"), isExpanded: $showsCuration) {
+                AdjustmentRowGrid {
+                    ratingControls
+                    flagControl
+                }
+                keywordControls
+                if let message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
-            keywordControls
-            if let message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
-            }
-            Divider().padding(.bottom, InspectorHierarchyMetrics.touchGroupGap)
             InspectorLevel1DisclosureGroup(L10n.t("File Info"), isExpanded: $showsFileInfo) {
                 LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 0) {
                     ForEach(fileInfo, id: \.label) { item in

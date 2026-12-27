@@ -31,8 +31,10 @@ public struct ColorAdjustmentPanel: View {
         }
 
         Level2Section(L10n.t("Black & White"), showsContent: editor.adjustments.monochrome.isEnabled, trailing: {
-            Toggle("", isOn: monochromeEnabledBinding)
+            Toggle(L10n.t("Black & White"), isOn: monochromeEnabledBinding)
                 .labelsHidden()
+                .toggleStyle(.switch)
+                .compactSwitch()
         }) {
             if editor.adjustments.monochrome.isEnabled {
                 HSLBandGridSelector(
@@ -51,25 +53,13 @@ public struct ColorAdjustmentPanel: View {
         )
     }
 
-    /// The selected band's Hue/Saturation/Luminance rows -- Level 3 controls
-    /// under the Level 2 "HSL" subsection, headed by the band's own swatch
-    /// and full name (spec §5.1's hierarchy table).
+    /// The selected band's Hue/Saturation/Luminance rows. The ring in the
+    /// selector above already names the band.
     private func bandEditor(_ band: HSLBandID) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            #if os(macOS)
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(band.displayColor)
-                    .frame(width: 10, height: 10)
-                Text(L10n.t(band.labelKey))
-                    .font(.callout.weight(.semibold))
-            }
-            #endif
-            AdjustmentRowGrid {
-                bandFieldRow(band, fieldKey: "Hue") { $0.hue }
-                bandFieldRow(band, fieldKey: "Saturation") { $0.saturation }
-                bandFieldRow(band, fieldKey: "Luminance") { $0.luminance }
-            }
+        AdjustmentRowGrid {
+            bandFieldRow(band, fieldKey: "Hue") { $0.hue }
+            bandFieldRow(band, fieldKey: "Saturation") { $0.saturation }
+            bandFieldRow(band, fieldKey: "Luminance") { $0.luminance }
         }
     }
 

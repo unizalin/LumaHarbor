@@ -105,12 +105,12 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
             )
         }
 
-        XCTAssertTrue(macSource.contains("HistogramPanel(histogram:"))
+        XCTAssertTrue(macSource.contains("HistogramPanel("))
         XCTAssertTrue(macSource.contains("SnapshotsPanel(editor:"))
         XCTAssertTrue(macSource.contains("MetadataPanel("))
         XCTAssertTrue(macSource.contains("GeometryAdjustmentPanel(editor:"))
         XCTAssertTrue(macSource.contains("LocalAdjustmentsPanel(editor:"))
-        XCTAssertTrue(macSource.contains("SaveStatePanel(state:"))
+        XCTAssertTrue(macSource.contains("SaveStateLabel(state:"), "the Mac header shows the save state on every page")
         XCTAssertTrue(padSource.contains("saveStatusLabel(showsText:"), "the iPad header shows the save state on every page")
         XCTAssertTrue(padSource.contains("PadMetadataBlock("))
         XCTAssertTrue(macSource.contains("Image(systemName: tab.symbol)"))
@@ -130,8 +130,11 @@ final class CrossDeviceParityVerificationTests: XCTestCase {
         for source in [macSource, padSource] {
             XCTAssertTrue(source.contains("File Info"), "Info pages must use the shared File Info heading")
             XCTAssertTrue(source.contains("orientationDescription"), "Info pages must expose orientation metadata")
-            XCTAssertTrue(source.contains("ratingControls"), "Info pages must expose rating controls")
-            XCTAssertTrue(source.contains("flagControl"), "Info pages must expose flag controls")
+            XCTAssertTrue(source.contains(#"L10n.t("Curation")"#), "both hosts name the section for rating, flag and keywords")
+            XCTAssertTrue(
+                source.contains("ratingControls") || source.contains("ratingButtons"), "Info pages must expose rating controls"
+            )
+            XCTAssertTrue(source.contains("flagControl") || source.contains("flagMenu"), "Info pages must expose flag controls")
             XCTAssertTrue(source.contains("keywordEditor"), "Info pages must expose keyword editing")
             XCTAssertTrue(source.contains(#"L10n.t("Unsaved"#), "both hosts say when a change is not saved yet")
             XCTAssertTrue(source.contains("Save failed"), "Info pages must use the shared save-failure copy")

@@ -18,88 +18,38 @@ public struct SnapshotsPanel: View {
     }
 
     public var body: some View {
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: InspectorHierarchyMetrics.sectionSpacing) {
             Level2Section(L10n.t("Snapshots"), trailing: {
-                Button {
-                    editor.createSnapshot(name: "")
-                } label: {
-                    Label(L10n.t("Create Snapshot"), systemImage: "plus")
-                        .font(.callout)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                PanelSectionActions {
+                    Button {
+                        editor.createSnapshot(name: "")
+                    } label: {
+                        PanelAddLabel(accessibilityLabel: L10n.t("Create Snapshot"))
+                    }
+                    .sectionAction()
+                    .help(L10n.t("Create Snapshot"))
                 }
             }) {
                 if let activeComp = editor.comparisonSnapshot { comparisonBanner(activeComp) }
                 if editor.snapshots.isEmpty {
                     Text(L10n.t("No snapshots saved yet"))
-                        .font(.footnote)
+                        .panelNoteFont()
                         .foregroundStyle(.secondary)
                 }
                 ForEach(editor.snapshots) { snapshotRow($0) }
             }
-            Level2DisclosureGroup(L10n.t("Professional Preview"), initiallyExpanded: true) {
+            Level2DisclosureGroup(
+                L10n.t("Professional Preview"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections
+            ) {
                 AdjustmentRowGrid {
                     highlightToggle
                     shadowToggle
                     gamutToggle
                     softProofPicker.adjustmentMenuRow(L10n.t("Soft Proof"))
                 }
-                .font(.callout)
+                .panelSettingFont()
             }
         }
-        #else
-        sidebarBody
-        #endif
-    }
-
-    private var sidebarBody: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // MARK: - Professional Preview Overlays
-            VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.t("Professional Preview"))
-                    .font(.headline)
-
-                previewToggleRow
-                softProofRow
-            }
-            .padding(10)
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(8)
-
-            Divider()
-
-            // MARK: - Snapshots List & Management
-            HStack {
-                Text(L10n.t("Snapshots"))
-                    .font(.headline)
-                Spacer()
-                Button {
-                    editor.createSnapshot(name: "")
-                } label: {
-                    Label(L10n.t("Create Snapshot"), systemImage: "plus")
-                        .labelStyle(.iconOnly)
-                }
-                .help(L10n.t("Create Snapshot"))
-            }
-
-            if let activeComp = editor.comparisonSnapshot {
-                comparisonBanner(activeComp)
-            }
-
-            if editor.snapshots.isEmpty {
-                Text(L10n.t("No snapshots saved yet"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 8)
-            } else {
-                ForEach(editor.snapshots) { snapshot in
-                    snapshotRow(snapshot)
-                }
-            }
-        }
-        .padding(8)
     }
 
     private func snapshotRow(_ snapshot: EditSnapshot) -> some View {
@@ -116,7 +66,7 @@ public struct SnapshotsPanel: View {
                         editor.renameSnapshot(id: snapshot.id, newName: renamingText)
                         editingSnapshotID = nil
                     }
-                    .panelLink(alignment: .trailing, macHeight: nil)
+                    .panelLink(alignment: .trailing)
                     .buttonStyle(.borderless)
                 } else {
                     Text(snapshot.name)
@@ -171,33 +121,15 @@ public struct SnapshotsPanel: View {
                 Button(L10n.t("Restore Snapshot")) {
                     editor.restoreSnapshot(id: snapshot.id)
                 }
-                .font(.caption)
                 .panelLink(alignment: .trailing)
                 .buttonStyle(.borderless)
                 .foregroundStyle(.blue)
             }
-            .font(.caption2)
+            .panelNoteFont()
             .foregroundStyle(.secondary)
         }
-        .padding(8)
-        .background(editor.comparisonSnapshot?.id == snapshot.id ? Color.blue.opacity(0.08) : Color.primary.opacity(0.03))
-        .cornerRadius(6)
-    }
-
-    private var previewToggleRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                highlightToggle
-                shadowToggle
-                gamutToggle
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                highlightToggle
-                shadowToggle
-                gamutToggle
-            }
-        }
+        .padding(.vertical, 4)
+        .panelRowHighlight(editor.comparisonSnapshot?.id == snapshot.id)
     }
 
     private var highlightToggle: some View {
@@ -212,7 +144,7 @@ public struct SnapshotsPanel: View {
         #if os(macOS)
         .toggleStyle(.checkbox)
         #endif
-        .frame(minHeight: 44)
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 
     private var shadowToggle: some View {
@@ -227,7 +159,7 @@ public struct SnapshotsPanel: View {
         #if os(macOS)
         .toggleStyle(.checkbox)
         #endif
-        .frame(minHeight: 44)
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 
     private var gamutToggle: some View {
@@ -242,25 +174,7 @@ public struct SnapshotsPanel: View {
         #if os(macOS)
         .toggleStyle(.checkbox)
         #endif
-        .frame(minHeight: 44)
-    }
-
-    private var softProofRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                Text(L10n.t("Soft Proof"))
-                    .font(.caption)
-                Spacer(minLength: 8)
-                softProofPicker
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.t("Soft Proof"))
-                    .font(.caption)
-                softProofPicker
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 
     private var softProofPicker: some View {
@@ -283,7 +197,7 @@ public struct SnapshotsPanel: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        .frame(minHeight: 44)
+        .frame(minHeight: AdjustmentControlMetrics.actionMinimumHeight)
     }
 
     private func comparisonBanner(_ snapshot: EditSnapshot) -> some View {
@@ -310,7 +224,7 @@ public struct SnapshotsPanel: View {
             "\(L10n.t("Comparing with")): \(snapshot.name)",
             systemImage: "square.split.2x1"
         )
-        .font(.caption)
+        .panelNoteFont()
         .foregroundStyle(.blue)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
@@ -320,7 +234,7 @@ public struct SnapshotsPanel: View {
         Button(L10n.t("Exit Compare")) {
             editor.setComparisonSnapshot(nil)
         }
-        .font(.caption)
+        .panelNoteFont()
         .panelLink()
     }
 }

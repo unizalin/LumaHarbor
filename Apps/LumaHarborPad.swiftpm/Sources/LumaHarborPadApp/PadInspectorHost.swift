@@ -620,7 +620,6 @@ struct PadInspectorHost: View {
                 EditorRenderObservedContent(renderState: editor.renderState) {
                     PadHistogramBlock(histogram: editor.histogram, vectorscope: editor.vectorscope)
                 }
-                .padding(.bottom, 4)
                 if let photo = editor.photo {
                     // The open file knows more about the photo, such as its
                     // focal length and its real size, than the library does.
@@ -633,7 +632,7 @@ struct PadInspectorHost: View {
                     .id(libraryPhotoID ?? photo.id)
                     SnapshotsPanel(editor: editor)
                     EditorRenderObservedContent(renderState: editor.renderState) {
-                        PadRenderDiagnosticsBlock(recipe: editor.latestRawRenderRecipe)
+                        RawRenderDiagnosticsPanel(recipe: editor.latestRawRenderRecipe)
                     }
                 } else {
                     Text(L10n.t("Photo not yet loaded."))

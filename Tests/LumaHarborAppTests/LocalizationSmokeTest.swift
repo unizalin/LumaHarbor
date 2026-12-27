@@ -109,7 +109,7 @@ final class LocalizationSmokeTest: XCTestCase {
             "Geometry", "Rotate & Flip", "Rotate Left", "Rotate Right",
             "Flip Horizontal", "Flip Vertical", "Straighten", "Crop",
             "Edit Crop", "Done", "Aspect Ratio", "Freeform", "Square",
-            "Reset Crop", "Geometry adjustments are non-destructive."
+            "Reset Crop"
         ]
         for key in keys {
             let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")
@@ -155,7 +155,7 @@ final class LocalizationSmokeTest: XCTestCase {
         let keys = [
             "Local Adjustments", "Add Gradient", "Edit Gradients", "No gradients yet.",
             "Gradient", "Gradient (Off)", "Enabled", "Delete Gradient",
-            "Local adjustments are non-destructive.", "Gradient Position", "Gradient Direction and Range"
+            "Gradient Position", "Gradient Direction and Range"
         ]
         for key in keys {
             let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")
