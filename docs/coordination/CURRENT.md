@@ -9,7 +9,15 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
+- 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，依 [D-074](DECISIONS.md) 第 2 段。
+  - `Scripts/install-release.sh mac|ipad`：檢查、建置、備份、安裝、比對資料。LumaHarbor 開著、commit 不在主線、空間不足或缺天空模型時會拒絕。
+  - `Scripts/run-isolated-mac.sh <測試資料夾>`：開一份碰不到正式圖庫的測試版，沒有隔離好就不啟動。
+  - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App、圖庫與 iPad 走完整個流程，共 50 項。故意弄壞六處，都會失敗。
+  - Gemini 唯讀審查第一次對 `e1ba8cb8` 是 `FAIL`：iPad 沒檢查 App 是否開著、空資料夾會被當成相同、開啟後的資料變動被放過等。已全部修正。第二次對 `53172885` 仍是 `FAIL`：行程清單很長時會誤判失敗，也已修正。第三次對 `ed1672b9` 是 `PASS`，沒有新發現。
+  - `PASS`：`ed1672b9` 分組測試（54 秒）與依序測試（373 秒）都是 4,095 項、跳過 44 項、0 失敗。產品程式碼和兩端 Release 建置都通過的 `42e23a99` 完全相同。
+  - `PASS`：用 60 張合成照片實際開一次隔離版，在圖庫開啟一張照片。測試版沒有開啟任何正式圖庫的檔案；正式圖庫的檔案雜湊、大小、修改時間與照片來源，前後完全相同。使用者的 LumaHarbor 當時一直開著，沒有受影響。
+  - `NOT RUN`：用新指令實際安裝到 Mac 與 iPad，等第 5 段。
+- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，[PR #187](https://github.com/unizalin/LumaHarbor/pull/187) 已合併，依 [D-074](DECISIONS.md) 第 1 段。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
   - 本頁改短，舊紀錄原文搬到封存檔。
   - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。中途停止或逾時，不會留下測試程式。
   - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
@@ -26,20 +34,6 @@
   - 22:05 使用者關閉 App 後，Mac 安裝 `PASS`：安裝前完整備份資料與舊版 App；安裝的檔案與建置結果相同，簽章有效，能啟動，沒有當機紀錄。資料檔 168 個與照片紀錄 155 筆逐一比對，完全相同。5 個來源中只有 1 個在線，它的 4 筆修圖檔內容不變，84 張照片檔的數量、大小與修改時間不變；另外 4 個離線，核對為 `NOT RUN`。
   - `NOT RUN`：在實體 iPad 與正式版 Mac App 上實際操作。安裝與啟動檢查不能取代功能驗收。
   - 下一步：兩端都已是 `54f44737`，由使用者試用。
-- 2026-12-27 iPad 所有視窗與圖庫側欄改用同一種版面（[D-073](DECISIONS.md)），和 iPad 六個小錯（見[歷史紀錄](archive/CURRENT-history-2026-12-27.md)）一起合併。撰寫者 Claude，分支 `claude/ipad-small-fixes`，基底 `ce854c54`，產品程式碼 `d4002e99`，合併後未安裝。草圖六張只在本機，不進版本庫。
-  - 視窗：設定、篩選、關鍵字、匯出、批次匯出、建立與編輯預設集、預設集匯入結果、同步設定、筆刷遮罩改名、搬入 Lightroom 修圖。左上角離開（設定只有「關閉」，在右上角），左邊名稱、右邊控制項，主要按鈕固定在底部。
-  - 圖庫側欄分「圖庫」與「來源」兩組；直式的來源視窗用同一份清單，選了位置就關閉。
-  - 操作上和以前不同的地方：主要按鈕從右上角移到底部；篩選的「清除篩選」移到右上角；匯出的解析度填錯時，說明出現在該列名稱下方，旁白也讀得到；設定與來源視窗可以用 Escape 鍵關閉；「搬入 Lightroom 修圖」不會搬的項目一直顯示在按鈕上方。
-  - 不變：每個按鈕做的事、存檔與匯出的內容、RAW 原檔、資料格式、Mac 的視窗。
-  - `PASS`：完整測試 4,095 項、跳過 44 項、0 失敗，執行數和清單數一致。iPad Release（未簽署）、Mac Release 與 iPad 模擬器 Debug 建置通過。
-  - iPad 模擬器操作 `PASS`（Claude 自評）：上面每一個視窗都打開看過。實際批次匯出 2 張（看進度與結果）、匯入 1 個預設集、用 Return 鍵改筆刷遮罩名稱再復原、輸入錯的解析度、套用再清除篩選。直式看了圖庫、來源、篩選與設定；深色看了圖庫與篩選；最大字級看了圖庫、設定、篩選（德文）與建立預設集（中文），另用德文加大字看了匯出的錯誤說明。篩選填到一半轉向，內容和鍵盤都還在。測試檔案都已清掉，測試照片沒有更動。
-  - Gemini 唯讀審查（只傳程式、測試與介面文字的差異，沒有傳照片）：
-    - 第一次對 `7bbb431b`，分三份送，兩份 `PASS`、一份 `FAIL`。成立的都修好：設定視窗不能用 Escape 關閉、錯誤說明只放在旁白提示裡、最大字級時沒有按鈕的視窗多一條空白、預設集分組的數量唸兩次、窄視窗放不下三個選項、兩項測試抓不到舊錯誤。設定的「關閉」留在右上角，因為核准的草圖就是這樣畫。
-    - 第二次對 `2ce4610b`，兩份 `PASS`、一份 `FAIL`：錯誤說明可能只分到一半寬度。修好；來源視窗也補上 Escape 鍵。
-    - 第三次對 `d4002e99`，只送這次的差異：`PASS`。留下一個「低」沒有改：讀原始碼的測試在函式改名時可能抓不到。
-  - `NOT RUN`：實體 iPad、旁白與外接鍵盤的實際操作（含 Escape 鍵）、iPad mini、分割畫面、iOS 17、直式的其他視窗、Mac 畫面（Mac 只有共用元件的小改動，靠測試與建置確認）。
-  - 觀察（舊行為，未改）：最大字級時，修圖頁「預設集」的三個圖示會互相重疊，圖庫側欄的長來源名稱會被截短。
-  - 下一步：使用者決定要不要安裝。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。歷史原文：[2026-12-27 以前](archive/CURRENT-history-2026-12-27.md)、[2026-12-03 以前](archive/CURRENT-history-2026-12-03.md)
 - 本頁上限 20 KB。超過時，把較舊的紀錄原文搬到 `archive/`，還沒驗證的項目留在下面的 gate 表。用 `Scripts/check-current.py` 檢查大小與產品基準。
 
@@ -50,7 +44,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `claude/faster-dev-loop-2` | 以分支最新提交為準 | Claude Code | 基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。精簡本頁、測試分組同時跑，不改產品程式碼，見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)。取代 `claude/faster-dev-loop`（舊基底 `a3cf03c1`，保留為快照） |
+| `claude/fixed-install-commands` | 以分支最新提交為準 | Claude Code | 基底 `4f05b235`，[D-074](DECISIONS.md) 第 2 段。不改產品程式碼 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
@@ -96,7 +90,7 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
   - 「拷貝／貼上設定」的色溫是相同變化量，不是相同 K 值。
   - 裁切框貼齊照片邊緣時，四角的圓點只看得到一半。最大字級時，部分 iPad 圖示會重疊，按鈕文字會一字一行。
 
-Mac 介面測試須使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測試版 `Info.plist` 的 `LSEnvironment` 後重新簽章。只在 `open --env` 指定並不足夠。2026-12-22 系統曾另外啟動一份未隔離的測試版，開啟了正式圖庫索引，3 個圖庫被標為需要重新授權。照片紀錄與書籤未變，仍可存取的圖庫沒有修圖檔寫入。其中仍存在的圖庫在更新到 0.3.2 前已恢復，另外兩個是資料夾已刪除的舊測試圖庫。
+Mac 介面測試一律用 `Scripts/run-isolated-mac.sh <測試資料夾>` 開啟。它使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測試版 `Info.plist` 的 `LSEnvironment` 後重新簽章。只在 `open --env` 指定並不足夠。2026-12-22 系統曾另外啟動一份未隔離的測試版，開啟了正式圖庫索引，3 個圖庫被標為需要重新授權。照片紀錄與書籤未變，仍可存取的圖庫沒有修圖檔寫入。其中仍存在的圖庫在更新到 0.3.2 前已恢復，另外兩個是資料夾已刪除的舊測試圖庫。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 

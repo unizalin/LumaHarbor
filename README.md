@@ -149,6 +149,13 @@ Scripts/test-parallel.py   # 同一套測試分組同時跑，漏跑或當掉也
 swift run LumaHarborDiagnosticsCLI
 swift run LumaHarborDiagnosticsCLI --json
 Scripts/verify-release-privacy.sh build/LumaHarbor.app
+Scripts/tests/test-install-scripts.sh   # 用假的 App 與圖庫測試下面兩個指令
+```
+
+要操作畫面時，開隔離的測試版，不要直接開 `build/LumaHarbor.app`。測試版有自己的圖庫，碰不到正式圖庫；沒有隔離好就不會啟動：
+
+```sh
+Scripts/run-isolated-mac.sh <測試資料夾>
 ```
 
 需要真實 RAW、外接磁碟或實體 iPad 的驗收不包含在一般單元測試內。最新證據與尚未執行的人工 gate 記錄於 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。
@@ -156,6 +163,15 @@ Scripts/verify-release-privacy.sh build/LumaHarbor.app
 ### 產品版本推送後的本機同步
 
 正式產品版本經授權推送到 `origin/main` 後，開發機上的 `/Applications/LumaHarbor.app` 應以同一個 `main` SHA 重新建置及更新，並核對產品版本、內部 build、簽章與啟動狀態。若已配對的實體 iPad 可透過 USB 或 Wi-Fi 連線，也應安裝同一個 SHA 的 signed Release、核對裝置產品版本與內部 build，並執行啟動 smoke test。
+
+兩台裝置各用一個指令完成。它會先檢查、建置並備份，裝完再比對資料；LumaHarbor 開著時不會安裝，也不會替你關閉。加上 `--check` 只檢查，不安裝：
+
+```sh
+Scripts/install-release.sh mac
+Scripts/install-release.sh ipad
+```
+
+執行前先設定 `LUMAHARBOR_SKY_MODEL_DIR`（天空模型的資料夾），iPad 另外需要 `DEVELOPMENT_TEAM`。兩個值都只留在本機。備份在 `~/LumaHarbor-backups/`，不會自動刪除。
 
 無法連接或安裝時，必須在 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md) 標記為 `BLOCKED` 或 `NOT RUN`，不能以模擬器或 generic build 取代真機證據。純文件或 coordination-only push 不觸發 App 重建與安裝。簽章身分、Team、provisioning 與裝置識別資訊只能保留在本機。
 
