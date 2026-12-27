@@ -13,7 +13,8 @@
   - 本頁改短，舊紀錄原文搬到封存檔。
   - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。中途停止或逾時，不會留下測試程式。
   - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
-  - Gemini 唯讀審查（只傳這次的差異與本頁）：第一次對 `42e23a99` 是 `FAIL`，兩項中、三項低，已全部修正。
+  - Gemini 唯讀審查（只傳這次的差異與本頁）：第一次對 `42e23a99` 是 `FAIL`（兩項中、三項低），修正後第二次對 `726bd786` 是 `PASS`。剩三項低風險建議，在下一個 PR 處理。
+  - `726bd786` 分組與依序（357 秒）都是 4,095 項、0 失敗。兩端 Release 建置 `PASS`。沒有產品變更，不需安裝。
 - 2026-12-27 新增兩份參考文件，沒有改程式。撰寫者 Claude，分支 `claude/ui-rules-and-map`，基底 `09502d8b`，[PR #186](https://github.com/unizalin/LumaHarbor/pull/186) 已合併。
   - [畫面規則表](../development/ui-rules.md)：Mac 和 iPad 的字級、間距、設定列與視窗並排，已對到 [D-072](DECISIONS.md) 與 [D-073](DECISIONS.md)，並列出還不一致的地方。改版面前先看。
   - [修改地圖](../development/change-map.md)：想改什麼、去哪裡改、會不會影響另一個平台。
