@@ -84,14 +84,22 @@ public enum PanelTitleLevel: CaseIterable, Sendable {
 }
 
 private struct PanelTitleModifier: ViewModifier {
-    let level: PanelTitleLevel
-    let macFont: Font
-    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+    private let level: PanelTitleLevel
+    private let macFont: Font
+    @ScaledMetric private var size: CGFloat
+
+    /// Grows in step with the names of the settings, which are `.callout`. The
+    /// system rounds a scaled value, so this scales the points, not a factor.
+    init(level: PanelTitleLevel, macFont: Font) {
+        self.level = level
+        self.macFont = macFont
+        _size = ScaledMetric(wrappedValue: level.size, relativeTo: .callout)
+    }
 
     func body(content: Content) -> some View {
         #if os(iOS)
         content
-            .font(.system(size: level.size * scale, weight: level.weight))
+            .font(.system(size: size, weight: level.weight))
             .foregroundStyle(Color.primary.opacity(level.opacity))
         #else
         content.font(macFont)

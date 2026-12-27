@@ -132,6 +132,18 @@ final class InspectorHierarchyMetricsTests: XCTestCase {
         XCTAssertEqual(PanelTitleLevel.allCases.map(\.opacity), [1, 1, 0.6])
     }
 
+    /// A scaled factor is rounded: the titles stayed the same size up to the
+    /// largest ordinary text size, while the names of the settings grew.
+    func testTheTitlesGrowWithTheSettingsAndTheMacKeepsItsFonts() throws {
+        let source = try String(
+            contentsOf: Self.repositoryRootURL.appendingPathComponent("Sources/AdjustmentUI/TouchPanelControls.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(source.contains("_size = ScaledMetric(wrappedValue: level.size, relativeTo: .callout)"))
+        XCTAssertTrue(source.contains(".font(.system(size: size, weight: level.weight))"))
+        XCTAssertTrue(source.contains("#else\n        content.font(macFont)\n        #endif"))
+    }
+
     func testEveryIPadPanelTitleUsesASharedLevel() throws {
         func source(_ path: String) throws -> String {
             try String(contentsOf: Self.repositoryRootURL.appendingPathComponent(path), encoding: .utf8)

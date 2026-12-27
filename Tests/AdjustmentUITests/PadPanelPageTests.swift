@@ -19,6 +19,46 @@ final class PadPanelPageTests: XCTestCase {
         XCTAssertEqual(Set(PadPanelPage.allCases.map(\.titleKey)).count, PadPanelPage.allCases.count)
     }
 
+    // MARK: Height in portrait
+
+    func testThePanelStartsHigherWithTheLargestTextSizes() {
+        XCTAssertEqual(PadPanelHeightRule(chosen: nil).shown, .medium)
+        XCTAssertEqual(PadPanelHeightRule(chosen: nil, isAccessibilitySize: true).shown, .high)
+        for height in PadPanelHeight.allCases {
+            XCTAssertEqual(PadPanelHeightRule(chosen: height).shown, height)
+            XCTAssertEqual(PadPanelHeightRule(chosen: height, isAccessibilitySize: true).shown, height)
+        }
+    }
+
+    func testCroppingIsLowAndKeepsTheChosenHeight() {
+        for chosen in [nil, .low, .medium, .high] as [PadPanelHeight?] {
+            let rule = PadPanelHeightRule(chosen: chosen, isCropping: true)
+            XCTAssertEqual(rule.shown, .low)
+            for asked in PadPanelHeight.allCases { XCTAssertEqual(rule.chosen(asking: asked), chosen) }
+        }
+        // The largest text sizes need the room for the crop controls.
+        XCTAssertEqual(PadPanelHeightRule(chosen: nil, isCropping: true, isAccessibilitySize: true).shown, .high)
+        XCTAssertEqual(PadPanelHeightRule(chosen: nil, isCropping: true, isAccessibilitySize: true).chosen(asking: .low), .low)
+    }
+
+    func testTheSuggestionsAreNeverLowAndDoNotLowerThePanelAfterwards() {
+        let low = PadPanelHeightRule(chosen: .low, isReviewingSuggestions: true)
+        XCTAssertEqual(low.shown, .medium)
+        XCTAssertEqual(low.chosen(asking: .medium), .low, "a small drag that changes nothing keeps the chosen height")
+        XCTAssertEqual(low.chosen(asking: .high), .high)
+        for chosen in [nil, .medium, .high] as [PadPanelHeight?] {
+            let rule = PadPanelHeightRule(chosen: chosen, isReviewingSuggestions: true)
+            XCTAssertEqual(rule.shown, chosen ?? .medium)
+            XCTAssertEqual(rule.chosen(asking: .low), chosen, "the panel would shrink when the suggestions close")
+        }
+    }
+
+    func testTheUserChoosesTheHeight() {
+        XCTAssertEqual(PadPanelHeightRule(chosen: nil).chosen(asking: .low), .low)
+        XCTAssertEqual(PadPanelHeightRule(chosen: .low).chosen(asking: .high), .high)
+        XCTAssertEqual(PadPanelHeightRule(chosen: .high, isAccessibilitySize: true).chosen(asking: .medium), .medium)
+    }
+
     // MARK: Crop
 
     func testTheRatiosFollowTheShapeOfThePhotoAndCanTurn() {

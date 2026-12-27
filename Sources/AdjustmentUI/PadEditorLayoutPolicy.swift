@@ -182,7 +182,7 @@ public enum PadEditorLayoutPolicy {
         case .medium: share = 0.44
         case .high: share = 0.64
         }
-        return min(max(0, size.height), max(bottomPanelMinimumHeight, size.height * share))
+        return min(max(0, size.height - bottomPanelPhotoGap), max(bottomPanelMinimumHeight, size.height * share))
     }
 
     /// The height while a finger drags the panel's title. Down is positive.

@@ -75,20 +75,19 @@ struct PadEditorInspectorContainer: View {
     /// White on the light canvas, dark grey on the black one.
     private static let panelColor = Color(.secondarySystemGroupedBackground)
 
-    /// The largest text sizes need the room until the user decides. The
-    /// suggestions stand above a fixed row of buttons and always need it.
-    private var panelHeight: PadPanelHeight {
-        if isLowForCropping { return .low }
-        let height = chosenPanelHeight ?? (dynamicTypeSize.isAccessibilitySize ? .high : .medium)
-        return isReviewingFirstEdit && height == .low ? .medium : height
+    private var heightRule: PadPanelHeightRule {
+        PadPanelHeightRule(
+            chosen: chosenPanelHeight,
+            isCropping: isCropping,
+            isReviewingSuggestions: isReviewingFirstEdit,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+        )
     }
 
-    /// The crop controls fit the lowest height and the photo needs the rest.
-    /// The chosen height comes back afterwards.
-    private var isLowForCropping: Bool { isCropping && !dynamicTypeSize.isAccessibilitySize }
+    private var panelHeight: PadPanelHeight { heightRule.shown }
 
     private func choosePanelHeight(_ height: PadPanelHeight) {
-        if !isLowForCropping { chosenPanelHeight = height }
+        chosenPanelHeight = heightRule.chosen(asking: height)
     }
 
     private var isReviewingFirstEdit: Bool { editor.firstEdit?.isReviewing == true }
@@ -151,6 +150,9 @@ struct PadEditorInspectorContainer: View {
                     .fill(Color.primary.opacity(0.25))
                     .frame(width: 40, height: 5)
                     .padding(.top, 6)
+                    // Large enough to find by touch with VoiceOver.
+                    .frame(width: 88, height: 44, alignment: .top)
+                    .contentShape(.accessibility, Rectangle())
                     .allowsHitTesting(false)
                     .accessibilityElement()
                     .accessibilityLabel(Text(L10n.t("Panel Size")))

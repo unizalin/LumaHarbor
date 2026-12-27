@@ -326,8 +326,8 @@ struct PadEditorView: View {
     }
 
     /// The toolbar action selects the Adjustments domain and restores the
-    /// one Inspector only when it is minimized. A visible compact Inspector
-    /// stays exactly where the user placed it.
+    /// one Inspector only when it is minimized. A visible Inspector
+    /// keeps its height.
     private func presentInspectorFromToolbar() {
         inspector.selectDomain(.adjust)
 

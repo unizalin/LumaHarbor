@@ -27,14 +27,16 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
     }
 
     func testThePanelStaysUsefulAndInsideAShortWindow() {
-        for height in [CGFloat(0), 220, 300, 350, 500, 700] {
+        let gap = PadEditorLayoutPolicy.bottomPanelPhotoGap
+        for height in [CGFloat(12), 220, 300, 312, 350, 500, 700] {
             let size = CGSize(width: 320, height: height)
             for step in PadPanelHeight.allCases {
                 let panel = PadEditorLayoutPolicy.bottomPanelHeight(step, for: size)
-                XCTAssertLessThanOrEqual(panel, height, "the panel must fit above the keyboard")
-                XCTAssertGreaterThanOrEqual(panel, min(height, PadEditorLayoutPolicy.bottomPanelMinimumHeight))
+                XCTAssertLessThanOrEqual(panel + gap, height, "the panel and the gap above it must fit above the keyboard")
+                XCTAssertGreaterThanOrEqual(panel, min(height - gap, PadEditorLayoutPolicy.bottomPanelMinimumHeight))
             }
         }
+        XCTAssertEqual(PadEditorLayoutPolicy.bottomPanelHeight(.low, for: .zero), 0)
     }
 
     func testThePanelFollowsTheFingerButNotPastItsHighestPoint() {
@@ -108,9 +110,11 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(source.contains(".ignoresSafeArea(edges: .bottom)"), "no gap below the panel")
         XCTAssertFalse(source.contains("floatingPanelOffset"), "the panel must not be moved away from the bottom")
         XCTAssertTrue(source.contains("coordinateSpace: .global"), "the title moves with the finger")
-        XCTAssertTrue(source.contains("isReviewingFirstEdit && height == .low ? .medium : height"), "the lowest height shows only one suggestion")
-        XCTAssertTrue(source.contains("if isLowForCropping { return .low }"), "cropping needs the photo")
-        XCTAssertTrue(source.contains("if !isLowForCropping { chosenPanelHeight = height }"), "cropping must not change the chosen height")
+        XCTAssertTrue(source.contains("private var panelHeight: PadPanelHeight { heightRule.shown }"))
+        XCTAssertTrue(source.contains("chosenPanelHeight = heightRule.chosen(asking: height)"))
+        XCTAssertEqual(source.components(separatedBy: "chosenPanelHeight = ").count - 1, 1, "only the rule may change the chosen height")
+        XCTAssertTrue(source.contains("isCropping: isCropping,\n            isReviewingSuggestions: isReviewingFirstEdit,\n            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize"))
+        XCTAssertTrue(source.contains("UIAccessibility.isReduceMotionEnabled ? nil : .snappy"), "no animation with Reduce Motion")
     }
 
     // MARK: - Landscape / portrait (spec examples)
@@ -157,6 +161,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(source.contains("DragGesture(minimumDistance: 8, coordinateSpace: .global)"))
         XCTAssertTrue(source.contains(#"L10n.t("Panel Size")"#), "the height must have a name for VoiceOver")
         XCTAssertTrue(source.contains(".accessibilityAdjustableAction"), "the height must not need a drag")
+        XCTAssertTrue(source.contains(".frame(width: 88, height: 44, alignment: .top)\n                    .contentShape(.accessibility, Rectangle())"), "VoiceOver must find it by touch")
         XCTAssertFalse(source.contains(".interactiveDismissDisabled(true)"))
     }
 
