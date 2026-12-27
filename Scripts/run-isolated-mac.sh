@@ -19,6 +19,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 stop() { echo "error: $1" >&2; exit 1; }
+# Prints the process of the test copy. pgrep would read the path as a pattern.
+copy_pid() { ps -axo pid=,comm= | PREFIX="${COPY}/Contents/MacOS/" awk '{ pid = $1; sub(/^ *[0-9]+ /, "") } index($0, ENVIRON["PREFIX"]) == 1 { print pid; exit }'; }
 
 [[ -n "${1:-}" ]] || stop "name a test folder"
 APP="${2:-${ROOT_DIR}/build/LumaHarbor.app}"
@@ -37,7 +39,7 @@ mkdir -p "${DATA}"
     || stop "a photo source of the test library is outside the test folder"
 
 COPY="${TEST}/LumaHarborTest.app"
-if pgrep -f "${COPY}/Contents/MacOS/" >/dev/null; then stop "the test copy is already open"; fi
+if [[ -n "$(copy_pid)" ]]; then stop "the test copy is already open"; fi
 [[ ! -e "${COPY}" ]] || trash "${COPY}"
 ditto "${APP}" "${COPY}"
 PLIST="${COPY}/Contents/Info.plist"
@@ -60,13 +62,14 @@ PID=""
 OPENED=""
 for _ in $(seq 60); do
     sleep 0.25
-    PID="$(pgrep -f "${COPY}/Contents/MacOS/" | head -1 || true)"
+    PID="$(copy_pid)"
     [[ -n "${PID}" ]] || continue
     OPENED="$(lsof -p "${PID}" -Fn 2>/dev/null | sed -n 's/^n//p' | grep '/library\.sqlite$' | sort -u || true)"
     [[ -z "${OPENED}" ]] || break
 done
+[[ -n "${PID}" ]] || stop "the copy did not start"
 if [[ "${OPENED}" != "${DATA}/library.sqlite" ]]; then
-    [[ -z "${PID}" ]] || kill "${PID}"
+    kill "${PID}"
     stop "the copy did not open the test library, so it was closed"
 fi
 echo "open with the test library only, pid ${PID}"

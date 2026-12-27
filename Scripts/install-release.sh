@@ -17,7 +17,6 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 stop() { echo "error: $1" >&2; exit 1; }
 app_data() { /usr/bin/env python3 Scripts/app-data.py "$@"; }
-hide_ids() { sed -E 's/[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{16,}/<id>/g'; }
 app_is_open() { pgrep -x LumaHarbor >/dev/null; }
 
 TARGET="${1:-}"
@@ -43,9 +42,13 @@ if [[ "${TARGET}" == mac ]]; then
     DATA="${LUMAHARBOR_DATA_DIR:-${HOME}/Library/Application Support/LumaHarbor}"
 else
     [[ -n "${DEVELOPMENT_TEAM:-}" ]] || stop "DEVELOPMENT_TEAM is not set"
-    DEVICE="$(xcrun devicectl list devices 2>/dev/null | grep -w iPad | grep physical | grep -v unavailable \
-        | grep -oE '[0-9A-F]{8}-[0-9A-F-]{16,}' || true)"
-    [[ "$(grep -c . <<<"${DEVICE}")" == 1 ]] || stop "exactly one iPad has to be reachable"
+    DEVICE="$(Scripts/ipad-app.py device)" || stop "exactly one iPad has to be reachable"
+    ipad_has_to_be_closed() {
+        local state
+        state="$(Scripts/ipad-app.py state "${DEVICE}")" || stop "the state of the iPad app is not known"
+        [[ "${state}" == closed* ]] || stop "LumaHarbor is open on the iPad. Close it in the app switcher"
+    }
+    ipad_has_to_be_closed
 fi
 echo "ready to install ${VERSION} from ${SHA} on ${TARGET}"
 [[ -z "${2:-}" ]] || exit 0
@@ -56,13 +59,14 @@ if [[ "${TARGET}" == mac ]]; then
     PLIST="${BUILT}/Contents/Info.plist"
 else
     PAD=.build/ipad-release
+    BUILT="${PAD}/Build/Products/Release-iphoneos/LumaHarborPad.app"
+    PLIST="${BUILT}/Info.plist"
     mkdir -p "${PAD}"
+    [[ ! -e "${BUILT}" ]] || trash "${BUILT}"
     (cd Apps && xcodebuild -project LumaHarborPad.xcodeproj -scheme LumaHarborPad -configuration Release \
         -destination generic/platform=iOS -derivedDataPath "${ROOT_DIR}/${PAD}" -allowProvisioningUpdates \
         "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}" COMPILER_INDEX_STORE_ENABLE=NO build) >"${PAD}/build.log" 2>&1 \
         || stop "the iPad build failed, see ${PAD}/build.log"
-    BUILT="${PAD}/Build/Products/Release-iphoneos/LumaHarborPad.app"
-    PLIST="${BUILT}/Info.plist"
 fi
 [[ -z "$(git status --porcelain)" ]] || stop "the build changed files of the repository"
 codesign --verify --deep --strict "${BUILT}" || stop "the signature is not valid"
@@ -73,6 +77,7 @@ mkdir -p "${BACKUP}"
 
 if [[ "${TARGET}" == mac ]]; then
     if app_is_open; then stop "LumaHarbor was opened during the build"; fi
+    [[ -f "${DATA}/library.sqlite" ]] || stop "there is no app data to protect at the expected place"
     ditto "${DATA}" "${BACKUP}/data"
     app_data compare "${DATA}" "${BACKUP}/data" --strict || stop "the backup is not identical"
     app_data sources "${DATA}" >"${BACKUP}/sources.txt"
@@ -87,8 +92,9 @@ if [[ "${TARGET}" == mac ]]; then
     codesign --verify --deep --strict "${INSTALLED}" || stop "the signature of the installed app is not valid"
     open -g "${INSTALLED}"
     sleep "${LUMAHARBOR_LAUNCH_WAIT:-12}"
-    app_is_open || stop "the new app is not running. The old one is in ${BACKUP}"
-    app_data compare "${BACKUP}/data" "${DATA}" || stop "app data is missing. The backup is in ${BACKUP}"
+    ps -axo comm= | grep -Fxq "${INSTALLED}/Contents/MacOS/LumaHarbor" \
+        || stop "the new app is not running. The old one is in ${BACKUP}"
+    app_data compare "${BACKUP}/data" "${DATA}" || stop "app data changed. The backup is in ${BACKUP}"
     app_data sources "${DATA}" | diff "${BACKUP}/sources.txt" - || stop "photos or edits changed. The backup is in ${BACKUP}"
     cat "${BACKUP}/sources.txt"
 else
@@ -102,31 +108,23 @@ else
     fetch Documents "${BACKUP}/data/Documents" || stop "the backup of the photos failed"
     fetch Library "${BACKUP}/data/Library" || stop "the backup of the app data failed"
     fetch "${SUPPORT}" "${BACKUP}/before" || stop "the second copy of the app data failed"
+    [[ -f "${BACKUP}/before/LumaHarbor/library.sqlite" ]] || stop "the backup has no photo library"
     app_data compare "${BACKUP}/data/${SUPPORT}/LumaHarbor" "${BACKUP}/before/LumaHarbor" --strict \
-        || stop "the app data is changing. Close LumaHarbor on the iPad"
+        || stop "the app data is changing"
+    ipad_has_to_be_closed
     xcrun devicectl device install app --device "${DEVICE}" "${BUILT}" >"${BACKUP}/install.log" 2>&1 \
-        || { hide_ids <"${BACKUP}/install.log" | tail -4; stop "the installation failed"; }
+        || stop "the installation failed, see ${BACKUP}/install.log"
     fetch "${SUPPORT}" "${BACKUP}/after-install" || stop "the app data could not be read after the installation"
     app_data compare "${BACKUP}/before/LumaHarbor" "${BACKUP}/after-install/LumaHarbor" --strict \
         || stop "the installation changed app data. The backup is in ${BACKUP}"
     xcrun devicectl device process launch --device "${DEVICE}" "${BUNDLE}" >"${BACKUP}/launch.log" 2>&1 \
         || stop "the new app does not start"
-    sleep 12
-    xcrun devicectl device info apps --device "${DEVICE}" --json-output "${BACKUP}/apps.json" >/dev/null 2>&1
-    xcrun devicectl device info processes --device "${DEVICE}" --json-output "${BACKUP}/processes.json" >/dev/null 2>&1
-    python3 - "${BACKUP}" "${BUNDLE}" "${VERSION}" <<'PYTHON' || stop "the iPad does not run the new version"
-import json, sys
-folder, bundle, version = sys.argv[1:]
-apps = json.load(open(folder + "/apps.json"))["result"]["apps"]
-running = [p.get("executable", "") for p in json.load(open(folder + "/processes.json"))["result"]["runningProcesses"]]
-app = next(a for a in apps if a["bundleIdentifier"] == bundle)
-container = app["url"].rstrip("/").split("/")[-2]
-sys.exit(f"{app['version']} ({app['bundleVersion']})" != version or not any(container in p for p in running))
-PYTHON
+    sleep "${LUMAHARBOR_LAUNCH_WAIT:-12}"
+    [[ "$(Scripts/ipad-app.py state "${DEVICE}")" == "open ${VERSION}" ]] || stop "the iPad does not run the new version"
     fetch "${SUPPORT}" "${BACKUP}/after-launch" || stop "the app data could not be read after the launch"
     fetch Documents "${BACKUP}/after-launch-documents" || stop "the photos could not be read after the launch"
     app_data compare "${BACKUP}/before/LumaHarbor" "${BACKUP}/after-launch/LumaHarbor" \
-        || stop "app data is missing. The backup is in ${BACKUP}"
+        || stop "app data changed. The backup is in ${BACKUP}"
     app_data compare "${BACKUP}/data/Documents" "${BACKUP}/after-launch-documents" --strict \
         || stop "photos changed. The backup is in ${BACKUP}"
     trash "${BACKUP}/after-launch-documents"

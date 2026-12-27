@@ -292,11 +292,13 @@ final class LibraryScanRefreshTests: AppViewModelTestCase {
             throw CancellationError()
         }
         held.assertForOverFulfill = false
+        let write = DispatchGroup()
         defer {
             release.signal()
             index.setLibraryMutationHook(nil)
+            write.wait()
         }
-        DispatchQueue.global().async { try? index.upsert(library: library) }
+        DispatchQueue.global().async(group: write) { try? index.upsert(library: library) }
         await fulfillment(of: [held], timeout: 5)
         let reload = Task { await model.selectForTesting(libraryID: library.id) }
         await waitUntil("the reload to start") { model.reloadsInFlight == 1 }

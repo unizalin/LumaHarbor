@@ -35,8 +35,8 @@ json.dump({"lastKnownPath": photos}, open(data + "/bookmarks/one.json", "w"))
 c = sqlite3.connect(data + "/library.sqlite")
 c.execute("create table library (id text, root_path text)")
 c.execute("insert into library values ('L', ?)", (photos,))
-c.execute("create table photo (photo_id text, rating integer)")
-c.executemany("insert into photo values (?, ?)", [("a", 1), ("b", 2)])
+c.execute("create table photo (photo_id text, rating integer, last_seen_at integer)")
+c.executemany("insert into photo values (?, ?, 1)", [("a", 1), ("b", 2)])
 c.commit()
 PYTHON
 }
@@ -76,22 +76,58 @@ unset CHECK_ONLY
 STUBS="${TMP}/stubs"
 mkdir -p "${STUBS}" "${TMP}/model/Sky.mlmodelc"
 touch "${TMP}/model/Sky.mlmodelc/coremldata.bin"
-echo 'test -e "$STATE/running"' >"${STUBS}/pgrep"
-echo 'touch "$STATE/running"; [[ ! -e "$STATE/on-open" ]] || bash "$STATE/on-open"' >"${STUBS}/open"
-for stub in pgrep open; do sed -i '' '1i\
-#!/bin/bash
-' "${STUBS}/${stub}"; chmod +x "${STUBS}/${stub}"; done
+stub() { { echo '#!/bin/bash'; cat; } >"${STUBS}/$1"; chmod +x "${STUBS}/$1"; }
+stub pgrep <<<'test -e "$STATE/running"'
+stub ps <<<'[[ ! -e "$STATE/running" ]] || cat "$STATE/running"'
+stub open <<<'echo "$2/Contents/MacOS/LumaHarbor" >"$STATE/running"; [[ ! -e "$STATE/on-open" ]] || bash "$STATE/on-open"'
+stub xcodebuild <<<'mkdir -p "$BUILT_PAD"; ditto "$STATE/repo/prebuilt/LumaHarborPad.app" "$BUILT_PAD"'
+cat >"${STUBS}/xcrun" <<'PYTHON'
+#!/usr/bin/env python3
+# A made-up iPad: its files are in $STATE/ipad.
+import json, os, plistlib, shutil, subprocess, sys
+state, a = os.environ["STATE"], sys.argv[2:]
+option = lambda name: a[a.index(name) + 1]
+running = os.path.exists(state + "/ipad-running")
+def hook(name):
+    if os.path.exists(f"{state}/{name}"): subprocess.run(["bash", f"{state}/{name}"], check=True)
+if a[:2] == ["list", "devices"]:
+    kinds = [("iPad", "simulated", "connected"), ("iPad", "physical", "unavailable")] + [("iPad", "physical", "connected")] * int(os.environ.get("IPADS", "1"))
+    result = {"devices": [{"identifier": f"DEVICE-{n}", "hardwareProperties": {"deviceType": k, "reality": r},
+                           "connectionProperties": {"tunnelState": t}} for n, (k, r, t) in enumerate(kinds)]}
+elif a[:3] == ["device", "info", "apps"]:
+    assert option("--device") == "DEVICE-2"
+    info = plistlib.load(open(state + "/ipad/App.app/Info.plist", "rb"))
+    result = {"apps": [{"bundleIdentifier": "org.lumaharbor.LumaHarborPad", "url": "file:///containers/ABC/LumaHarborPad.app/",
+                        "version": info["CFBundleShortVersionString"], "bundleVersion": info["CFBundleVersion"]}]}
+elif a[:3] == ["device", "info", "processes"]:
+    result = {"runningProcesses": [{"executable": "file:///other"}] + [{"executable": "file:///containers/ABC/LumaHarborPad.app/LumaHarborPad"}] * running}
+elif a[:3] == ["device", "copy", "from"]:
+    shutil.copytree(f"{state}/ipad/" + option("--source"), option("--destination")); hook("on-copy"); sys.exit()
+elif a[:3] == ["device", "install", "app"]:
+    shutil.rmtree(state + "/ipad/App.app"); shutil.copytree(a[-1], state + "/ipad/App.app"); hook("on-install"); sys.exit()
+elif a[:3] == ["device", "process", "launch"]:
+    open(state + "/ipad-running", "w"); hook("on-open"); sys.exit()
+json.dump({"result": result}, open(option("--json-output"), "w"))
+PYTHON
+chmod +x "${STUBS}/xcrun"
 
 fresh() { # a new repository, installed app and library
     S="${TMP}/case$((++CASE))"
     mkdir -p "${S}/Applications" "${S}/repo/Scripts" "${S}/repo/Resources"
     git init -q --bare "${S}/origin.git"
-    cp "${ROOT_DIR}/Scripts/install-release.sh" "${ROOT_DIR}/Scripts/app-data.py" "${S}/repo/Scripts/"
+    mkdir -p "${S}/repo/Apps"; touch "${S}/repo/Apps/project"
+    cp "${ROOT_DIR}"/Scripts/{install-release.sh,app-data.py,ipad-app.py} "${S}/repo/Scripts/"
     cp "${ROOT_DIR}/Resources/Info.plist" "${S}/repo/Resources/"
     app "${S}/repo/prebuilt/LumaHarbor.app" new
     printf '#!/bin/bash\nmkdir -p build\nditto prebuilt/LumaHarbor.app build/LumaHarbor.app\n' >"${S}/repo/Scripts/build-app-bundle.sh"
     chmod +x "${S}/repo/Scripts/build-app-bundle.sh"
-    echo build >"${S}/repo/.gitignore"
+    printf 'build\n.build\n' >"${S}/repo/.gitignore"
+    app "${S}/repo/prebuilt/LumaHarborPad.app" new
+    # An iPad app has no Contents folder.
+    mv "${S}/repo/prebuilt/LumaHarborPad.app/Contents" "${S}/pad"; rmdir "${S}/repo/prebuilt/LumaHarborPad.app"
+    mkdir -p "${S}/repo/prebuilt/LumaHarborPad.app/Sky.mlmodelc"
+    cp "${S}/pad/MacOS/LumaHarbor" "${S}/pad/Info.plist" "${S}/repo/prebuilt/LumaHarborPad.app/"
+    codesign --force --sign - "${S}/repo/prebuilt/LumaHarborPad.app" 2>/dev/null
     git -C "${S}/repo" init -q -b main
     git -C "${S}/repo" add -A
     git -C "${S}/repo" -c user.name=t -c user.email=t@example.com commit -q -m one
@@ -99,6 +135,16 @@ fresh() { # a new repository, installed app and library
     git -C "${S}/repo" push -q origin main
     app "${S}/Applications/LumaHarbor.app" old
     library "${S}/data" "${S}/photos"
+    ditto "${S}/repo/prebuilt/LumaHarborPad.app" "${S}/ipad/App.app"
+    plutil -replace CFBundleVersion -string 1 "${S}/ipad/App.app/Info.plist"
+    ditto "${S}/data" "${S}/ipad/Library/Application Support/LumaHarbor"
+    ditto "${S}/photos" "${S}/ipad/Documents"
+}
+install_ipad() {
+    env PATH="${STUBS}:${PATH}" STATE="${S}" LUMAHARBOR_LAUNCH_WAIT=0 DEVELOPMENT_TEAM=TESTTEAM \
+        BUILT_PAD="${S}/repo/.build/ipad-release/Build/Products/Release-iphoneos/LumaHarborPad.app" \
+        LUMAHARBOR_BACKUP_DIR="${S}/backups" LUMAHARBOR_SKY_MODEL_DIR="${TMP}/model" \
+        "${S}/repo/Scripts/install-release.sh" ipad "$@"
 }
 install_mac() {
     env PATH="${STUBS}:${PATH}" STATE="${S}" LUMAHARBOR_LAUNCH_WAIT=0 LUMAHARBOR_APPLICATIONS_DIR="${S}/Applications" \
@@ -128,10 +174,45 @@ check "install: uncommitted changes stop it" 1 "uncommitted changes" install_mac
 fresh; git -C "${S}/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m local
 check "install: a commit that was not pushed stops it" 1 "not on origin/main" install_mac
 fresh; echo "sqlite3 '${S}/data/library.sqlite' \"delete from photo where photo_id = 'a'\"" >"${S}/on-open"
-check "install: a lost photo record is reported" 1 "app data is missing" install_mac
+check "install: a lost photo record is reported" 1 "app data changed" install_mac
+fresh; echo "sqlite3 '${S}/data/library.sqlite' \"update photo set rating = 0 where photo_id = 'a'\"" >"${S}/on-open"
+check "install: a changed rating is reported" 1 "app data changed" install_mac
+fresh; echo "sqlite3 '${S}/data/library.sqlite' 'delete from library'" >"${S}/on-open"
+check "install: a lost photo source is reported" 1 "app data changed" install_mac
+fresh; echo ": > '${S}/data/bookmarks/one.json'" >"${S}/on-open"
+check "install: an emptied bookmark is reported" 1 "app data changed" install_mac
+fresh; echo "sqlite3 '${S}/data/library.sqlite' \"update photo set last_seen_at = 2; insert into photo values ('c', 0, 2)\"; mkdir -p '${S}/data/cache'; echo x > '${S}/data/cache/c'" >"${S}/on-open"
+check "install: a scan after the launch is fine" 0 "PASS" install_mac
+fresh; echo 'echo "/Users/Shared/Other.app/Contents/MacOS/LumaHarbor" >"$STATE/running"' >"${S}/on-open"
+check "install: another open copy does not count as the new app" 1 "new app is not running" install_mac
+fresh; mv "${S}/data" "${S}/elsewhere"
+check "install: missing app data stops it" 1 "no app data" install_mac
 fresh; echo "echo x > '${S}/photos/.lumaharbor/edits/a.json'" >"${S}/on-open"
 check "install: a changed edit is reported" 1 "photos or edits changed" install_mac
 fresh; echo "echo x > '${S}/photos/A.ARW'" >"${S}/on-open"
 check "install: a changed photo is reported" 1 "photos or edits changed" install_mac
+
+fresh
+check "ipad: --check changes nothing" 0 "ready to install" install_ipad --check
+check "ipad: the whole way works" 0 "PASS" install_ipad
+check "ipad: the new version is on the iPad" 0 "open $(plutil -extract CFBundleShortVersionString raw "${ROOT_DIR}/Resources/Info.plist")" \
+    env PATH="${STUBS}:${PATH}" STATE="${S}" "${ROOT_DIR}/Scripts/ipad-app.py" state DEVICE-2
+check "ipad: the photos are in the backup" 0 "IDENTICAL" python3 "${ROOT_DIR}/Scripts/app-data.py" compare "${S}/ipad/Documents" "${S}"/backups/ipad-before-*/data/Documents --strict
+fresh; touch "${S}/ipad-running"
+check "ipad: an open app stops it" 1 "LumaHarbor is open on the iPad" install_ipad --check
+fresh; echo 'touch "$STATE/ipad-running"' >"${S}/on-copy"
+check "ipad: an app opened during the backup stops it" 1 "LumaHarbor is open on the iPad" install_ipad
+check "ipad: nothing was installed then" 0 "(1)" \
+    env PATH="${STUBS}:${PATH}" STATE="${S}" "${ROOT_DIR}/Scripts/ipad-app.py" state DEVICE-2
+fresh
+IPADS=2 check "ipad: two iPads stop it" 1 "exactly one iPad" install_ipad --check
+IPADS=0 check "ipad: no iPad stops it" 1 "exactly one iPad" install_ipad --check
+fresh; echo "sqlite3 '${S}/ipad/Library/Application Support/LumaHarbor/library.sqlite' 'delete from photo'" >"${S}/on-install"
+check "ipad: data lost by the installation is reported" 1 "installation changed app data" install_ipad
+fresh; echo "echo x >'${S}/ipad/Documents/A.ARW'" >"${S}/on-open"
+check "ipad: a changed photo is reported" 1 "photos changed" install_ipad
+mkdir -p "${TMP}/empty-a" "${TMP}/empty-b"
+check "compare: empty folders are not the same" 1 "nothing to compare" python3 "${ROOT_DIR}/Scripts/app-data.py" compare "${TMP}/empty-a" "${TMP}/empty-b"
+check "compare: missing folders are not the same" 1 "does not exist" python3 "${ROOT_DIR}/Scripts/app-data.py" compare "${TMP}/no" "${TMP}/no"
 
 [[ "${FAILURES}" == 0 ]] && echo "all passed" || { echo "${FAILURES} failed"; exit 1; }

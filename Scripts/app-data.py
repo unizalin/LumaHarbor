@@ -3,8 +3,8 @@
 
 Usage:
   app-data.py compare <before> <after> [--strict]
-      Exits with 1 when a file, a photo record or the database integrity is
-      lost. With --strict every difference counts.
+      Exits with 1 when anything is missing or different, except for what
+      opening the app changes by itself. With --strict every difference counts.
   app-data.py sources <app data folder>
       Prints one line for each photo source: its edits, and the sizes and
       dates of its files. Never prints a path.
@@ -21,6 +21,13 @@ import sqlite3
 import sys
 import tempfile
 
+# Opening the app and scanning again may change this, and may add rows and files.
+EXPECTED_FILES = "cache/"
+EXPECTED_COLUMNS = {
+    "photo": {"last_seen_at"},
+    "library": {"last_scan_at", "is_online", "is_writable", "connection_state", "scan_state"},
+}
+
 
 def files(root):
     """Every file with its hash. SQLite rebuilds the -shm file by itself."""
@@ -32,51 +39,69 @@ def files(root):
 
 
 def database(root):
-    """Opens a copy, so that the original and its -wal file stay untouched."""
-    copy = tempfile.mkdtemp()
-    for path in root.glob("library.sqlite*"):
-        shutil.copy(path, copy)
-    if not os.path.exists(copy + "/library.sqlite"):
+    """Reads a copy, so that the original and its -wal file stay untouched."""
+    if not (root / "library.sqlite").exists():
         return None
-    connection = sqlite3.connect(copy + "/library.sqlite")
+    with tempfile.TemporaryDirectory() as copy:
+        for path in root.glob("library.sqlite*"):
+            shutil.copy(path, copy)
+        stored, connection = sqlite3.connect(copy + "/library.sqlite"), sqlite3.connect(":memory:")
+        stored.backup(connection)
+        stored.close()
     connection.row_factory = sqlite3.Row
     return connection
 
 
+def rows(connection, table, columns):
+    names = ", ".join(f'"{name}"' for name in columns)
+    return collections.Counter(repr(tuple(r)) for r in connection.execute(f'select {names} from "{table}"'))
+
+
 def compare(before, after, strict):
+    if not before.is_dir() or not after.is_dir():
+        print("one of the folders does not exist")
+        return 1
     old, new = files(before), files(after)
+    if not old:
+        print("there is nothing to compare")
+        return 1
     # The database files change on every launch. Their content is compared below.
-    changed = sorted(n for n in old.keys() & new.keys() if old[n] != new[n] and not n.startswith("library.sqlite"))
-    missing = sorted(n for n in old.keys() - new.keys() if not n.startswith("library.sqlite-"))
-    added = sorted(n for n in new.keys() - old.keys() if not n.startswith("library.sqlite-"))
-    print(f"files {len(old)} -> {len(new)}, missing {len(missing)}, new {len(added)}, changed {len(changed)}")
-    lost, same = bool(missing), not (missing or added or changed)
+    differences = collections.Counter()
+    allowed = collections.Counter()
+    for name in old.keys() | new.keys():
+        if name.startswith("library.sqlite") or old.get(name) == new.get(name):
+            continue
+        kind = "missing" if name not in new else "new" if name not in old else "changed"
+        expected = kind == "new" or name.startswith(EXPECTED_FILES)
+        (allowed if expected else differences)[f"{kind} files"] += 1
     a, b = database(before), database(after)
     if (a is None) != (b is None):
-        print("database: only on one side")
-        return 1
-    if a is not None:
-        integrity = b.execute("pragma integrity_check").fetchone()[0]
-        lost |= integrity != "ok"
-        tables = [r[0] for r in a.execute("select name from sqlite_master where type='table' and name not like 'sqlite_%'")]
-        left = {r[0] for r in b.execute("select name from sqlite_master where type='table'")}
-        for table in sorted(tables):
-            if table not in left:
-                print(f"table {table}: gone")
-                lost = True
+        differences["database only on one side"] += 1
+    elif a is not None:
+        if b.execute("pragma integrity_check").fetchone()[0] != "ok":
+            differences["damaged database"] += 1
+        tables = "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
+        left = {r[0] for r in b.execute(tables)}
+        for (table,) in a.execute(tables).fetchall():
+            columns, kept = ([r["name"] for r in c.execute(f'pragma table_info("{table}")')] for c in (a, b))
+            if table not in left or set(columns) - set(kept):
+                differences[f"table {table} incomplete"] += 1
                 continue
-            x, y = (sorted(repr(tuple(r)) for r in c.execute(f'select * from "{table}"')) for c in (a, b))
-            if x != y:
-                same = False
-                print(f"table {table}: {len(x)} -> {len(y)} rows, different")
-        if "photo" in tables and "photo" in left:
-            x, y = ({r["photo_id"]: dict(r) for r in c.execute("select * from photo")} for c in (a, b))
-            columns = collections.Counter(k for i in x.keys() & y.keys() for k in x[i] if x[i][k] != y[i].get(k))
-            print(f"photo records {len(x)} -> {len(y)}, lost {len(x.keys() - y.keys())}, changed columns {dict(columns)}")
-            lost |= bool(x.keys() - y.keys())
-        print("integrity", integrity)
-    print("IDENTICAL" if same else "DATA LOST" if lost else "CHANGED, nothing lost")
-    return int(lost or (strict and not same))
+            whole, other = rows(a, table, columns), rows(b, table, columns)
+            if whole == other:
+                continue
+            fixed = [name for name in columns if name not in EXPECTED_COLUMNS.get(table, ())]
+            lost = rows(a, table, fixed) - rows(b, table, fixed)
+            if lost:
+                differences[f"rows of {table} lost or changed"] += lost.total()
+            else:
+                allowed[f"rows of {table} new or seen again"] += (other - whole).total()
+    print(f"{len(old)} files before, {len(new)} after")
+    for label, found in (("expected", allowed), ("UNEXPECTED", differences)):
+        for name, count in sorted(found.items()):
+            print(f"{label}: {count} {name}")
+    print("DIFFERENT" if differences else "EXPECTED CHANGES ONLY" if allowed else "IDENTICAL")
+    return int(bool(differences or (strict and allowed)))
 
 
 def source_paths(data):
