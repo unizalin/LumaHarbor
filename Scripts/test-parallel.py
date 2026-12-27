@@ -69,7 +69,8 @@ xctest = subprocess.run(
 
 
 stopping = False
-running, lock = set(), threading.Lock()
+# A second signal can interrupt stop() itself, so it may take the lock twice.
+running, lock = set(), threading.RLock()
 
 
 def kill(process):

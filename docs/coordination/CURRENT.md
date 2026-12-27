@@ -9,7 +9,13 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
+- 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，依 [D-074](DECISIONS.md) 第 2 段。
+  - `Scripts/install-release.sh mac|ipad`：檢查、建置、備份、安裝、比對資料。LumaHarbor 開著、commit 不在主線、空間不足或缺天空模型時會拒絕。
+  - `Scripts/run-isolated-mac.sh <測試資料夾>`：開一份碰不到正式圖庫的測試版，沒有隔離好就不啟動。
+  - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App 與圖庫走完整個流程，共 23 項。
+  - `PASS`：用 60 張合成照片實際開一次隔離版，在圖庫開啟一張照片。測試版沒有開啟任何正式圖庫的檔案；正式圖庫的檔案雜湊、大小、修改時間與照片來源，前後完全相同。使用者的 LumaHarbor 當時一直開著，沒有受影響。
+  - `NOT RUN`：用新指令實際安裝到 Mac 與 iPad，等第 5 段。
+- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，[PR #187](https://github.com/unizalin/LumaHarbor/pull/187) 已合併，依 [D-074](DECISIONS.md) 第 1 段。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
   - 本頁改短，舊紀錄原文搬到封存檔。
   - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。中途停止或逾時，不會留下測試程式。
   - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
@@ -50,7 +56,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `claude/faster-dev-loop-2` | 以分支最新提交為準 | Claude Code | 基底 `09502d8b`，依 [D-074](DECISIONS.md) 進行。精簡本頁、測試分組同時跑，不改產品程式碼，見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)。取代 `claude/faster-dev-loop`（舊基底 `a3cf03c1`，保留為快照） |
+| `claude/fixed-install-commands` | 以分支最新提交為準 | Claude Code | 基底 `4f05b235`，[D-074](DECISIONS.md) 第 2 段。不改產品程式碼 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
@@ -96,7 +102,7 @@ PR #2 的延後項沿用 [D-014](DECISIONS.md#d-014--pr-2-may-enter-main-as-a-bo
   - 「拷貝／貼上設定」的色溫是相同變化量，不是相同 K 值。
   - 裁切框貼齊照片邊緣時，四角的圓點只看得到一半。最大字級時，部分 iPad 圖示會重疊，按鈕文字會一字一行。
 
-Mac 介面測試須使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測試版 `Info.plist` 的 `LSEnvironment` 後重新簽章。只在 `open --env` 指定並不足夠。2026-12-22 系統曾另外啟動一份未隔離的測試版，開啟了正式圖庫索引，3 個圖庫被標為需要重新授權。照片紀錄與書籤未變，仍可存取的圖庫沒有修圖檔寫入。其中仍存在的圖庫在更新到 0.3.2 前已恢復，另外兩個是資料夾已刪除的舊測試圖庫。
+Mac 介面測試一律用 `Scripts/run-isolated-mac.sh <測試資料夾>` 開啟。它使用獨立 bundle ID，並把 `CFFIXED_USER_HOME` 寫進測試版 `Info.plist` 的 `LSEnvironment` 後重新簽章。只在 `open --env` 指定並不足夠。2026-12-22 系統曾另外啟動一份未隔離的測試版，開啟了正式圖庫索引，3 個圖庫被標為需要重新授權。照片紀錄與書籤未變，仍可存取的圖庫沒有修圖檔寫入。其中仍存在的圖庫在更新到 0.3.2 前已恢復，另外兩個是資料夾已刪除的舊測試圖庫。
 
 產品方向見 [Lightroom 替代路線圖](../superpowers/specs/2026-12-07-lightroom-replacement-roadmap.md)（[D-017](DECISIONS.md#d-017--lumaharbor-targets-a-personal-lightroom-replacement)）。本輪任務見 [下一輪計畫](../superpowers/plans/2026-12-11-next-wave.md)，第 1 波已核准。
 
