@@ -1625,9 +1625,10 @@ final class PhotoDocumentEditorTests: XCTestCase {
         editor.performStartupSequence()
         try await waitUntil { editor.pendingRelink != nil }
         editor.alert = nil
+        let other = harness.makeSourceFile(named: "other.ARW")
+        let takenOver = DispatchSemaphore(value: 0)
         harness.writeFailureInjector.setPredicate { _, url in
-            guard url.lastPathComponent == "ActiveDocument.json" else { return false }
-            Thread.sleep(forTimeInterval: 0.3)
+            if url.lastPathComponent == "ActiveDocument.json" { _ = takenOver.wait(timeout: .now() + 10) }
             return false
         }
 
@@ -1637,8 +1638,10 @@ final class PhotoDocumentEditorTests: XCTestCase {
         XCTAssertTrue(editor.isPreparingDocument, "the write has to be running, or this test proves nothing")
 
         harness.bookmarkCreationResult = .failure(CocoaError(.fileReadNoPermission))
-        editor.beginSelecting(harness.makeSourceFile(named: "other.ARW"))
+        editor.beginSelecting(other)
         editor.beginOpeningPendingSelection(mode: .inPlace)
+        takenOver.signal()
+        harness.writeFailureInjector.setPredicate(nil)
         try await waitUntil { editor.alert != nil && !editor.isPreparingDocument }
         XCTAssertEqual(editor.document?.id, creation.document.id)
 
