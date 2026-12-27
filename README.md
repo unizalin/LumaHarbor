@@ -145,6 +145,7 @@ Scripts/package-mac-release.sh release
 ```sh
 swift build
 swift test
+Scripts/test-parallel.py   # 同一套測試分組同時跑，漏跑或當掉也算失敗
 swift run LumaHarborDiagnosticsCLI
 swift run LumaHarborDiagnosticsCLI --json
 Scripts/verify-release-privacy.sh build/LumaHarbor.app
