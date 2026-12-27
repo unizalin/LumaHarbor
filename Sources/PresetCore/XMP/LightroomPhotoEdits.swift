@@ -198,12 +198,23 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             case .calibration:
                 return ["ShadowTint", "RedHue", "RedSaturation", "GreenHue", "GreenSaturation", "BlueHue",
                         "BlueSaturation"].contains { isSet($0) }
-            case .pointColor: return hasItems("PointColors")
+            case .pointColor: return hasPointColor
             case .defringe: return isSet("DefringePurpleAmount") || isSet("DefringeGreenAmount")
             case .lensBlur:
                 guard case .text(let active)? = field("Active", of: "LensBlur") else { return false }
                 return active.lowercased() == "true"
             case .hdr: return isSet("HDREditMode")
+            }
+        }
+
+        /// Lightroom fills a slot that nobody uses with -1.
+        private var hasPointColor: Bool {
+            guard case .array(_, let colors)? = value("PointColors") else { return hasItems("PointColors") }
+            return colors.contains { color in
+                guard case .text(let numbers) = color else { return true }
+                return numbers.split(separator: ",").contains {
+                    Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) != -1
+                }
             }
         }
 

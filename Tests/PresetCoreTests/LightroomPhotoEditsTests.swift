@@ -154,6 +154,19 @@ final class LightroomPhotoEditsTests: XCTestCase {
         XCTAssertNil(try read(file(elements: empty)))
     }
 
+    /// Lightroom fills the list with -1 when nobody picked a color.
+    func testAnEmptyPointColorSlotIsNotAnEdit() throws {
+        func colors(_ rows: [String]) -> String {
+            "<crs:PointColors><rdf:Seq>" + rows.map { "<rdf:li>\($0)</rdf:li>" }.joined() + "</rdf:Seq></crs:PointColors>"
+        }
+        let empty = Array(repeating: "-1.000000", count: 19).joined(separator: ", ")
+        let picked = "0.5, 0.4, 0.6, 0.1, " + Array(repeating: "-1.000000", count: 15).joined(separator: ", ")
+
+        XCTAssertNil(try read(file(elements: colors([empty]))))
+        XCTAssertEqual(try read(file(["Exposure2012": "+1.00"], elements: colors([empty])))?.leftOut, [])
+        XCTAssertEqual(try read(file(elements: colors([empty, picked])))?.leftOut, [.pointColor])
+    }
+
     /// Lightroom 3 and older work in another way.
     func testAnOldVersionIsNotGuessed() throws {
         let edits = try XCTUnwrap(read(file(from: [
