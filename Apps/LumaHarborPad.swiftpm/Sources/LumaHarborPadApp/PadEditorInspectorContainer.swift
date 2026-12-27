@@ -139,8 +139,10 @@ struct PadEditorInspectorContainer: View {
                 }
             }
             // Room for the grabber above a title that uses the whole line.
-            .padding(.top, presentation == .bottomDrawer ? 10 : 0)
+            .padding(.top, presentation == .bottomDrawer && !dynamicTypeSize.isAccessibilitySize ? 10 : 0)
         }
+        // The largest texts reach the grabber on one line too.
+        .padding(.top, presentation == .bottomDrawer && dynamicTypeSize.isAccessibilitySize ? 10 : 0)
         .padding(.leading, InspectorHierarchyMetrics.touchTitleInset)
         .padding(.trailing, 6)
         .frame(minHeight: presentation == .bottomDrawer ? 56 : 60)

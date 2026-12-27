@@ -161,6 +161,7 @@ final class PadEditorLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(source.contains("DragGesture(minimumDistance: 8, coordinateSpace: .global)"))
         XCTAssertTrue(source.contains(#"L10n.t("Panel Size")"#), "the height must have a name for VoiceOver")
         XCTAssertTrue(source.contains(".accessibilityAdjustableAction"), "the height must not need a drag")
+        XCTAssertTrue(source.contains(".padding(.top, presentation == .bottomDrawer && dynamicTypeSize.isAccessibilitySize ? 10 : 0)"), "the largest texts must not run into the grabber")
         XCTAssertTrue(source.contains(".frame(width: 88, height: 44, alignment: .top)\n                    .contentShape(.accessibility, Rectangle())"), "VoiceOver must find it by touch")
         XCTAssertFalse(source.contains(".interactiveDismissDisabled(true)"))
     }
