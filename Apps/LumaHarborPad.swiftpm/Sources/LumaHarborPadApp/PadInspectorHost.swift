@@ -634,9 +634,11 @@ struct PadInspectorHost: View {
                         sections: $infoSections
                     )
                     .id(libraryPhotoID ?? photo.id)
-                    SnapshotsPanel(editor: editor)
+                    SnapshotsPanel(editor: editor, showsProfessionalPreview: $infoSections.professionalPreview)
                     EditorRenderObservedContent(renderState: editor.renderState) {
-                        RawRenderDiagnosticsPanel(recipe: editor.latestRawRenderRecipe)
+                        RawRenderDiagnosticsPanel(
+                            recipe: editor.latestRawRenderRecipe, isExpanded: $infoSections.renderDiagnostics
+                        )
                     }
                 } else {
                     Text(L10n.t("Photo not yet loaded."))

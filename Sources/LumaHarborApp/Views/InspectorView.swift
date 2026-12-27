@@ -298,9 +298,11 @@ struct InspectorView: View {
                     sections: $infoSections
                 )
             }
-            SnapshotsPanel(editor: model.editor)
+            SnapshotsPanel(editor: model.editor, showsProfessionalPreview: $infoSections.professionalPreview)
             EditorRenderObservedContent(renderState: model.editor.renderState) {
-                RawRenderDiagnosticsPanel(recipe: model.editor.latestRawRenderRecipe)
+                RawRenderDiagnosticsPanel(
+                    recipe: model.editor.latestRawRenderRecipe, isExpanded: $infoSections.renderDiagnostics
+                )
             }
         }
     }

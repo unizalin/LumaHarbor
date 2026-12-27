@@ -12,9 +12,11 @@ public struct SnapshotsPanel: View {
     @State private var newSnapshotName: String = ""
     @State private var editingSnapshotID: UUID?
     @State private var renamingText: String = ""
+    @Binding private var showsProfessionalPreview: Bool
 
-    public init(editor: EditorSession) {
+    public init(editor: EditorSession, showsProfessionalPreview: Binding<Bool>) {
         self.editor = editor
+        _showsProfessionalPreview = showsProfessionalPreview
     }
 
     public var body: some View {
@@ -39,9 +41,7 @@ public struct SnapshotsPanel: View {
                 }
                 ForEach(editor.snapshots) { snapshotRow($0) }
             }
-            Level2DisclosureGroup(
-                L10n.t("Professional Preview"), initiallyExpanded: InspectorSectionExpansionPolicy.opensPageSections
-            ) {
+            InspectorLevel1DisclosureGroup(L10n.t("Professional Preview"), isExpanded: $showsProfessionalPreview) {
                 AdjustmentRowGrid {
                     highlightToggle
                     shadowToggle

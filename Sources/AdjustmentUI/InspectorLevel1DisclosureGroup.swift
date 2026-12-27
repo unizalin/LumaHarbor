@@ -11,6 +11,9 @@ public struct InfoSectionExpansion: Equatable, Sendable {
     #endif
     public var curation = true
     public var fileInfo = true
+    public var professionalPreview = InspectorSectionExpansionPolicy.opensPageSections
+    /// Closed until somebody looks for it.
+    public var renderDiagnostics = false
 
     public init() {}
 }

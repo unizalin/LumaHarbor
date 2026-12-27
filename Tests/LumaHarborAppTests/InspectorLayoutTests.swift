@@ -92,8 +92,9 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         // The tabs have a smaller margin, and the area around the first and the
         // last point of the curve is wider than the point.
         let point = L10n.t("Control point %d of %d").components(separatedBy: "%")[0]
+        XCTAssertFalse(point.isEmpty)
         func mayReachIntoTheMargin(_ element: Element) -> Bool {
-            element.label.isEmpty || element.label.hasPrefix(point) || InspectorTab.allCases.contains { $0.title == element.label }
+            element.text.isEmpty || element.label.hasPrefix(point) || InspectorTab.allCases.contains { $0.title == element.label }
         }
         for tab in InspectorTab.allCases {
             let window = host(InspectorView(width: width, initialTab: tab), width: width, height: 2400, model: model)
@@ -104,7 +105,7 @@ final class InspectorLayoutTests: AppViewModelTestCase {
                 let elements = accessibleElements(in: content)
                 let tabBar = try XCTUnwrap(elements.first { $0.label == tab.title && $0.frame.height >= 44 }).frame
                 for element in elements where element.frame.width > 0 && !mayReachIntoTheMargin(element) {
-                    let name = "\(element.label) in \(tab)"
+                    let name = "\(element.text) in \(tab)"
                     // Search and the apply mode of the presets are outside the boxes.
                     let isInBox = element.frame.maxY < tabBar.minY && tab != .presets
                     let margin = isInBox ? 2 * inset : inset
@@ -230,6 +231,9 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         let value: String
         let frame: CGRect
         let node: NSObject
+
+        /// Plain text has its words in the value.
+        var text: String { label.isEmpty ? value : label }
 
         func press() {
             let action = NSSelectorFromString("accessibilityPerformPress")
