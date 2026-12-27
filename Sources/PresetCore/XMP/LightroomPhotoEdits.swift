@@ -207,15 +207,22 @@ public struct LightroomPhotoEdits: Equatable, Sendable {
             }
         }
 
-        /// Lightroom fills a slot that nobody uses with -1.
+        /// Lightroom fills a slot that nobody uses with -1. Anything else in
+        /// the list counts as an edit, also when it cannot be read.
         private var hasPointColor: Bool {
-            guard case .array(_, let colors)? = value("PointColors") else { return hasItems("PointColors") }
-            return colors.contains { color in
-                guard case .text(let numbers) = color else { return true }
-                return numbers.split(separator: ",").contains {
-                    Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) != -1
+            func isPicked(_ value: XMPValue) -> Bool {
+                switch value {
+                case .text(let numbers):
+                    return numbers.split(separator: ",", omittingEmptySubsequences: false).contains {
+                        Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) != -1
+                    }
+                case .array(_, let colors): return colors.contains(where: isPicked)
+                case .structure(let fields): return !fields.isEmpty
+                case .qualified(let base, _): return isPicked(base)
                 }
             }
+            guard let colors = value("PointColors"), text("PointColors") != "" else { return false }
+            return isPicked(colors)
         }
 
         private var lookName: String {

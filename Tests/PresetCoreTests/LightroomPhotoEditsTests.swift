@@ -165,6 +165,19 @@ final class LightroomPhotoEditsTests: XCTestCase {
         XCTAssertNil(try read(file(elements: colors([empty]))))
         XCTAssertEqual(try read(file(["Exposure2012": "+1.00"], elements: colors([empty])))?.leftOut, [])
         XCTAssertEqual(try read(file(elements: colors([empty, picked])))?.leftOut, [.pointColor])
+
+        let broken = empty.replacingOccurrences(of: ", ", with: " ,\n ")
+        for unused in [colors([empty, empty]), colors([" \(broken)\n"]), colors([]), "<crs:PointColors/>",
+                       colors([empty]).replacingOccurrences(of: "<crs:PointColors>", with: "<crs:PointColors xml:lang=\"en\">")] {
+            XCTAssertNil(try read(file(elements: unused)), unused)
+        }
+        // A form that is not known is named, not hidden.
+        for unknown in [colors([""]), colors([",,,"]), colors(["-1.000000,,-1.000000"]), colors(["-1.000000, abc"]),
+                        colors(["<rdf:Description crs:Hue=\"0.5\"/>"]), "<crs:PointColors>\(picked)</crs:PointColors>",
+                        colors([picked]).replacingOccurrences(of: "<crs:PointColors>", with: "<crs:PointColors xml:lang=\"en\">")] {
+            XCTAssertEqual(try read(file(elements: unknown))?.leftOut, [.pointColor], unknown)
+        }
+        XCTAssertEqual(try read(file(["PointColors": picked]))?.leftOut, [.pointColor])
     }
 
     /// Lightroom 3 and older work in another way.
