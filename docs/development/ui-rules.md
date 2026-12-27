@@ -2,8 +2,8 @@
 
 修圖面板與視窗的字級、間距與按鈕規則，Mac 和 iPad 並排。改版面前先看這一頁。
 
-- 內容在 2026-12-27 對照程式 `54f44737`，單位是點，以系統預設字級計算。
-- 規則由使用者核准：面板 [D-072](../coordination/DECISIONS.md)，iPad 視窗與圖庫側欄 [D-073](../coordination/DECISIONS.md)，iPad 直式面板的高度 [D-071](../coordination/DECISIONS.md)。
+- 內容在 2026-12-27 對照程式 `54f44737` 與分支 `claude/mac-windows-layout` 的 Mac 視窗，單位是點，以系統預設字級計算。
+- 規則由使用者核准：面板 [D-072](../coordination/DECISIONS.md)，iPad 視窗與圖庫側欄 [D-073](../coordination/DECISIONS.md)，Mac 視窗 [D-075](../coordination/DECISIONS.md)，iPad 直式面板的高度 [D-071](../coordination/DECISIONS.md)。
 
 ## 改版面的規則
 
@@ -55,15 +55,19 @@
 | --- | --- | --- |
 | 標題 | 左上，17 粗 | 中間 |
 | 一列設定 | 名稱欄寬 106，控制項在右邊 | 名稱在左、控制項在右，高至少 52，列與列之間一條線 |
-| 主要按鈕 | 右下 | 固定在底部，整條寬 |
-| 哪些視窗照做 | 匯出、批次匯出、建立與編輯預設集 | 設定、篩選、關鍵字、匯出、預設集、同步設定等所有視窗 |
+| 主要按鈕 | 右下，Return 鍵也可以按 | 固定在底部，整條寬 |
+| 離開 | 左下，Escape 鍵也可以按 | 左上（設定只有「關閉」，在右上） |
+| 視窗寬與邊距 | 寬 440（匯出 460，搬入 Lightroom 修圖 620），邊距 20，列距 10 | 左右 24 |
+| 選項放不下時 | 一排按鈕自動改成選單 | 相同 |
+| 哪些視窗照做 | 設定、篩選、關鍵字、匯出、預設集、同步與複製貼上、搬入 Lightroom 修圖、筆刷重新命名 | 設定、篩選、關鍵字、匯出、預設集、同步設定等所有視窗 |
 
 iPad 圖庫側欄分「圖庫」與「來源」兩組，組名用細項字級，每列高 52。
 
 ## 目前不一致的地方
 
-- Mac 其他視窗還沒用上表的排法：設定、進階篩選與關鍵字用系統表單；同步設定、搬入 Lightroom 修圖與匯入預設集只有標題一致。D-073 決定 Mac 視窗先維持原樣。
-- Mac 的筆刷遮罩「重新命名」視窗沒有用共用標題，按鈕高 44，是 iPad 的大小。
+- Mac 的匯出、批次匯出、建立與編輯預設集比 `SheetWindow` 早完成，數字相同，但各自寫在自己的檔案裡。改 Mac 視窗的邊距或按鈕位置時要一起改。
+- Mac 的「建立預設集」在西班牙文時，「儲存至」的選項太寬，會把視窗左邊推出畫面。改用 `sheetChoices()` 就能解決。
+- 日文與韓文的「重新命名」視窗，標題寫成「命名規則」。這個字和匯出視窗的檔名規則共用同一個翻譯（`Rename`），兩端都一樣。
 - 進度紀錄記下、還沒改的：iPad 最大字級時，「預設集」頁的三個圖示會重疊，圖庫側欄的長來源名稱會被截短；Mac 面板寬 280 時，德文的分頁名稱會被截短。
 
 ## 要改數字時去哪裡
@@ -75,11 +79,11 @@ iPad 圖庫側欄分「圖庫」與「來源」兩組，組名用細項字級，
 | 設定列的按鈕與數值欄 | `AdjustmentControlMetrics.swift` |
 | iPad 直式面板高度與橫式寬度 | `PadEditorLayoutPolicy.swift`、`PadPanelPage.swift` |
 | iPad 視窗 | `TouchWindow.swift` |
-| Mac 視窗的一列設定 | `Sources/LumaHarborApp/Views/SheetRow.swift` |
+| Mac 視窗與它的一列設定 | `SheetWindow.swift` |
 | Mac 面板寬度 | `Sources/LumaHarborApp/Models/WorkspaceLayoutState.swift` |
 
-新增一區設定時用 `Level2Section`（一直展開）或 `Level2DisclosureGroup`（可以收合）。新的 iPad 視窗用 `TouchWindow`。
+新增一區設定時用 `Level2Section`（一直展開）或 `Level2DisclosureGroup`（可以收合）。新的 iPad 視窗用 `TouchWindow`，新的 Mac 視窗用 `SheetWindow`。
 
-這些數字有測試把關，改數字時要一起改：`Tests/AdjustmentUITests/` 的 `InspectorHierarchyMetricsTests.swift`、`AdjustmentControlMetricsTests.swift`、`TouchWindowContractTests.swift`。`Tests/LumaHarborAppTests/InspectorLayoutTests.swift` 會檢查 Mac 面板在最窄時沒有東西超出邊界。
+這些數字有測試把關，改數字時要一起改：`Tests/AdjustmentUITests/` 的 `InspectorHierarchyMetricsTests.swift`、`AdjustmentControlMetricsTests.swift`、`TouchWindowContractTests.swift`、`SheetWindowContractTests.swift`。`Tests/LumaHarborAppTests/InspectorLayoutTests.swift` 會檢查 Mac 面板在最窄時沒有東西超出邊界。
 
 改了上面任何一個數字，同一次修改就更新這一頁和開頭的版本。

@@ -14,21 +14,22 @@ struct SettingsView: View {
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
 
     var body: some View {
-        Form {
-            Picker(L10n.t("Appearance"), selection: $theme) {
-                ForEach(AppTheme.allCases, id: \.self) { candidate in
-                    Text(candidate.displayName).tag(candidate)
+        VStack(alignment: .leading, spacing: 10) {
+            SheetRow(L10n.t("Appearance")) {
+                Picker(L10n.t("Appearance"), selection: $theme) {
+                    ForEach(AppTheme.allCases, id: \.self) { candidate in
+                        Text(candidate.displayName).tag(candidate)
+                    }
                 }
+                .sheetChoices()
             }
-            .pickerStyle(.inline)
 
-            FirstEditPreferenceToggle(isOn: $isFirstEditOn)
-                .frame(maxWidth: 420, alignment: .leading)
+            SheetRow(L10n.t("One-Tap Edit"), showsControlLabel: true) {
+                FirstEditPreferenceToggle(isOn: $isFirstEditOn)
+            }
         }
-        .font(.body)
-        .controlSize(.large)
         .padding(20)
-        .frame(minWidth: 320)
+        .frame(width: 440)
         // Integration hardening review finding: this window let the user
         // pick a theme but never applied it to itself, so it stayed on the
         // system appearance regardless of the choice -- the one window

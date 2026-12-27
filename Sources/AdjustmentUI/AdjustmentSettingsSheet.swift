@@ -21,7 +21,7 @@ public enum AdjustmentTransferAction: String, Identifiable, Sendable {
 
     var actionLabel: String {
         switch self {
-        case .copy: L10n.t("Copy")
+        case .copy: L10n.t("Copy (button)")
         case .paste: L10n.t("Paste")
         case .sync: L10n.t("Sync")
         }
@@ -91,62 +91,60 @@ public struct AdjustmentSettingsSheet: View {
         onConfirm(selection, sourceID)
     }
 
+    private var confirmTitle: String {
+        guard action == .sync, changedPhotoCount > 0 else { return action.actionLabel }
+        return changedPhotoCount == 1
+            ? L10n.t("Sync to 1 Photo") : String(format: L10n.t("Sync to %d Photos"), changedPhotoCount)
+    }
+
     #if os(macOS)
     private var panelBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(action.title)
-                .panelTitle(.page)
-                .accessibilityAddTraits(.isHeader)
-                .padding()
-
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if sources.count > 1 {
-                        let picker = Picker(L10n.t("Source Photo"), selection: $sourceID) {
-                            ForEach(sources) { photo in
-                                Text(photo.variantName ?? photo.filename).tag(Optional(photo.id))
-                            }
+        SheetWindow(
+            action.title, leave: SheetAction(L10n.t("Cancel")) { dismiss() },
+            main: SheetAction(confirmTitle, isEnabled: canConfirm, run: confirm)
+        ) {
+            if sources.count > 1 {
+                SheetRow(L10n.t("Source Photo")) {
+                    Picker(L10n.t("Source Photo"), selection: $sourceID) {
+                        ForEach(sources) { photo in
+                            Text(photo.variantName ?? photo.filename).tag(Optional(photo.id))
                         }
-                        picker
-                    } else if let source = sources.first {
-                        LabeledContent(L10n.t("Source Photo"), value: source.variantName ?? source.filename)
-                    }
-                    if action == .sync {
-                        LabeledContent(L10n.t("Photos That Will Change")) {
-                            Text(changedPhotoCount, format: .number).monospacedDigit()
-                        }
-                    }
-
-                    ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
-                        Toggle(group.label, isOn: isSelected(group))
-                        .toggleStyle(.checkbox)
-                        .disabled(!available.contains(group))
-                    }
-
-                    HStack {
-                        Button(L10n.t("Check All")) { selection = available }
-                        Button(L10n.t("Check None")) { selection.removeAll() }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+                Divider()
+            } else if let source = sources.first {
+                SheetTextRow(L10n.t("Source Photo"), value: source.variantName ?? source.filename)
+                Divider()
             }
 
-            Divider()
-
-            HStack {
-                Spacer()
-                Button(role: .cancel) { dismiss() } label: { Text(L10n.t("Cancel")) }
-                    .keyboardShortcut(.cancelAction)
-                Button(action: confirm) { Text(action.actionLabel) }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canConfirm)
+            HStack(spacing: 8) {
+                Text(L10n.t("Included adjustments"))
+                    .panelTitle(.subgroup)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button(L10n.t("Check All")) { selection = available }
+                Button(L10n.t("Check None")) { selection.removeAll() }
             }
-            .padding()
+            .controlSize(.small)
+
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(AdjustmentSyncGroup.allCases, id: \.self) { group in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Toggle(group.label, isOn: isSelected(group))
+                            .toggleStyle(.checkbox)
+                            .accessibilityLabel(Text(verbatim: "\(group.label), \(group.contentSummary)"))
+                            .frame(width: SheetRowMetrics.labelWidth, alignment: .leading)
+                        Text(group.contentSummary)
+                            .panelNoteFont()
+                            .foregroundStyle(.secondary)
+                            .opacity(available.contains(group) ? 1 : 0.4)
+                            .accessibilityHidden(true)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .disabled(!available.contains(group))
+                }
+            }
         }
-        .frame(minWidth: 380, minHeight: 490)
     }
     #else
     private var touchBody: some View {
@@ -185,12 +183,6 @@ public struct AdjustmentSettingsSheet: View {
                 Button { selection.removeAll() } label: { footerLabel(L10n.t("Check None")) }
             }
         }
-    }
-
-    private var confirmTitle: String {
-        guard action == .sync, changedPhotoCount > 0 else { return action.actionLabel }
-        return changedPhotoCount == 1
-            ? L10n.t("Sync to 1 Photo") : String(format: L10n.t("Sync to %d Photos"), changedPhotoCount)
     }
 
     /// Says which photo gives its settings and how many receive them. With
