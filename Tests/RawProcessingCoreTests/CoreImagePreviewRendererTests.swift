@@ -446,20 +446,29 @@ final class CoreImagePreviewRendererTests: XCTestCase {
 
     func testNothingIsPreparedWithoutItsOwnContext() async throws {
         let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 3, preparationService: nil)
+        _ = try await renderer.render(open)
         let before = recorder.count
+        let bytes = cache.allocatedBytes
+        let canPrepare = await renderer.canPrepare(nextTo: open.url)
+        XCTAssertFalse(canPrepare)
         await renderer.prepare(next, nextTo: open.url)
         XCTAssertEqual(recorder.count, before)
-        XCTAssertEqual(cache.allocatedBytes, 0)
+        XCTAssertEqual(cache.allocatedBytes, bytes)
     }
 
     func testACancelledPreparationKeepsNothing() async throws {
-        let (renderer, _, cache, open, next) = try preparationFixture(surfaces: 3)
-        let preparation = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            await renderer.prepare(next, nextTo: open.url)
+        let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 3)
+        _ = try await renderer.render(open)
+        let before = recorder.count
+        let bytes = cache.allocatedBytes
+        for isCancelled in [true, false] {
+            await Task {
+                if isCancelled { withUnsafeCurrentTask { $0?.cancel() } }
+                await renderer.prepare(next, nextTo: open.url)
+            }.value
+            XCTAssertEqual(recorder.count, isCancelled ? before : before + 1)
+            XCTAssertEqual(cache.allocatedBytes, isCancelled ? bytes : bytes * 2)
         }
-        await preparation.value
-        XCTAssertEqual(cache.allocatedBytes, 0)
     }
 
     func testAPreparedPictureLooksLikeOneThatWasNot() async throws {
@@ -471,12 +480,18 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
             adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
         request.adjustments.exposure = 0.5
-        let decoder = RecordingDecoder(recorder: RequestRecorder(), contentImage: content)
+        let recorder = RequestRecorder()
+        let decoder = RecordingDecoder(recorder: recorder, contentImage: content)
         let prepared = CoreImagePreviewRenderer(decoder: decoder, preparationService: ImageRenderService(yields: true))
-        await prepared.prepare(request, nextTo: url)
+        let open = try preparationFixture(surfaces: 3).open
+        _ = try await prepared.render(open)
+        await prepared.prepare(request, nextTo: open.url)
+        let decodes = recorder.count
         let first = try await prepared.render(request).cgImage
+        XCTAssertEqual(recorder.count, decodes, "The picture has to come from the prepared base")
         let second = try await CoreImagePreviewRenderer(decoder: decoder).render(request).cgImage
-        XCTAssertEqual(first.dataProvider?.data as Data?, second.dataProvider?.data as Data?)
+        let pixels = try XCTUnwrap(first.dataProvider?.data as Data?)
+        XCTAssertEqual(pixels, try XCTUnwrap(second.dataProvider?.data as Data?))
     }
 
     func testCancellingOneWaiterLeavesTheSharedDecodeRunning() async throws {

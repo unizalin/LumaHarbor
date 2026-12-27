@@ -151,11 +151,11 @@ extension EditorSession {
     /// Decodes the photo that will probably be opened next. The result only
     /// fills the cache of the renderer: opening that photo reads its edits again.
     private func prepareUpcomingPhoto() {
-        guard preparation == nil, continuousEdit == nil, let upcomingPhoto, let sourceURL,
+        guard preparation == nil, preparedURL == nil, continuousEdit == nil, let upcomingPhoto, let sourceURL,
               let renderer = services?.previewRenderer as? any PreviewPreparing else { return }
         let pixels = previewPixelDimension
         preparation = Task { [weak self] in
-            defer { if !Task.isCancelled { self?.cancelPreparation() } }
+            defer { if !Task.isCancelled { self?.preparation = nil } }
             guard await renderer.canPrepare(nextTo: sourceURL), !Task.isCancelled,
                   let next = await upcomingPhoto(), !Task.isCancelled else { return }
             self?.preparedURL = next.url

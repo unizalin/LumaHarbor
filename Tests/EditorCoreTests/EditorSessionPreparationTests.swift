@@ -5,12 +5,14 @@ import PhotoLibraryCore
 import XCTest
 @testable import EditorCore
 
-/// Records what is prepared, and holds each preparation until it is cancelled.
+/// Records what is prepared, and can hold each preparation until it is cancelled.
 private actor PreparingRenderer: PreviewPreparing {
     private(set) var events: [String] = []
     private var hasRoom = true
+    private var holds = true
 
     func fillCache() { hasRoom = false }
+    func finishAtOnce() { holds = false }
 
     func canPrepare(nextTo openPhoto: URL) -> Bool { hasRoom }
 
@@ -25,6 +27,7 @@ private actor PreparingRenderer: PreviewPreparing {
 
     func prepare(_ request: PreviewRequest, nextTo openPhoto: URL) async {
         events.append("prepare \(request.url.lastPathComponent) \(request.adjustments.temperature) next to \(openPhoto.lastPathComponent)")
+        guard holds else { return }
         do {
             try await Task.sleep(for: .seconds(60))
         } catch {
@@ -120,6 +123,18 @@ final class EditorSessionPreparationTests: XCTestCase {
         let next = try XCTUnwrap(events.firstIndex { $0.hasPrefix("prepare C.ARW") })
         XCTAssertFalse(events[..<next].contains("high B.ARW"), "It does not wait for the sharp picture")
         try await waitForEvent("cancelled B.ARW")
+    }
+
+    func testAPreparedPhotoIsNotReadAgainForTheSharpPicture() async throws {
+        await renderer.finishAtOnce()
+        let editor = makeEditor(next: "B.ARW")
+        open("A.ARW", in: editor)
+        try await waitUntil { editor.previewQuality == .high }
+        await editor.preparation?.value
+        let once = await renderer.count("prepare")
+        XCTAssertEqual(once, 1)
+        editor.setAdjustment(.exposure, to: 1)
+        try await waitForEvent("prepare B.ARW", times: 2)
     }
 
     func testTheNextPhotoIsNotEvenReadWhenThereIsNoRoom() async throws {

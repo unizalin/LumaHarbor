@@ -442,6 +442,7 @@ public final class EditorSession: ObservableObject {
     /// Without it nothing is prepared.
     public var upcomingPhoto: (@MainActor () async -> UpcomingPhoto?)?
     internal var preparation: Task<Void, Never>?
+    /// The photo that is being prepared or already is. An edit forgets it.
     internal var preparedURL: URL?
     @Published internal var originalNeedsDecode = false
     internal var originalPreviewPixelDimension = 1_600
