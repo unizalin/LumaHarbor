@@ -1747,40 +1747,16 @@ private struct BrushMaskRenameSheet: View {
     }
     #else
     private var window: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(L10n.t("Rename"))
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                TextField(L10n.t("Name"), text: $name)
-                    .font(.body)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(minHeight: 44)
-                    .submitLabel(.done)
+        SheetWindow(
+            L10n.t("Rename"), leave: SheetAction(L10n.t("Cancel")) { dismiss() },
+            main: SheetAction(L10n.t("Save"), isEnabled: !trimmedName.isEmpty, run: save)
+        ) {
+            SheetRow(L10n.t("Name")) {
+                EditorTextField(L10n.t("Name"), text: $name, prompt: "")
                     .onSubmit(save)
-                    .accessibilityLabel(Text(L10n.t("Name")))
                     .accessibilityIdentifier("brush-mask-name")
                     .accessibilityFocused($isNameFocused)
-
-                Button(action: save) {
-                    Text(L10n.t("Save"))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.accentFill)
-                .disabled(trimmedName.isEmpty)
-                .accessibilityIdentifier("brush-mask-rename-save")
-
-                Button {
-                    dismiss()
-                } label: {
-                    Text(L10n.t("Cancel"))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("brush-mask-rename-cancel")
             }
-            .padding(20)
         }
     }
     #endif

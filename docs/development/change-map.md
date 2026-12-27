@@ -52,7 +52,7 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 資訊頁 | `LumaHarborApp/Views/InspectorView.swift` | `iPad/PadEditorInfoViews.swift` |
 | 預設集頁 | `LumaHarborApp/Views/PresetBrowserView.swift` | `iPad/PadEditorPresetViews.swift` |
 | 建立與編輯預設集的視窗 | `LumaHarborApp/Views/CreatePresetSheet.swift`、`LumaHarborApp/Views/EditPresetSheet.swift` | `iPad/PadEditorPresetViews.swift` |
-| 視窗的共用排法 | `LumaHarborApp/Views/SheetRow.swift` | `AdjustmentUI/TouchWindow.swift` |
+| 視窗的共用排法 | `AdjustmentUI/SheetWindow.swift` | `AdjustmentUI/TouchWindow.swift` |
 | 篩選視窗 | `LumaHarborApp/Views/LibraryFilterSheets.swift` | `iPad/PadLibraryFilterSheet.swift` |
 | 關鍵字視窗 | `LumaHarborApp/Views/LibraryFilterSheets.swift` | `iPad/PadLibraryGrid.swift` |
 | 設定視窗 | `LumaHarborApp/Views/SettingsView.swift` | `iPad/PadLibrarySettingsView.swift` |

@@ -155,6 +155,36 @@ public struct EditorTextField: View {
     }
 }
 
+#if os(macOS)
+/// A box for more than one line of text, with the look of `EditorTextField`.
+public struct EditorTextBox: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @FocusState private var focused: Bool
+    @Binding private var text: String
+    private let label: String
+
+    public init(_ label: String, text: Binding<String>) {
+        self.label = label
+        _text = text
+    }
+
+    public var body: some View {
+        let palette = InputPalette(colorScheme, contrast)
+        TextEditor(text: $text)
+            .focused($focused)
+            .font(.body)
+            .foregroundStyle(InputPalette.color(palette.text))
+            .scrollContentBackground(.hidden)
+            // The text view adds 5 on each side itself.
+            .padding(.horizontal, 5)
+            .padding(.vertical, 5)
+            .background { EditorFieldBackground(palette: palette, focused: focused) }
+            .accessibilityLabel(Text(label))
+    }
+}
+#endif
+
 private struct EditorSupportingTextStyle: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast

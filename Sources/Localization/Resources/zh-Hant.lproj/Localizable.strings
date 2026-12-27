@@ -619,7 +619,6 @@
 "Include rejected photos" = "包含拒絕的照片";
 "Advanced Filters" = "進階篩選";
 "Clear Filters" = "清除篩選";
-"File facts" = "檔案資訊";
 "Keyword" = "關鍵字";
 "Keywords" = "關鍵字";
 "Matches photos that contain this keyword." = "篩選包含此關鍵字的照片。";
@@ -1197,7 +1196,6 @@
 "Rating %d or Higher" = "評分 %d 以上";
 "Exactly %d" = "剛好 %d";
 "Exact Rating" = "指定評分";
-"Photos That Will Change" = "會修改的照片數";
 "No Profile" = "不使用描述檔";
 "More" = "更多";
 "Longest Side in Pixels" = "最長邊（像素）";
@@ -1227,3 +1225,6 @@
 "Photos with this keyword" = "包含這個關鍵字的照片";
 "Apply to 1 Photo" = "套用到 1 張";
 "Apply to %d Photos" = "套用到 %d 張";
+"Copy (button)" = "複製";
+"Files" = "檔案";
+"Show One-Tap Edit (Trial)" = "顯示一鍵初修（試用）";
