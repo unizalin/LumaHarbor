@@ -191,3 +191,10 @@ public enum PreviewEvent: @unchecked Sendable {
 public protocol PreviewRendering: Sendable {
     func render(_ request: PreviewRequest) async throws -> PreviewImage
 }
+
+/// A renderer that can decode a photo before it is opened.
+package protocol PreviewPreparing: PreviewRendering {
+    /// Decodes the base of a later request, so that its first picture is quick.
+    /// Does nothing when the base does not fit next to those of `openPhoto`.
+    func prepare(_ request: PreviewRequest, keeping openPhoto: URL) async
+}

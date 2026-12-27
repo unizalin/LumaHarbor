@@ -2968,19 +2968,35 @@ public actor PhotoLibraryService {
             projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
             return sidecar.adjustments
         }
-        try verifyIndexedRAW(photo, in: folder)
-        let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
         do {
-            if let sidecar = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint) {
-                return sidecar.adjustments
-            }
-            let policy = try repository.loadManifest()?
-                .record(for: photo.id)?
-                .effectiveRawRenderingCompatibility ?? .native
-            return .neutral(using: policy)
+            return try savedAdjustments(for: photo, in: folder, movesDamagedFiles: true)
         } catch let error as SidecarError {
             throw LibraryError.sidecar(error)
         }
+    }
+
+    /// The adjustments that opening the photo will find, or `nil` when it has
+    /// something to report. This read changes nothing on the disk: a damaged
+    /// file stays in place, so that opening the photo still tells the user.
+    public func undamagedAdjustments(for photo: PhotoAsset) -> PhotoAdjustments? {
+        guard indexedEditStore == nil, let folder = libraries[photo.libraryID], folder.isOnline else { return nil }
+        return try? savedAdjustments(for: photo, in: folder, movesDamagedFiles: false)
+    }
+
+    private func savedAdjustments(
+        for photo: PhotoAsset, in folder: LibraryFolder, movesDamagedFiles: Bool
+    ) throws -> PhotoAdjustments {
+        try verifyIndexedRAW(photo, in: folder)
+        let repository = FileSidecarRepository(
+            libraryRootURL: folder.rootURL, fileManager: .default, quarantinesCorruptSidecars: movesDamagedFiles
+        )
+        if let sidecar = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint) {
+            return sidecar.adjustments
+        }
+        let policy = try repository.loadManifest(quarantinesCorruption: movesDamagedFiles)?
+            .record(for: photo.id)?
+            .effectiveRawRenderingCompatibility ?? .native
+        return .neutral(using: policy)
     }
 
     /// Persists adjustments to the portable sidecar. An iPad document store

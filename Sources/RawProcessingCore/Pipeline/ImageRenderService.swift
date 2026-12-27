@@ -56,14 +56,17 @@ public final class ImageRenderService: @unchecked Sendable {
 
     private let context: CIContext
     private let preferMetal: Bool
+    private let yields: Bool
     public let workingColorSpaceID: String
     public let outputTransformID: String
 
     /// Uses the default Metal device when one exists. Falling back to the CPU
     /// context keeps unit tests runnable on machines without a usable GPU
     /// (headless CI, for instance) instead of crashing at init.
-    public init(preferMetal: Bool = true, recipe: ResolvedRawRenderRecipe? = nil) {
+    /// - Parameter yields: Lets the work of every other context go first.
+    public init(preferMetal: Bool = true, recipe: ResolvedRawRenderRecipe? = nil, yields: Bool = false) {
         self.preferMetal = preferMetal
+        self.yields = yields
         self.workingColorSpaceID = recipe?.workingColorSpaceID
             ?? RawWorkingColorSpaceID.nativeExtendedLinearSRGBV1.rawValue
         self.outputTransformID = recipe?.outputTransformID
@@ -73,7 +76,8 @@ public final class ImageRenderService: @unchecked Sendable {
         let options: [CIContextOption: Any] = [
             .workingColorSpace: workingColorSpace,
             .outputColorSpace: outputColorSpace,
-            .cacheIntermediates: false
+            .cacheIntermediates: false,
+            .priorityRequestLow: yields
         ]
         if preferMetal, let device = MTLCreateSystemDefaultDevice() {
             self.context = CIContext(mtlDevice: device, options: options)
@@ -97,7 +101,7 @@ public final class ImageRenderService: @unchecked Sendable {
            recipe.outputTransformID == outputTransformID {
             return self
         }
-        return ImageRenderService(preferMetal: preferMetal, recipe: recipe)
+        return ImageRenderService(preferMetal: preferMetal, recipe: recipe, yields: yields)
     }
 
     public func makeCGImage(_ image: CIImage) throws -> CGImage {

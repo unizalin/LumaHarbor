@@ -72,7 +72,7 @@ internal actor DecodedPreviewCache {
     }
 
     fileprivate final class Allocation: Sendable {
-        private let bytes: Int
+        let bytes: Int
         private let budget: OSAllocatedUnfairLock<Int>
 
         init(bytes: Int, budget: OSAllocatedUnfairLock<Int>) {
@@ -289,8 +289,10 @@ internal actor DecodedPreviewCache {
         return entry.base
     }
 
+    /// - Parameter keptPath: The file whose bases must stay. Returns `nil` when
+    ///   there is no room next to them.
     func materializedBase(
-        for key: Key, bytes: Int, context: DecodeContext,
+        for key: Key, bytes: Int, context: DecodeContext, keeping keptPath: String? = nil,
         materialize: @Sendable () async -> DecodedRawImage?
     ) async -> Base? {
         // A replacement can arrive before the cancelled flight's actor cleanup.
@@ -300,8 +302,18 @@ internal actor DecodedPreviewCache {
               bytes > 0, bytes <= maxBytes, materializing.count < maxEntries else { return nil }
         if let cached = cachedBase(for: key) { return cached }
 
+        if let keptPath {
+            let kept = entries.filter { $0.key.standardizedPath == keptPath }
+            guard kept.count + materializing.count < maxEntries,
+                  kept.values.reduce(bytes, { $0 + $1.base.allocation.bytes }) <= maxBytes else { return nil }
+        }
+        // A photo keeps its own bases as long as there are others, also when a
+        // prepared photo was decoded after them.
+        let protectedPath = keptPath ?? key.standardizedPath
         while entries.count + materializing.count >= maxEntries || allocatedBytes > maxBytes - bytes {
-            guard let victim = entries.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
+            let others = entries.filter { $0.key.standardizedPath != protectedPath }
+            let victims = others.isEmpty && keptPath == nil ? entries : others
+            guard let victim = victims.min(by: { $0.value.lastUse < $1.value.lastUse })?.key else { return nil }
             entries[victim] = nil
         }
         let allocation = Allocation(bytes: bytes, budget: budget)

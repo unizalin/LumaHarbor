@@ -252,6 +252,120 @@ final class CoreImagePreviewRendererTests: XCTestCase {
         XCTAssertEqual(recorder.count, 4, "two surfaces cannot fit within a one-surface budget")
     }
 
+    private func preparationFixture(
+        surfaces: Int, preparationService: ImageRenderService? = ImageRenderService(yields: true)
+    ) throws -> (renderer: CoreImagePreviewRenderer, recorder: RequestRecorder, cache: DecodedPreviewCache, open: PreviewRequest, next: PreviewRequest) {
+        let urls = try ["open", "next"].map { name in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString)")
+            try Data(name.utf8).write(to: url)
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            return url
+        }
+        let recorder = RequestRecorder()
+        let decoder = RecordingDecoder(recorder: recorder)
+        let layout = try XCTUnwrap(ImageRenderService.PreviewBaseLayout(
+            image: try decoder.decode(RawDecodeRequest(url: urls[0])).image, maxBytes: 1_048_576
+        ))
+        let cache = DecodedPreviewCache(maxBytes: layout.bytes * surfaces)
+        let renderer = CoreImagePreviewRenderer(
+            decoder: decoder, preparationService: preparationService,
+            brushRenderObserverFactory: { nil }, decodedPreviewCache: cache
+        )
+        let requests = urls.map {
+            PreviewRequest(subject: PreviewSubject(UUID()), url: $0, adjustments: .neutral,
+                           targetPixelDimension: 256, quality: .interactive)
+        }
+        return (renderer, recorder, cache, requests[0], requests[1])
+    }
+
+    func testAPreparedPhotoOpensWithoutDecodingAgain() async throws {
+        let (renderer, recorder, _, open, next) = try preparationFixture(surfaces: 3)
+        _ = try await renderer.render(open)
+        await renderer.prepare(next, keeping: open.url)
+        let prepared = recorder.count
+        XCTAssertEqual(recorder.request?.url, next.url)
+        _ = try await renderer.render(next)
+        _ = try await renderer.render(open)
+        XCTAssertEqual(recorder.count, prepared, "Both photos are still decoded")
+    }
+
+    func testPreparingNeverDropsTheOpenPhotoOrExceedsTheBudget() async throws {
+        let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 2)
+        var sharp = open
+        sharp.quality = .high
+        _ = try await renderer.render(open)
+        _ = try await renderer.render(sharp)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+        await renderer.prepare(next, keeping: open.url)
+        XCTAssertEqual(cache.allocatedBytes, cache.maxBytes)
+        let before = recorder.count
+        _ = try await renderer.render(open)
+        _ = try await renderer.render(sharp)
+        XCTAssertEqual(recorder.count, before, "There was no room, so the open photo stayed")
+    }
+
+    func testTheSharpPictureReplacesThePreparedPhotoAndNotItsOwnDraft() async throws {
+        let (renderer, recorder, _, open, next) = try preparationFixture(surfaces: 2)
+        var sharp = open
+        sharp.quality = .high
+        _ = try await renderer.render(open)
+        await renderer.prepare(next, keeping: open.url)
+        _ = try await renderer.render(sharp)
+        let before = recorder.count
+        _ = try await renderer.render(open)
+        _ = try await renderer.render(sharp)
+        XCTAssertEqual(recorder.count, before, "A drag starts with the draft, so it has to stay")
+    }
+
+    func testPreparingReplacesThePhotoBeforeTheOpenOne() async throws {
+        let (renderer, recorder, _, previous, next) = try preparationFixture(surfaces: 2)
+        let third = try preparationFixture(surfaces: 2).open
+        _ = try await renderer.render(previous)
+        _ = try await renderer.render(third)
+        await renderer.prepare(next, keeping: third.url)
+        let before = recorder.count
+        _ = try await renderer.render(third)
+        _ = try await renderer.render(next)
+        XCTAssertEqual(recorder.count, before)
+        _ = try await renderer.render(previous)
+        XCTAssertEqual(recorder.count, before + 1)
+    }
+
+    func testNothingIsPreparedWithoutItsOwnContext() async throws {
+        let (renderer, recorder, cache, open, next) = try preparationFixture(surfaces: 3, preparationService: nil)
+        let before = recorder.count
+        await renderer.prepare(next, keeping: open.url)
+        XCTAssertEqual(recorder.count, before)
+        XCTAssertEqual(cache.allocatedBytes, 0)
+    }
+
+    func testACancelledPreparationKeepsNothing() async throws {
+        let (renderer, _, cache, open, next) = try preparationFixture(surfaces: 3)
+        let preparation = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await renderer.prepare(next, keeping: open.url)
+        }
+        await preparation.value
+        XCTAssertEqual(cache.allocatedBytes, 0)
+    }
+
+    func testAPreparedPictureLooksLikeOneThatWasNot() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([0x01]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let content = CIImage(color: CIColor(red: 0.9, green: 0.3, blue: 0.1)).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+            .composited(over: CIImage(color: CIColor(red: 0.1, green: 0.4, blue: 0.7)).cropped(to: CGRect(x: 0, y: 0, width: 32, height: 24)))
+        var request = PreviewRequest(subject: PreviewSubject(UUID()), url: url,
+            adjustments: .neutral, targetPixelDimension: 256, quality: .interactive)
+        request.adjustments.exposure = 0.5
+        let decoder = RecordingDecoder(recorder: RequestRecorder(), contentImage: content)
+        let prepared = CoreImagePreviewRenderer(decoder: decoder, preparationService: ImageRenderService(yields: true))
+        await prepared.prepare(request, keeping: url)
+        let first = try await prepared.render(request).cgImage
+        let second = try await CoreImagePreviewRenderer(decoder: decoder).render(request).cgImage
+        XCTAssertEqual(first.dataProvider?.data as Data?, second.dataProvider?.data as Data?)
+    }
+
     func testCancellingOneWaiterLeavesTheSharedDecodeRunning() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data([0x01]).write(to: url)

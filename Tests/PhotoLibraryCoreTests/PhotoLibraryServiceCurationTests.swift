@@ -264,6 +264,46 @@ final class PhotoLibraryServiceCurationTests: TemporaryDirectoryTestCase {
         XCTAssertNil(projected?.lastEditAt)
     }
 
+    func testReadingAheadFindsTheSavedAdjustments() async throws {
+        let (service, _, photo) = try await makeLibraryWithOnePhoto()
+        let untouched = await service.undamagedAdjustments(for: photo)
+        let openedUntouched = try await service.adjustments(for: photo)
+        XCTAssertEqual(untouched, openedUntouched)
+        try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
+        let saved = await service.undamagedAdjustments(for: photo)
+        let opened = try await service.adjustments(for: photo)
+        XCTAssertEqual(saved, opened)
+        XCTAssertEqual(saved?.exposure, 1)
+    }
+
+    /// Opening a photo moves its damaged edits away and tells the user. A read
+    /// ahead of that must not use up this only message.
+    func testReadingAheadLeavesDamagedAdjustmentsForTheOpening() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
+        let repository = FileSidecarRepository(libraryRootURL: root)
+        let sidecar = repository.sidecarURL(for: photo.id)
+        try Data("damaged".utf8).write(to: sidecar)
+
+        let ahead = await service.undamagedAdjustments(for: photo)
+        XCTAssertNil(ahead)
+        XCTAssertEqual(try Data(contentsOf: sidecar), Data("damaged".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.quarantineDirectoryURL.path))
+        do {
+            _ = try await service.adjustments(for: photo)
+            XCTFail("The opening has to report the damaged file")
+        } catch LibraryError.sidecar(.corruptSidecar) {}
+    }
+
+    func testReadingAheadReportsNothingForAPhotoThatIsGone() async throws {
+        let (service, root, photo) = try await makeLibraryWithOnePhoto()
+        try FileManager.default.removeItem(at: root.appendingPathComponent("DSC0001.ARW"))
+        _ = await service.undamagedAdjustments(for: photo)
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: FileSidecarRepository(libraryRootURL: root).quarantineDirectoryURL.path
+        ))
+    }
+
     func testSavingAdjustmentsPreservesExistingCuration() async throws {
         let (service, root, photo) = try await makeLibraryWithOnePhoto()
         try await service.setRating(4, for: photo)

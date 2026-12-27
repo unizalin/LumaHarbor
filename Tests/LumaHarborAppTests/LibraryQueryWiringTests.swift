@@ -556,6 +556,48 @@ final class LibraryQueryWiringTests: AppViewModelTestCase {
         }
     }
 
+    func testThePhotoToPrepareFollowsTheOrderOfTheGridAndTheLastStep() async throws {
+        let model = try await modelWithOpenPhoto("C.ARW", of: ["A.ARW", "B.ARW", "C.ARW", "D.ARW"], showing: 4)
+        let upcoming = try XCTUnwrap(model.editor.upcomingPhoto)
+        let afterOpening = await upcoming()
+        XCTAssertEqual(afterOpening?.url.lastPathComponent, "B.ARW")
+
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("D.ARW", in: model)
+        let atTheStart = await upcoming()
+        XCTAssertNil(atTheStart, "There is no photo before the first one")
+
+        model.selectNextPhoto()
+        await waitForOpenPhoto("C.ARW", in: model)
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("D.ARW", in: model)
+        model.selectNextPhoto()
+        await waitForOpenPhoto("C.ARW", in: model)
+        let forward = await upcoming()
+        XCTAssertEqual(forward?.url.lastPathComponent, "B.ARW")
+    }
+
+    func testThePhotoToPrepareHasItsSavedEdits() async throws {
+        let model = try await modelWithOpenPhoto("B.ARW", of: ["A.ARW", "B.ARW"], showing: 2)
+        model.editor.setAdjustment(.exposure, to: 1)
+        model.selectNextPhoto()
+        await waitForOpenPhoto("A.ARW", in: model)
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+        model.selectNextPhoto()
+        await waitForOpenPhoto("A.ARW", in: model)
+        model.selectPreviousPhoto()
+        await waitForOpenPhoto("B.ARW", in: model)
+        XCTAssertEqual(model.editor.adjustments.exposure, 1)
+        let first = await model.editor.upcomingPhoto?()
+        XCTAssertNil(first, "The last step went back to the first photo")
+        model.selectNextPhoto()
+        await waitForOpenPhoto("A.ARW", in: model)
+        await returnToGrid(from: model)
+        let closed = await model.editor.upcomingPhoto?()
+        XCTAssertNil(closed)
+    }
+
     func testNextAndPreviousPhotoFollowTheOrderOfTheGrid() async throws {
         let model = try await modelWithOpenPhoto("B.ARW", of: ["A.ARW", "B.ARW", "C.ARW"], showing: 3)
         XCTAssertEqual(model.filmstripPhotos, model.visiblePhotos)

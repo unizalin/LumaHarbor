@@ -7,6 +7,9 @@ extension EditorSession {
 
     private func requestPreview(quality: PreviewQuality, dragTick: PreviewLatencyInterval? = nil) {
         guard let photo, let sourceURL, let services else { return }
+        // An edit of the open photo comes first. Its first picture can take over
+        // the prepared decode, and its sharp one has the higher priority anyway.
+        if quality == .interactive, lastDisplayedGeneration != 0 { cancelPreparation() }
         let requestID = UUID()
         openingPreviewRequestID = lastDisplayedGeneration == 0 ? requestID : nil
         settledPreviewRequestID = quality == .high ? requestID : nil
@@ -143,6 +146,35 @@ extension EditorSession {
             guard !Task.isCancelled else { return }
             self?.requestPreview(quality: .high)
         }
+    }
+
+    /// Decodes the photo that will probably be opened next. The result only
+    /// fills the cache of the renderer: opening that photo reads its edits again.
+    private func prepareUpcomingPhoto() {
+        guard preparation == nil, continuousEdit == nil, let upcomingPhoto, let sourceURL,
+              let renderer = services?.previewRenderer as? any PreviewPreparing else { return }
+        let pixels = previewPixelDimension
+        preparation = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.cancelPreparation() } }
+            guard let next = await upcomingPhoto(), !Task.isCancelled else { return }
+            self?.preparedURL = next.url
+            await renderer.prepare(PreviewRequest(
+                subject: PreviewSubject(UUID()),
+                url: next.url,
+                adjustments: next.adjustments,
+                targetPixelDimension: pixels,
+                quality: .interactive,
+                cameraProfileRequest: next.adjustments.rawCameraProfile.requestedName.map {
+                    RawCameraProfileRequest(sourceName: $0)
+                }
+            ), keeping: sourceURL)
+        }
+    }
+
+    internal func cancelPreparation() {
+        preparation?.cancel()
+        preparation = nil
+        preparedURL = nil
     }
 
     /// Prepares the untouched reference from the opening decode when possible.
@@ -309,6 +341,7 @@ extension EditorSession {
             refreshWhiteBalanceDiagnostic()
             // An interactive frame means the settled render is still to come.
             renderState.isRendering = result.quality == .interactive
+            if isFirstFrame || result.quality == .high { prepareUpcomingPhoto() }
             if isFirstFrame {
                 originalPreviewPixelDimension = frame.request.targetPixelDimension
                 renderOriginalReference(usingCachedDecodeOnly: true)
