@@ -411,7 +411,8 @@ struct InspectorView: View {
             if showsTitle {
                 Text(L10n.t("Actions"))
             } else {
-                Image(systemName: "doc.on.doc")
+                // Without words of its own the menu takes the name of its symbol.
+                Image(systemName: "doc.on.doc").accessibilityLabel(Text(L10n.t("Adjustments Actions")))
             }
         }
         .fixedSize()
@@ -522,7 +523,8 @@ private struct MetadataPanel: View {
     @Binding var sections: InfoSectionExpansion
     @State private var keywordText: String
 
-    private static let labelWidth: CGFloat = 88
+    /// As wide as the longest single word in any language, so none is split.
+    private static let labelWidth: CGFloat = 100
 
     init(
         snapshot: EditorMetadataSnapshot, photo: PhotoAsset, model: LibraryViewModel,

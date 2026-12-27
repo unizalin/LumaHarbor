@@ -31,10 +31,7 @@ public struct ColorGradingAdjustmentPanel: View {
                 }
             }
         }
-        #if os(macOS)
-        // On iPad the last zone draws this line itself.
         Divider()
-        #endif
         AdjustmentRowGrid {
             AdjustmentSliderRow(
                 label: L10n.t("Balance"), value: editor.displayedAdjustments.colorGrading.balance,
