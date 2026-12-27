@@ -619,7 +619,6 @@
 "Include rejected photos" = "却下した写真を含める";
 "Advanced Filters" = "詳細フィルタ";
 "Clear Filters" = "フィルターをクリア";
-"File facts" = "ファイル情報";
 "Keyword" = "キーワード";
 "Keywords" = "キーワード";
 "Matches photos that contain this keyword." = "このキーワードを含む写真を表示します。";
@@ -1197,7 +1196,6 @@
 "Rating %d or Higher" = "評価 %d 以上";
 "Exactly %d" = "ちょうど %d";
 "Exact Rating" = "評価を指定";
-"Photos That Will Change" = "変更される写真の数";
 "No Profile" = "プロファイルなし";
 "More" = "その他";
 "Longest Side in Pixels" = "長辺（ピクセル）";
@@ -1227,3 +1225,6 @@
 "Photos with this keyword" = "このキーワードを含む写真";
 "Apply to 1 Photo" = "1 枚に適用";
 "Apply to %d Photos" = "%d 枚に適用";
+"Copy (button)" = "コピー";
+"Files" = "ファイル";
+"Show One-Tap Edit (Trial)" = "ワンタップ補正を表示（試用）";

@@ -20,14 +20,26 @@ public struct FirstEditPreferenceToggle: View {
     public init(isOn: Binding<Bool>) { _isOn = isOn }
 
     public var body: some View {
+        #if os(macOS)
+        // The row of the window already carries the name.
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(L10n.t("Show One-Tap Edit (Trial)"), isOn: $isOn)
+            Text(Self.note).editorSupportingText()
+        }
+        #else
         Toggle(isOn: $isOn) {
             Text(L10n.t("One-Tap Edit (Trial)"))
-            Text(L10n.t("Suggests a level horizon, clouds, subject emphasis and crops for one photo at a time. Everything runs on this device."))
+            Text(Self.note)
                 .panelNoteFont()
                 // The toggle already dims its second line. The style `.secondary`
                 // would dim it again, the color does not.
                 .foregroundStyle(Color.secondary)
         }
+        #endif
+    }
+
+    private static var note: String {
+        L10n.t("Suggests a level horizon, clouds, subject emphasis and crops for one photo at a time. Everything runs on this device.")
     }
 }
 

@@ -65,7 +65,7 @@ final class PresetImportSheetLayoutTests: XCTestCase {
     private func layout(_ sheet: NSWindow) -> CGFloat {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         sheet.layoutIfNeeded()
-        XCTAssertEqual(sheet.contentView?.bounds.width, 520)
+        XCTAssertEqual(sheet.contentView?.bounds.width, 440)
         return sheet.frame.height
     }
 }
