@@ -96,8 +96,8 @@ final class PadBatchContractTests: XCTestCase {
         XCTAssertFalse(exportSheetSource.contains("exportedURL = nil"))
 
         XCTAssertTrue(optionsSheet.contains("@Binding var options: PadExportOptions"))
-        XCTAssertTrue(optionsSheet.contains("Button(L10n.t(\"Cancel\")) { dismiss() }"))
-        XCTAssertTrue(optionsSheet.contains("commitOptionalFields()\n                        onExport()"))
+        XCTAssertTrue(optionsSheet.contains("leading: TouchWindowAction(L10n.t(\"Cancel\")) { dismiss() }"))
+        XCTAssertTrue(optionsSheet.contains("commitOptionalFields()\n                onExport()"))
 
         try Self.assertSingleExportOptionsLifecycle()
 
@@ -212,11 +212,12 @@ final class PadBatchContractTests: XCTestCase {
         let source = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadLibraryGrid.swift")
         XCTAssertTrue(source.contains("@State private var replacesBatchKeywords = false"))
         XCTAssertTrue(source.contains("batchKeywordsText = \"\"\n                replacesBatchKeywords = false"))
-        XCTAssertTrue(source.contains(".disabled(batchKeywordInputs.isEmpty)"))
+        XCTAssertTrue(source.contains("isEnabled: !batchKeywordInputs.isEmpty"))
         XCTAssertTrue(source.contains("batchCoordinator.addKeywords(inputs, for: photoID)"))
-        // With a large title, the line that says what Replace removes falls
-        // below the sheet's edge in landscape.
-        XCTAssertTrue(source.contains(".navigationTitle(L10n.t(\"Keywords\"))\n                    .navigationBarTitleDisplayMode(.inline)"))
+        // Both choices are on screen, under a name that says what they are about.
+        XCTAssertTrue(source.contains("TouchWindowRow(L10n.t(\"Existing Keywords\")"))
+        XCTAssertTrue(source.contains("Text(L10n.t(\"Keep\")).tag(false)"))
+        XCTAssertTrue(source.contains("Text(L10n.t(\"Replace\")).tag(true)"))
     }
 
     func testInfoDomainExposesDurableCurationControls() throws {

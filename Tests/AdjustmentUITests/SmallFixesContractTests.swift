@@ -56,10 +56,9 @@ final class SmallFixesContractTests: XCTestCase {
 
     func testFilledButtonsOfThePadUseTheDarkerBlue() throws {
         for path in [
-            "Sources/AdjustmentUI/AdjustmentSettingsSheet.swift", "Sources/AdjustmentUI/PhotoBurstPickView.swift",
-            "Sources/AdjustmentUI/LocalAdjustmentsPanel.swift", "Sources/AdjustmentUI/FirstEditPanel.swift",
-            "Sources/AdjustmentUI/LightroomImportView.swift", Self.pad + "PadEditorInspectorContainer.swift",
-            Self.pad + "PadLibraryFilterSheet.swift", Self.pad + "PadEditorExportViews.swift"
+            "Sources/AdjustmentUI/TouchWindow.swift", "Sources/AdjustmentUI/PhotoBurstPickView.swift",
+            "Sources/AdjustmentUI/FirstEditPanel.swift", Self.pad + "PadEditorInspectorContainer.swift",
+            Self.pad + "PadEditorExportViews.swift"
         ] {
             let parts = try Self.source(path).components(separatedBy: ".buttonStyle(.borderedProminent)")
             XCTAssertGreaterThan(parts.count, 1, path)

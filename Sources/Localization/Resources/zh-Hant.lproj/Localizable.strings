@@ -586,7 +586,6 @@
 "Curation" = "整理";
 "None" = "無";
 "Save Keywords" = "儲存關鍵字";
-"Separate keywords with commas." = "請以逗號分隔關鍵字。";
 "Updated %d photos." = "已更新 %d 張照片。";
 "Updated %d of %d photos." = "已更新 %d/%d 張照片。";
 "Workspace" = "工作區";
@@ -625,7 +624,6 @@
 "Keywords" = "關鍵字";
 "Matches photos that contain this keyword." = "篩選包含此關鍵字的照片。";
 "Limit by capture date" = "依拍攝日期篩選";
-"Date range" = "日期範圍";
 "From" = "從";
 "To" = "到";
 "Apply" = "套用";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "編輯所選照片的關鍵字";
 "Couldn't save keywords" = "無法儲存關鍵字";
 "Collision" = "同名檔案";
-"Leave blank to keep the full resolution." = "留白以保留完整解析度。";
 "Enter a valid DPI." = "請輸入有效的 DPI。";
-"Leave blank to use the encoder default." = "留白以使用編碼器預設值。";
 
 "Search Adjustments" = "搜尋工具";
 "Tools" = "工具";
@@ -837,7 +833,6 @@
 "Position" = "位置";
 "Preset" = "預設集";
 "Preset actions" = "預設集操作";
-"Preset details" = "預設集詳細資訊";
 "Preset scope" = "預設集範圍";
 "Previewing. Tap again or use Apply button to commit." = "正在預覽。再點一下或選擇「套用」即可確認。";
 "Reconnect the drive or choose a different scope, then retry." = "請重新連接磁碟，或選擇其他範圍後再試一次。";
@@ -924,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "沒有可匯出的照片。請回到圖庫選取照片，再試一次。";
 "Choose Folder…" = "選擇資料夾…";
 "Cancelling Export…" = "正在取消匯出…";
-"Export Results" = "匯出結果";
 "Succeeded" = "成功";
 "Failed" = "失敗";
 "Check source access and the export folder, then try again." = "請確認照片來源可存取，且匯出資料夾可寫入，再試一次。";
@@ -1193,8 +1187,6 @@
 "Close without saving?" = "還沒儲存，要關閉嗎？";
 "Close Without Saving" = "不儲存，直接關閉";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "匯出的照片還沒存到「檔案」或「照片」。如果已經分享出去，可以直接關閉。";
-"Keeps the keywords these photos already have." = "保留這些照片原有的關鍵字。";
-"Removes the keywords these photos already have." = "會移除這些照片原有的關鍵字。";
 "Reset the “%@” Page" = "重設「%@」這一頁";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "確定要刪除預設集「%@」嗎？此動作無法復原。";
 "No photos match these filters" = "沒有照片符合目前的篩選";
@@ -1228,3 +1220,10 @@
 "Watermark" = "浮水印";
 "Use / to nest groups." = "用「/」分層。";
 "%d selected" = "已選取 %d 張";
+"Group" = "群組";
+"Optional" = "選填";
+"Separate with commas" = "用逗號分隔";
+"Existing Keywords" = "原有的關鍵字";
+"Photos with this keyword" = "包含這個關鍵字的照片";
+"Apply to 1 Photo" = "套用到 1 張";
+"Apply to %d Photos" = "套用到 %d 張";

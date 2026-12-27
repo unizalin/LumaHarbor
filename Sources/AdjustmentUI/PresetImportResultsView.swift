@@ -20,17 +20,23 @@ public struct PresetImportResultsView: View {
             }
 
             if !result.imported.isEmpty {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(result.imported) { summary in
-                            PresetImportSummaryRow(summary: summary)
-                            Divider()
-                        }
-                    }
-                }
+                #if os(macOS)
+                ScrollView { summaries }
+                #else
+                summaries // The iPad window scrolls all of its content.
+                #endif
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var summaries: some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(result.imported) { summary in
+                PresetImportSummaryRow(summary: summary)
+                Divider()
+            }
+        }
     }
 }
 

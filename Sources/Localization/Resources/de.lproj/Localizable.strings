@@ -586,7 +586,6 @@
 "Curation" = "Auswahl";
 "None" = "Keine";
 "Save Keywords" = "Schlagwörter sichern";
-"Separate keywords with commas." = "Schlagwörter durch Kommas trennen.";
 "Updated %d photos." = "%d Fotos aktualisiert.";
 "Updated %d of %d photos." = "%d von %d Fotos aktualisiert.";
 "Workspace" = "Arbeitsbereich";
@@ -625,7 +624,6 @@
 "Keywords" = "Schlagwörter";
 "Matches photos that contain this keyword." = "Zeigt Fotos mit diesem Schlagwort.";
 "Limit by capture date" = "Nach Aufnahmedatum begrenzen";
-"Date range" = "Zeitraum";
 "From" = "Von";
 "To" = "Bis";
 "Apply" = "Anwenden";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "Schlagwörter des ausgewählten Fotos bearbeiten";
 "Couldn't save keywords" = "Schlagwörter konnten nicht gespeichert werden";
 "Collision" = "Dateikonflikt";
-"Leave blank to keep the full resolution." = "Leer lassen, um die volle Auflösung beizubehalten.";
 "Enter a valid DPI." = "Gib einen gültigen DPI-Wert ein.";
-"Leave blank to use the encoder default." = "Leer lassen, um den Encoder-Standard zu verwenden.";
 
 "Search Adjustments" = "Anpassungen durchsuchen";
 "Tools" = "Werkzeuge";
@@ -837,7 +833,6 @@
 "Position" = "Platzierung";
 "Preset" = "Vorgabe";
 "Preset actions" = "Vorgabenaktionen";
-"Preset details" = "Vorgabendetails";
 "Preset scope" = "Vorgabenbereich";
 "Previewing. Tap again or use Apply button to commit." = "Vorschau. Tippe erneut oder tippe auf „Anwenden“, um zu bestätigen.";
 "Reconnect the drive or choose a different scope, then retry." = "Verbinde das Laufwerk erneut oder wähle einen anderen Bereich. Versuche es dann erneut.";
@@ -924,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "Keine Fotos zum Exportieren. Wähle Fotos in der Mediathek aus und versuche es erneut.";
 "Choose Folder…" = "Ordner auswählen…";
 "Cancelling Export…" = "Export wird abgebrochen…";
-"Export Results" = "Exportergebnisse";
 "Succeeded" = "Erfolgreich";
 "Failed" = "Fehlgeschlagen";
 "Check source access and the export folder, then try again." = "Prüfe, ob die Fotoquelle zugänglich und der Exportordner beschreibbar ist. Versuche es dann erneut.";
@@ -1193,8 +1187,6 @@
 "Close without saving?" = "Ohne Sichern schließen?";
 "Close Without Saving" = "Ohne Sichern schließen";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "Das exportierte Foto ist noch nicht in Dateien oder Fotos. Falls du es schon geteilt hast, kannst du schließen.";
-"Keeps the keywords these photos already have." = "Behält die vorhandenen Stichwörter dieser Fotos.";
-"Removes the keywords these photos already have." = "Entfernt die vorhandenen Stichwörter dieser Fotos.";
 "Reset the “%@” Page" = "Seite „%@“ zurücksetzen";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "Möchten Sie die Vorgabe „%@“ wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.";
 "No photos match these filters" = "Keine Fotos entsprechen diesen Filtern";
@@ -1228,3 +1220,10 @@
 "Watermark" = "Wasserzeichen";
 "Use / to nest groups." = "Mit / Untergruppen anlegen.";
 "%d selected" = "%d ausgewählt";
+"Group" = "Gruppe";
+"Optional" = "Optional";
+"Separate with commas" = "Durch Kommas trennen";
+"Existing Keywords" = "Vorhandene Schlagwörter";
+"Photos with this keyword" = "Fotos mit diesem Schlagwort";
+"Apply to 1 Photo" = "Auf 1 Foto anwenden";
+"Apply to %d Photos" = "Auf %d Fotos anwenden";

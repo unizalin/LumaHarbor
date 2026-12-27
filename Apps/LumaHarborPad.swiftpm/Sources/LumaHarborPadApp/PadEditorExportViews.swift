@@ -34,84 +34,48 @@ struct PadExportOptionsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section(L10n.t("Format")) {
-                    Picker(L10n.t("Format"), selection: $options.format) {
-                        ForEach(ExportFormat.allCases, id: \.self) { format in
-                            Text(format.displayName).tag(format)
-                        }
-                    }
-
-                    if options.format.usesQuality {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(L10n.t("Quality"))
-                                Spacer()
-                                Text("\(Int(options.qualityPercentage.rounded()))%")
-                                    .monospacedDigit()
-                            }
-                            Slider(value: $options.quality, in: 0...1, step: 0.01)
-                        }
-                    }
-
-                    if options.format.supportsBitDepthChoice {
-                        Picker(L10n.t("Bit Depth"), selection: $options.bitDepth) {
-                            ForEach(ExportBitDepth.allCases, id: \.self) { depth in
-                                Text(depth.displayName).tag(depth)
-                            }
-                        }
-                    }
-                }
-
-                Section(L10n.t("Size")) {
-                    EditorTextField(L10n.t("Longest Side in Pixels"), text: $maximumDimensionText, numeric: true)
-                        #if os(iOS)
-                        .keyboardType(.numberPad)
-                        #endif
-                    Text(L10n.t("Leave blank to keep the full resolution."))
-                        .editorSupportingText()
-                }
-
-                Section(L10n.t("DPI")) {
-                    EditorTextField(L10n.t("DPI"), text: $dpiText, numeric: true)
-                        #if os(iOS)
-                        .keyboardType(.numbersAndPunctuation)
-                        #endif
-                    Text(L10n.t(isDPIInputValid ? "Leave blank to use the encoder default." : "Enter a valid DPI."))
-                        .editorSupportingText()
-                }
-
-                Section(L10n.t("EXIF")) {
-                    Picker(L10n.t("EXIF"), selection: $options.exifRetentionPolicy) {
-                        ForEach(ExifRetentionPolicy.allCases, id: \.self) { policy in
-                            Text(policy.displayName).tag(policy)
-                        }
-                    }
-                }
-
-                if !isBatch {
-                    Section(L10n.t("Collision")) {
-                        Picker(L10n.t("Collision"), selection: $options.collisionPolicy) {
-                            ForEach(ExportCollisionPolicy.allCases, id: \.self) { policy in
-                                Text(policy.displayName).tag(policy)
-                            }
-                        }
-                    }
-                }
+        TouchWindow(
+            isBatch ? L10n.t("Export Photos") : L10n.t("Export"),
+            leading: TouchWindowAction(L10n.t("Cancel")) { dismiss() },
+            main: TouchWindowAction(isBatch ? L10n.t("Choose Folder…") : L10n.t("Export"), isEnabled: isDPIInputValid) {
+                commitOptionalFields()
+                onExport()
             }
-            .navigationTitle(isBatch ? L10n.t("Export Photos") : L10n.t("Export"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isBatch ? L10n.t("Choose Folder…") : L10n.t("Export")) {
-                        commitOptionalFields()
-                        onExport()
-                    }
-                    .disabled(!isDPIInputValid)
-                }
+        ) {
+            TouchWindowPicker(
+                L10n.t("Format"), selection: $options.format,
+                options: ExportFormat.allCases.map { ($0, $0.displayName) }
+            )
+            if options.format.usesQuality {
+                TouchWindowSlider(
+                    L10n.t("Quality"), value: $options.quality, in: 0...1, step: 0.01,
+                    valueText: "\(Int(options.qualityPercentage.rounded()))%"
+                )
+            }
+            if options.format.supportsBitDepthChoice {
+                TouchWindowPicker(
+                    L10n.t("Bit Depth"), selection: $options.bitDepth,
+                    options: ExportBitDepth.allCases.map { ($0, $0.displayName) }
+                )
+            }
+            TouchWindowField(
+                L10n.t("Longest Side in Pixels"), text: $maximumDimensionText, prompt: L10n.t("No limit"), isNumber: true
+            )
+            .keyboardType(.numberPad)
+            TouchWindowField(
+                L10n.t("DPI"), text: $dpiText, prompt: L10n.t("Default"), isNumber: true,
+                message: isDPIInputValid ? nil : L10n.t("Enter a valid DPI.")
+            )
+            .keyboardType(.numbersAndPunctuation)
+            TouchWindowPicker(
+                L10n.t("EXIF"), selection: $options.exifRetentionPolicy,
+                options: ExifRetentionPolicy.allCases.map { ($0, $0.displayName) }
+            )
+            if !isBatch {
+                TouchWindowPicker(
+                    L10n.t("Collision"), selection: $options.collisionPolicy,
+                    options: ExportCollisionPolicy.allCases.map { ($0, $0.displayName) }
+                )
             }
         }
     }
@@ -386,52 +350,45 @@ struct PadBatchExportSheet: View {
     }
 
     private func exportStatus(_ progress: BatchExportProgress, isExporting: Bool) -> some View {
-        NavigationStack {
-            Form {
-                if progress.totalCount == 0 {
-                    Text(L10n.t("No photos to export. Select photos in the library and try again."))
-                } else if isExporting {
-                    ProgressView(value: Double(progress.completedCount), total: Double(progress.totalCount)) {
-                        Text(isCancelling ? L10n.t("Cancelling Export…") : L10n.t("Exporting"))
-                    } currentValueLabel: {
-                        Text("\(progress.completedCount.formatted()) / \(progress.totalCount.formatted())")
-                            .monospacedDigit()
+        TouchWindow(
+            L10n.t("Export Photos"),
+            leading: isExporting ? TouchWindowAction(L10n.t("Cancel"), isEnabled: !isCancelling) {
+                isCancelling = true
+                exportTask?.cancel()
+            } : nil,
+            main: isExporting ? nil : TouchWindowAction(L10n.t("Done")) { dismiss() }
+        ) {
+            if progress.totalCount == 0 {
+                Text(L10n.t("No photos to export. Select photos in the library and try again."))
+                    .touchWindowRow()
+            } else if isExporting {
+                ProgressView(value: Double(progress.completedCount), total: Double(progress.totalCount)) {
+                    Text(isCancelling ? L10n.t("Cancelling Export…") : L10n.t("Exporting"))
+                } currentValueLabel: {
+                    Text("\(progress.completedCount.formatted()) / \(progress.totalCount.formatted())")
+                        .monospacedDigit()
+                }
+                .padding(.vertical, 12)
+            } else {
+                Group {
+                    LabeledContent(L10n.t("Total Photos"), value: progress.totalCount.formatted())
+                    LabeledContent(L10n.t("Succeeded"), value: progress.succeededCount.formatted())
+                    LabeledContent(L10n.t("Failed"), value: progress.failedCount.formatted())
+                    if progress.skippedCount > 0 {
+                        LabeledContent(L10n.t("Photos Skipped"), value: progress.skippedCount.formatted())
                     }
-                } else {
-                    Section(L10n.t("Export Results")) {
-                        LabeledContent(L10n.t("Total Photos"), value: progress.totalCount.formatted())
-                        LabeledContent(L10n.t("Succeeded"), value: progress.succeededCount.formatted())
-                        LabeledContent(L10n.t("Failed"), value: progress.failedCount.formatted())
-                        if progress.skippedCount > 0 {
-                            LabeledContent(L10n.t("Photos Skipped"), value: progress.skippedCount.formatted())
-                        }
-                        if progress.cancelledCount > 0 {
-                            LabeledContent(L10n.t("Cancelled"), value: progress.cancelledCount.formatted())
-                        }
-                    }
-                    if let failure = progress.firstFailure {
-                        Section {
-                            Text(failure)
-                            Text(L10n.t("Check source access and the export folder, then try again."))
-                                .editorSupportingText()
-                        }
+                    if progress.cancelledCount > 0 {
+                        LabeledContent(L10n.t("Cancelled"), value: progress.cancelledCount.formatted())
                     }
                 }
-            }
-            .navigationTitle(L10n.t("Export Photos"))
-            .toolbar {
-                if isExporting {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(L10n.t("Cancel")) {
-                            isCancelling = true
-                            exportTask?.cancel()
-                        }
-                        .disabled(isCancelling)
+                .touchWindowRow()
+                if let failure = progress.firstFailure {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(failure)
+                        Text(L10n.t("Check source access and the export folder, then try again."))
+                            .editorSupportingText()
                     }
-                } else {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(L10n.t("Done")) { dismiss() }
-                    }
+                    .padding(.vertical, 12)
                 }
             }
         }

@@ -586,7 +586,6 @@
 "Curation" = "Clasificación";
 "None" = "Ninguna";
 "Save Keywords" = "Guardar palabras clave";
-"Separate keywords with commas." = "Separa las palabras clave con comas.";
 "Updated %d photos." = "%d fotos actualizadas.";
 "Updated %d of %d photos." = "%d de %d fotos actualizadas.";
 "Workspace" = "Espacio de trabajo";
@@ -625,7 +624,6 @@
 "Keywords" = "Palabras clave";
 "Matches photos that contain this keyword." = "Muestra fotos que contienen esta palabra clave.";
 "Limit by capture date" = "Limitar por fecha de captura";
-"Date range" = "Periodo";
 "From" = "Desde";
 "To" = "Hasta";
 "Apply" = "Aplicar";
@@ -634,9 +632,7 @@
 "Edit keywords for the selected photo" = "Editar palabras clave de la foto seleccionada";
 "Couldn't save keywords" = "No se pudieron guardar las palabras clave";
 "Collision" = "Archivo existente";
-"Leave blank to keep the full resolution." = "Déjalo vacío para conservar la resolución completa.";
 "Enter a valid DPI." = "Introduce un valor de PPP válido.";
-"Leave blank to use the encoder default." = "Déjalo vacío para usar el valor predeterminado del codificador.";
 
 "Search Adjustments" = "Buscar ajustes";
 "Tools" = "Herramientas";
@@ -837,7 +833,6 @@
 "Position" = "Ubicación";
 "Preset" = "Ajuste preestablecido";
 "Preset actions" = "Acciones del ajuste preestablecido";
-"Preset details" = "Detalles del ajuste preestablecido";
 "Preset scope" = "Ámbito del ajuste preestablecido";
 "Previewing. Tap again or use Apply button to commit." = "Vista previa. Vuelve a tocar o toca «Aplicar» para confirmar.";
 "Reconnect the drive or choose a different scope, then retry." = "Vuelve a conectar la unidad o elige otro ámbito y vuelve a intentarlo.";
@@ -924,7 +919,6 @@
 "No photos to export. Select photos in the library and try again." = "No hay fotos para exportar. Selecciona fotos en la fototeca e inténtalo de nuevo.";
 "Choose Folder…" = "Elegir carpeta…";
 "Cancelling Export…" = "Cancelando la exportación…";
-"Export Results" = "Resultados de la exportación";
 "Succeeded" = "Correctas";
 "Failed" = "Fallidas";
 "Check source access and the export folder, then try again." = "Comprueba que puedes acceder al origen de las fotos y escribir en la carpeta de exportación. Después, vuelve a intentarlo.";
@@ -1193,8 +1187,6 @@
 "Close without saving?" = "¿Cerrar sin guardar?";
 "Close Without Saving" = "Cerrar sin guardar";
 "The exported photo isn't in Files or Photos yet. If you already shared it, you can close." = "La foto exportada aún no está en Archivos ni en Fotos. Si ya la compartiste, puedes cerrar.";
-"Keeps the keywords these photos already have." = "Conserva las palabras clave que ya tienen estas fotos.";
-"Removes the keywords these photos already have." = "Elimina las palabras clave que ya tienen estas fotos.";
 "Reset the “%@” Page" = "Restablecer la página «%@»";
 "Are you sure you want to delete preset \"%@\"? This action cannot be undone." = "¿Seguro que deseas eliminar el ajuste preestablecido \"%@\"? Esta acción no se puede deshacer.";
 "No photos match these filters" = "Ninguna foto coincide con estos filtros";
@@ -1228,3 +1220,10 @@
 "Watermark" = "Marca de agua";
 "Use / to nest groups." = "Usa / para anidar grupos.";
 "%d selected" = "%d seleccionada(s)";
+"Group" = "Grupo";
+"Optional" = "Opcional";
+"Separate with commas" = "Separa con comas";
+"Existing Keywords" = "Palabras clave actuales";
+"Photos with this keyword" = "Fotos con esta palabra clave";
+"Apply to 1 Photo" = "Aplicar a 1 foto";
+"Apply to %d Photos" = "Aplicar a %d fotos";

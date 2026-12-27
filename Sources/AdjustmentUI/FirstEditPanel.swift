@@ -23,7 +23,7 @@ public struct FirstEditPreferenceToggle: View {
         Toggle(isOn: $isOn) {
             Text(L10n.t("One-Tap Edit (Trial)"))
             Text(L10n.t("Suggests a level horizon, clouds, subject emphasis and crops for one photo at a time. Everything runs on this device."))
-                .font(.callout)
+                .panelNoteFont()
                 // The toggle already dims its second line. The style `.secondary`
                 // would dim it again, the color does not.
                 .foregroundStyle(Color.secondary)

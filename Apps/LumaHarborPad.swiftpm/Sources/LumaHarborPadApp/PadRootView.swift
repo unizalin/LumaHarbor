@@ -33,7 +33,11 @@ struct PadRootView: View {
         NavigationStack {
             content
                 .navigationTitle(navigationTitle)
-                .navigationBarTitleDisplayMode(editor.document == nil ? .large : .inline)
+                // The same small title on both routes, so the photos do not
+                // jump when the editor closes. The library's one sits beside
+                // the button for the sources.
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarRole(editor.document == nil ? .editor : .automatic)
                 .toolbar {
                     if editor.document == nil {
                         ToolbarItem {
@@ -59,16 +63,7 @@ struct PadRootView: View {
                     }
                 }
                 .sheet(isPresented: $isShowingSettings) {
-                    NavigationStack {
-                        PadLibrarySettingsView(services: services, userDefaults: services.userDefaults)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button(L10n.t("Close")) {
-                                        isShowingSettings = false
-                                    }
-                                }
-                            }
-                    }
+                    PadLibrarySettingsView(services: services, userDefaults: services.userDefaults)
                 }
                 // One importer serves both opening and relinking: SwiftUI only
                 // honours the last `fileImporter` attached to the same view,
