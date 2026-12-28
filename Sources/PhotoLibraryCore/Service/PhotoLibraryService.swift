@@ -1840,7 +1840,14 @@ public actor PhotoLibraryService {
             return
         }
 
-        let repository = FileSidecarRepository(libraryRootURL: folder.rootURL)
+        // A scan tells nobody about a damaged edit file. It stays in place, so
+        // that opening the photo still does. The iPad never moves one when it
+        // opens a photo of a folder, so there the scan has to: otherwise the
+        // photo could not be opened again.
+        let repository = FileSidecarRepository(
+            libraryRootURL: folder.rootURL, fileManager: .default,
+            quarantinesCorruptSidecars: indexedEditStore != nil
+        )
         guard repository.isAvailable else {
             await emit(.failed(.offline(path: folder.rootURL.path)))
             return
@@ -3070,11 +3077,21 @@ public actor PhotoLibraryService {
     }
 
     /// The adjustments that opening the photo will find, or `nil` when it has
-    /// something to report. This read changes nothing on the disk: a damaged
-    /// file stays in place, so that opening the photo still tells the user.
+    /// something to report.
     public func undamagedAdjustments(for photo: PhotoAsset) -> PhotoAdjustments? {
-        guard indexedEditStore == nil, let folder = libraries[photo.libraryID], folder.isOnline else { return nil }
-        return try? savedAdjustments(for: photo, in: folder, movesDamagedFiles: false)
+        try? readAdjustments(for: photo)
+    }
+
+    /// Reads like `adjustments(for:)` on the Mac, for a place that cannot tell
+    /// the user about a damaged file, such as a thumbnail. This read changes
+    /// nothing on the disk: a damaged file stays in place, so that opening the
+    /// photo still tells the user. The iPad reads through `PhotoDocumentStore`.
+    public func readAdjustments(for photo: PhotoAsset) throws -> PhotoAdjustments {
+        guard indexedEditStore == nil, let folder = libraries[photo.libraryID] else {
+            throw LibraryError.notFound(photo.libraryID)
+        }
+        guard folder.isOnline else { throw LibraryError.offline(path: folder.lastKnownPath) }
+        return try savedAdjustments(for: photo, in: folder, movesDamagedFiles: false)
     }
 
     private func savedAdjustments(

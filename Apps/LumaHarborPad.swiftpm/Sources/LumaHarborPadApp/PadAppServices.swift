@@ -226,11 +226,13 @@ final class PadAppServices {
         )
     }
 
+    /// For thumbnails and comparisons: a damaged file stays for the opening,
+    /// which tells the user.
     private nonisolated static func loadAdjustments(
         of photo: PhotoAsset, sourceRoot: URL?, from documentStore: PhotoDocumentStore
     ) async throws -> PhotoAdjustments {
         if photo.libraryID == .appStorage {
-            return try await documentStore.loadAdjustments(documentID: photo.id.rawValue)
+            return try await documentStore.readAppCopyAdjustments(documentID: photo.id.rawValue)
         }
         guard let sourceRoot else { throw LibraryBrowserResolutionError.sourceUnavailable }
         return try await documentStore.readIndexedAdjustments(for: photo, libraryRoot: sourceRoot)

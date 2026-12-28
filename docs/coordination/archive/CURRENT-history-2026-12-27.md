@@ -2,6 +2,14 @@
 
 從 `CURRENT.md` 原文搬來，只調整相對連結。目前狀態以 [CURRENT.md](../CURRENT.md) 為準。更早的紀錄見 [2026-12-03 以前](CURRENT-history-2026-12-03.md)。
 
+- 2026-12-28 重新連結照片後立刻開另一張又失敗時，關閉照片不再跳出「無法重新開啟」。撰寫者 Claude，分支 `claude/relink-prompt-state`，基底 `dee81553`，[PR #191](https://github.com/unizalin/LumaHarbor/pull/191) 已合併。畫面、資料格式不變。
+  - `PASS`：`492eb4fb` 分組與依序測試都是 4,102 項、跳過 44 項、0 失敗；兩端 Release 建置通過。Gemini 第一次 `FAIL`（只改測試的舊版），改修產品後 `PASS`。
+  - `NOT RUN`：在 iPad 上實際操作。
+- 2026-12-28 搬入 Lightroom 修圖時，沒用到的 Point Color 不再列為「沒帶過來」。撰寫者 Claude，分支 `claude/unused-point-color`，基底 `9587de33`，[PR #190](https://github.com/unizalin/LumaHarbor/pull/190) 已合併。匯入的數值、照片外觀、資料格式都沒變。
+  - `PASS`：`90cdf91e` 分組與依序測試都是 4,101 項、跳過 44 項、0 失敗；兩端 Release 建置通過（iPad 未簽署）。拿掉修正，新測試會失敗。
+  - 分組測試第一次有 1 項失敗，原因是上一則修好的舊問題。
+  - Gemini 唯讀審查：第一次 `FAIL`（兩項中），修正後對 `90cdf91e` 是 `PASS`。三項低不改，都是 Lightroom 不會寫出的格式。
+  - `NOT RUN`：在 App 內用真實檔案操作。
 - 2026-12-27 Mac 其他七個視窗改用匯出視窗的版面（[D-075](../DECISIONS.md)），並修正「複製調整」的按鈕寫成「副本」。撰寫者 Claude，分支 `claude/mac-windows-layout`，基底 `9587de33`，[PR #189](https://github.com/unizalin/LumaHarbor/pull/189) 已合併。圖只在本機。
   - 視窗：設定、進階篩選、編輯關鍵字、同步設定（含複製與貼上調整）、搬入 Lightroom 修圖、匯入預設集、筆刷重新命名。共用元件是 `SheetWindow`；設定立刻生效，只用其中的列。
   - 操作上不同的地方：「複製調整」會顯示來源照片；「清除篩選」移到右上角；「搬入 Lightroom 修圖」的高度跟著內容，最高 680；選項太長的語言，一排按鈕改成選單。iPad 只有「複製」兩個字的變更。
