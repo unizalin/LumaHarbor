@@ -65,6 +65,7 @@ struct Gates {
 
         if parts.contains("trees") { trees(lights, toReference, reference) }
         if parts.contains("milkyway") { milkyWay(toReference, reference, sky: sky, clearSky: clearSky, ground: ground) }
+        if parts.contains("empty") { emptySky(stars, matcher, sky: sky, clearSky: clearSky) }
         if parts.contains("trails") { trails(stars, matcher, sky: sky, clearSky: clearSky, ground: ground) }
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
     }
@@ -150,33 +151,55 @@ struct Gates {
 
     // MARK: - Trails
 
-    private mutating func trails(_ stars: [Int: [StackStar]], _ matcher: StackMatcher, sky: StackPlane, clearSky: Region, ground: Region) {
-        func draw(_ scene: NightScene) -> (result: StackImage, still: StackImage) {
-            let used = self.used
-            let mean = StackAccumulator(width: scene.width, height: scene.height, cleans: true)
-            for i in used { mean.add(scene.render(i), grid: nil, sky: nil) }
-            let still = mean.result()
-            StackHotPixels.repair(still, exceptSky: nil)
-            let trails = StarTrails(width: scene.width, height: scene.height)
-            // From each frame to the next one.
-            let steps = zip(used, used.dropFirst()).map { matcher.match(stars[$0]!, stars[$1]!, guesses: [matcher.identity])!.transform }
-            var window: [Int: StackImage] = [:]
-            func grid(_ i: Int, _ j: Int) -> StackWarpGrid {
-                var transform = matcher.identity
-                for k in min(i, j)..<max(i, j) { transform = transform.followed(by: steps[k]) }
-                return StackWarpGrid(i < j ? transform : transform.inverse, width: scene.width, height: scene.height)
-            }
-            for i in used.indices {
-                let near = i == 0 ? [1, 2] : i == used.count - 1 ? [i - 1, i - 2] : [i - 1, i + 1]
-                for j in near + [i] where window[j] == nil { window[j] = scene.render(used[j]) }
-                trails.add(window[i]!, neighbors: near.map { (window[$0]!, grid(i, $0)) }, next: i < steps.count ? steps[i].inverse : nil)
-                window = window.filter { $0.key >= i - 1 }
-            }
-            let result = StackImage(width: scene.width, height: scene.height)
-            for i in 0..<scene.width * scene.height { result.pixels[i] = still.pixels[i] }
-            trails.draw(on: result, sky: sky)
-            return (result, still)
+    private func draw(
+        _ scene: NightScene, _ stars: [Int: [StackStar]], _ matcher: StackMatcher, sky: StackPlane, drawsStars: Bool = true
+    ) -> (result: StackImage, still: StackImage) {
+        let used = self.used
+        let mean = StackAccumulator(width: scene.width, height: scene.height, cleans: true)
+        for i in used { mean.add(scene.render(i, stars: drawsStars), grid: nil, sky: nil) }
+        let still = mean.result()
+        let hotPixels = StackHotPixels.repair(still, exceptSky: nil)
+        let trails = StarTrails(width: scene.width, height: scene.height, sky: sky)
+        // From each frame to the next one.
+        let steps = zip(used, used.dropFirst()).map { matcher.match(stars[$0]!, stars[$1]!, guesses: [matcher.identity])!.transform }
+        var window: [Int: StackImage] = [:]
+        func grid(_ i: Int, _ j: Int) -> StackWarpGrid {
+            var transform = matcher.identity
+            for k in min(i, j)..<max(i, j) { transform = transform.followed(by: steps[k]) }
+            return StackWarpGrid(i < j ? transform : transform.inverse, width: scene.width, height: scene.height)
         }
+        for i in used.indices {
+            let near = i == 0 ? [1, 2] : i == used.count - 1 ? [i - 1, i - 2] : [i - 1, i + 1]
+            for j in near + [i] where window[j] == nil {
+                let image = scene.render(used[j], stars: drawsStars)
+                StackHotPixels.subtract(hotPixels, from: image)
+                window[j] = image
+            }
+            trails.add(window[i]!, neighbors: near.map { (window[$0]!, grid(i, $0)) }, next: i < steps.count ? steps[i].inverse : nil)
+            window = window.filter { $0.key >= i - 1 }
+        }
+        let result = StackImage(width: scene.width, height: scene.height)
+        for i in 0..<scene.width * scene.height { result.pixels[i] = still.pixels[i] }
+        trails.draw(on: result)
+        return (result, still)
+    }
+
+    /// Without any star there is nothing to draw. Noise and hot pixels that
+    /// pass for stars become short lines all over the sky.
+    private mutating func emptySky(_ stars: [Int: [StackStar]], _ matcher: StackMatcher, sky: StackPlane, clearSky: Region) {
+        let middle = used[used.count / 2]
+        let skyNoise = Float(clearSky.noise(plain.render(middle), plain.render(middle, noise: false)))
+        let (result, still) = draw(plain, stars, matcher, sky: sky, drawsStars: false)
+        let share = clearSky.share { i in
+            let d = wide(result.pixels[i]) - wide(still.pixels[i])
+            return (d.x + d.y + d.z) / 3 > 0.1 * skyNoise
+        }
+        check("empty sky with lines", share, atMost: 0.005)
+        save(result, "empty")
+    }
+
+    private mutating func trails(_ stars: [Int: [StackStar]], _ matcher: StackMatcher, sky: StackPlane, clearSky: Region, ground: Region) {
+        func draw(_ scene: NightScene) -> (result: StackImage, still: StackImage) { self.draw(scene, stars, matcher, sky: sky) }
         var drawn: (result: StackImage, still: StackImage)!
         print("trails, with rendering", clock.measure { drawn = draw(scene) })
         let unlined = draw(plain)
@@ -295,6 +318,12 @@ struct Region {
             differences.append(contentsOf: [abs(d.x), abs(d.y), abs(d.z)])
         }
         return 1.4826 * Double(differences.sorted()[differences.count / 2])
+    }
+
+    func share(_ test: (Int) -> Bool) -> Double {
+        var found = 0
+        for i in inside.indices where inside[i] && test(i) { found += 1 }
+        return Double(found) / Double(max(1, count))
     }
 
     func mean(_ image: StackImage) -> Double {

@@ -7,19 +7,26 @@ package final class StarTrails: @unchecked Sendable {
     private static let block = 16
     private let width: Int
     private let height: Int
+    private let sky: StackPlane?
     /// The brightest starlight that passed every pixel, without the background.
     private let trails: StackImage
     private let stars: StackImage
+    /// How far every pixel of `stars` stands above the background, as a
+    /// multiple of the noise.
+    private let heights: StackBuffer<Float>
     private var blockColumns: Int { (width + Self.block - 1) / Self.block }
     private var blockRows: Int { (height + Self.block - 1) / Self.block }
     /// The brightest star in and around every block of `stars`.
     private var peaks: [Float]
 
-    package init(width: Int, height: Int) {
+    /// - Parameter sky: Lines are only drawn here. `nil` is everywhere.
+    package init(width: Int, height: Int, sky: StackPlane?) {
         self.width = width
         self.height = height
+        self.sky = sky
         trails = StackImage(width: width, height: height)
         stars = StackImage(width: width, height: height)
+        heights = StackBuffer(count: width * height)
         peaks = []
     }
 
@@ -29,7 +36,8 @@ package final class StarTrails: @unchecked Sendable {
     ///   - toFrame: Where the sky at each pixel of the next frame lies in this
     ///     one. The stars are drawn all the way to it. `nil` for the last frame.
     package func add(_ frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)], next toFrame: StackTransform?) {
-        findStars(in: frame, neighbors: neighbors)
+        findLights(in: frame, neighbors: neighbors)
+        keepStars()
         findPeaks()
         merge(nil)
         guard let toFrame else { return }
@@ -46,11 +54,10 @@ package final class StarTrails: @unchecked Sendable {
     }
 
     /// The still background with the lines on top.
-    /// - Parameter sky: Lines are only drawn here. `nil` is everywhere.
-    package func draw(on background: StackImage, sky: StackPlane?) {
+    package func draw(on background: StackImage) {
         stackRows(height) { rows in
             for y in rows {
-                let share = StackPlaneRow(sky, y: y, height: self.height, width: self.width)
+                let share = StackPlaneRow(self.sky, y: y, height: self.height, width: self.width)
                 for x in 0..<self.width where share[x] > 0 {
                     var line = self.trails.value(x, y)
                     line.w = 0
@@ -62,7 +69,8 @@ package final class StarTrails: @unchecked Sendable {
 
     // MARK: - Steps
 
-    private func findStars(in frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)]) {
+    /// Everything above the background, noise as well.
+    private func findLights(in frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)]) {
         let width = self.width, columns = blockColumns, rowsOfBlocks = blockRows
         // The colour and the noise around every block.
         var background = [SIMD4<Float>](repeating: .zero, count: columns * rowsOfBlocks)
@@ -117,11 +125,41 @@ package final class StarTrails: @unchecked Sendable {
                     }
                     var star = color - under
                     let height = Self.light(star)
-                    // Noise fades out instead of ending at a hard edge.
-                    let t = min(1, max(0, (height / (spread * calmer + 1e-7) - 3) / 3))
-                    star *= t * t * (3 - 2 * t)
-                    star.w = height * t
+                    star.w = height
                     self.stars.pixels[y * width + x] = narrow(star)
+                    self.heights.address[y * width + x] = height / (spread * calmer + 1e-7)
+                }
+            }
+        }
+    }
+
+    /// Takes the noise out of `stars`. A star covers some pixels next to each
+    /// other and a peak of the noise only one, so the mean of nine tells more
+    /// than each alone. Otherwise every peak would become a short line.
+    private func keepStars() {
+        let width = self.width, height = self.height, heights = self.heights.address
+        @inline(__always) func around(_ i: Int) -> Float {
+            let above = heights[i - width - 1] + heights[i - width] + heights[i - width + 1]
+            let below = heights[i + width - 1] + heights[i + width] + heights[i + width + 1]
+            return (above + heights[i - 1] + heights[i] + heights[i + 1] + below) / 9
+        }
+        // How much of the noise is left in such a mean depends on the camera.
+        // The ground has patterns, which are no noise.
+        let samples = stride(from: 0, to: width * height, by: max(1, width * height / 60_000 | 1)).compactMap { i -> Float? in
+            let x = i % width, y = i / width
+            guard x > 0, x < width - 1, y > 0, y < height - 1 else { return nil }
+            if let sky = self.sky, sky.value(at: SIMD2(Double(x), Double(y)), width: width, height: height) < 0.5 { return nil }
+            return abs(around(i))
+        }
+        let scale = 1 / max(1.4826 * stackMedian(samples), 0.05)
+        stackRows(height) { rows in
+            for y in rows {
+                let row = self.stars.pixels + y * width
+                for x in 0..<width {
+                    guard y > 0, y < height - 1, x > 0, x < width - 1 else { row[x] = .zero; continue }
+                    // Noise fades out instead of ending at a hard edge.
+                    let t = min(1, max(0, (around(y * width + x) * scale - 4) / 3))
+                    row[x] = t > 0 ? narrow(wide(row[x]) * (t * t * (3 - 2 * t))) : .zero
                 }
             }
         }

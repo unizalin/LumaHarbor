@@ -6,9 +6,11 @@ package enum StackHotPixels {
     /// Replaces them by what surrounds them.
     /// - Parameter sky: Where stars were aligned, a small point may be a star
     ///   and stays. `nil` repairs the whole picture.
-    package static func repair(_ image: StackImage, exceptSky sky: StackPlane?) {
+    /// - Returns: The light that was taken away, by the index of the pixel.
+    @discardableResult
+    package static func repair(_ image: StackImage, exceptSky sky: StackPlane?) -> [Int: SIMD4<Float>] {
         let width = image.width, height = image.height
-        guard width > 16, height > 16 else { return }
+        guard width > 16, height > 16 else { return [:] }
         let found = StackCollector<(Int, SIMD4<Float16>)>()
         stackRows(height - 8) { rows in
             var part: [(Int, SIMD4<Float16>)] = []
@@ -22,10 +24,22 @@ package enum StackHotPixels {
             }
             found.append(part)
         }
-        // The RAW decoder filled the pixels next to it from the hot one.
+        var taken: [Int: SIMD4<Float>] = [:]
         for (index, value) in found.all.sorted(by: { $0.0 < $1.0 }) {
-            for (dx, dy) in spread { image.pixels[index + dy * width + dx] = value }
+            // The RAW decoder filled the pixels next to it from the hot one.
+            for (dx, dy) in spread {
+                let i = index + dy * width + dx
+                taken[i, default: .zero] += wide(image.pixels[i]) - wide(value)
+                image.pixels[i] = value
+            }
         }
+        return taken
+    }
+
+    /// Takes the same light out of a single frame, which has too much noise to
+    /// find hot pixels. A star that passes one at that moment stays.
+    package static func subtract(_ light: [Int: SIMD4<Float>], from image: StackImage) {
+        for (index, value) in light { image.pixels[index] = narrow(wide(image.pixels[index]) - value) }
     }
 
     /// The RAW decoder spreads a hot pixel over its direct neighbours, which get

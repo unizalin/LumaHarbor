@@ -167,6 +167,51 @@ final class StarStackingTests: XCTestCase {
         XCTAssertEqual(image.value(12, 12).x, 0.3, accuracy: 0.001)
     }
 
+    func testTrailsJoinStarsAndDrawNothingForNoiseSatellitesAndHotPixels() throws {
+        let line = NightScene.Line(frame: 2, from: SIMD2(15, 20), to: SIMD2(465, 130), light: 0.3)
+        let scene = NightScene(width: 480, height: 320, frames: 5, seconds: 90, starCount: 1100, lines: [line], hotPixelCount: 40)
+        let w = scene.width, h = scene.height
+        let sky = StackPlane(width: w, height: h, pixels: (0..<w * h).map { scene.isGround($0 % w, $0 / w) ? 0 : 1 })
+        let ways = try (0..<4).map { try matched(scene, $0, $0 + 1) }
+        func way(_ i: Int, _ j: Int) -> StackTransform {
+            let there = (min(i, j)..<max(i, j)).reduce(StackTransform.identity(width: w, height: h)) { $0.followed(by: ways[$1]) }
+            return i < j ? there : there.inverse
+        }
+        func lines(stars: Bool) -> StackImage {
+            var images = (0..<5).map { scene.render($0, stars: stars) }
+            let mean = StackAccumulator(width: w, height: h, cleans: true)
+            for image in images { mean.add(image, grid: nil, sky: nil) }
+            let hot = StackHotPixels.repair(mean.result(), exceptSky: nil)
+            XCTAssertGreaterThan(hot.count, 10)
+            for image in images { StackHotPixels.subtract(hot, from: image) }
+            let trails = StarTrails(width: w, height: h, sky: sky)
+            for i in 0..<5 {
+                let near = i == 0 ? [1, 2] : i == 4 ? [3, 2] : [i - 1, i + 1]
+                trails.add(
+                    images[i], neighbors: near.map { (images[$0], StackWarpGrid(way(i, $0), width: w, height: h)) },
+                    next: i < 4 ? way(i + 1, i) : nil
+                )
+            }
+            images = []
+            let result = StackImage(width: w, height: h)
+            trails.draw(on: result)
+            return result
+        }
+        let empty = lines(stars: false)
+        XCTAssertLessThan((0..<w * h).filter { empty.pixels[$0].y > 0.002 }.count, w * h / 200)
+        let drawn = lines(stars: true)
+        for i in 0..<w * h where sky.pixels[i] == 0 { XCTAssertEqual(drawn.pixels[i], .zero) }
+        // A bright star is there all the time, also between the frames.
+        var looked = 0
+        for star in scene.stars where star.color.y > 0.3 {
+            let points = (0...160).compactMap { scene.project(scene.turn(0.1 + Double($0) / 160 * 4.7).act(star.direction)) }
+            guard points.count == 161, points.allSatisfy({ $0.x > 10 && $0.x < 470 && $0.y > 10 && $0.y < 145 }) else { continue }
+            looked += 1
+            for point in points { XCTAssertGreaterThan(drawn.sample(Float(point.x), Float(point.y))?.y ?? 0, 0.02) }
+        }
+        XCTAssertGreaterThan(looked, 2)
+    }
+
     func testFindsTreesThatTheSkyModelMissed() throws {
         let scene = scene(frames: 8)
         let finder = StackGroundFinder(width: 360, height: 240)

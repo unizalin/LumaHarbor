@@ -152,8 +152,8 @@ private struct StarStackJob {
     }
 
     private func trails(_ transforms: [StackTransform]) throws -> StackImage {
-        let result = try still()
-        let trails = StarTrails(width: plan.width, height: plan.height)
+        let (result, hotPixels) = try still()
+        let trails = StarTrails(width: plan.width, height: plan.height, sky: plan.sky)
         // From the sky of one frame to the same sky in another one.
         func way(_ from: Int, _ to: Int) -> StackTransform { transforms[from].followed(by: transforms[to].inverse) }
         var window: [Int: StackImage] = [:]
@@ -161,25 +161,29 @@ private struct StarStackJob {
             let near = index == 0 ? [1, 2] : index == frames.count - 1 ? [index - 1, index - 2] : [index - 1, index + 1]
             // Never more than three at a time.
             window = window.filter { $0.key == index || near.contains($0.key) }
-            for other in [index] + near where window[other] == nil { window[other] = try load(other) }
+            for other in [index] + near where window[other] == nil {
+                let image = try load(other)
+                // Otherwise every frame draws a short line from them.
+                StackHotPixels.subtract(hotPixels, from: image)
+                window[other] = image
+            }
             let next = index + 1 < frames.count ? way(index + 1, index) : nil
             trails.add(window[index]!, neighbors: options.cleans ? near.map { (window[$0]!, grid(way(index, $0))) } : [], next: next)
             progress(frames.count + index + 1, steps)
         }
-        trails.draw(on: result, sky: plan.sky)
+        trails.draw(on: result)
         return result
     }
 
-    /// The mean without moving anything.
-    private func still() throws -> StackImage {
+    /// The mean without moving anything, and the light of its hot pixels.
+    private func still() throws -> (StackImage, hotPixels: [Int: SIMD4<Float>]) {
         let mean = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans)
         for index in frames.indices {
             mean.add(try load(index), grid: nil, sky: nil)
             progress(index + 1, steps)
         }
         let result = mean.result()
-        if options.cleans { StackHotPixels.repair(result, exceptSky: nil) }
-        return result
+        return (result, options.cleans ? StackHotPixels.repair(result, exceptSky: nil) : [:])
     }
 
     private func load(_ index: Int) throws -> StackImage {
