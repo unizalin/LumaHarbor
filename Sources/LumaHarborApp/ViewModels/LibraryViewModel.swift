@@ -255,6 +255,7 @@ public final class LibraryViewModel: ObservableObject {
     /// Goes on when its window is closed. The bar below the library shows it then.
     @Published private(set) var starStack: StarStackSession?
     @Published var isShowingStarStack = false
+    var starStacker = StarStacker()
     /// The finished stack until the scan has found its file.
     private var awaitedStack: (libraryID: LibraryID, path: String, selection: Set<PhotoID>, opens: Bool)?
     @Published var isShowingExportSheet = false
@@ -1360,7 +1361,9 @@ public final class LibraryViewModel: ObservableObject {
         guard canStackStars, !isReviewingPhotos, let library = selectedLibrary else { return }
         starStack?.close()
         let selection = selectedPhotoIDs
-        let session = StarStackSession(photos: sourcePhotos(withIDs: selection).map { ($0, $0.url(inLibraryRootedAt: library.rootURL)) })
+        let session = StarStackSession(
+            photos: sourcePhotos(withIDs: selection).map { ($0, $0.url(inLibraryRootedAt: library.rootURL)) }, stacker: starStacker
+        )
         session.didFinish = { [weak self] in self?.starStackFinished($0, in: library, selection: selection) }
         starStack = session
         isShowingStarStack = true

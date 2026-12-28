@@ -120,7 +120,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LumaHarborAppTests",
-            dependencies: ["LumaHarborApp", "AdjustmentUI", "EditorCore", "PhotoLibraryCore", "RawProcessingCore", "PresetCore", "Localization"]
+            dependencies: ["LumaHarborApp", "AdjustmentUI", "EditorCore", "PhotoLibraryCore", "RawProcessingCore", "PresetCore", "Localization", "LumaHarborStackTrial"]
         ),
         .testTarget(name: "PhotoLibraryCoreTests", dependencies: ["PhotoLibraryCore", "PresetCore"]),
         .testTarget(
