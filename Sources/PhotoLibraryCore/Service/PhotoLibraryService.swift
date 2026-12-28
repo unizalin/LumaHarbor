@@ -240,6 +240,11 @@ public actor PhotoLibraryService {
     /// what duration it was asked to wait), so the 30-second path is provable
     /// without an actual 30-second wait.
     private let providerTimeoutSleep: @Sendable (Duration) async throws -> Void
+    /// How many files are read side by side. Scans that run together share it.
+    private let filesReadAtOnce: Int
+    /// A drive that takes longer for one file gets them one after the other.
+    /// Side by side, healthy files could run into `providerRequestTimeout`.
+    static let slowFileRead: Duration = .seconds(2)
 
     /// How many `performScan` calls are currently running, across every
     /// library. Incremented at the top of `performScan` and decremented via
@@ -397,6 +402,8 @@ public actor PhotoLibraryService {
         providerTimeoutSleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
+        // Two cores stay free for the picture on the screen.
+        filesReadAtOnce: Int = min(6, max(1, ProcessInfo.processInfo.activeProcessorCount - 2)),
         makeLabelFileCoordinator: @escaping @Sendable () -> NSFileCoordinator = { NSFileCoordinator() }
     ) throws {
         try locations.createDirectories()
@@ -414,6 +421,7 @@ public actor PhotoLibraryService {
         self.resourceIdentityResolver = resourceIdentityResolver
         self.bookmarkDataCreator = bookmarkDataCreator
         self.providerTimeoutSleep = providerTimeoutSleep
+        self.filesReadAtOnce = filesReadAtOnce
         self.makeLabelFileCoordinator = makeLabelFileCoordinator
     }
 
@@ -1961,6 +1969,8 @@ public actor PhotoLibraryService {
         var moved = 0
         var cancelled = false
         var unreadPaths: [String] = []
+        // The first file shows whether the drive is fast enough for more.
+        var isDriveFast: Bool?
         var arriving: [String: FolderListing.ArrivingFile] = [:]
         // Nothing is new in the first scan, or when the index is built again.
         let marksAdded = folder.lastScanAt != nil
@@ -1992,23 +2002,48 @@ public actor PhotoLibraryService {
                 var batch: [PhotoAsset] = []
                 var inspectedLabels: [PhotoID: ColorLabelInspection] = [:]
                 batch.reserveCapacity(files.count)
+                var started = files.startIndex
+                var readings: [Task<EndedReading, Never>] = []
+                defer { readings.forEach { $0.cancel() } }
 
                 for file in files {
                     let consumerLeft = await emitter.isCancelled
                     if Task.isCancelled || consumerLeft { cancelled = true; break }
 
-                    let outcome = await self.inspectWithTimeout(
-                        file: file,
-                        manifest: scanManifest,
-                        stamps: stamps,
-                        root: folder.rootURL,
-                        decoder: decoder,
-                        libraryID: libraryID
+                    let atOnce = isDriveFast == true ? max(1, filesReadAtOnce / activeScanCount) : 1
+                    while started < files.endIndex, readings.count < atOnce {
+                        let next = files[started]
+                        // Downloads would share the connection, but each file
+                        // has the same limit of time. So one after the other.
+                        if !readings.isEmpty, next.mustBeDownloaded || files[started - 1].mustBeDownloaded { break }
+                        started += 1
+                        readings.append(Task { [decoder] in
+                            let result = await self.withProviderTimeout {
+                                Self.read(next, stamps: stamps, decoder: decoder)
+                            }
+                            return EndedReading(result: result, endedAt: Date())
+                        })
+                    }
+                    // Files are read side by side, but each one gets its
+                    // identity in the order of the walk, after those before it.
+                    let reading = await Self.value(of: readings)
+                    readings.removeFirst()
+                    let outcome = await self.identify(
+                        reading.result, of: file, manifest: scanManifest, root: folder.rootURL, libraryID: libraryID
                     )
+                    // Hung reads keep their threads. One at a time leaves the
+                    // most for everything else.
+                    if case .timedOut = outcome {
+                        isDriveFast = false
+                    } else if !file.mustBeDownloaded, case .success(let read) = reading.result, let duration = read.duration {
+                        isDriveFast = isDriveFast != false && duration < Self.slowFileRead
+                    }
 
-                    if leavesArrivingFiles, let stamp = stamps.seen[file.relativePath],
-                       outcome.mayBeArriving, stamp.isArriving(opened: outcome.hasOpened) {
-                        arriving[file.relativePath] = .init(stamp: stamp, opened: outcome.hasOpened)
+                    // The file may have changed while it waited for its turn,
+                    // so what counts is its age when it was read.
+                    if leavesArrivingFiles, let stamp = stamps.seen(at: file.relativePath), Self.mayBeArriving(outcome),
+                       stamp.isArriving(opened: Self.hasOpened(outcome), now: reading.endedAt) {
+                        arriving[file.relativePath] = .init(stamp: stamp, opened: Self.hasOpened(outcome))
                         unreadPaths.append(file.relativePath)
                         stamps.forget(file.relativePath)
                         continue
@@ -2017,20 +2052,26 @@ public actor PhotoLibraryService {
                     switch outcome {
                     case .cancelled:
                         // Addendum §3.5: giving up is not a damaged photo. A
-                        // non-cooperative decoder is allowed to finish the file
-                        // it already started, but the result is dropped and the
+                        // non-cooperative decoder is allowed to finish the files
+                        // it already started, but the results are dropped and the
                         // next file is never begun.
                         cancelled = true
-                    case .failure(let reason):
+                    case .failure, .timedOut:
                         failed += 1
                         unreadPaths.append(file.relativePath)
-                        await emit(.photoFailed(relativePath: file.relativePath, reason: reason))
-                    case .success(let asset, let record, let decision, let label):
-                        if case .ambiguous = decision { ambiguous += 1 }
-                        if case .moved = decision { moved += 1 }
-                        scanManifest.upsert(record)
+                        await emit(.photoFailed(relativePath: file.relativePath, reason: outcome.failureReason))
+                    case .success(let photo):
+                        // Only now: a scan that stops leaves no trace of the
+                        // files behind the one it came to.
+                        if case .success(let read) = reading.result, let checked = read.checked {
+                            stamps.record(checked, at: file.relativePath, now: reading.endedAt)
+                        }
+                        let asset = photo.asset
+                        if case .ambiguous = photo.decision { ambiguous += 1 }
+                        if case .moved = photo.decision { moved += 1 }
+                        scanManifest.upsert(photo.record)
                         batch.append(asset)
-                        inspectedLabels[asset.id] = label
+                        inspectedLabels[asset.id] = photo.label
                         indexed += 1
                         // Phase 3 Task 3.5: bring any virtual copy of this
                         // photo back into the index too -- it was never
@@ -2364,25 +2405,44 @@ public actor PhotoLibraryService {
         }
     }
 
-    private enum InspectionOutcome: Sendable {
-        case success(PhotoAsset, PhotoRecord, RelinkDecision, ColorLabelInspection)
+    private enum Inspection<Value: Sendable>: Sendable {
+        case success(Value)
         case failure(reason: String)
+        case timedOut
         /// The caller gave up. Explicitly not a `failure`: a cancelled scan must
         /// never leave the user looking at photos marked damaged (addendum §3.5).
         case cancelled
 
-        /// A photo that is known with this content was not copied just now.
-        var mayBeArriving: Bool {
-            switch self {
-            case .cancelled, .success(_, _, .unchanged, _), .success(_, _, .moved, _): return false
-            case .failure, .success: return true
-            }
+        var failureReason: String {
+            if case .failure(let reason) = self { return reason }
+            return PhotoLibraryService.providerTimeoutMessage
         }
+    }
 
-        var hasOpened: Bool {
-            if case .success(let photo, _, _, _) = self { return photo.status == .ready || photo.status == .needsConfirmation }
-            return false
-        }
+    /// What one file says about itself. Finding it out needs no other photo.
+    private struct FileReading: Sendable {
+        let fingerprint: FileFingerprint
+        var metadata = RawMetadata()
+        var status = PhotoStatus.ready
+        var failureReason: String?
+        let label: ColorLabelInspection
+        /// For the next scan. Only of a file that opened and stayed the same.
+        var checked: ScanStampStore.CheckedFile?
+        /// How long the drive and the decoder took, without the wait for a
+        /// thread. `nil` when the last scan already knew the file.
+        var duration: Duration?
+    }
+
+    private struct EndedReading: Sendable {
+        let result: Inspection<FileReading>
+        let endedAt: Date
+    }
+
+    private struct InspectedPhoto: Sendable {
+        let asset: PhotoAsset
+        let record: PhotoRecord
+        let decision: RelinkDecision
+        let label: ColorLabelInspection
     }
 
     /// A safe, path-free reason for a per-file inspection that never
@@ -2393,7 +2453,7 @@ public actor PhotoLibraryService {
     }
 
     /// Bridges three independent signals -- the inspection finishing, the
-    /// timeout elapsing, and the caller of `inspectWithTimeout` itself being
+    /// timeout elapsing, and the caller of `withProviderTimeout` itself being
     /// cancelled -- into one single-resolution `CheckedContinuation`.
     ///
     /// The single-resolution shape matches `MultiSourceScanCoordinator`'s
@@ -2401,9 +2461,9 @@ public actor PhotoLibraryService {
     /// and every later call is silently dropped, so a slow loser can never
     /// overwrite an already-reported result. `cancel()` additionally
     /// forwards real cancellation into `inspectTask` via `Task.cancel()` --
-    /// which `Self.inspect`'s own `runOffActor` call observes, so a
+    /// which the `runOffActor` call in `offActor` observes, so a
     /// *cooperative* decoder still notices and stops promptly -- while
-    /// resolving immediately with `.cancelled` itself, so `inspectWithTimeout`
+    /// resolving immediately with `.cancelled` itself, so `withProviderTimeout`
     /// never blocks its own return on how long that decoder actually takes
     /// to notice. A *non-cooperative* decoder is simply left running,
     /// forgotten, exactly like the timeout path already treats one
@@ -2421,21 +2481,23 @@ public actor PhotoLibraryService {
     /// This `withTaskCancellationHandler`-based bridge is what actually
     /// satisfies both constraints: prompt cancellation response, and never
     /// waiting on the loser.)
-    private final class InspectionRace: @unchecked Sendable {
+    private final class InspectionRace<Value: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        private var continuation: CheckedContinuation<InspectionOutcome, Never>?
+        private var continuation: CheckedContinuation<Inspection<Value>, Never>?
         private var inspectTask: Task<Void, Never>?
         private var timeoutTask: Task<Void, Never>?
         private var isCancelled = false
 
         func start(
-            continuation: CheckedContinuation<InspectionOutcome, Never>,
-            inspect: @escaping @Sendable () async -> InspectionOutcome,
-            timeout: @escaping @Sendable () async -> InspectionOutcome?
+            continuation: CheckedContinuation<Inspection<Value>, Never>,
+            inspect: @escaping @Sendable () async -> Inspection<Value>,
+            timeout: @escaping @Sendable () async -> Inspection<Value>?
         ) {
             lock.lock()
-            self.continuation = continuation
+            let isTooLate = isCancelled
+            if !isTooLate { self.continuation = continuation }
             lock.unlock()
+            guard !isTooLate else { return continuation.resume(returning: .cancelled) }
 
             let task = Task { [weak self] in
                 let outcome = await inspect()
@@ -2458,12 +2520,11 @@ public actor PhotoLibraryService {
             lock.unlock()
 
             if cancelledNow {
-                // The caller was already cancelled by the time this race
-                // began (or `cancel()` won this exact race) -- stop the
+                // `cancel()` came since the check above -- stop the
                 // inspection immediately rather than letting it run
-                // needlessly, and resolve now since a concurrent `cancel()`
-                // may have found `inspectTask` still nil and been unable to
-                // do either of these itself.
+                // needlessly, and resolve now since that `cancel()` may have
+                // found `inspectTask` still nil and been unable to do either
+                // of these itself.
                 task.cancel()
                 resolve(.cancelled)
                 return
@@ -2491,14 +2552,17 @@ public actor PhotoLibraryService {
             resolve(.cancelled)
         }
 
-        func resolve(_ value: InspectionOutcome) {
+        func resolve(_ value: Inspection<Value>) {
             lock.lock()
             let pending = continuation
             continuation = nil
             let timer = timeoutTask
             timeoutTask = nil
+            let task = inspectTask
             lock.unlock()
             timer?.cancel()
+            // After a timeout it may still wait for a thread.
+            task?.cancel()
             pending?.resume(returning: value)
         }
     }
@@ -2514,26 +2578,16 @@ public actor PhotoLibraryService {
     /// retry loop inside this one -- picks the file up completely fresh. This
     /// call never retries on its own: one timeout is exactly one
     /// `.photoFailed` event, and the scan moves straight on to the next file.
-    private func inspectWithTimeout(
-        file: ScannedFile,
-        manifest: ScanManifest,
-        stamps: ScanStampStore,
-        root: URL,
-        decoder: any RawDecoding,
-        libraryID: LibraryID
-    ) async -> InspectionOutcome {
+    private func withProviderTimeout<Value: Sendable>(
+        _ work: @escaping @Sendable () -> Inspection<Value>
+    ) async -> Inspection<Value> {
         let sleep = providerTimeoutSleep
-        let race = InspectionRace()
+        let race = InspectionRace<Value>()
         return await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<InspectionOutcome, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Inspection<Value>, Never>) in
                 race.start(
                     continuation: continuation,
-                    inspect: {
-                        await Self.inspect(
-                            file: file, manifest: manifest, stamps: stamps, root: root,
-                            decoder: decoder, libraryID: libraryID
-                        )
-                    },
+                    inspect: { await Self.offActor(work) },
                     timeout: {
                         do {
                             try await sleep(Self.providerRequestTimeout)
@@ -2544,7 +2598,7 @@ public actor PhotoLibraryService {
                             // resolved this race. Nothing to report.
                             return nil
                         }
-                        return .failure(reason: Self.providerTimeoutMessage)
+                        return .timedOut
                     }
                 )
             }
@@ -2553,31 +2607,19 @@ public actor PhotoLibraryService {
         }
     }
 
-    /// Fingerprint, identity and metadata for one file.
-    ///
     /// Runs off the actor so hashing and EXIF reads stay off the main thread
     /// (spec §11), via `runOffActor` rather than a bare `Task.detached` so the
     /// caller's cancellation actually reaches the work. A decoder that refuses
     /// to notice is allowed to finish this one file — the checkpoint after it
     /// returns is what stops the result being used.
-    private static func inspect(
-        file: ScannedFile,
-        manifest: ScanManifest,
-        stamps: ScanStampStore,
-        root: URL,
-        decoder: any RawDecoding,
-        libraryID: LibraryID
-    ) async -> InspectionOutcome {
-        let url = file.url
-
-        let outcome: InspectionOutcome
+    private static func offActor<Value: Sendable>(
+        _ work: @escaping @Sendable () -> Inspection<Value>
+    ) async -> Inspection<Value> {
+        let outcome: Inspection<Value>
         do {
-            outcome = try await runOffActor(priority: .utility) { () -> InspectionOutcome in
+            outcome = try await runOffActor(priority: .utility) { () -> Inspection<Value> in
                 try Task.checkCancellation()
-                return Self.inspectSynchronously(
-                    file: file, url: url, manifest: manifest, stamps: stamps, root: root,
-                    decoder: decoder, libraryID: libraryID
-                )
+                return work()
             }
         } catch {
             return .cancelled
@@ -2589,113 +2631,165 @@ public actor PhotoLibraryService {
         return outcome
     }
 
-    private static func inspectSynchronously(
-        file: ScannedFile,
-        url: URL,
-        manifest: ScanManifest,
-        stamps: ScanStampStore,
-        root: URL,
-        decoder: any RawDecoding,
-        libraryID: LibraryID
-    ) -> InspectionOutcome {
+    /// The first result. The reads behind it end with the caller too.
+    private static func value(of readings: [Task<EndedReading, Never>]) async -> EndedReading {
+        await withTaskCancellationHandler {
+            await readings[0].value
+        } onCancel: {
+            readings.forEach { $0.cancel() }
+        }
+    }
+
+    /// Fingerprint, metadata and colour label of one file.
+    private static func read(
+        _ file: ScannedFile, stamps: ScanStampStore, decoder: any RawDecoding
+    ) -> Inspection<FileReading> {
+        let url = file.url
+        let start = ContinuousClock.now
+        let stamp = ScanStamp(of: url)
+        // Here, because a read that times out returns nothing.
+        if let stamp { stamps.see(stamp, at: file.relativePath) }
+        let known = stamp.flatMap { stamps.file(at: file.relativePath, stamp: $0) }
+        let fingerprint: FileFingerprint
         do {
-            let stamp = ScanStamp(of: url)
-            if let stamp { stamps.see(stamp, at: file.relativePath) }
-            let known = stamp.flatMap { stamps.file(at: file.relativePath, stamp: $0) }
-            let fingerprint: FileFingerprint
-            do {
-                fingerprint = try known?.fingerprint ?? FingerprintCalculator.fingerprint(forFileAt: url)
-            } catch is CancellationError {
-                return .cancelled
-            } catch {
-                return .failure(
-                    reason: (error as? LocalizedError)?.errorDescription
-                        ?? (error as NSError).localizedDescription
-                )
-            }
-
-            let decision = DuplicateFileCheck.confirm(
-                manifest.resolve(relativePath: file.relativePath, fingerprint: fingerprint),
-                for: file, fingerprint: fingerprint, manifest: manifest, root: root
+            fingerprint = try known?.fingerprint ?? FingerprintCalculator.fingerprint(forFileAt: url)
+        } catch is CancellationError {
+            return .cancelled
+        } catch {
+            return .failure(
+                reason: (error as? LocalizedError)?.errorDescription
+                    ?? (error as NSError).localizedDescription
             )
+        }
 
-            let photoID: PhotoID
-            var status: PhotoStatus = .ready
-            var needsConfirmation = false
-
-            switch decision {
-            case .unchanged(let id), .contentChanged(let id):
-                photoID = id
-            case .moved(let id, _):
-                photoID = id
-            case .ambiguous:
-                // Spec §8.1: never merge on a fingerprint tie. A fresh identity
-                // keeps this file's future edits from landing on someone else's
-                // photo; the UI asks the user to confirm.
-                photoID = PhotoID()
-                status = .needsConfirmation
-                needsConfirmation = true
-            case .new:
-                photoID = PhotoID()
-            }
-
-            var metadata = RawMetadata()
-            var failureReason: String?
-            do {
-                if let known {
-                    metadata = known.metadata
-                } else {
-                    metadata = try decoder.readMetadata(at: url)
-                    if !decoder.supportsFile(at: url) {
-                        status = .unsupported
-                        failureReason = RawDecodingError
-                            .unsupportedFormat(path: url.path).errorDescription
-                    } else if let stamp, stamp == ScanStamp(of: url) {
-                        stamps.record(
-                            .init(stamp: stamp, fingerprint: fingerprint, metadata: metadata), at: file.relativePath
-                        )
-                    }
+        var reading = FileReading(fingerprint: fingerprint, label: inspectColorLabel(PhotoLabelSidecar(rawURL: url)))
+        do {
+            if let known {
+                reading.metadata = known.metadata
+                reading.checked = known
+            } else {
+                reading.metadata = try decoder.readMetadata(at: url)
+                if !decoder.supportsFile(at: url) {
+                    reading.status = .unsupported
+                    reading.failureReason = RawDecodingError
+                        .unsupportedFormat(path: url.path).errorDescription
+                } else if let stamp, stamp == ScanStamp(of: url) {
+                    reading.checked = .init(stamp: stamp, fingerprint: fingerprint, metadata: reading.metadata)
                 }
-            } catch RawDecodingError.cancelled {
-                return .cancelled
-            } catch is CancellationError {
-                return .cancelled
-            } catch let error as RawDecodingError {
-                // Spec §10: flag the single photo, let the scan continue.
-                switch error {
-                case .unsupportedFormat:
-                    status = .unsupported
-                default:
-                    status = .failed
-                }
-                failureReason = error.errorDescription
-            } catch {
-                status = .failed
-                failureReason = (error as NSError).localizedDescription
             }
+        } catch RawDecodingError.cancelled {
+            return .cancelled
+        } catch is CancellationError {
+            return .cancelled
+        } catch let error as RawDecodingError {
+            // Spec §10: flag the single photo, let the scan continue.
+            switch error {
+            case .unsupportedFormat:
+                reading.status = .unsupported
+            default:
+                reading.status = .failed
+            }
+            reading.failureReason = error.errorDescription
+        } catch {
+            reading.status = .failed
+            reading.failureReason = (error as NSError).localizedDescription
+        }
+        if known == nil { reading.duration = start.duration(to: .now) }
+        return .success(reading)
+    }
 
-            let asset = PhotoAsset(
+    /// Finds out which photo a file is. This depends on the files before it,
+    /// so it has to happen in the order of the walk.
+    private func identify(
+        _ reading: Inspection<FileReading>, of file: ScannedFile, manifest: ScanManifest, root: URL, libraryID: LibraryID
+    ) async -> Inspection<InspectedPhoto> {
+        let read: FileReading
+        switch reading {
+        case .success(let value): read = value
+        case .failure(let reason): return .failure(reason: reason)
+        case .timedOut: return .timedOut
+        case .cancelled: return .cancelled
+        }
+
+        var decision = manifest.resolve(relativePath: file.relativePath, fingerprint: read.fingerprint)
+        switch decision {
+        case .unchanged, .contentChanged, .new:
+            break
+        case .moved, .ambiguous:
+            // Looks at other files on the drive.
+            let found = decision
+            let confirmed = await withProviderTimeout { () -> Inspection<RelinkDecision> in
+                .success(DuplicateFileCheck.confirm(
+                    found, for: file, fingerprint: read.fingerprint, manifest: manifest, root: root
+                ))
+            }
+            switch confirmed {
+            case .success(let value): decision = value
+            case .failure(let reason): return .failure(reason: reason)
+            case .timedOut: return .timedOut
+            case .cancelled: return .cancelled
+            }
+        }
+
+        let photoID: PhotoID
+        var status = read.status
+        var needsConfirmation = false
+        switch decision {
+        case .unchanged(let id), .contentChanged(let id), .moved(let id, _):
+            photoID = id
+        case .ambiguous:
+            // Spec §8.1: never merge on a fingerprint tie. A fresh identity
+            // keeps this file's future edits from landing on someone else's
+            // photo; the UI asks the user to confirm.
+            photoID = PhotoID()
+            if status == .ready { status = .needsConfirmation }
+            needsConfirmation = true
+        case .new:
+            photoID = PhotoID()
+        }
+
+        let now = Date()
+        return .success(InspectedPhoto(
+            asset: PhotoAsset(
                 id: photoID,
                 libraryID: libraryID,
                 relativePath: file.relativePath,
-                fingerprint: fingerprint,
-                metadata: metadata,
+                fingerprint: read.fingerprint,
+                metadata: read.metadata,
                 status: status,
-                failureReason: failureReason,
-                lastSeenAt: Date()
-            )
-            let record = PhotoRecord(
+                failureReason: read.failureReason,
+                lastSeenAt: now
+            ),
+            record: PhotoRecord(
                 photoID: photoID,
                 relativePath: file.relativePath,
-                fingerprint: fingerprint,
-                lastSeenAt: Date(),
+                fingerprint: read.fingerprint,
+                lastSeenAt: now,
                 needsConfirmation: needsConfirmation,
                 rawRenderingCompatibility: manifest.record(for: photoID)?
-                    .effectiveRawRenderingCompatibility ?? Self.defaultRawRenderingCompatibility(for: url)
-            )
-            let label = inspectColorLabel(PhotoLabelSidecar(rawURL: url))
-            return .success(asset, record, decision, label)
+                    .effectiveRawRenderingCompatibility ?? Self.defaultRawRenderingCompatibility(for: file.url)
+            ),
+            decision: decision,
+            label: read.label
+        ))
+    }
+
+    /// A photo that is known with this content was not copied just now.
+    private static func mayBeArriving(_ outcome: Inspection<InspectedPhoto>) -> Bool {
+        switch outcome {
+        case .cancelled: return false
+        case .failure, .timedOut: return true
+        case .success(let photo):
+            switch photo.decision {
+            case .unchanged, .moved: return false
+            case .contentChanged, .ambiguous, .new: return true
+            }
         }
+    }
+
+    private static func hasOpened(_ outcome: Inspection<InspectedPhoto>) -> Bool {
+        if case .success(let photo) = outcome { return photo.asset.status == .ready || photo.asset.status == .needsConfirmation }
+        return false
     }
 
     private static func defaultRawRenderingCompatibility(for url: URL) -> RawRenderingCompatibility {
@@ -2868,7 +2962,7 @@ public actor PhotoLibraryService {
 
     /// Phase 3 Task 3.5: a virtual copy is never independently discovered
     /// by the scanner's own file walk (it shares its original's
-    /// `relativePath`, so no second file ever triggers `inspectWithTimeout`
+    /// `relativePath`, so no second file ever triggers `withProviderTimeout`
     /// for it) -- its own index row must instead be reconciled back in
     /// from `library.json`'s own persisted record whenever the photo it was
     /// duplicated from is itself successfully scanned. This is

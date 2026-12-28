@@ -171,7 +171,8 @@ final class FileManagerFolderScanCursor: FolderScanCursor, @unchecked Sendable {
                     url: fileURL,
                     relativePath: FolderScanner.relativePath(of: fileURL, from: root),
                     fileSize: Int64(values.fileSize ?? 0),
-                    contentModificationDate: values.contentModificationDate
+                    contentModificationDate: values.contentModificationDate,
+                    mustBeDownloaded: ScannedFile.mustBeDownloaded(fileURL)
                 ))
             } catch {
                 pendingFailures.append(FolderScanFailure(
