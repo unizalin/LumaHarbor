@@ -19,8 +19,8 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(PhotoIndexStore.schemaVersion, 8)
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(PhotoIndexStore.schemaVersion, 9)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_name", at: url))
         XCTAssertTrue(try columnExists("photo", "rating", at: url))
@@ -65,7 +65,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_name", at: url))
         XCTAssertTrue(try columnExists("photo", "rating", at: url))
@@ -173,7 +173,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
         XCTAssertTrue(try columnExists("photo", "filename_normalized", at: url))
         XCTAssertTrue(try columnExists("library", "source_kind", at: url))
         XCTAssertTrue(try columnExists("photo", "variant_of", at: url))
@@ -194,8 +194,8 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         let store = try PhotoIndexStore(databaseURL: url)
         defer { store.close() }
 
-        XCTAssertEqual(PhotoIndexStore.schemaVersion, 8)
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(PhotoIndexStore.schemaVersion, 9)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
         XCTAssertTrue(try columnExists("photo", "curation_migration_pending", at: url))
         XCTAssertEqual(try store.photoCount(inLibrary: fixtureLibraryID), 2)
     }
@@ -231,7 +231,21 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(photo.rating, 4)
         XCTAssertEqual(photo.flag, .pick)
         XCTAssertNil(photo.colorLabel)
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
+    }
+
+    func testAStackKeepsTheNumberOfItsPhotos() throws {
+        let url = temporaryDirectory.appendingPathComponent("v4.sqlite")
+        try makeSchemaV4Database(at: url, photoCount: 1)
+        let store = try PhotoIndexStore(databaseURL: url)
+        defer { store.close() }
+        let query = LibraryQuery(scope: .all, sort: .filenameAscending)
+        var photo = try XCTUnwrap(store.page(matching: query, after: nil, limit: 1).photos.first)
+        XCTAssertNil(photo.metadata.stackedPhotoCount)
+
+        photo.metadata.stackedPhotoCount = 15
+        try store.upsert(photo: photo)
+        XCTAssertEqual(try store.photo(id: photo.id)?.metadata.stackedPhotoCount, 15)
     }
 
     func testOpeningV6IndexAddsColorLabelIndexAndPreservesExistingLabel() throws {
@@ -250,7 +264,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         defer { store.close() }
         let labeled = LibraryQuery(scope: .all, sort: .filenameAscending, colorLabel: .color(.red))
         XCTAssertEqual(try store.page(matching: labeled, after: nil, limit: 1).photos.first?.colorLabel, .red)
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
 
         let migrated = try SQLiteDatabase(url: url)
         defer { migrated.close() }
@@ -278,7 +292,7 @@ final class PhotoIndexMigrationTests: TemporaryDirectoryTestCase {
         try store.setInPlaceColorLabel(.purple, for: document)
         let saved = try XCTUnwrap(store.inPlaceColorLabel(for: document))
         XCTAssertEqual(saved, .purple)
-        XCTAssertEqual(try readSchemaVersion(at: url), 8)
+        XCTAssertEqual(try readSchemaVersion(at: url), 9)
     }
 
     func testInPlaceLabelUsesOneRowForSymlinkedAndCanonicalPaths() throws {

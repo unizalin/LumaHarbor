@@ -30,7 +30,7 @@ enum Commands {
         let reader = RawStackFrameReader(skyMasks: .installed(cacheDirectory: nil))
         let clock = ContinuousClock(), stacker = StarStacker(reader: reader)
         var plan: StarStackPlan!
-        let planned = try await clock.measure { plan = try await stacker.plan(photos) }
+        let planned = try await clock.measure { plan = try await stacker.plan(photos, previewBytes: measures ? 0 : 300_000_000) }
         print("planned", planned, "photos", photos.count, "usable", plan.usableCount, "ground found", plan.findsGround, "memory", peakMemory())
         for (index, frame) in plan.frames.enumerated() {
             print(index == plan.referenceIndex ? "*" : " ", frame.url.lastPathComponent, frame.skipReason.map { "skipped: \($0)" } ?? "used")
@@ -38,6 +38,7 @@ enum Commands {
         printMotion(plan)
         // White is sky, black is ground.
         if !measures, let sky = plan.sky { writePicture(StackImage(sky), output.appendingPathComponent("sky.png"), whole: true) }
+        if !measures { try await preview(plan, stacker, products, keepsGround, output) }
         if ProcessInfo.processInfo.environment["PLAN"] != nil { return }
         let reference = plan.frames[plan.referenceIndex].url
         for product in products {
@@ -57,6 +58,29 @@ enum Commands {
         writePicture(single, output.appendingPathComponent("single.png"), whole: true)
         writePicture(single, output.appendingPathComponent("single-detail.png"), whole: false)
         print("photos unchanged", try photos.map(hash) == before)
+    }
+
+    /// What the window of the app shows before the photo is made.
+    private static func preview(
+        _ plan: StarStackPlan, _ stacker: StarStacker, _ products: [StarStackOptions.Product], _ keepsGround: Bool, _ output: URL
+    ) async throws {
+        guard let single = stacker.smallReference(plan) else { return }
+        let tone = StarStackTone(reference: single.image)
+        try writePNG(single.whole(tone: tone), output.appendingPathComponent("preview-single.png"))
+        for product in products {
+            var result: StarStackPicture?
+            let time = try await ContinuousClock().measure {
+                result = try await stacker.preview(plan, options: StarStackOptions(product: product, keepsGround: keepsGround))
+            }
+            print("preview", product, result.map { "\($0.width)x\($0.height)" } ?? "none", time, "memory", peakMemory())
+            try writePNG(result?.whole(tone: tone), output.appendingPathComponent("preview-\(product).png"))
+        }
+    }
+
+    private static func writePNG(_ picture: CGImage?, _ url: URL) throws {
+        guard let picture, let file = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(file, picture, nil)
+        CGImageDestinationFinalize(file)
     }
 
     /// How far the sky moved since the frame before, in pixels per second, at five places.

@@ -23,6 +23,8 @@ public struct RawMetadata: Codable, Equatable, Sendable {
     /// existed decodes safely to `nil` (synthesized `Decodable` treats a
     /// missing key for an `Optional` property as `nil`, never a crash).
     public var focalLengthMillimeters: Double?
+    /// How many photos a star stack was made from, `nil` for photos.
+    public var stackedPhotoCount: Int?
 
     public init(
         pixelWidth: Int = 0,
@@ -35,7 +37,8 @@ public struct RawMetadata: Codable, Equatable, Sendable {
         shutterSpeed: Double? = nil,
         aperture: Double? = nil,
         orientation: Int? = nil,
-        focalLengthMillimeters: Double? = nil
+        focalLengthMillimeters: Double? = nil,
+        stackedPhotoCount: Int? = nil
     ) {
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
@@ -48,6 +51,7 @@ public struct RawMetadata: Codable, Equatable, Sendable {
         self.aperture = aperture
         self.orientation = orientation
         self.focalLengthMillimeters = focalLengthMillimeters
+        self.stackedPhotoCount = stackedPhotoCount
     }
 
     /// Width and height as the photo is shown, after the turn that the camera
@@ -81,6 +85,7 @@ extension RawMetadata {
         metadata.pixelWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         metadata.pixelHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
         metadata.orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue
+        metadata.stackedPhotoCount = LinearDNG.frameCount(in: properties)
 
         if let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
             metadata.cameraMake = (tiff[kCGImagePropertyTIFFMake] as? String)?

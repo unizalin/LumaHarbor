@@ -38,10 +38,13 @@ package struct StackTransform: Equatable, Sendable {
     }
 
     /// The same way in a picture of half the size.
-    var halfSize: StackTransform {
+    var halfSize: StackTransform { shrunk(by: 2) }
+
+    /// The same way in a picture in which one pixel stands for this many in a row.
+    func shrunk(by factor: Int) -> StackTransform {
         var result = self
-        result.center = (center - 0.5) / 2
-        result.scale = scale / 2
+        result.center = (center - Double(factor - 1) / 2) / Double(factor)
+        result.scale = scale / Double(factor)
         return result
     }
 

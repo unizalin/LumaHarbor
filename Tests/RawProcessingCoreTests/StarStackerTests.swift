@@ -186,13 +186,68 @@ final class StarStackerTests: XCTestCase {
         let loaded = Steps()
         let reader = Reader(scene: scene(5), onLoad: { loaded.add($0, 0) }), stacker = StarStacker(reader: reader)
         let plan = try await stacker.plan(photos(5)), reference = plan.frames[plan.referenceIndex].url
-        let done = try await stacker.stack(plan, options: StarStackOptions(), excluding: [reference], in: folder, name: "a")
+        let done = try await stacker.stack(plan, options: StarStackOptions(), photos: Set(photos(5)).subtracting([reference]), in: folder, name: "a")
         XCTAssertEqual(done.frameCount, 4)
         XCTAssertFalse(loaded.all.contains { $0.done == Reader.index(reference) })
         do {
-            _ = try await stacker.stack(plan, options: StarStackOptions(), excluding: Set(photos(3)), in: folder, name: "b")
+            _ = try await stacker.stack(plan, options: StarStackOptions(), photos: Set(photos(5).suffix(2)), in: folder, name: "b")
             XCTFail("Two photos are not enough")
         } catch { XCTAssertEqual(error as? StarStackError, .tooFewPhotos(usable: 2)) }
+    }
+
+    func testThePreviewFollowsEveryChoiceAndLooksLikeTheResult() async throws {
+        let line = NightScene.Line(frame: 1, from: SIMD2(10, 20), to: SIMD2(470, 150), light: 0.4)
+        let loaded = Steps()
+        let night = NightScene(width: 480, height: 320, frames: 6, seconds: 90, starCount: 1100, lines: [line], hotPixelCount: 60)
+        let reader = Reader(scene: night, onLoad: { loaded.add($0, 0) }), stacker = StarStacker(reader: reader)
+        // Room for pictures of half the size.
+        let plan = try await stacker.plan(photos(6), previewBytes: 6 * 240 * 160 * 8)
+        let single = try XCTUnwrap(stacker.smallReference(plan))
+        XCTAssertEqual([single.width, single.height], [240, 160])
+
+        func light(_ options: StarStackOptions) async throws -> [Float] {
+            let found = try await stacker.preview(plan, options: options)
+            return try XCTUnwrap(found).image.light().pixels
+        }
+        let clean = try await light(StarStackOptions()), dirty = try await light(StarStackOptions(cleans: false))
+        let trails = try await light(StarStackOptions(product: .trails))
+        // The line stays when nothing is cleaned, and trails cover more sky.
+        let withLine = zip(dirty, clean).filter { $0 - $1 > 0.02 }.count, withTrails = zip(trails, clean).filter { $0 - $1 > 0.02 }.count
+        XCTAssertGreaterThan(withLine, 150)
+        XCTAssertGreaterThan(withTrails, 150)
+        XCTAssertTrue(loaded.all.isEmpty, "No photo is read again")
+        let again = try await light(StarStackOptions())
+        XCTAssertTrue(again == clean, "Looking at the trails changes nothing else")
+
+        let result = try await stacker.render(plan, options: StarStackOptions())
+        let real = result.picture.image.halfSizeLight().pixels
+        let difference = zip(real, clean).map { abs($0 - $1) }.sorted()
+        XCTAssertLessThan(difference[difference.count / 2], 0.0015)
+        XCTAssertEqual(try names(), [], "Looking writes no file")
+    }
+
+    func testAPhotoLeftOutOnlyComesBackWhenItsPlaceIsKnown() async throws {
+        let reader = Reader(scene: scene(7), flaws: [1: .clouds, 5: .shaken]), stacker = StarStacker(reader: reader)
+        let plan = try await stacker.plan(photos(7), previewBytes: 1_000_000)
+        XCTAssertEqual(plan.frames.map(\.canBeStacked), (0..<7).map { $0 != 1 })
+        XCTAssertEqual(plan.frames[5].skipReason, .longStars)
+        let all = try await stacker.stack(plan, options: StarStackOptions(), photos: Set(photos(7)), in: folder, name: "all")
+        XCTAssertEqual(all.frameCount, 6)
+        let good = try await stacker.stack(plan, options: StarStackOptions(), in: folder, name: "good")
+        XCTAssertEqual(good.frameCount, 5)
+    }
+
+    func testAPartOfAPictureStaysInsideIt() throws {
+        let image = StackImage(width: 40, height: 30)
+        for i in 0..<image.count { image.pixels[i] = SIMD4(repeating: Float16(i % 40) / 400) }
+        let picture = StarStackPicture(image), tone = StarStackTone(reference: image)
+        let corner = try XCTUnwrap(picture.part(center: CGPoint(x: 1, y: 1), width: 10, height: 8, tone: tone))
+        XCTAssertEqual([corner.width, corner.height], [10, 8])
+        let large = try XCTUnwrap(picture.part(center: .zero, width: 99, height: 99, tone: tone))
+        XCTAssertEqual([large.width, large.height], [40, 30])
+        let bytes = try XCTUnwrap(large.dataProvider?.data as Data?), last = try XCTUnwrap(corner.dataProvider?.data as Data?)
+        XCTAssertEqual(last[0], bytes[(22 * 40 + 30) * 4])
+        XCTAssertLessThan(bytes[4 * 5], bytes[4 * 35])
     }
 
     func testAProblemLeavesNoFileBehind() async throws {

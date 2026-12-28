@@ -142,8 +142,9 @@ package final class StarTrails: @unchecked Sendable {
     /// other and a peak of the noise only one, so the mean of nine tells more
     /// than each alone. Otherwise every peak would become a short line.
     private func keepStars() {
-        let width = self.width, height = self.height, heights = self.heights.address
-        @inline(__always) func around(_ i: Int) -> Float {
+        let width = self.width, height = self.height, heights = StackMutablePointer(self.heights.address)
+        @Sendable @inline(__always) func around(_ i: Int) -> Float {
+            let heights = heights.address
             let above = heights[i - width - 1] + heights[i - width] + heights[i - width + 1]
             let below = heights[i + width - 1] + heights[i + width] + heights[i + width + 1]
             return (above + heights[i - 1] + heights[i] + heights[i + 1] + below) / 9

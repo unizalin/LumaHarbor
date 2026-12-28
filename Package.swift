@@ -127,7 +127,7 @@ let package = Package(
             name: "LumaHarborIntegrationTests",
             dependencies: ["EditorCore", "PhotoLibraryCore", "RawProcessingCore"]
         ),
-        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore", "Localization"]),
+        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore", "Localization", "LumaHarborStackTrial"]),
         .testTarget(name: "AdjustmentUITests", dependencies: ["AdjustmentUI", "EditorCore", "RawProcessingCore"])
     ]
 )

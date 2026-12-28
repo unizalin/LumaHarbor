@@ -25,6 +25,9 @@ public struct StarStackPlan: Sendable {
         public internal(set) var skipReason: SkipReason?
         /// To the reference frame.
         package internal(set) var transform: StackTransform?
+        /// Whether its place in the sky is known, so that the user may add it
+        /// although it was left out.
+        public var canBeStacked: Bool { transform != nil }
     }
 
     /// Sorted by capture time.
@@ -37,6 +40,33 @@ public struct StarStackPlan: Sendable {
     package let width: Int
     package let height: Int
     package let sky: StackPlane?
+    var small: StarStackSmallFrames?
+
+    /// How large the finished file will be.
+    public var fileByteCount: Int64 { Int64(LinearDNG.byteCount(width: width, height: height)) }
+
+    /// The photos to stack.
+    /// - Parameter photos: What the user chose, `nil` for all good ones.
+    func frames(using photos: Set<URL>?) -> [Frame] {
+        frames.filter { $0.canBeStacked && (photos?.contains($0.url) ?? ($0.skipReason == nil)) }
+    }
+
+    /// The photo that all others are aligned to. When the user took it out,
+    /// the one in the middle takes over.
+    public func reference(using photos: Set<URL>? = nil) -> URL? {
+        let left = frames(using: photos)
+        return left.isEmpty ? nil : left[middle(of: left)].url
+    }
+
+    func middle(of left: [Frame]) -> Int { left.firstIndex { $0.url == frames[referenceIndex].url } ?? left.count / 2 }
+
+    /// The same plan for the small copies.
+    var shrunk: StarStackPlan? {
+        guard let small, let size = small.images.values.first else { return nil }
+        var frames = frames
+        for index in frames.indices { frames[index].transform = frames[index].transform?.shrunk(by: small.scale) }
+        return StarStackPlan(frames: frames, referenceIndex: referenceIndex, width: size.width, height: size.height, sky: sky)
+    }
 
     /// Fewer frames cannot tell a satellite from a star.
     public static let minimumCount = 3
@@ -50,10 +80,14 @@ public enum StarStackError: Error, Equatable, Sendable {
     case folderNotWritable(path: String)
     case notEnoughSpace(neededBytes: Int64)
     case noFreeName
+    /// The drive was taken out, or something else that nobody can foresee.
+    case writeFailed
 }
 
 struct StarStackPlanner {
     let reader: any StackFrameReading
+    /// Memory for small copies of the photos, 0 for none.
+    var smallBytes = 0
 
     func plan(_ urls: [URL], progress: @Sendable (Int, Int) -> Void) async throws -> StarStackPlan {
         var frames = urls.map { url in
@@ -69,7 +103,8 @@ struct StarStackPlanner {
 
         // The stars of every frame.
         var stars = [[StackStar]](repeating: [], count: frames.count)
-        var size: (width: Int, height: Int)?
+        var size: (width: Int, height: Int)?, small: StarStackSmallFrames?
+        let count = usable(frames).count
         for index in frames.indices where frames[index].skipReason == nil {
             try Task.checkCancellation()
             do {
@@ -77,6 +112,10 @@ struct StarStackPlanner {
                 if size == nil { size = (image.width, image.height) }
                 guard let size, size == (image.width, image.height) else { frames[index].skipReason = .differentPhoto; continue }
                 stars[index] = StarFinder.stars(in: image.light(), scale: 2)
+                if smallBytes > 0 {
+                    if small == nil { small = StarStackSmallFrames(width: size.width, height: size.height, count: count, bytes: smallBytes) }
+                    small!.images[frames[index].url] = image.shrunk(by: small!.scale / 2)
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -104,7 +143,9 @@ struct StarStackPlanner {
         let reference = align(&frames, stars, StackMatcher(width: width, height: height))
         try requireEnough(frames)
         if let found = sky { sky = try refine(found, frames, reference, width: size.width, height: size.height) }
-        return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky)
+        // Nobody can look at a photo that does not fit.
+        for frame in frames where !frame.canBeStacked { small?.images[frame.url] = nil }
+        return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky, small: small)
     }
 
     // MARK: - Steps

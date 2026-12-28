@@ -163,7 +163,12 @@ extension StackImage {
 extension StackImage {
     /// The top left part, or the picture itself when nothing is left over.
     func cropped(width: Int, height: Int) -> StackImage {
-        if width == self.width, height == self.height { return self }
+        width == self.width && height == self.height ? self : part(width: width, height: height)
+    }
+
+    func copy() -> StackImage { part(width: width, height: height) }
+
+    private func part(width: Int, height: Int) -> StackImage {
         let result = StackImage(width: width, height: height)
         for y in 0..<min(height, self.height) {
             result.pixels.advanced(by: y * width).update(from: pixels + y * self.width, count: min(width, self.width))

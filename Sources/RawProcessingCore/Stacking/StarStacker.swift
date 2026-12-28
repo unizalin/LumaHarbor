@@ -26,6 +26,19 @@ public struct StarStackOutcome: Equatable, Sendable {
     public let frameCount: Int
 }
 
+/// A finished stack that is not in a file yet.
+public final class StarStackResult: Sendable {
+    public let picture: StarStackPicture
+    public let frameCount: Int
+    let origin: LinearDNG.Origin
+
+    init(_ image: StackImage, origin: LinearDNG.Origin, frameCount: Int) {
+        picture = StarStackPicture(image)
+        self.origin = origin
+        self.frameCount = frameCount
+    }
+}
+
 /// Makes one photo out of a series of the night sky. The photos themselves are
 /// only read. Memory does not grow with their number.
 public struct StarStacker: Sendable {
@@ -42,29 +55,97 @@ public struct StarStacker: Sendable {
         self.freeBytes = freeBytes
     }
 
-    public func plan(_ urls: [URL], progress: @escaping Progress = { _, _ in }) async throws -> StarStackPlan {
+    /// - Parameter previewBytes: Memory for `preview`, 0 when nobody looks.
+    public func plan(_ urls: [URL], previewBytes: Int = 0, progress: @escaping Progress = { _, _ in }) async throws -> StarStackPlan {
         let reader = self.reader
         return try await runOffActor(priority: .userInitiated) {
-            try await StarStackPlanner(reader: reader).plan(urls, progress: progress)
+            try await StarStackPlanner(reader: reader, smallBytes: previewBytes).plan(urls, progress: progress)
         }
     }
 
-    /// - Parameters:
-    ///   - excluded: Photos that the user took out.
-    ///   - name: File name without extension. A number follows if it is taken.
-    public func stack(
-        _ plan: StarStackPlan, options: StarStackOptions, excluding excluded: Set<URL> = [],
-        in folder: URL, name: String, progress: @escaping Progress = { _, _ in }
-    ) async throws -> StarStackOutcome {
-        let frames = plan.frames.filter { $0.skipReason == nil && $0.transform != nil && !excluded.contains($0.url) }
-        guard frames.count >= StarStackPlan.minimumCount else { throw StarStackError.tooFewPhotos(usable: frames.count) }
-        try checkFolder(folder, needed: Int64(LinearDNG.byteCount(width: plan.width, height: plan.height)))
+    // MARK: - Looking at it
+
+    /// A small version of the result, made from what the analysis kept.
+    public func preview(_ plan: StarStackPlan, options: StarStackOptions, photos: Set<URL>? = nil) async throws -> StarStackPicture? {
+        guard let small = plan.small, let plan = plan.shrunk else { return nil }
+        let frames = try enough(plan.frames(using: photos))
         return try await runOffActor(priority: .userInitiated) {
-            let job = StarStackJob(reader: reader, plan: plan, frames: frames, options: options, progress: progress)
-            let (image, origin) = try job.run()
-            return StarStackOutcome(url: try save(image, origin, frames.count, folder, name), frameCount: frames.count)
+            let job = StarStackJob(plan: plan, frames: frames, options: options, progress: { _, _ in }) { url in
+                guard let image = small.images[url] else { throw StarStackError.unreadable(path: url.path) }
+                // The trails take the hot pixels out of what they get.
+                return image.copy()
+            }
+            return StarStackPicture(try job.run())
         }
     }
+
+    /// One tone for all pictures of this plan.
+    public func tone(of plan: StarStackPlan) -> StarStackTone? {
+        smallReference(plan).map { StarStackTone(reference: $0.image) }
+    }
+
+    /// The photo that the others are aligned to, as small as the preview.
+    public func smallReference(_ plan: StarStackPlan, photos: Set<URL>? = nil) -> StarStackPicture? {
+        plan.reference(using: photos).flatMap { plan.small?.images[$0] }.map(StarStackPicture.init)
+    }
+
+    /// The same photo at its full size.
+    public func reference(_ plan: StarStackPlan, photos: Set<URL>? = nil) async throws -> StarStackPicture {
+        guard let url = plan.reference(using: photos) else { throw StarStackError.tooFewPhotos(usable: 0) }
+        let reader = self.reader
+        return try await runOffActor(priority: .userInitiated) {
+            StarStackPicture(try StarStackJob.read(url) { try reader.frame(at: $0, halfSize: false) }.cropped(width: plan.width, height: plan.height))
+        }
+    }
+
+    // MARK: - Stacking
+
+    /// - Parameters:
+    ///   - photos: What the user chose, `nil` for all good ones.
+    ///   - name: File name without extension. A number follows if it is taken.
+    public func stack(
+        _ plan: StarStackPlan, options: StarStackOptions, photos: Set<URL>? = nil,
+        in folder: URL, name: String, progress: @escaping Progress = { _, _ in }
+    ) async throws -> StarStackOutcome {
+        try enough(plan.frames(using: photos))
+        try check(folder, for: plan)
+        return try await save(try await render(plan, options: options, photos: photos, progress: progress), in: folder, name: name)
+    }
+
+    /// The full size, without writing anything.
+    public func render(
+        _ plan: StarStackPlan, options: StarStackOptions, photos: Set<URL>? = nil, progress: @escaping Progress = { _, _ in }
+    ) async throws -> StarStackResult {
+        let frames = try enough(plan.frames(using: photos)), reader = self.reader
+        return try await runOffActor(priority: .userInitiated) {
+            let origin = try StarStackJob.read(frames[plan.middle(of: frames)].url) { try reader.origin(of: $0) }
+            let job = StarStackJob(plan: plan, frames: frames, options: options, progress: progress) { url in
+                let image = try reader.frame(at: url, halfSize: false)
+                // An odd size loses its last row or column when it is halved.
+                guard abs(image.width - plan.width) <= 1, abs(image.height - plan.height) <= 1 else {
+                    throw StarStackError.unreadable(path: url.path)
+                }
+                return image.cropped(width: plan.width, height: plan.height)
+            }
+            return StarStackResult(try job.run(), origin: origin, frameCount: frames.count)
+        }
+    }
+
+    public func save(_ result: StarStackResult, in folder: URL, name: String) async throws -> StarStackOutcome {
+        try await runOffActor(priority: .userInitiated) {
+            let url = try save(result.picture.image, result.origin, result.frameCount, folder, name)
+            return StarStackOutcome(url: url, frameCount: result.frameCount)
+        }
+    }
+
+    @discardableResult
+    private func enough(_ frames: [StarStackPlan.Frame]) throws -> [StarStackPlan.Frame] {
+        guard frames.count >= StarStackPlan.minimumCount else { throw StarStackError.tooFewPhotos(usable: frames.count) }
+        return frames
+    }
+
+    /// Whether the file can be written there, before the work starts.
+    public func check(_ folder: URL, for plan: StarStackPlan) throws { try checkFolder(folder, needed: plan.fileByteCount) }
 
     // MARK: - Files
 
@@ -118,24 +199,23 @@ public struct StarStacker: Sendable {
 
 /// One run over the frames.
 private struct StarStackJob {
-    let reader: any StackFrameReading
     let plan: StarStackPlan
     let frames: [StarStackPlan.Frame]
     let options: StarStackOptions
     let progress: StarStacker.Progress
+    /// A photo in the size of the plan.
+    let load: (URL) throws -> StackImage
 
     private var isTrails: Bool { options.product == .trails }
     private var steps: Int { frames.count * (isTrails ? 2 : 1) + 1 }
 
-    func run() throws -> (StackImage, LinearDNG.Origin) {
-        // The reference may have been taken out, then its neighbour takes over.
-        let middle = frames.firstIndex { $0.url == plan.frames[plan.referenceIndex].url } ?? frames.count / 2
+    func run() throws -> StackImage {
+        let middle = plan.middle(of: frames)
         let toMiddle = frames[middle].transform!.inverse
         let transforms = frames.map { $0.transform!.followed(by: toMiddle) }
-        let origin = try read(frames[middle]) { try reader.origin(of: $0) }
         let image = isTrails ? try trails(transforms) : try milkyWay(transforms, middle)
         try Task.checkCancellation()
-        return (image, origin)
+        return image
     }
 
     private func milkyWay(_ transforms: [StackTransform], _ middle: Int) throws -> StackImage {
@@ -194,19 +274,12 @@ private struct StarStackJob {
         return (result, options.cleans ? StackHotPixels.repair(result, exceptSky: nil) : [:])
     }
 
-    private func load(_ index: Int) throws -> StackImage {
-        let image = try read(frames[index]) { try reader.frame(at: $0, halfSize: false) }
-        // An odd size loses its last row or column when it is halved.
-        guard abs(image.width - plan.width) <= 1, abs(image.height - plan.height) <= 1 else {
-            throw StarStackError.unreadable(path: frames[index].url.path)
-        }
-        return image.cropped(width: plan.width, height: plan.height)
-    }
+    private func load(_ index: Int) throws -> StackImage { try Self.read(frames[index].url, load) }
 
-    private func read<T>(_ frame: StarStackPlan.Frame, _ body: (URL) throws -> T) throws -> T {
+    static func read<T>(_ url: URL, _ body: (URL) throws -> T) throws -> T {
         try Task.checkCancellation()
-        do { return try body(frame.url) } catch is CancellationError { throw CancellationError() } catch {
-            throw StarStackError.unreadable(path: frame.url.path)
+        do { return try body(url) } catch is CancellationError { throw CancellationError() } catch {
+            throw StarStackError.unreadable(path: url.path)
         }
     }
 
