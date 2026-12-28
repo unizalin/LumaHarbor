@@ -1,0 +1,206 @@
+import Foundation
+import simd
+
+/// What the photos of a stack are good for, found out before stacking.
+public struct StarStackPlan: Sendable {
+    public enum SkipReason: Equatable, Sendable {
+        case unreadable
+        /// The result of an earlier stacking.
+        case alreadyStacked
+        /// Another camera, focal length, size or orientation than the others.
+        case differentPhoto
+        /// Clouds, or a photo without stars.
+        case fewStars
+        /// The camera shook, or the exposure was much longer.
+        case longStars
+        case noMatch
+    }
+
+    public struct Frame: Sendable {
+        public let url: URL
+        public let metadata: RawMetadata?
+        public internal(set) var skipReason: SkipReason?
+        /// To the reference frame.
+        var transform: StackTransform?
+    }
+
+    /// Sorted by capture time.
+    public internal(set) var frames: [Frame]
+    public let referenceIndex: Int
+    /// Without a border between sky and ground everything follows the stars.
+    public var findsGround: Bool { sky != nil }
+    public var usableCount: Int { frames.filter { $0.skipReason == nil }.count }
+
+    let width: Int
+    let height: Int
+    let sky: StackPlane?
+
+    /// Fewer frames cannot tell a satellite from a star.
+    public static let minimumCount = 3
+}
+
+public enum StarStackError: Error, Equatable, Sendable {
+    /// Fewer than three photos fit together.
+    case tooFewPhotos(usable: Int)
+    case unreadable(path: String)
+    case folderUnavailable(path: String)
+    case folderNotWritable(path: String)
+    case notEnoughSpace(neededBytes: Int64)
+    case noFreeName
+}
+
+struct StarStackPlanner {
+    let reader: any StackFrameReading
+
+    func plan(_ urls: [URL], progress: @Sendable (Int, Int) -> Void) async throws -> StarStackPlan {
+        var frames = urls.map { url in
+            let metadata = try? reader.metadata(of: url)
+            let reason: StarStackPlan.SkipReason? = metadata == nil ? .unreadable : reader.isStacked(url) ? .alreadyStacked : nil
+            return StarStackPlan.Frame(url: url, metadata: metadata, skipReason: reason)
+        }
+        frames.sort {
+            ($0.metadata?.captureDate ?? .distantPast, $0.url.lastPathComponent) < ($1.metadata?.captureDate ?? .distantPast, $1.url.lastPathComponent)
+        }
+        skipOddOnes(&frames)
+        try requireEnough(frames)
+
+        // The stars of every frame.
+        var stars = [[StackStar]](repeating: [], count: frames.count)
+        var size: (width: Int, height: Int)?
+        for index in frames.indices where frames[index].skipReason == nil {
+            try Task.checkCancellation()
+            do {
+                let image = try reader.frame(at: frames[index].url, halfSize: true)
+                if size == nil { size = (image.width, image.height) }
+                guard let size, size == (image.width, image.height) else { frames[index].skipReason = .differentPhoto; continue }
+                stars[index] = StarFinder.stars(in: image.light(), scale: 2)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                frames[index].skipReason = .unreadable
+            }
+            progress(index + 1, frames.count)
+        }
+        try requireEnough(frames)
+        guard let size else { throw StarStackError.tooFewPhotos(usable: 0) }
+        let width = size.width * 2, height = size.height * 2
+
+        let middle = usable(frames)[usable(frames).count / 2]
+        var sky = try await reader.sky(in: frames[middle].url).flatMap { $0.pixels.contains { $0 > 0.5 } ? $0 : nil }
+        // Lights and textures on the ground are no stars.
+        if let sky {
+            for index in stars.indices {
+                stars[index] = stars[index].filter { sky.value(at: $0.position, width: width, height: height) > 0.5 }
+            }
+        }
+        let found = usable(frames)
+        for (index, moving) in zip(found, StarFinder.withoutFixedPoints(found.map { stars[$0] }, tolerance: 1.5)) { stars[index] = moving }
+        skipCloudyOnes(&frames, stars)
+        try requireEnough(frames)
+
+        let reference = align(&frames, stars, StackMatcher(width: width, height: height))
+        try requireEnough(frames)
+        if let found = sky { sky = try refine(found, frames, width: size.width, height: size.height) }
+        return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky)
+    }
+
+    // MARK: - Steps
+
+    private func refine(_ sky: StackPlane, _ frames: [StarStackPlan.Frame], width: Int, height: Int) throws -> StackPlane {
+        let finder = StackGroundFinder(width: width, height: height)
+        // This many show clearly what moves.
+        let indexes = usable(frames), step = max(1, indexes.count / 24)
+        for index in stride(from: 0, to: indexes.count, by: step).map({ indexes[$0] }) {
+            try Task.checkCancellation()
+            guard let transform = frames[index].transform else { continue }
+            finder.add(try reader.frame(at: frames[index].url, halfSize: true).light(), transform: transform.inverse)
+        }
+        return finder.refine(sky)
+    }
+
+    private func usable(_ frames: [StarStackPlan.Frame]) -> [Int] { frames.indices.filter { frames[$0].skipReason == nil } }
+
+    private func requireEnough(_ frames: [StarStackPlan.Frame]) throws {
+        let count = usable(frames).count
+        if count < StarStackPlan.minimumCount { throw StarStackError.tooFewPhotos(usable: count) }
+    }
+
+    /// Keeps the largest set of photos from one camera with one setting.
+    private func skipOddOnes(_ frames: inout [StarStackPlan.Frame]) {
+        func kind(_ metadata: RawMetadata) -> String {
+            let size = metadata.uprightPixelSize
+            return [
+                metadata.cameraDisplayName ?? "", "\(size.width)x\(size.height)",
+                metadata.focalLengthMillimeters.map { String(format: "%.1f", $0) } ?? ""
+            ].joined(separator: "|")
+        }
+        var counts: [String: Int] = [:]
+        for case let metadata? in usable(frames).map({ frames[$0].metadata }) { counts[kind(metadata), default: 0] += 1 }
+        guard let main = counts.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key else { return }
+        for index in usable(frames) {
+            if let metadata = frames[index].metadata, kind(metadata) != main { frames[index].skipReason = .differentPhoto }
+        }
+    }
+
+    private func skipCloudyOnes(_ frames: inout [StarStackPlan.Frame], _ stars: [[StackStar]]) {
+        let indexes = usable(frames)
+        let count = stackMedian(indexes.map { Float(stars[$0].count) })
+        for index in indexes where stars[index].count < StackMatcher.minimumStars || Float(stars[index].count) < count * 0.35 {
+            frames[index].skipReason = .fewStars
+        }
+    }
+
+    /// Goes from the reference frame outwards, so that each frame starts from
+    /// the way the sky moved until the frame before.
+    private func align(_ frames: inout [StarStackPlan.Frame], _ stars: [[StackStar]], _ rough: StackMatcher) -> Int {
+        let indexes = usable(frames)
+        let reference = indexes[indexes.count / 2]
+        let first = matches(indexes, reference, stars, rough)
+        let matcher = rough.fittingLens(first.values.compactMap(\.match))
+        let second = matcher.lens == rough.lens ? first : matches(indexes, reference, stars, matcher)
+        // Only stars that match count: a satellite is a row of long points.
+        func isLong(_ length: Float) -> Bool { length > typical * 1.35 + 0.1 }
+        let typical = stackMedian(second.values.compactMap(\.length))
+        for index in indexes {
+            if let found = second[index] {
+                frames[index].transform = found.transform
+                if let length = found.length, isLong(length) { frames[index].skipReason = .longStars }
+            } else {
+                frames[index].skipReason = isLong(stackMedian(stars[index].prefix(200).map(\.elongation))) ? .longStars : .noMatch
+            }
+        }
+        frames[reference].skipReason = nil
+        return reference
+    }
+
+    private struct Alignment {
+        var transform: StackTransform
+        /// With the reference itself, when enough stars are in both.
+        var match: StackMatcher.Match?
+        var length: Float?
+    }
+
+    private func matches(_ indexes: [Int], _ reference: Int, _ stars: [[StackStar]], _ matcher: StackMatcher) -> [Int: Alignment] {
+        var result = [reference: Alignment(transform: matcher.identity)]
+        let before = Array(indexes.filter { $0 < reference }.reversed()), after = indexes.filter { $0 > reference }
+        for side in [before, after] {
+            var last = reference
+            var step = matcher.identity
+            for index in side {
+                // To the frame next to it, and from there on to the reference.
+                guard let toLast = matcher.match(stars[index], stars[last], guesses: [step, matcher.identity]),
+                      let known = result[last]?.transform else { continue }
+                step = toLast.transform
+                let chained = step.followed(by: known)
+                let direct = matcher.match(stars[index], stars[reference], guesses: [chained])
+                // Far from the reference few stars are left in both.
+                let isGood = (direct?.starCount ?? 0) * 3 >= toLast.starCount
+                result[index] = Alignment(
+                    transform: isGood ? direct!.transform : chained, match: isGood ? direct : nil, length: toLast.elongation
+                )
+                last = index
+            }
+        }
+        return result
+    }
+}

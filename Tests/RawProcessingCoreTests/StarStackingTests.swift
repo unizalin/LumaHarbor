@@ -1,0 +1,190 @@
+import CoreImage
+import XCTest
+import simd
+@testable import LumaHarborStackTrial
+@testable import RawProcessingCore
+
+/// The parts of star stacking on small made-up pictures. The limits of D-076
+/// at full size are measured by `LumaHarborStackTrial gates`.
+final class StarStackingTests: XCTestCase {
+    private func scene(
+        frames: Int = 6, bend: Double = 0.002, lines: [NightScene.Line] = [], hotPixels: Int = 0
+    ) -> NightScene {
+        NightScene(width: 720, height: 480, frames: frames, bend: bend, starCount: 1500, lines: lines, hotPixelCount: hotPixels)
+    }
+
+    private func stars(_ scene: NightScene, _ frame: Int) -> [StackStar] {
+        StarFinder.stars(in: scene.render(frame).halfSizeLight(), scale: 2)
+            .filter { !scene.isGround(Int($0.position.x), Int($0.position.y)) }
+    }
+
+    private func matched(_ scene: NightScene, _ first: Int, _ second: Int) throws -> StackTransform {
+        let matcher = StackMatcher(width: scene.width, height: scene.height)
+        return try XCTUnwrap(matcher.match(stars(scene, first), stars(scene, second), guesses: [matcher.identity])).transform
+    }
+
+    // MARK: - Finding and matching
+
+    func testBlurKeepsAnEvenPlaneUpToItsEdges() {
+        let plane = StackPlane(width: 40, height: 23, pixels: [Float](repeating: 0.3, count: 920))
+        for radius in [1, 7] {
+            for value in plane.boxBlurred(radius: radius).pixels { XCTAssertEqual(value, 0.3, accuracy: 1e-5) }
+        }
+    }
+
+    func testFindsRealStarsAndNoneInAnEmptySky() {
+        let scene = scene()
+        let empty = StarFinder.stars(in: scene.render(2, stars: false).halfSizeLight(), scale: 2)
+            .filter { $0.position.y < Double(scene.height) * 0.55 }
+        // The clouds of this small Milky Way have a few sharp corners.
+        XCTAssertLessThan(empty.count, 6)
+
+        let real = scene.stars.compactMap { scene.project(scene.turn(2.46).act($0.direction)) }
+        let found = stars(scene, 2)
+        XCTAssertGreaterThan(found.count, 80)
+        let close = found.filter { star in real.contains { simd_distance($0, star.position) < 1.5 } }
+        XCTAssertGreaterThan(Double(close.count), Double(found.count) * 0.85)
+    }
+
+    func testAlignsTheCornersWithinHalfAPixelThroughABentLens() throws {
+        let scene = scene(bend: 0.03)
+        let first = stars(scene, 0), last = stars(scene, 5)
+        var matcher = StackMatcher(width: scene.width, height: scene.height)
+        let rough = try XCTUnwrap(matcher.match(first, last, guesses: [matcher.identity]))
+        matcher = matcher.fittingLens([rough])
+        let transform = try XCTUnwrap(matcher.match(first, last, guesses: [rough.transform])).transform
+        for corner in [SIMD2(0.0, 0), SIMD2(719, 0), SIMD2(0, 370), SIMD2(719, 370)] {
+            let wanted = try XCTUnwrap(scene.truth(corner, from: 0, to: 5))
+            XCTAssertLessThan(simd_distance(transform(corner), wanted), 0.5)
+            XCTAssertLessThan(simd_distance(transform.inverse(transform(corner)), corner), 1e-6)
+        }
+    }
+
+    func testRecognisesTheSkyAfterALongBreak() throws {
+        // Two and a half hours later, far beyond the first guess.
+        let scene = NightScene(width: 720, height: 480, frames: 2, seconds: 1800, starCount: 1500)
+        let transform = try matched(scene, 0, 1)
+        let middle = SIMD2(360.0, 200)
+        let wanted = try XCTUnwrap(scene.truth(middle, from: 0, to: 1))
+        XCTAssertGreaterThan(simd_distance(wanted, middle), 20)
+        XCTAssertLessThan(simd_distance(transform(middle), wanted), 0.5)
+    }
+
+    func testDifferentSkiesDoNotMatch() {
+        var random = SplitMix(state: 5)
+        func sky() -> [StackStar] {
+            (0..<200).map { _ in
+                StackStar(
+                    position: SIMD2(Double.random(in: 0...719, using: &random), Double.random(in: 0...479, using: &random)),
+                    brightness: Float.random(in: 0.1...1, using: &random), elongation: 1, uncertainty: 0.2
+                )
+            }
+        }
+        let matcher = StackMatcher(width: 720, height: 480)
+        XCTAssertNil(matcher.match(sky(), sky(), guesses: [matcher.identity]))
+    }
+
+    func testLeavesOutLightsOnTheGroundUnlessTheCameraFollowsTheSky() {
+        func star(_ x: Double, _ y: Double) -> StackStar { StackStar(position: SIMD2(x, y), brightness: 1, elongation: 1, uncertainty: 0.1) }
+        let frames = (0..<5).map { frame in
+            [star(50, 400), star(90, 410)] + (0..<20).map { star(Double($0) * 30 + Double(frame) * 8, 100) }
+        }
+        for left in StarFinder.withoutFixedPoints(frames, tolerance: 1.5) {
+            XCTAssertEqual(left.count, 20)
+            XCTAssertFalse(left.contains { $0.position.y > 300 })
+        }
+        let tracked = (0..<5).map { _ in (0..<20).map { star(Double($0) * 30, 100) } }
+        XCTAssertEqual(StarFinder.withoutFixedPoints(tracked, tolerance: 1.5), tracked)
+    }
+
+    // MARK: - Stacking
+
+    private func picture(_ value: SIMD4<Float>) -> StackImage {
+        let image = StackImage(width: 8, height: 4)
+        for i in 0..<image.count { image.pixels[i] = narrow(value) }
+        return image
+    }
+
+    func testLeavesOutWhatOneOrTwoFramesShow() {
+        for bright in 0...2 {
+            let stack = StackAccumulator(width: 8, height: 4, cleans: true)
+            for index in 0..<9 {
+                let calm = 0.0100 + Float(index % 3) * 0.0002
+                stack.add(picture(index < bright ? SIMD4(0.5, 0.4, 0.3, 0) : SIMD4(calm, calm, calm, 0)), grid: nil, sky: nil)
+            }
+            XCTAssertEqual(stack.result().value(3, 2).x, 0.0102, accuracy: 0.0002, "\(bright) bright frames")
+        }
+        let raw = StackAccumulator(width: 8, height: 4, cleans: false)
+        for value in [0.1, 0.1, 0.4] as [Float] { raw.add(picture(SIMD4(value, value, value, 0)), grid: nil, sky: nil) }
+        XCTAssertEqual(raw.result().value(0, 0).y, 0.2, accuracy: 0.0005)
+    }
+
+    func testKeepsAStarThatEveryFrameShowsALittleDifferently() {
+        let stack = StackAccumulator(width: 8, height: 4, cleans: true)
+        let lights: [Float] = [0.50, 0.62, 0.55, 0.48, 0.58, 0.60, 0.52, 0.56]
+        for light in lights { stack.add(picture(SIMD4(light, light, light, 0)), grid: nil, sky: nil) }
+        XCTAssertEqual(stack.result().value(1, 1).x, lights.reduce(0, +) / 8, accuracy: 0.002)
+    }
+
+    func testTheGroundIsTheMeanOfFramesThatDidNotMove() throws {
+        let scene = scene(frames: 4)
+        let way = try matched(scene, 0, 2)
+        let ground = StackPlane(width: 2, height: 2, pixels: [0, 0, 0, 0])
+        let moved = StackAccumulator(width: 720, height: 480, cleans: true), still = StackAccumulator(width: 720, height: 480, cleans: true)
+        for frame in 0..<4 {
+            let image = scene.render(frame)
+            moved.add(image, grid: StackWarpGrid(way, width: 720, height: 480), sky: ground)
+            still.add(image, grid: nil, sky: nil)
+        }
+        let a = moved.result(), b = still.result()
+        for i in stride(from: 0, to: a.count, by: 13) { XCTAssertEqual(a.pixels[i], b.pixels[i]) }
+    }
+
+    func testRepairsHotPixelsButKeepsSmallLamps() {
+        let image = StackImage(width: 40, height: 40)
+        for i in 0..<image.count { image.pixels[i] = SIMD4(0.01, 0.01, 0.01, 0) }
+        image.pixels[12 * 40 + 12].x = 0.3
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            image.pixels[(12 + dy) * 40 + 12 + dx].x = 0.2
+            image.pixels[(12 + 2 * dy) * 40 + 12 + 2 * dx].x = 0.035
+        }
+        for y in 20...32 {
+            for x in 20...32 {
+                let d = Float((x - 26) * (x - 26) + (y - 26) * (y - 26))
+                image.pixels[y * 40 + x] += SIMD4(repeating: Float16(0.3 * exp(-d / 3)))
+            }
+        }
+        // A small bright stone.
+        for y in 7...9 { for x in 29...31 { image.pixels[y * 40 + x] = SIMD4(0.02, 0.02, 0.02, 0) } }
+        let lamp = image.pixels[26 * 40 + 26]
+        StackHotPixels.repair(image, exceptSky: nil)
+        for y in 10...14 { for x in 10...14 { XCTAssertEqual(image.value(x, y).x, 0.01, accuracy: 0.0005, "\(x), \(y)") } }
+        XCTAssertEqual(image.pixels[26 * 40 + 26], lamp)
+        for y in 7...9 { for x in 29...31 { XCTAssertEqual(image.value(x, y).x, 0.02, accuracy: 0.0001) } }
+        // Where the stars were aligned, small points are stars.
+        image.pixels[12 * 40 + 12].x = 0.3
+        StackHotPixels.repair(image, exceptSky: StackPlane(width: 1, height: 1, pixels: [1]))
+        XCTAssertEqual(image.value(12, 12).x, 0.3, accuracy: 0.001)
+    }
+
+    func testFindsTreesThatTheSkyModelMissed() throws {
+        let scene = scene(frames: 8)
+        let finder = StackGroundFinder(width: 360, height: 240)
+        for frame in 0..<8 {
+            var way = StackTransform.identity(width: 720, height: 480)
+            if frame != 4 { way = try matched(scene, frame, 4).inverse }
+            finder.add(scene.render(frame).halfSizeLight(), transform: way)
+        }
+        let found = finder.refine(StackPlane(width: 1, height: 1, pixels: [1]))
+        var trees = 0, seen = 0, open = 0, wrong = 0
+        for y in 20..<220 {
+            for x in 4..<350 {
+                let isGround = found.pixels[y * 360 + x] < 0.5
+                if scene.isTree(2 * x, 2 * y), scene.isTree(2 * x + 1, 2 * y + 1) { trees += 1; seen += isGround ? 1 : 0 }
+                if y < 120 { open += 1; wrong += isGround ? 1 : 0 }
+            }
+        }
+        XCTAssertGreaterThan(Double(seen) / Double(trees), 0.7)
+        XCTAssertLessThan(Double(wrong) / Double(open), 0.01)
+    }
+}

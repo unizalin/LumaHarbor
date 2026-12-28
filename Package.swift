@@ -107,7 +107,12 @@ let package = Package(
         // coefficients/metrics only; it is never part of the shipping app.
         .executableTarget(name: "LumaHarborProfileCalibrate", dependencies: ["RawProcessingCore"]),
 
-        .testTarget(name: "RawProcessingCoreTests", dependencies: ["RawProcessingCore"]),
+        // Developer-only star stacking command. It measures the core with a
+        // synthetic night sky and stacks a folder of RAW files outside the
+        // app. It is never part of the shipping app.
+        .executableTarget(name: "LumaHarborStackTrial", dependencies: ["RawProcessingCore"]),
+
+        .testTarget(name: "RawProcessingCoreTests", dependencies: ["RawProcessingCore", "LumaHarborStackTrial"]),
         .testTarget(
             name: "PresetCoreTests",
             dependencies: ["PresetCore", "RawProcessingCore", "PhotoLibraryCore"],

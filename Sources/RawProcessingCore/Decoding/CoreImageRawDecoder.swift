@@ -41,6 +41,12 @@ public struct CoreImageRawDecoder: RawDecoding {
         return RawMetadata.from(imageProperties: properties)
     }
 
+    /// How many photos a finished star stack was made from, `nil` for photos.
+    public func stackedPhotoCount(at url: URL) -> Int? {
+        guard let source = try? makeImageSource(for: url) else { return nil }
+        return LinearDNG.frameCount(in: CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+
     /// The white balance that the camera recorded, without decoding the photo.
     /// A damaged file has a made-up value but no size.
     public static func whiteBalanceBaseline(at url: URL) -> RawWhiteBalanceBaseline? {
@@ -119,6 +125,13 @@ public struct CoreImageRawDecoder: RawDecoding {
             recipe = recipe?.addingDiagnostics(diagnostics)
         }
 
+        if LinearDNG.frameCount(in: properties) != nil {
+            // The decoder takes this off before the baseline exposure. A
+            // stacked file holds smaller values, so the same amount would
+            // darken its shadows more than those of the photos it came from.
+            filter.shadowBias /= LinearDNG.headroom
+        }
+
         if !request.whiteBalance.isAsShot {
             let resolvedWhiteBalance = try Self.checkedWhiteBalance(
                 request.whiteBalance, baselineTemperature: baselineTemperature, baselineTint: baselineTint, url: url
@@ -179,6 +192,40 @@ public struct CoreImageRawDecoder: RawDecoding {
             metadata: metadata,
             rawRenderRecipe: recipe
         )
+    }
+
+    /// The photo in linear light, upright, without tone, sharpening or noise
+    /// reduction, for star stacking. The lens correction is applied, because
+    /// only a straight picture lets the stars line up.
+    func decodeLinear(at url: URL, halfSize: Bool) throws -> (image: CIImage, origin: LinearDNG.Origin) {
+        let metadata = try readMetadata(at: url)
+        guard let filter = CIRAWFilter(imageURL: url) else { throw RawDecodingError.unsupportedFormat(path: url.path) }
+        guard filter.nativeSize.width > 0, filter.nativeSize.height > 0 else { throw RawDecodingError.corruptedFile(path: url.path) }
+        filter.orientation = CoreImageRawPolicy.orientation(for: metadata.orientation)
+        // Bright stars need room in a stacked file, so its values are smaller.
+        let raised = stackedPhotoCount(at: url) == nil ? 0 : log2(LinearDNG.headroom)
+        let white = filter.neutralChromaticity, baselineExposure = Double(filter.baselineExposure - raised)
+        filter.scaleFactor = halfSize ? 0.5 : 1
+        filter.isDraftModeEnabled = false
+        filter.baselineExposure = raised
+        filter.shadowBias = 0
+        filter.boostAmount = 0
+        filter.boostShadowAmount = 0
+        filter.isGamutMappingEnabled = false
+        filter.extendedDynamicRangeAmount = 0
+        if filter.isLuminanceNoiseReductionSupported { filter.luminanceNoiseReductionAmount = 0 }
+        if filter.isColorNoiseReductionSupported { filter.colorNoiseReductionAmount = 0 }
+        if filter.isSharpnessSupported { filter.sharpnessAmount = 0 }
+        if filter.isContrastSupported { filter.contrastAmount = 0 }
+        if filter.isDetailSupported { filter.detailAmount = 0 }
+        if filter.isMoireReductionSupported { filter.moireReductionAmount = 0 }
+        if filter.isLocalToneMapSupported { filter.localToneMapAmount = 0 }
+        if filter.isLensCorrectionSupported { filter.isLensCorrectionEnabled = true }
+        guard let image = filter.outputImage, !image.extent.isEmpty, !image.extent.isInfinite else {
+            throw RawDecodingError.decodeFailed(path: url.path, reason: L10n.t("The system RAW decoder returned no image."))
+        }
+        let origin = LinearDNG.Origin(metadata: metadata, white: SIMD2(white.x, white.y), baselineExposure: baselineExposure)
+        return (image, origin)
     }
 
     static func checkedWhiteBalance(

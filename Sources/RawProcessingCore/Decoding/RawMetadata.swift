@@ -123,6 +123,9 @@ extension RawMetadata {
         return metadata
     }
 
+    /// The capture date the way a camera writes it.
+    static func exifText(_ date: Date) -> String { exifDateFormatter.string(from: date) }
+
     /// EXIF stores local wall-clock time with no zone. Parsing in the current
     /// time zone matches what the camera's clock meant to the photographer.
     private static let exifDateFormatter: DateFormatter = {
