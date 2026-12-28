@@ -227,6 +227,7 @@ final class PadBatchExporterTests: XCTestCase {
             let unreadable = try await export(both, to: "Unreadable").result
             XCTAssertEqual(unreadable.failedCount, 2)
             XCTAssertEqual(unreadable.photosWithDamagedEdits, [])
+            XCTAssertNotNil(unreadable.firstFailure)
         }
 
         for file in damagedFiles { try files.removeItem(at: file) }
@@ -235,11 +236,13 @@ final class PadBatchExporterTests: XCTestCase {
         let failedWrite = await exporter.run(photoIDs: both, to: notAFolder, options: PadExportOptions())
         XCTAssertEqual(failedWrite.failedCount, 2)
         XCTAssertEqual(failedWrite.photosWithDamagedEdits, [])
+        XCTAssertNotNil(failedWrite.firstFailure)
 
         try files.moveItem(at: source, to: root.appendingPathComponent("Away"))
         let offline = try await export([folderPhoto.id], to: "Offline").result
         XCTAssertEqual(offline.failedCount, 1)
         XCTAssertEqual(offline.photosWithDamagedEdits, [])
+        XCTAssertNotNil(offline.firstFailure)
     }
 
     private struct FixtureDecoder: RawDecoding {
