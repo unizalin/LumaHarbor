@@ -83,6 +83,12 @@ final class EditorSessionPreparationTests: XCTestCase {
         editor.setAdjustment(.exposure, to: 1)
         try await waitForEvent("cancelled B.ARW")
         try await waitForEvent("prepare B.ARW", times: 2)
+        let events = await renderer.events
+        let sharp = events.indices.filter { events[$0] == "high A.ARW" }
+        XCTAssertEqual(sharp.count, 2)
+        XCTAssertGreaterThan(
+            try XCTUnwrap(events.lastIndex { $0.hasPrefix("prepare B.ARW") }), try XCTUnwrap(sharp.last)
+        )
     }
 
     func testNothingIsPreparedDuringADrag() async throws {

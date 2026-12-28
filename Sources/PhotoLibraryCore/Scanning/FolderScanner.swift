@@ -6,17 +6,30 @@ public struct ScannedFile: Equatable, Sendable {
     public var relativePath: String
     public var fileSize: Int64
     public var contentModificationDate: Date?
+    /// The content is still with a cloud service. Reading the file downloads it.
+    public var mustBeDownloaded: Bool
 
     public init(
         url: URL,
         relativePath: String,
         fileSize: Int64,
-        contentModificationDate: Date? = nil
+        contentModificationDate: Date? = nil,
+        mustBeDownloaded: Bool = false
     ) {
         self.url = url
         self.relativePath = relativePath
         self.fileSize = fileSize
         self.contentModificationDate = contentModificationDate
+        self.mustBeDownloaded = mustBeDownloaded
+    }
+
+    static func mustBeDownloaded(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && mustBeDownloaded(flags: info.st_flags)
+    }
+
+    static func mustBeDownloaded(flags: UInt32) -> Bool {
+        flags & UInt32(SF_DATALESS) != 0
     }
 }
 
