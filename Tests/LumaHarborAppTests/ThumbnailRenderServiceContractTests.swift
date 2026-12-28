@@ -24,12 +24,17 @@ final class ThumbnailRenderServiceContractTests: XCTestCase {
              ["libraryService.readAdjustments(for:"]),
             ("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift", "static func loadAdjustments(", "\n    }",
              ["documentStore.readAppCopyAdjustments(", "documentStore.readIndexedAdjustments("]),
+            ("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift", "edits: EditedThumbnailSource(",
+             "self.exporter =", ["Self.loadAdjustments("]),
+            ("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift", "func loadComparisonPreview(", "\n    }",
+             ["Self.loadAdjustments("]),
         ] {
             let source = try Self.source(path)
             let from = try XCTUnwrap(source.range(of: start), path).upperBound
             let to = try XCTUnwrap(source.range(of: end, range: from..<source.endIndex), path).lowerBound
             for read in reads { XCTAssertTrue(source[from..<to].contains(read), "\(path): \(read)") }
-            XCTAssertFalse(source[from..<to].contains(".loadAdjustments("), path)
+            XCTAssertFalse(source[from..<to].contains("services.loadAdjustments("), path)
+            XCTAssertFalse(source[from..<to].contains("documentStore.loadAdjustments("), path)
             XCTAssertFalse(source[from..<to].contains(".adjustments(for:"), path)
         }
     }

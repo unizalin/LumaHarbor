@@ -380,8 +380,15 @@ public actor PhotoDocumentStore {
                 )
             }
         }
-        if let portable = copies.portable { return portable }
-        let manifest = try copies.repository.loadManifest(quarantinesCorruption: allowsWriteback)
+        return try copies.portable
+            ?? untouchedSidecar(for: source, in: copies.repository, movesDamagedManifest: allowsWriteback)
+    }
+
+    /// What a photo without any edit file has.
+    private func untouchedSidecar(
+        for source: IndexedSource, in repository: FileSidecarRepository, movesDamagedManifest: Bool
+    ) throws -> PhotoSidecar {
+        let manifest = try repository.loadManifest(quarantinesCorruption: movesDamagedManifest)
         let policy = manifest?.record(for: source.id)?.effectiveRawRenderingCompatibility
             ?? Self.defaultRawRenderingCompatibility(for: source.url)
         return PhotoSidecar(
@@ -507,17 +514,26 @@ public actor PhotoDocumentStore {
         do {
             try writePortable(sidecar, for: source, copies: copies, backingUp: backingUp)
         } catch let error as SidecarError where error.isReadOnlyWrite {
-            let local = indexedEditsRepository
-            try fileManager.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
             if keepPreviousFallback {
-                let url = local.sidecarURL(for: source.id)
+                let url = indexedEditsRepository.sidecarURL(for: source.id)
                 try AtomicFileWriter.write(try Data(contentsOf: url), to: backupURL(for: url), fileManager: fileManager)
             }
-            try local.write(sidecar: sidecar)
-            let root = source.root.standardizedFileURL
-            let key = source.binding.libraryID.map(ReadOnlySourceKey.library) ?? .legacyRoot(root)
-            if reportedReadOnlySources.insert(key).inserted { readOnlyNotices.continuation.yield(root) }
+            try writeFallback(sidecar, for: source)
+            reportReadOnlySave(of: source)
         }
+    }
+
+    /// Keeps edits on the iPad that the folder refused.
+    private func writeFallback(_ sidecar: PhotoSidecar, for source: IndexedSource) throws {
+        let local = indexedEditsRepository
+        try fileManager.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
+        try local.write(sidecar: sidecar)
+    }
+
+    private func reportReadOnlySave(of source: IndexedSource) {
+        let root = source.root.standardizedFileURL
+        let key = source.binding.libraryID.map(ReadOnlySourceKey.library) ?? .legacyRoot(root)
+        if reportedReadOnlySources.insert(key).inserted { readOnlyNotices.continuation.yield(root) }
     }
 
     public func bindDocument(_ documentID: UUID, to photo: PhotoAsset, libraryRoot: URL) throws -> PhotoDocument {
@@ -595,6 +611,80 @@ public actor PhotoDocumentStore {
             updated, for: source, copies: copies, keepPreviousFallback: copies.local.map { $0 != current } ?? false
         )
         return updated
+    }
+
+    /// Moves the damaged edit files of a photo in a connected folder to
+    /// `quarantine/`. Only for a caller that tells the user: until then the
+    /// file has to stay in place.
+    ///
+    /// Returns the error that says so, or `nil` when nothing is damaged, for
+    /// example because another save has replaced the file. Throws when a file
+    /// cannot be moved, as in a read-only folder, or cannot be replaced. Every
+    /// file is in its old place then.
+    ///
+    /// - Parameters:
+    ///   - photo: As the index knows it. Its rating, flag and keywords go to
+    ///     the new file, or the next scan would take their absence as a choice.
+    ///   - state: The edits on screen, when the photo is open.
+    public func setAsideDamagedEdits(
+        of photo: PhotoAsset, libraryRoot: URL,
+        replacingWith state: (adjustments: PhotoAdjustments, snapshots: [EditSnapshot])? = nil
+    ) throws -> SidecarError? {
+        let source = IndexedSource(photo: photo, root: libraryRoot)
+        try source.validateRAW()
+        let folder = FileSidecarRepository(libraryRootURL: libraryRoot, fileManager: fileManager)
+        let fallback = FileSidecarRepository(
+            libraryRootURL: indexedEditsRepository.libraryRootURL, fileManager: fileManager
+        )
+        return try sidecarLocks.withLock(source.id) {
+            var moved: [(from: URL, to: URL, error: SidecarError)] = []
+            func load(from repository: FileSidecarRepository) throws -> PhotoSidecar? {
+                do {
+                    return try repository.loadSidecar(for: source.id, matching: source.fingerprint)
+                } catch let error as SidecarError {
+                    guard case .corruptSidecar(_, let place?, _) = error else { throw error }
+                    moved.append((repository.sidecarURL(for: source.id), URL(fileURLWithPath: place), error))
+                    return nil
+                }
+            }
+            do {
+                let local = fallback.isAvailable ? try load(from: fallback) : nil
+                let portable = try load(from: folder)
+                guard let last = moved.last else { return nil }
+
+                let curation = PhotoCuration(rating: photo.rating, flag: photo.flag, keywords: photo.keywords)
+                // Without a sidecar, a virtual copy counts as deleted.
+                let needsPlaceholder = portable == nil && (!curation.isNeutral || photo.variantOf != nil)
+                guard state != nil || needsPlaceholder else { return last.error }
+                var sidecar: PhotoSidecar
+                if let portable {
+                    sidecar = portable
+                } else {
+                    sidecar = try untouchedSidecar(for: source, in: folder, movesDamagedManifest: true)
+                    sidecar.curation = curation
+                }
+                if let state {
+                    sidecar = sidecar.updating(adjustments: state.adjustments).updating(snapshots: state.snapshots)
+                } else {
+                    // Older than any edits that the iPad still has.
+                    sidecar.modifiedAt = Date(timeIntervalSince1970: 0)
+                }
+                let copies = IndexedSidecars(repository: folder, portable: portable, local: local)
+                do {
+                    try writeLockedPortable(sidecar, for: source, copies: copies, backingUp: false)
+                } catch let error as SidecarError where error.isReadOnlyWrite && (state != nil || local == nil) {
+                    try writeFallback(sidecar, for: source)
+                    if state != nil { reportReadOnlySave(of: source) }
+                }
+                return last.error
+            } catch {
+                // As it was, so that the next attempt starts from the same place.
+                for file in moved where !fileManager.fileExists(atPath: file.from.path) {
+                    try? fileManager.moveItem(at: file.to, to: file.from)
+                }
+                throw error
+            }
+        }
     }
 
     /// Copies `sourceURL` into App storage. See the type documentation for
@@ -1084,6 +1174,7 @@ public actor PhotoDocumentStore {
     /// that opening the photo still tells the user.
     public func readAppCopyAdjustments(documentID: UUID) throws -> PhotoAdjustments {
         let record = try loadRecord(id: documentID)
+        guard record.storageMode == .appCopy else { throw SidecarError.sourceMismatch }
         return try appCopySidecar(documentID: documentID)?.adjustments
             ?? .neutral(using: record.effectiveRawRenderingCompatibility)
     }
