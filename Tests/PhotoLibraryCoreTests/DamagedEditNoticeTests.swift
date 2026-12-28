@@ -341,17 +341,18 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
     // MARK: - Ratings of App photos
 
     /// A photo that was never opened or edited has no folder for its edits yet.
-    /// That is not an error, and reading must not create the folder.
+    /// That is not an error, but a folder that cannot be read is one.
     func testAnAppPhotoWithoutAnyEditsReadsAsUneditedAndTakesABatchEdit() async throws {
         let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
         let source = try writeFile(Data(repeating: 0x30, count: 64), at: temporaryDirectory.appendingPathComponent("A.ARW"))
         let creation = try await store.importCopy(of: source, bookmarkData: nil)
         await store.finalizeCreation(creation)
         let id = creation.document.id
-        let folder = temporaryDirectory.appendingPathComponent("Store/Sidecars/\(id.uuidString)")
+        let sidecars = temporaryDirectory.appendingPathComponent("Store/Sidecars")
+        let folder = sidecars.appendingPathComponent(id.uuidString)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
 
         let unedited = try await store.readAppCopyAdjustments(documentID: id)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         let opened = try await store.loadAdjustments(documentID: id)
         XCTAssertEqual(unedited, opened, "The opening shows the same")
 
@@ -368,6 +369,12 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(synced.results[PhotoID(id)], .success)
         let edited = try await store.readAppCopyAdjustments(documentID: id)
         XCTAssertEqual(edited.contrast, 20)
+
+        try XCTSkipIf(getuid() == 0, "Directory permissions do not restrict root")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: sidecars.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sidecars.path) }
+        let unreadable = try? await store.readAppCopyAdjustments(documentID: id)
+        XCTAssertNil(unreadable, "An export would go out without the edits")
     }
 
     /// A copy in the App with edits, a rating, a flag and a keyword, whose
