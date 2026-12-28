@@ -107,6 +107,22 @@ package struct StackMatcher {
         return result
     }
 
+    /// The share of the bright stars of one frame that another frame, which
+    /// shows the same part of the sky, does not have. Faint ones come and go, and the long points of a
+    /// satellite are no stars.
+    func strangers(_ first: [StackStar], in second: [StackStar], _ transform: StackTransform, longest: Float) -> Double {
+        let sorted = second.map(\.position).sorted { $0.x < $1.x }, edge = Double(max(width, height)) * 0.01
+        var seen = 0, missing = 0
+        let first = first.filter { $0.elongation <= longest }
+        for star in first.sorted(by: { $0.brightness > $1.brightness }).prefix(min(200, first.count / 4)) {
+            let place = transform(star.position)
+            guard place.x > edge, place.y > edge, place.x < Double(width) - edge, place.y < Double(height) - edge else { continue }
+            seen += 1
+            if Self.nearest(to: place, in: sorted, within: 4) == nil { missing += 1 }
+        }
+        return seen < Self.minimumStars ? 0 : Double(missing) / Double(seen)
+    }
+
     // MARK: - Steps
 
     private func motion(_ match: Match) -> Double {

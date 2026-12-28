@@ -14,7 +14,8 @@ public struct StarStackPlan: Sendable {
         /// The camera shook, or the exposure was much longer.
         case longStars
         case noMatch
-        /// From before or after the camera was moved, unlike most of the photos.
+        /// From before or after the camera was moved, unlike most of the
+        /// photos, or moved while the photo was taken.
         case cameraMoved
     }
 
@@ -176,12 +177,14 @@ struct StarStackPlanner {
         let matcher = rough.fittingLens(first.values.compactMap(\.match))
         let second = matcher.lens == rough.lens ? first : matches(indexes, reference, stars, matcher)
         // Only stars that match count: a satellite is a row of long points.
-        func isLong(_ length: Float) -> Bool { length > typical * 1.35 + 0.1 }
+        func isLong(_ length: Float) -> Bool { length > Self.longest(typical) }
         let typical = stackMedian(second.values.compactMap(\.length))
         for index in indexes {
             if let found = second[index] {
                 frames[index].transform = found.transform
                 if let length = found.length, isLong(length) { frames[index].skipReason = .longStars }
+                // The camera was turned before the exposure ended.
+                if found.strangers > 0.25 { frames[index].skipReason = .cameraMoved }
             } else {
                 frames[index].skipReason = isLong(stackMedian(stars[index].prefix(200).map(\.elongation))) ? .longStars : .noMatch
             }
@@ -231,7 +234,12 @@ struct StarStackPlanner {
         /// With the reference itself, when enough stars are in both.
         var match: StackMatcher.Match?
         var length: Float?
+        /// The share of its bright stars that the other frames do not have.
+        var strangers = 0.0
     }
+
+    /// Longer than this is not a star of a photo with stars of this length.
+    private static func longest(_ typical: Float) -> Float { typical * 1.35 + 0.1 }
 
     private func matches(_ indexes: [Int], _ reference: Int, _ stars: [[StackStar]], _ matcher: StackMatcher) -> [Int: Alignment] {
         var result = [reference: Alignment(transform: matcher.identity)]
@@ -248,8 +256,14 @@ struct StarStackPlanner {
                 let direct = matcher.match(stars[index], stars[reference], guesses: [chained])
                 // Far from the reference few stars are left in both.
                 let isGood = (direct?.starCount ?? 0) * 3 >= toLast.starCount
+                let transform = isGood ? direct!.transform : chained, longest = Self.longest(toLast.elongation)
                 result[index] = Alignment(
-                    transform: isGood ? direct!.transform : chained, match: isGood ? direct : nil, length: toLast.elongation
+                    transform: transform, match: isGood ? direct : nil, length: toLast.elongation,
+                    // Clouds in one of the two hide stars, but not in both.
+                    strangers: min(
+                        matcher.strangers(stars[index], in: stars[last], step, longest: longest),
+                        matcher.strangers(stars[index], in: stars[reference], transform, longest: longest)
+                    )
                 )
                 last = index
             }

@@ -21,7 +21,7 @@ final class StarStackerTests: XCTestCase {
 
     /// Frames from the made-up sky, with one thing wrong for some of them.
     private struct Reader: StackFrameReading {
-        enum Flaw { case missing, stacked, otherLens, clouds, shaken, otherSky, breaksLater }
+        enum Flaw { case missing, stacked, otherLens, clouds, shaken, otherSky, turned, breaksLater }
 
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
@@ -50,6 +50,11 @@ final class StarStackerTests: XCTestCase {
             }
             var image = scene.render(index, stars: flaws[index] != .clouds)
             if flaws[index] == .otherSky { image = NightScene.mirrored(image) }
+            if flaws[index] == .turned {
+                // The first half shows this sky and the second half another one.
+                let other = NightScene.mirrored(image)
+                for i in 0..<image.count { image.pixels[i] = narrow((wide(image.pixels[i]) + wide(other.pixels[i])) / 2) }
+            }
             if flaws[index] == .shaken { image = NightScene.shaken(image) }
             return halfSize ? NightScene.halved(image) : image
         }
@@ -107,6 +112,12 @@ final class StarStackerTests: XCTestCase {
         // A pause does not count, and a photo that is missing does not either.
         let paused = try await StarStacker(reader: Reader(scene: scene(12), flaws: [3: .clouds, 4: .clouds, 5: .clouds])).plan(photos(12))
         XCTAssertEqual(paused.usableCount, 9, "\(paused.frames.map(\.skipReason))")
+    }
+
+    /// Whoever takes the camera away before the last photo ends turns it.
+    func testAPhotoWithTwoViewsIsLeftOut() async throws {
+        let plan = try await StarStacker(reader: Reader(scene: scene(8), flaws: [0: .turned, 7: .turned])).plan(photos(8))
+        XCTAssertEqual(plan.frames.map(\.skipReason), [.cameraMoved, nil, nil, nil, nil, nil, nil, .cameraMoved])
     }
 
     func testTooFewPhotosAreRefused() async throws {
