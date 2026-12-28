@@ -334,13 +334,15 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
         return asset
     }
 
+    /// A damaged file stays for the opening, which tells the user. A batch says
+    /// only how many photos failed.
     private nonisolated static func load(
         _ asset: PhotoAsset,
         libraryService: PhotoLibraryService,
         documentStore: PhotoDocumentStore
     ) async throws -> PhotoAdjustments {
         if asset.libraryID == .appStorage {
-            return try await documentStore.loadAdjustments(documentID: asset.id.rawValue)
+            return try await documentStore.readAppCopyAdjustments(documentID: asset.id.rawValue)
         }
         return try await libraryService.adjustments(for: asset)
     }

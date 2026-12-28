@@ -188,7 +188,10 @@ final class PadBatchContractTests: XCTestCase {
     func testAppCopyBatchReadsAndWritesUseTheEditorsDocumentStore() throws {
         let coordinator = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadBatchAdjustmentCoordinator.swift")
         XCTAssertTrue(coordinator.contains("asset.libraryID == .appStorage"))
-        XCTAssertTrue(coordinator.contains("documentStore.loadAdjustments(documentID: asset.id.rawValue)"))
+        // A batch cannot tell the user about a damaged edit file, so it leaves
+        // the file for the opening. DamagedEditNoticeTests covers the behavior.
+        XCTAssertTrue(coordinator.contains("documentStore.readAppCopyAdjustments(documentID: asset.id.rawValue)"))
+        XCTAssertFalse(coordinator.contains("documentStore.loadAdjustments("))
         XCTAssertTrue(coordinator.contains("documentStore.saveAdjustments(adjustments, documentID: asset.id.rawValue)"))
         let services = try Self.loadSource("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift")
         XCTAssertTrue(services.contains("libraryService: libraryService,\n            documentStore: documentStore"))

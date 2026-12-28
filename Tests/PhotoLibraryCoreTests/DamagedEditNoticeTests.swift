@@ -430,6 +430,45 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         }
     }
 
+    /// The iPad reads App photos for a batch edit like this. The batch says only
+    /// how many photos failed, so the opening still has to tell the user why.
+    func testABatchEditOfAnAppPhotoLeavesDamagedEditsForTheOpening() async throws {
+        let (service, store, document) = try await makeDamagedAppPhoto("batch")
+        let photo = try await appPhoto(service, document)
+        let repository = FileSidecarRepository(
+            libraryRootURL: temporaryDirectory.appendingPathComponent("Store-batch/Sidecars/\(document.id.uuidString)")
+        )
+        let batch = BatchAdjustmentSyncService(
+            loadAdjustments: { try await store.readAppCopyAdjustments(documentID: $0.rawValue) },
+            saveAdjustments: { try await store.saveAdjustments($0, documentID: $1.rawValue) },
+            cameraKelvin: { _ in nil }
+        )
+        func sync() async -> BatchAdjustmentTransaction {
+            await batch.syncPatch(
+                .extracting([.basicContrast], from: PhotoAdjustments(contrast: 20)),
+                sourcePhotoID: PhotoID(), targetPhotoIDs: [photo.id]
+            )
+        }
+        for _ in 0..<2 {
+            guard case .failure? = await sync().results[photo.id] else { return XCTFail("The file is damaged") }
+            assertInPlace(photo, repository)
+        }
+        try await assertTells { _ = try await store.loadEditState(documentID: document.id) }
+
+        let synced = await sync()
+        XCTAssertEqual(synced.results[photo.id], .success)
+        let edited = try await store.readAppCopyAdjustments(documentID: document.id)
+        XCTAssertEqual(edited.contrast, 20)
+        try await service.refreshAppStorageProjection(from: [document])
+        let kept = try await appPhoto(service, document)
+        XCTAssertEqual(kept.rating, 4)
+
+        try damaged.write(to: repository.sidecarURL(for: photo.id))
+        let undone = await batch.undo(synced)
+        XCTAssertEqual(undone.failed, 1)
+        XCTAssertEqual(try Data(contentsOf: repository.sidecarURL(for: photo.id)), damaged)
+    }
+
     @MainActor
     func testAnAppPhotoKeepsItsRatingWhenTheIndexWasRebuiltBefore() async throws {
         let (service, store, document) = try await makeDamagedAppPhoto("rebuilt-before", afterRebuildingTheIndex: true)
