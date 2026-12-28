@@ -921,6 +921,8 @@
 "Succeeded" = "성공";
 "Failed" = "실패";
 "Check source access and the export folder, then try again." = "사진 원본에 접근할 수 있고 내보낼 폴더에 쓸 수 있는지 확인한 후 다시 시도하세요.";
+"Not exported because the saved edits are damaged:" = "저장된 편집 내용이 손상되어 내보내지 못했습니다:";
+"Open each photo and edit it again, then export." = "각 사진을 열어 다시 편집한 후 다시 내보내세요.";
 
 /* Preset import results */
 "Preset Import Results" = "프리셋 가져오기 결과";

@@ -75,6 +75,32 @@ final class PadEditorExportContractTests: XCTestCase {
         )
     }
 
+    /// `PadBatchExporterTests` covers which photos count as damaged.
+    func testBatchExportNamesThePhotosThatTheUserHasToOpen() throws {
+        let source = try Self.loadSource("PadEditorExportViews.swift")
+        let block = try XCTUnwrap(source.range(of: "if !progress.photosWithDamagedEdits.isEmpty {"))
+        let failure = try XCTUnwrap(source.range(of: "if let failure = progress.firstFailure {"))
+        XCTAssertLessThan(block.upperBound, failure.lowerBound)
+        let text = String(source[block.upperBound..<failure.lowerBound])
+        XCTAssertTrue(text.contains("progress.photosWithDamagedEdits.joined(separator: \"\\n\")"))
+        XCTAssertFalse(text.contains("Check source access"), "That advice does not help here")
+
+        let keys = [
+            "Not exported because the saved edits are damaged:",
+            "Open each photo and edit it again, then export.",
+        ]
+        for key in keys { XCTAssertTrue(text.contains("L10n.t(\"\(key)\")"), key) }
+        let resources = Self.repositoryRootURL.appendingPathComponent("Sources/Localization/Resources")
+        for language in ["en", "zh-Hant", "zh-Hans", "ja", "ko", "de", "fr", "es"] {
+            let file = resources.appendingPathComponent("\(language).lproj/Localizable.strings")
+            let strings = try XCTUnwrap(NSDictionary(contentsOf: file) as? [String: String], language)
+            for key in keys {
+                let value = try XCTUnwrap(strings[key], "\(language): \(key)")
+                XCTAssertEqual(value == key, language == "en", "\(language): \(key)")
+            }
+        }
+    }
+
     func testPadRootPassesTheSharedExporterIntoTheEditor() throws {
         let source = try Self.loadSource("PadRootView.swift")
 

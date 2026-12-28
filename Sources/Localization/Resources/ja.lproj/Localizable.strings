@@ -921,6 +921,8 @@
 "Succeeded" = "成功";
 "Failed" = "失敗";
 "Check source access and the export folder, then try again." = "写真の場所にアクセスでき、書き出し先のフォルダに書き込めることを確認してから、もう一度お試しください。";
+"Not exported because the saved edits are damaged:" = "保存済みの編集内容が破損しているため、書き出されませんでした：";
+"Open each photo and edit it again, then export." = "それぞれの写真を開いて編集し直してから、もう一度書き出してください。";
 
 /* Preset import results */
 "Preset Import Results" = "プリセットの読み込み結果";

@@ -139,8 +139,8 @@ final class PadBatchExporterTests: XCTestCase {
         XCTAssertNotEqual(try Data(contentsOf: externalOutput), try Data(contentsOf: copyOutput))
     }
 
-    /// The report says only how many photos failed, so opening the photo still
-    /// has to tell the user why. No export may go out without the edits.
+    /// The report names the photos that the user has to open, and the opening
+    /// tells why. No export may go out without the edits.
     func testDamagedEditsFailEveryExportAndStayForTheOpening() async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -197,6 +197,8 @@ final class PadBatchExporterTests: XCTestCase {
             XCTAssertEqual(result.failedCount, 2, "round \(round)")
             XCTAssertEqual(result.succeededCount, 1, "round \(round)")
             XCTAssertEqual(names, ["Good.jpg"], "round \(round)")
+            XCTAssertEqual(result.photosWithDamagedEdits, ["Folder.ARW", "Damaged.ARW"], "round \(round)")
+            XCTAssertNil(result.firstFailure, "round \(round)")
             for file in damagedFiles { XCTAssertEqual(try? Data(contentsOf: file), damaged, "round \(round)") }
         }
 
@@ -207,6 +209,37 @@ final class PadBatchExporterTests: XCTestCase {
         let (result, names) = try await export([PhotoID(copyID)], to: "Output-3")
         XCTAssertEqual(result.succeededCount, 1)
         XCTAssertEqual(names, ["Damaged.jpg"])
+        XCTAssertEqual(result.photosWithDamagedEdits, [])
+
+        // Opening the photo does not help here, so the report must not ask for it.
+        let both = [folderPhoto.id, PhotoID(copyID)]
+        for file in damagedFiles { try Data(#"{"schemaVersion": 999}"#.utf8).write(to: file) }
+        let newer = try await export(both, to: "Newer").result
+        XCTAssertEqual(newer.failedCount, 2)
+        XCTAssertEqual(newer.photosWithDamagedEdits, [])
+        XCTAssertNotNil(newer.firstFailure)
+
+        if getuid() != 0 {
+            for file in damagedFiles {
+                try damaged.write(to: file)
+                try files.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+            }
+            let unreadable = try await export(both, to: "Unreadable").result
+            XCTAssertEqual(unreadable.failedCount, 2)
+            XCTAssertEqual(unreadable.photosWithDamagedEdits, [])
+        }
+
+        for file in damagedFiles { try files.removeItem(at: file) }
+        let notAFolder = root.appendingPathComponent("NotAFolder")
+        try Data().write(to: notAFolder)
+        let failedWrite = await exporter.run(photoIDs: both, to: notAFolder, options: PadExportOptions())
+        XCTAssertEqual(failedWrite.failedCount, 2)
+        XCTAssertEqual(failedWrite.photosWithDamagedEdits, [])
+
+        try files.moveItem(at: source, to: root.appendingPathComponent("Away"))
+        let offline = try await export([folderPhoto.id], to: "Offline").result
+        XCTAssertEqual(offline.failedCount, 1)
+        XCTAssertEqual(offline.photosWithDamagedEdits, [])
     }
 
     private struct FixtureDecoder: RawDecoding {
