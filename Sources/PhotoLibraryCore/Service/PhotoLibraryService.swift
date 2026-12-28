@@ -1841,12 +1841,9 @@ public actor PhotoLibraryService {
         }
 
         // A scan tells nobody about a damaged edit file. It stays in place, so
-        // that opening the photo still does. The iPad never moves one when it
-        // opens a photo of a folder, so there the scan has to: otherwise the
-        // photo could not be opened again.
+        // that opening the photo still does.
         let repository = FileSidecarRepository(
-            libraryRootURL: folder.rootURL, fileManager: .default,
-            quarantinesCorruptSidecars: indexedEditStore != nil
+            libraryRootURL: folder.rootURL, fileManager: .default, quarantinesCorruptSidecars: false
         )
         guard repository.isAvailable else {
             await emit(.failed(.offline(path: folder.rootURL.path)))
@@ -3069,11 +3066,7 @@ public actor PhotoLibraryService {
             projectDocumentEditState(sidecar.adjustments, for: photo.id, at: sidecar.modifiedAt)
             return sidecar.adjustments
         }
-        do {
-            return try savedAdjustments(for: photo, in: folder, movesDamagedFiles: true)
-        } catch let error as SidecarError {
-            throw LibraryError.sidecar(error)
-        }
+        return try savedAdjustments(for: photo, in: folder, movesDamagedFiles: true)
     }
 
     /// The adjustments that opening the photo will find, or `nil` when it has
@@ -3097,17 +3090,28 @@ public actor PhotoLibraryService {
     private func savedAdjustments(
         for photo: PhotoAsset, in folder: LibraryFolder, movesDamagedFiles: Bool
     ) throws -> PhotoAdjustments {
-        try verifyIndexedRAW(photo, in: folder)
-        let repository = FileSidecarRepository(
-            libraryRootURL: folder.rootURL, fileManager: .default, quarantinesCorruptSidecars: movesDamagedFiles
-        )
-        if let sidecar = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint) {
-            return sidecar.adjustments
+        do {
+            try verifyIndexedRAW(photo, in: folder)
+            let repository = FileSidecarRepository(
+                libraryRootURL: folder.rootURL, fileManager: .default, quarantinesCorruptSidecars: movesDamagedFiles
+            )
+            if let sidecar = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint) {
+                return sidecar.adjustments
+            }
+            let policy = try repository.loadManifest(quarantinesCorruption: movesDamagedFiles)?
+                .record(for: photo.id)?
+                .effectiveRawRenderingCompatibility ?? .native
+            return .neutral(using: policy)
+        } catch let error as SidecarError {
+            throw LibraryError.sidecar(error)
         }
-        let policy = try repository.loadManifest(quarantinesCorruption: movesDamagedFiles)?
-            .record(for: photo.id)?
-            .effectiveRawRenderingCompatibility ?? .native
-        return .neutral(using: policy)
+    }
+
+    /// The rating, flag and keywords for a new sidecar of a photo that has
+    /// none, for example because a damaged one was set aside. A neutral value
+    /// would count as the user's choice, and the next scan would show it.
+    private func indexedCuration(of photo: PhotoAsset) -> PhotoCuration {
+        (try? index.photo(id: photo.id)).map(Self.curation(of:)) ?? .neutral
     }
 
     /// Persists adjustments to the portable sidecar. An iPad document store
@@ -3148,7 +3152,7 @@ public actor PhotoLibraryService {
                 // Preserve whatever curation already exists (spec §6.1): an
                 // adjustment save is unrelated to rating/flag/keywords, and
                 // must never silently reset them to neutral.
-                curation: existing?.curation ?? .neutral,
+                curation: existing?.curation ?? indexedCuration(of: photo),
                 snapshots: existing?.snapshots ?? [],
                 createdAt: existing?.createdAt ?? now,
                 modifiedAt: now,
@@ -3430,7 +3434,7 @@ public actor PhotoLibraryService {
             let curation = try sidecarLocks.withLock(photo.id) {
                 let existing = try repository.loadSidecar(for: photo.id, matching: photo.fingerprint)
                 try sidecarLocks.refuseDeleted(photo.id, existing: existing)
-                var curation = existing?.curation ?? .neutral
+                var curation = existing?.curation ?? indexedCuration(of: photo)
                 transform(&curation)
                 let now = Date()
                 let sidecar = PhotoSidecar(
@@ -3512,7 +3516,7 @@ public actor PhotoLibraryService {
                 sourceFingerprint: photo.fingerprint,
                 decoder: DecoderDescriptor(decoder.identifier),
                 adjustments: existing?.adjustments ?? .neutral,
-                curation: existing?.curation ?? .neutral,
+                curation: existing?.curation ?? indexedCuration(of: photo),
                 snapshots: snapshots,
                 createdAt: existing?.createdAt ?? now,
                 modifiedAt: existing?.modifiedAt ?? now,

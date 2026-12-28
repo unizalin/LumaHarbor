@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 import XCTest
 @testable import PhotoLibraryCore
 @testable import RawProcessingCore
@@ -13,25 +14,29 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
 
     private let damaged = Data("{ damaged".utf8)
 
-    private func makeService(store: PhotoDocumentStore? = nil) throws -> PhotoLibraryService {
+    private func makeService(
+        named name: String = "ApplicationSupport", store: PhotoDocumentStore? = nil
+    ) throws -> PhotoLibraryService {
         try PhotoLibraryService(
-            locations: ApplicationSupportLocations(baseURL: makeSubdirectory("ApplicationSupport")),
+            locations: ApplicationSupportLocations(baseURL: makeSubdirectory(name)),
             decoder: SpyRawDecoder(), indexedEditStore: store
         )
     }
 
-    /// A folder with one photo that has edits and a rating, whose edit file is
-    /// then damaged.
+    /// A folder with one photo that has edits, a rating, a flag and a keyword,
+    /// whose edit file is then damaged.
     private func makeDamagedPhoto(
-        in service: PhotoLibraryService
+        in service: PhotoLibraryService, folder: String = "Photos"
     ) async throws -> (photo: PhotoAsset, repository: FileSidecarRepository) {
-        let root = try makeSubdirectory("Photos")
+        let root = try makeSubdirectory(folder)
         try writeFile(Data(repeating: 0x30, count: 64), at: root.appendingPathComponent("A.ARW"))
         let library = try await service.addLibrary(at: root, displayName: nil, sourceKind: .externalFolder)
         await scan(service, library.id)
         let photo = try await onlyPhoto(service, library.id)
         try await service.saveAdjustments(PhotoAdjustments(exposure: 1), for: photo)
         try await service.setRating(4, for: photo)
+        try await service.setFlag(.pick, for: photo)
+        try await service.setKeywords(["Harbor"], for: photo)
         let repository = FileSidecarRepository(libraryRootURL: root)
         try damaged.write(to: repository.sidecarURL(for: photo.id))
         return (try await onlyPhoto(service, library.id), repository)
@@ -52,14 +57,22 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         of photo: PhotoAsset, at url: URL,
         loadAdjustments: @escaping @Sendable (PhotoAsset) async throws -> PhotoAdjustments
     ) async throws -> Data? {
+        let refusals = OSAllocatedUnfairLock(initialState: 0)
         let provider = ThumbnailProvider(
             cache: try DiskCache(directoryURL: makeSubdirectory("thumbnails"), byteBudget: 1_000_000),
             decoder: SpyRawDecoder(), pixelDimension: 128,
-            edits: EditedThumbnailSource(renderer: UnusedRenderer(), loadAdjustments: loadAdjustments)
+            edits: EditedThumbnailSource(renderer: UnusedRenderer(), loadAdjustments: { photo in
+                do { return try await loadAdjustments(photo) } catch {
+                    refusals.withLock { $0 += 1 }
+                    throw error
+                }
+            })
         )
-        return await provider.bestThumbnailData(
+        let data = await provider.bestThumbnailData(
             for: photo, showsEdits: true, version: PhotoEditVersion(of: photo, saves: 0), sourceURL: { url }
         )
+        XCTAssertEqual(refusals.withLock { $0 }, 1, "The tile has asked for the damaged edits")
+        return data
     }
 
     private func assertInPlace(
@@ -86,10 +99,23 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(again.isNeutral, file: file, line: line)
     }
 
+    func testReadingWithoutMovingFindsTheSavedEdits() async throws {
+        let service = try makeService()
+        let (photo, repository) = try await makeDamagedPhoto(in: service)
+        try FileManager.default.removeItem(at: repository.sidecarURL(for: photo.id))
+        try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo)
+        let saved = try await service.readAdjustments(for: photo)
+        XCTAssertEqual(saved.exposure, 2)
+    }
+
     func testAThumbnailLeavesDamagedEditsForTheOpening() async throws {
         let service = try makeService()
         let (photo, repository) = try await makeDamagedPhoto(in: service)
         XCTAssertTrue(photo.hasEdits)
+        do {
+            _ = try await service.readAdjustments(for: photo)
+            XCTFail("The file is damaged")
+        } catch LibraryError.sidecar(.corruptSidecar(_, .none, _)) {}
         let tile = try await thumbnail(
             of: photo, at: repository.libraryRootURL.appendingPathComponent("A.ARW"),
             loadAdjustments: { try await service.readAdjustments(for: $0) }
@@ -97,6 +123,28 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         XCTAssertNotNil(tile, "The tile shows the original")
         assertInPlace(photo, repository)
         try await assertOpeningTells(service, photo, repository)
+    }
+
+    /// The new edit file must not start without them: the next scan would take
+    /// that as the user's choice.
+    func testSavingAfterDamagedEditsKeepsTheRatingTheFlagAndTheKeywords() async throws {
+        let snapshot = EditSnapshot(name: "New", adjustments: .neutral)
+        let saves: [@Sendable (PhotoLibraryService, PhotoAsset) async throws -> Void] = [
+            { try await $0.saveAdjustments(PhotoAdjustments(exposure: 2), for: $1) },
+            { try await $0.saveSnapshots([snapshot], for: $1) },
+            { try await $0.setFlag(.pick, for: $1) },
+        ]
+        for (number, save) in saves.enumerated() {
+            let service = try makeService(named: "Support\(number)")
+            let (photo, repository) = try await makeDamagedPhoto(in: service, folder: "Photos\(number)")
+            try await assertOpeningTells(service, photo, repository)
+            try await save(service, photo)
+            await scan(service, photo.libraryID)
+            let scanned = try await onlyPhoto(service, photo.libraryID)
+            XCTAssertEqual(scanned.rating, 4, "\(number)")
+            XCTAssertEqual(scanned.keywords.map(\.displayValue), ["Harbor"], "\(number)")
+            XCTAssertEqual(scanned.flag, .pick, "\(number)")
+        }
     }
 
     func testAScanLeavesDamagedEditsForTheOpening() async throws {
@@ -119,6 +167,8 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         await store.finalizeCreation(creation)
         let document = creation.document
         try await store.saveAdjustments(PhotoAdjustments(exposure: 1), documentID: document.id)
+        let healthy = try await store.readAppCopyAdjustments(documentID: document.id)
+        XCTAssertEqual(healthy.exposure, 1)
         let repository = FileSidecarRepository(
             libraryRootURL: temporaryDirectory.appendingPathComponent("Store/Sidecars/\(document.id.uuidString)")
         )
@@ -142,19 +192,86 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         XCTAssertTrue(again.adjustments.isNeutral)
     }
 
-    func testAScanOnTheIPadLetsAPhotoWithDamagedEditsBeOpenedAgain() async throws {
+    func testAScanOnTheIPadLeavesDamagedEditsForTheOpening() async throws {
         let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
         let service = try makeService(store: store)
         let (photo, repository) = try await makeDamagedPhoto(in: service)
         for _ in 0..<2 {
-            do {
-                _ = try await service.adjustments(for: photo)
-                XCTFail("The opening has to report the damaged file")
-            } catch SidecarError.corruptSidecar(_, .none, _) {}
+            await scan(service, photo.libraryID)
+            let scanned = try await onlyPhoto(service, photo.libraryID)
+            XCTAssertTrue(scanned.hasEdits)
+            XCTAssertEqual(scanned.rating, 4)
             assertInPlace(photo, repository)
         }
-        await scan(service, photo.libraryID)
+        // A batch edit or a comparison reports a failure, and moves nothing.
+        do {
+            _ = try await service.adjustments(for: photo)
+            XCTFail("The file is damaged")
+        } catch SidecarError.corruptSidecar(_, .none, _) {}
+        assertInPlace(photo, repository)
+        guard case .corruptSidecar(_, .some, _)? = try await store.setAsideDamagedEdits(
+            of: photo, libraryRoot: repository.libraryRootURL
+        ) else { return XCTFail("The file is damaged") }
+        let again = try await store.setAsideDamagedEdits(of: photo, libraryRoot: repository.libraryRootURL)
+        XCTAssertNil(again, "Told once")
         let reopened = try await service.adjustments(for: photo)
         XCTAssertTrue(reopened.isNeutral)
+    }
+
+    func testDamagedEditsStayInPlaceWhenTheNewFileCannotBeWritten() async throws {
+        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
+        let service = try makeService(store: store)
+        let (photo, repository) = try await makeDamagedPhoto(in: service)
+        // The folder belongs to another library now, so a save is refused.
+        try repository.write(manifest: LibraryManifest(libraryID: LibraryID()))
+        do {
+            _ = try await store.setAsideDamagedEdits(
+                of: photo, libraryRoot: repository.libraryRootURL, replacingWith: (PhotoAdjustments(exposure: 2), [])
+            )
+            XCTFail("The save has to be refused")
+        } catch SidecarError.sourceMismatch {}
+        XCTAssertEqual(try Data(contentsOf: repository.sidecarURL(for: photo.id)), damaged)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: repository.quarantineDirectoryURL.path), [])
+    }
+
+    /// Without an edit file, the next rebuild of the index takes a copy as deleted.
+    func testAVirtualCopyWithDamagedEditsIsKept() async throws {
+        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
+        let service = try makeService(store: store)
+        let root = try makeSubdirectory("Photos")
+        try writeFile(Data(repeating: 0x30, count: 64), at: root.appendingPathComponent("A.ARW"))
+        let library = try await service.addLibrary(at: root, displayName: nil, sourceKind: .externalFolder)
+        await scan(service, library.id)
+        let original = try await onlyPhoto(service, library.id)
+        let copy = try await service.createVirtualCopy(of: original, named: "Copy")
+        let repository = FileSidecarRepository(libraryRootURL: root)
+        try damaged.write(to: repository.sidecarURL(for: copy.id))
+        let moved = try await store.setAsideDamagedEdits(of: copy, libraryRoot: root)
+        XCTAssertNotNil(moved)
+        try await service.resetRebuildableLocalData()
+        await scan(service, library.id)
+        let photos = try await service.photos(inLibrary: library.id)
+        XCTAssertEqual(photos.first { $0.id == copy.id }?.variantOf, original.id)
+    }
+
+    /// The iPad still has newer edits, which a read-only folder refused.
+    func testDamagedEditsOfTheFolderDoNotHideTheEditsOnTheIPad() async throws {
+        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
+        let service = try makeService(store: store)
+        let (photo, repository) = try await makeDamagedPhoto(in: service)
+        let local = FileSidecarRepository(libraryRootURL: temporaryDirectory.appendingPathComponent("Store/IndexedEdits"))
+        try FileManager.default.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
+        try local.write(sidecar: PhotoSidecar(
+            photoID: photo.id, sourceRelativePath: photo.relativePath, sourceFingerprint: photo.fingerprint,
+            adjustments: PhotoAdjustments(exposure: 3)
+        ))
+        let moved = try await store.setAsideDamagedEdits(of: photo, libraryRoot: repository.libraryRootURL)
+        XCTAssertNotNil(moved)
+        let opened = try await service.adjustments(for: photo)
+        XCTAssertEqual(opened.exposure, 3)
+        await scan(service, photo.libraryID)
+        let scanned = try await onlyPhoto(service, photo.libraryID)
+        XCTAssertEqual(scanned.rating, 4)
+        XCTAssertTrue(scanned.hasEdits)
     }
 }
