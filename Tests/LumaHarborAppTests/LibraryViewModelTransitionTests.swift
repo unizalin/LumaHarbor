@@ -4,6 +4,7 @@ import CoreGraphics
 import EditorCore
 import Foundation
 import Localization
+import os
 import XCTest
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -340,12 +341,46 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
             await MainActor.run { model.editor.photo?.id == second.id }
         }
         model.editor.setAdjustment(.contrast, to: 20)
-        let transaction = await model.syncSettings(
-            groups: Set(AdjustmentSyncGroup.allCases), sourceID: second.id, targetIDs: [first.id]
-        )
-        XCTAssertNotEqual(transaction?.results[first.id], .success)
+        for round in 1...2 {
+            let transaction = await model.syncSettings(
+                groups: Set(AdjustmentSyncGroup.allCases), sourceID: second.id, targetIDs: [first.id]
+            )
+            guard case .failure? = transaction?.results[first.id] else {
+                return XCTFail("round \(round): \(String(describing: transaction?.results[first.id]))")
+            }
+        }
         model.alert = nil
         try await assertOpeningTells(model, first, repository)
+    }
+
+    /// An edit to the photo that is still on the screen is saved first. If that
+    /// fails, the damaged photo does not open, so its file has to stay.
+    func testAnEditWhileADamagedPhotoLoadsIsSavedBeforeTheFileIsSetAside() async throws {
+        let gate = AsyncGate()
+        let reads = OSAllocatedUnfairLock<[Bool]>(initialState: [])
+        let folder = libraryRoot!
+        let (model, first, second, repository) = try await makeDamagedLibrary { photo in
+            guard photo.relativePath == "DSC0001.ARW" else { return }
+            let file = FileSidecarRepository(libraryRootURL: folder).sidecarURL(for: photo.id)
+            reads.withLock { $0.append(FileManager.default.fileExists(atPath: file.path)) }
+            await gate.enter()
+        }
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        model.requestSelectPhoto(first.id)
+        await waitUntilAppCondition("the damaged edits to be read") { await gate.enteredCount > 0 }
+        XCTAssertEqual(model.editor.photo?.id, second.id)
+        model.editor.setAdjustment(.exposure, to: 2)
+        await gate.open()
+        await waitUntilAppCondition("the damaged photo to open") {
+            await MainActor.run { model.editor.photo?.id == first.id }
+        }
+        XCTAssertEqual(reads.withLock { $0 }, [true, true])
+        XCTAssertEqual(try repository.loadSidecar(for: second.id)?.adjustments.exposure, 2)
+        XCTAssertEqual(model.alert?.title, L10n.t("Couldn't read saved edits"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.sidecarURL(for: first.id).path))
     }
 
     /// The second export must not go out without the edits.
