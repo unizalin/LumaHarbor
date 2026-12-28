@@ -37,7 +37,7 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 搬入 Lightroom 修圖 | `PresetCore/XMP/LightroomPhotoEdits.swift`、`EditorCore/LightroomImport.swift`、`AdjustmentUI/LightroomImportView.swift` |
 | 縮圖怎麼產生 | `PhotoLibraryCore/Cache/ThumbnailProvider.swift` |
 | 修圖檔的格式 | `PhotoLibraryCore/Sidecar/PhotoSidecar.swift`。會影響舊照片，先問使用者 |
-| 修圖檔損壞時 | 不會提示使用者的地方不能移走壞檔，要用 `PhotoLibraryService.readAdjustments` 或 `PhotoDocumentStore.readAppCopyAdjustments` 讀取。iPad 外接資料夾的壞檔，只在開啟或存檔會提示時用 `PhotoDocumentStore.setAsideDamagedEdits` 移走。Mac 由 `LibraryViewModel.handlePhotoSelectionChange` 在提示後移走。新的修圖檔要沿用圖庫裡的評分、旗標與關鍵字，App 內照片由 `PhotoDocumentStore.libraryIndex` 查詢 |
+| 修圖檔損壞時 | 不會提示使用者的地方不能移走壞檔，要用 `PhotoLibraryService.readAdjustments` 或 `PhotoDocumentStore.readAppCopyAdjustments` 讀取。iPad 外接資料夾的壞檔，只在開啟或存檔會提示時用 `PhotoDocumentStore.setAsideDamagedEdits` 移走。Mac 由 `LibraryViewModel.handlePhotoSelectionChange` 在提示時移走，而且要在照片可以編輯以前。新的修圖檔要沿用圖庫裡的評分、旗標與關鍵字，App 內照片由 `PhotoDocumentStore.libraryIndex` 查詢 |
 | 介面文字 | `Localization/Resources/` 的八個語言檔，要一起改 |
 
 ## 兩端各有一份，改一邊要問另一邊
