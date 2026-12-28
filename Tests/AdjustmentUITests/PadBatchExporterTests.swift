@@ -139,6 +139,76 @@ final class PadBatchExporterTests: XCTestCase {
         XCTAssertNotEqual(try Data(contentsOf: externalOutput), try Data(contentsOf: copyOutput))
     }
 
+    /// The report says only how many photos failed, so opening the photo still
+    /// has to tell the user why. No export may go out without the edits.
+    func testDamagedEditsFailEveryExportAndStayForTheOpening() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appendingPathComponent("Source", isDirectory: true)
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+
+        let decoder = FixtureDecoder()
+        let documentRoot = root.appendingPathComponent("Documents", isDirectory: true)
+        let documents = PhotoDocumentStore(rootURL: documentRoot)
+        let library = try PhotoLibraryService(
+            locations: ApplicationSupportLocations(baseURL: root.appendingPathComponent("Index")),
+            decoder: decoder, indexedEditStore: documents
+        )
+        try Data(repeating: 0x32, count: 256).write(to: source.appendingPathComponent("Folder.ARW"))
+        let folder = try await library.addLibrary(at: source)
+        for await _ in library.scan(libraryID: folder.id) {}
+        let photos = try await library.photos(inLibrary: folder.id)
+        let folderPhoto = try XCTUnwrap(photos.first)
+        try await library.saveAdjustments(PhotoAdjustments(exposure: 1), for: folderPhoto)
+
+        var copies: [PhotoDocument] = []
+        for name in ["Damaged", "Good"] {
+            let original = root.appendingPathComponent("\(name).ARW")
+            try Data(repeating: 0x31, count: 256).write(to: original)
+            let copy = try await documents.importCopy(of: original, bookmarkData: nil)
+            await documents.finalizeCreation(copy)
+            try await documents.saveAdjustments(PhotoAdjustments(exposure: 1), documentID: copy.document.id)
+            copies.append(copy.document)
+        }
+        try await library.refreshAppStorageProjection { [copies] in copies }
+
+        let damaged = Data("{ damaged".utf8)
+        let copyID = copies[0].id
+        let damagedFiles = [
+            FileSidecarRepository(libraryRootURL: source).sidecarURL(for: folderPhoto.id),
+            FileSidecarRepository(libraryRootURL: documentRoot.appendingPathComponent("Sidecars/\(copyID.uuidString)"))
+                .sidecarURL(for: PhotoID(copyID)),
+        ]
+        for file in damagedFiles {
+            XCTAssertTrue(files.fileExists(atPath: file.path))
+            try damaged.write(to: file)
+        }
+
+        let exporter = PadBatchExporter(exporter: PhotoExporter(decoder: decoder), library: library, documents: documents)
+        func export(_ ids: [PhotoID], to name: String) async throws -> (result: BatchExportProgress, names: [String]) {
+            let destination = root.appendingPathComponent(name, isDirectory: true)
+            try files.createDirectory(at: destination, withIntermediateDirectories: true)
+            let result = await exporter.run(photoIDs: ids, to: destination, options: PadExportOptions())
+            return (result, try files.contentsOfDirectory(atPath: destination.path))
+        }
+        for round in 1...2 {
+            let (result, names) = try await export([folderPhoto.id] + copies.map { PhotoID($0.id) }, to: "Output-\(round)")
+            XCTAssertEqual(result.failedCount, 2, "round \(round)")
+            XCTAssertEqual(result.succeededCount, 1, "round \(round)")
+            XCTAssertEqual(names, ["Good.jpg"], "round \(round)")
+            for file in damagedFiles { XCTAssertEqual(try? Data(contentsOf: file), damaged, "round \(round)") }
+        }
+
+        do {
+            _ = try await documents.loadEditState(documentID: copyID)
+            XCTFail("The opening has to tell the user")
+        } catch SidecarError.corruptSidecar(_, .some, _) {}
+        let (result, names) = try await export([PhotoID(copyID)], to: "Output-3")
+        XCTAssertEqual(result.succeededCount, 1)
+        XCTAssertEqual(names, ["Damaged.jpg"])
+    }
+
     private struct FixtureDecoder: RawDecoding {
         let identifier = DecoderIdentifier(kind: "synthetic", version: "test")
 

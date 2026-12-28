@@ -69,7 +69,8 @@ public struct PadBatchExporter: Sendable {
                     }
                     adjustments = try await documents.readIndexedAdjustments(for: photo, libraryRoot: sourceFolder.rootURL)
                 } else {
-                    adjustments = try await documents.loadAdjustments(documentID: id.rawValue)
+                    // A damaged file stays for the opening, which tells the user.
+                    adjustments = try await documents.readAppCopyAdjustments(documentID: id.rawValue)
                 }
 
                 try Task.checkCancellation()

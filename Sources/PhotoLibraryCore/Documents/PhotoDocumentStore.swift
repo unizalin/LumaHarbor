@@ -1181,8 +1181,13 @@ public actor PhotoDocumentStore {
     public func readAppCopyAdjustments(documentID: UUID) throws -> PhotoAdjustments {
         let record = try loadRecord(id: documentID)
         guard record.storageMode == .appCopy else { throw SidecarError.sourceMismatch }
-        return try appCopySidecar(documentID: documentID)?.adjustments
-            ?? .neutral(using: record.effectiveRawRenderingCompatibility)
+        let unedited = PhotoAdjustments.neutral(using: record.effectiveRawRenderingCompatibility)
+        do {
+            _ = try fileManager.attributesOfItem(atPath: sidecarsDirectoryURL(documentID: documentID).path)
+        } catch CocoaError.fileReadNoSuchFile {
+            return unedited // The first opening or edit creates the folder.
+        }
+        return try appCopySidecar(documentID: documentID)?.adjustments ?? unedited
     }
 
     public func loadSnapshots(documentID: UUID) throws -> [EditSnapshot] {
