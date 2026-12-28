@@ -249,7 +249,14 @@ public final class LibraryViewModel: ObservableObject {
     @Published var lightroomImport: LightroomImport?
     /// The last import, until its message is closed.
     @Published var finishedLightroomImport: LightroomImport?
-    var isReviewingPhotos: Bool { comparisonSelection != nil || burstPicker != nil || lightroomImport != nil }
+    var isReviewingPhotos: Bool {
+        comparisonSelection != nil || burstPicker != nil || lightroomImport != nil || isShowingStarStack
+    }
+    /// Goes on when its window is closed. The bar below the library shows it then.
+    @Published private(set) var starStack: StarStackSession?
+    @Published var isShowingStarStack = false
+    /// The finished stack until the scan has found its file.
+    private var awaitedStack: (libraryID: LibraryID, path: String, selection: Set<PhotoID>, opens: Bool)?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
     /// UI-only trigger so menu commands can ask `EditorView` to center on the
@@ -1341,6 +1348,84 @@ public final class LibraryViewModel: ObservableObject {
         lightroomImport = nil
     }
 
+    // MARK: - Star stacking
+
+    var canStackStars: Bool {
+        selectedPhotoID == nil && selectedPhotoIDs.count >= StarStackPlan.minimumCount && selectedLibrary?.isOnline == true
+    }
+
+    func presentStarStack() {
+        // One at a time, because each needs a lot of memory.
+        if starStack?.phase == .stacking { return isShowingStarStack = true }
+        guard canStackStars, !isReviewingPhotos, let library = selectedLibrary else { return }
+        starStack?.close()
+        let selection = selectedPhotoIDs
+        let session = StarStackSession(photos: sourcePhotos(withIDs: selection).map { ($0, $0.url(inLibraryRootedAt: library.rootURL)) })
+        session.didFinish = { [weak self] in self?.starStackFinished($0, in: library, selection: selection) }
+        starStack = session
+        isShowingStarStack = true
+    }
+
+    func endStarStack() {
+        isShowingStarStack = false
+        starStack?.close()
+        starStack = nil
+    }
+
+    func chooseStarStackFolder() {
+        let panel = NSOpenPanel()
+        panel.prompt = L10n.t("Choose Folder")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        starStack?.useFolder(url)
+    }
+
+    private func starStackFinished(_ outcome: StarStackOutcome, in library: LibraryFolder, selection: Set<PhotoID>) {
+        isShowingStarStack = false
+        guard let path = Self.path(of: outcome.url, in: library) else { return }
+        awaitedStack = (library.id, path, selection, false)
+        updater.check(library.id)
+    }
+
+    /// `nil` when the file is not in this folder.
+    private static func path(of url: URL, in library: LibraryFolder) -> String? {
+        let root = library.rootURL.resolvingSymlinksInPath().pathComponents, file = url.resolvingSymlinksInPath().pathComponents
+        guard file.count > root.count, file.starts(with: root) else { return nil }
+        return file.dropFirst(root.count).joined(separator: "/")
+    }
+
+    /// Selects a new stack in the grid, unless the user chose something else meanwhile.
+    private func showAwaitedStack() {
+        guard let awaited = awaitedStack, awaited.libraryID == selectedLibraryID,
+              let photo = photos.first(where: { $0.relativePath == awaited.path }) else { return }
+        awaitedStack = nil
+        if awaited.opens { return requestSelectPhoto(photo.id) }
+        guard selectedPhotoID == nil, selectedPhotoIDs == awaited.selection else { return }
+        libraryQuery.clearPhotoSelection()
+        libraryQuery.togglePhotoSelection(photo.id)
+        // The next click opens a photo again.
+        libraryQuery.finishSelection()
+        libraryQuery.returnToGrid(at: photo.id)
+    }
+
+    /// Whether the finished file is in a folder of the library.
+    var isStarStackInLibrary: Bool { starStackPlace != nil }
+
+    private var starStackPlace: (library: LibraryFolder, path: String)? {
+        guard case .finished(let outcome) = starStack?.phase else { return nil }
+        return libraries.lazy.compactMap { library in Self.path(of: outcome.url, in: library).map { (library, $0) } }.first
+    }
+
+    func openStarStack() {
+        guard case .finished(let outcome) = starStack?.phase else { return }
+        guard let place = starStackPlace else { return NSWorkspace.shared.activateFileViewerSelecting([outcome.url]) }
+        awaitedStack = (place.library.id, place.path, [], true)
+        starStack = nil
+        if selectedLibraryID == place.library.id { showAwaitedStack() } else { requestSelectLibrary(place.library.id) }
+    }
+
     /// Edits that are not saved yet would otherwise replace the result.
     private func finishEditing() async -> Bool {
         await pendingBatchOperation?.value
@@ -1595,6 +1680,7 @@ public final class LibraryViewModel: ObservableObject {
             alert = UserAlert(title: L10n.t("Couldn't read the local index"), error: error)
         }
         if reloadsInFlight == 0 { discardPendingScanPhotos() }
+        showAwaitedStack()
     }
 
     /// Capture time when known, filename otherwise, so a folder of files with no

@@ -102,7 +102,7 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if isSavingBeforeTermination { return .terminateLater }
         model?.endOpenBatchDrag()
-        guard let model, model.editor.hasPendingWrites || model.hasBatchWork else { return .terminateNow }
+        guard let model, model.editor.hasPendingWrites || model.hasBatchWork || model.starStack?.phase == .stacking else { return .terminateNow }
         let editor = model.editor
 
         isSavingBeforeTermination = true
@@ -130,6 +130,8 @@ final class LumaHarborAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVa
                 await model.finishBatchWork()
                 // Saving can write the value of a drag that is still open.
             } while model.endOpenBatchDrag() || editor.hasPendingWrites || model.hasBatchWork
+            // Otherwise a file could stay behind half written.
+            if shouldQuit { await model.starStack?.closeAndWait() }
             isSavingBeforeTermination = false
             replyToTermination(shouldQuit)
         }

@@ -94,6 +94,9 @@ struct LumaHarborCommands: Commands {
             Button(L10n.t("Compare Photos"), action: model.compareSelectedPhotos)
                 .disabled(model.selectedPhotoID != nil || model.selectedPhotoIDs.count != 2 || model.isReviewingPhotos)
 
+            Button(L10n.t("Stack Night Sky…"), action: model.presentStarStack)
+                .disabled(!model.canStackStars || model.isReviewingPhotos)
+
             Button(L10n.t("Show Original")) {
                 model.editor.isShowingOriginal.toggle()
             }

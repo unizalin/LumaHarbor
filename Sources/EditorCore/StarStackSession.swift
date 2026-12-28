@@ -344,6 +344,12 @@ public final class StarStackSession: ObservableObject, Identifiable {
         release()
     }
 
+    /// Also waits until nothing is written any more.
+    public func closeAndWait() async {
+        close()
+        await stacking?.value
+    }
+
     private func release() {
         looking?.cancel()
         forgetRunning()
