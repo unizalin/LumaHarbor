@@ -103,6 +103,9 @@ public struct CoreImageRawDecoder: RawDecoding {
         // decoder contract stable instead of relying on a system default.
         filter.orientation = CoreImageRawPolicy.orientation(for: metadata.orientation)
 
+        // A stacked file looks like the photos it was made from.
+        if let bias = LinearDNG.shadowBias(in: properties) { filter.shadowBias = bias }
+
         // `rawRenderingCompatibility` is persisted user intent. Only the
         // resolved recipe can authorize the uncalibrated Adobe option vector;
         // a missing recipe is therefore native by default (fail closed).
@@ -208,6 +211,7 @@ public struct CoreImageRawDecoder: RawDecoding {
         filter.scaleFactor = halfSize ? 0.5 : 1
         filter.isDraftModeEnabled = false
         filter.baselineExposure = raised
+        let shadowBias = Double(filter.shadowBias)
         filter.shadowBias = 0
         filter.boostAmount = 0
         filter.boostShadowAmount = 0
@@ -224,7 +228,9 @@ public struct CoreImageRawDecoder: RawDecoding {
         guard let image = filter.outputImage, !image.extent.isEmpty, !image.extent.isInfinite else {
             throw RawDecodingError.decodeFailed(path: url.path, reason: L10n.t("The system RAW decoder returned no image."))
         }
-        let origin = LinearDNG.Origin(metadata: metadata, white: SIMD2(white.x, white.y), baselineExposure: baselineExposure)
+        let origin = LinearDNG.Origin(
+            metadata: metadata, white: SIMD2(white.x, white.y), baselineExposure: baselineExposure, shadowBias: shadowBias
+        )
         return (image, origin)
     }
 

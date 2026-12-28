@@ -13,13 +13,16 @@ package struct LinearDNG {
         package var white: SIMD2<Double>
         /// Exposure values that the decoder adds to photos of this camera.
         package var baselineExposure: Double
+        /// What the decoder takes off the shadows of this camera, in thousandths.
+        package var shadowBias: Double
 
-        package init(metadata: RawMetadata, white: SIMD2<Double>, baselineExposure: Double) {
+        package init(metadata: RawMetadata, white: SIMD2<Double>, baselineExposure: Double, shadowBias: Double = 5) {
             self.metadata = metadata
             // Damaged files have values that no camera writes.
             let isWhite = white.x > 0.2 && white.x < 0.7 && white.y > 0.2 && white.y < 0.6
             self.white = isWhite ? white : SIMD2(0.3127, 0.3290)
             self.baselineExposure = abs(baselineExposure) < 10 ? baselineExposure : 0
+            self.shadowBias = abs(shadowBias) < 100 ? shadowBias : 5
         }
     }
 
@@ -80,7 +83,7 @@ package struct LinearDNG {
         main.add(258, short: [16, 16, 16])
         main.add(259, short: [1])
         main.add(262, short: [34892])
-        main.add(270, text: "\(description) \(frameCount)")
+        main.add(270, text: "\(description) \(frameCount) \(String(format: "%.2f", origin.shadowBias))")
         main.add(271, text: make)
         main.add(272, text: model)
         main.add(274, short: [1])
@@ -125,14 +128,23 @@ package struct LinearDNG {
         return data
     }
 
-    /// Starts the description of a stacked file, followed by the number of photos.
+    /// Starts the description of a stacked file. The number of photos and the
+    /// shadow bias of the camera follow.
     private static let description = "LumaHarbor stack"
 
     /// How many photos a stacked file was made from, `nil` for other files.
-    package static func frameCount(in properties: [CFString: Any]?) -> Int? {
+    package static func frameCount(in properties: [CFString: Any]?) -> Int? { marks(in: properties)?.first.flatMap { Int($0) } }
+
+    /// What the decoder would take off the shadows of the photos.
+    static func shadowBias(in properties: [CFString: Any]?) -> Float? {
+        guard let marks = marks(in: properties), marks.count > 1, let bias = Float(marks[1]), abs(bias) < 100 else { return nil }
+        return bias
+    }
+
+    private static func marks(in properties: [CFString: Any]?) -> [Substring]? {
         let tiff = properties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
         guard let text = tiff?[kCGImagePropertyTIFFImageDescription] as? String, text.hasPrefix(description + " ") else { return nil }
-        return Int(text.dropFirst(description.count + 1))
+        return text.dropFirst(description.count + 1).split(separator: " ")
     }
 
     /// From XYZ to the colours of the file, made so that the white of the

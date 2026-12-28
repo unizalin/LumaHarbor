@@ -270,6 +270,32 @@ final class StarStackerTests: XCTestCase {
         }
     }
 
+    /// The decoder darkens the shadows of every camera by another amount.
+    func testTheFileKeepsHowTheCameraDarkensItsShadows() throws {
+        let image = StackImage(width: 512, height: 256)
+        for i in 0..<image.count { image.pixels[i] = SIMD4(0.012, 0.012, 0.012, 0) }
+        func light(_ bias: Double?) throws -> Float {
+            let url = folder.appendingPathComponent("\(bias ?? -1).dng")
+            var origin = LinearDNG.Origin(metadata: RawMetadata(cameraMake: "SONY"), white: SIMD2(0.38, 0.38), baselineExposure: 0.4)
+            if let bias { origin.shadowBias = bias }
+            try LinearDNG.write(image, origin: origin, frameCount: 30, to: url)
+            XCTAssertEqual(CoreImageRawDecoder().stackedPhotoCount(at: url), 30)
+            XCTAssertEqual(try RawStackFrameReader().frame(at: url, halfSize: false).value(32, 32).y, 0.012, accuracy: 0.0001)
+            let shown = try CoreImageRawDecoder().decode(RawDecodeRequest(url: url, quality: .full)).image
+            var pixel = [Float](repeating: 0, count: 4)
+            CIContext().render(
+                shown, toBitmap: &pixel, rowBytes: 16, bounds: CGRect(x: 32, y: 32, width: 1, height: 1), format: .RGBAf,
+                colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+            )
+            return pixel[1]
+        }
+        let usual = try light(5), sony = try light(3), none = try light(0)
+        XCTAssertEqual(try light(nil), usual, accuracy: 0.00001)
+        // A thousandth each, raised by the baseline exposure of the camera.
+        XCTAssertEqual(none - usual, 0.0066, accuracy: 0.0015)
+        XCTAssertEqual((none - sony) / (none - usual), 0.6, accuracy: 0.05)
+    }
+
     func testTheFileCanBeEditedAndExportedLikeAPhoto() async throws {
         let scene = scene(3), url = folder.appendingPathComponent("stack.dng")
         let metadata = RawMetadata(captureDate: Date(timeIntervalSince1970: 1_800_000_000), cameraMake: "SONY", cameraModel: "ILCE-7M4")
