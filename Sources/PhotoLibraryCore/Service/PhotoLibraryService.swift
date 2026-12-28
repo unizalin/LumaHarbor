@@ -2035,7 +2035,7 @@ public actor PhotoLibraryService {
                     // most for everything else.
                     if case .timedOut = outcome {
                         isDriveFast = false
-                    } else if case .success(let read) = reading.result, let duration = read.duration {
+                    } else if !file.mustBeDownloaded, case .success(let read) = reading.result, let duration = read.duration {
                         isDriveFast = isDriveFast != false && duration < Self.slowFileRead
                     }
 
@@ -2047,11 +2047,6 @@ public actor PhotoLibraryService {
                         unreadPaths.append(file.relativePath)
                         stamps.forget(file.relativePath)
                         continue
-                    }
-                    // Only now: a scan that stops leaves no trace of the files
-                    // behind the one it came to.
-                    if case .success(let read) = reading.result, let checked = read.checked {
-                        stamps.record(checked, at: file.relativePath, now: reading.endedAt)
                     }
 
                     switch outcome {
@@ -2066,6 +2061,11 @@ public actor PhotoLibraryService {
                         unreadPaths.append(file.relativePath)
                         await emit(.photoFailed(relativePath: file.relativePath, reason: outcome.failureReason))
                     case .success(let photo):
+                        // Only now: a scan that stops leaves no trace of the
+                        // files behind the one it came to.
+                        if case .success(let read) = reading.result, let checked = read.checked {
+                            stamps.record(checked, at: file.relativePath, now: reading.endedAt)
+                        }
                         let asset = photo.asset
                         if case .ambiguous = photo.decision { ambiguous += 1 }
                         if case .moved = photo.decision { moved += 1 }

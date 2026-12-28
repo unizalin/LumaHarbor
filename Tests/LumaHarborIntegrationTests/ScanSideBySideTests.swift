@@ -424,11 +424,15 @@ final class ScanSideBySideTests: TemporaryDirectoryTestCase {
             let kind = [3, 4].contains(number % 8) ? "cloud" : "local"
             try writeFile(Data(repeating: UInt8(number), count: 512), at: root.appendingPathComponent("\(kind)-\(number).ARW"))
         }
-        let decoder = UnevenDecoder()
+        var walk: [String] = []
+        for await case .discovered(let files) in FolderScanner().scan(root: root) { walk += files.map(\.relativePath) }
+        // A slow connection says nothing about the drive.
+        let firstCloud = try XCTUnwrap(walk.firstIndex { $0.hasPrefix("cloud") })
+        let decoder = UnevenDecoder(slow: walk[firstCloud])
         let service = try makeService("support", decoder: decoder, atOnce: 6, batchSize: 40, cursors: CloudCursor.Factory())
         let outcome = await scan(service, try await addLibrary(service, at: root), withIDs: false)
         XCTAssertEqual(outcome.counts.first, 40)
-        XCTAssertTrue(decoder.readTogether.contains { $0.hasPrefix("local") })
+        XCTAssertFalse(decoder.readTogether.isDisjoint(with: walk[firstCloud...]))
         XCTAssertEqual(decoder.readTogether.filter { $0.hasPrefix("cloud") }, [])
     }
 
