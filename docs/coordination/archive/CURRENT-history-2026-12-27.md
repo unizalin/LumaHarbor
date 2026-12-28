@@ -2,6 +2,9 @@
 
 從 `CURRENT.md` 原文搬來，只調整相對連結。目前狀態以 [CURRENT.md](../CURRENT.md) 為準。更早的紀錄見 [2026-12-03 以前](CURRENT-history-2026-12-03.md)。
 
+- 2026-12-28 Mac 安裝 `82199129`（Mac 七個視窗，[D-075](../DECISIONS.md)，[PR #189](https://github.com/unizalin/LumaHarbor/pull/189)），使用者核准。10:29 已由上面的 `670bdd01` 取代。撰寫者 Claude。
+  - 01:44 Mac `PASS`（`Scripts/install-release.sh mac`）：0.3.2 (8)，簽章有效，與建置結果相同，能啟動，沒有當機紀錄。168 個資料檔前後相同。5 個來源只有 1 個在線，核對相同；另外 4 個 `NOT RUN`。
+  - iPad 沒有裝過這一版。09:38 備份途中正式版又被打開（原因不明），指令在安裝前停下，394 個資料檔相同。使用者改為等第 4 段合併後一次裝齊。
 - 2026-12-28 重新連結照片後立刻開另一張又失敗時，關閉照片不再跳出「無法重新開啟」。撰寫者 Claude，分支 `claude/relink-prompt-state`，基底 `dee81553`，[PR #191](https://github.com/unizalin/LumaHarbor/pull/191) 已合併。畫面、資料格式不變。
   - `PASS`：`492eb4fb` 分組與依序測試都是 4,102 項、跳過 44 項、0 失敗；兩端 Release 建置通過。Gemini 第一次 `FAIL`（只改測試的舊版），改修產品後 `PASS`。
   - `NOT RUN`：在 iPad 上實際操作。
