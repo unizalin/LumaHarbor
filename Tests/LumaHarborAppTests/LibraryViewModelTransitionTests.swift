@@ -334,6 +334,39 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
         try await assertOpeningTells(model, first, repository)
     }
 
+    /// The RAW is read again before the file is set aside. That read stops when
+    /// the user moves on, and the file stays.
+    func testLeavingWhileADamagedFileIsSetAsideKeepsTheMessageForLater() async throws {
+        let raw = libraryRoot.appendingPathComponent("DSC0001.ARW")
+        let kept = temporaryDirectory.appendingPathComponent("kept.ARW")
+        let isFirstRead = OSAllocatedUnfairLock(initialState: true)
+        let (model, first, second, repository) = try await makeDamagedLibrary { photo in
+            guard photo.relativePath == "DSC0001.ARW",
+                  isFirstRead.withLock({ isFirst in defer { isFirst = false }; return isFirst }) else { return }
+            // A pipe in place of the RAW holds the next read until the test writes.
+            try? FileManager.default.moveItem(at: raw, to: kept)
+            mkfifo(raw.path, 0o644)
+        }
+        model.requestSelectPhoto(first.id)
+        let pipe = OSAllocatedUnfairLock<Int32>(initialState: -1)
+        await waitUntilAppCondition("the RAW to be read again") {
+            guard FileManager.default.fileExists(atPath: kept.path) else { return false }
+            return pipe.withLock { $0 = open(raw.path, O_WRONLY | O_NONBLOCK); return $0 >= 0 }
+        }
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the user to move on") { await model.selectedPhotoID == second.id }
+        let descriptor = pipe.withLock { $0 }
+        XCTAssertEqual(write(descriptor, "x", 1), 1)
+        close(descriptor)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        XCTAssertNil(model.alert)
+        try FileManager.default.removeItem(at: raw)
+        try FileManager.default.moveItem(at: kept, to: raw)
+        try await assertOpeningTells(model, first, repository)
+    }
+
     func testABatchEditLeavesDamagedEditsForTheOpening() async throws {
         let (model, first, second, repository) = try await makeDamagedLibrary()
         model.requestSelectPhoto(second.id)

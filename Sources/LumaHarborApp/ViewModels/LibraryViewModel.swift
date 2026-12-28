@@ -1743,7 +1743,13 @@ public final class LibraryViewModel: ObservableObject {
 
                 if var failure = loadFailure {
                     // Before `open`, so that no save meets the damaged file.
-                    do { _ = try await services.libraryService.adjustments(for: photo) } catch { failure = error }
+                    do {
+                        _ = try await services.libraryService.adjustments(for: photo)
+                    } catch is CancellationError {
+                        return // The user moved on, and the file is still there.
+                    } catch {
+                        failure = error
+                    }
                     // Even if the user has just moved on: the next opening has
                     // nothing to report.
                     alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: failure)
