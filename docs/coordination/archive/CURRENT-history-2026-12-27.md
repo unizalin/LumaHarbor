@@ -2,6 +2,9 @@
 
 從 `CURRENT.md` 原文搬來，只調整相對連結。目前狀態以 [CURRENT.md](../CURRENT.md) 為準。更早的紀錄見 [2026-12-03 以前](CURRENT-history-2026-12-03.md)。
 
+- 2026-12-28 重新連結照片後立刻開另一張又失敗時，關閉照片不再跳出「無法重新開啟」。撰寫者 Claude，分支 `claude/relink-prompt-state`，基底 `dee81553`，[PR #191](https://github.com/unizalin/LumaHarbor/pull/191) 已合併。畫面、資料格式不變。
+  - `PASS`：`492eb4fb` 分組與依序測試都是 4,102 項、跳過 44 項、0 失敗；兩端 Release 建置通過。Gemini 第一次 `FAIL`（只改測試的舊版），改修產品後 `PASS`。
+  - `NOT RUN`：在 iPad 上實際操作。
 - 2026-12-28 搬入 Lightroom 修圖時，沒用到的 Point Color 不再列為「沒帶過來」。撰寫者 Claude，分支 `claude/unused-point-color`，基底 `9587de33`，[PR #190](https://github.com/unizalin/LumaHarbor/pull/190) 已合併。匯入的數值、照片外觀、資料格式都沒變。
   - `PASS`：`90cdf91e` 分組與依序測試都是 4,101 項、跳過 44 項、0 失敗；兩端 Release 建置通過（iPad 未簽署）。拿掉修正，新測試會失敗。
   - 分組測試第一次有 1 項失敗，原因是上一則修好的舊問題。
