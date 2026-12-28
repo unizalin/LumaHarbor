@@ -514,17 +514,26 @@ public actor PhotoDocumentStore {
         do {
             try writePortable(sidecar, for: source, copies: copies, backingUp: backingUp)
         } catch let error as SidecarError where error.isReadOnlyWrite {
-            let local = indexedEditsRepository
-            try fileManager.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
             if keepPreviousFallback {
-                let url = local.sidecarURL(for: source.id)
+                let url = indexedEditsRepository.sidecarURL(for: source.id)
                 try AtomicFileWriter.write(try Data(contentsOf: url), to: backupURL(for: url), fileManager: fileManager)
             }
-            try local.write(sidecar: sidecar)
-            let root = source.root.standardizedFileURL
-            let key = source.binding.libraryID.map(ReadOnlySourceKey.library) ?? .legacyRoot(root)
-            if reportedReadOnlySources.insert(key).inserted { readOnlyNotices.continuation.yield(root) }
+            try writeFallback(sidecar, for: source)
+            reportReadOnlySave(of: source)
         }
+    }
+
+    /// Keeps edits on the iPad that the folder refused.
+    private func writeFallback(_ sidecar: PhotoSidecar, for source: IndexedSource) throws {
+        let local = indexedEditsRepository
+        try fileManager.createDirectory(at: local.libraryRootURL, withIntermediateDirectories: true)
+        try local.write(sidecar: sidecar)
+    }
+
+    private func reportReadOnlySave(of source: IndexedSource) {
+        let root = source.root.standardizedFileURL
+        let key = source.binding.libraryID.map(ReadOnlySourceKey.library) ?? .legacyRoot(root)
+        if reportedReadOnlySources.insert(key).inserted { readOnlyNotices.continuation.yield(root) }
     }
 
     public func bindDocument(_ documentID: UUID, to photo: PhotoAsset, libraryRoot: URL) throws -> PhotoDocument {
@@ -605,9 +614,13 @@ public actor PhotoDocumentStore {
     }
 
     /// Moves the damaged edit files of a photo in a connected folder to
-    /// `quarantine/`. Returns the error that says so, or `nil` when nothing was
-    /// moved, for example in a read-only folder. Only for a caller that tells
-    /// the user: until then the file has to stay in place.
+    /// `quarantine/`. Only for a caller that tells the user: until then the
+    /// file has to stay in place.
+    ///
+    /// Returns the error that says so, or `nil` when nothing is damaged, for
+    /// example because another save has replaced the file. Throws when a file
+    /// cannot be moved, as in a read-only folder, or cannot be replaced. Every
+    /// file is in its old place then.
     ///
     /// - Parameters:
     ///   - photo: As the index knows it. Its rating, flag and keywords go to
@@ -618,52 +631,60 @@ public actor PhotoDocumentStore {
         replacingWith state: (adjustments: PhotoAdjustments, snapshots: [EditSnapshot])? = nil
     ) throws -> SidecarError? {
         let source = IndexedSource(photo: photo, root: libraryRoot)
-        let portable = FileSidecarRepository(libraryRootURL: libraryRoot, fileManager: fileManager)
-        let local = FileSidecarRepository(
+        try source.validateRAW()
+        let folder = FileSidecarRepository(libraryRootURL: libraryRoot, fileManager: fileManager)
+        let fallback = FileSidecarRepository(
             libraryRootURL: indexedEditsRepository.libraryRootURL, fileManager: fileManager
         )
-        var moved: [(from: URL, to: URL, error: SidecarError)] = []
-        do {
-            let needsSave = try sidecarLocks.withLock(photo.id) {
-                for repository in [local, portable] {
-                    do {
-                        _ = try repository.loadSidecar(for: photo.id)
-                    } catch let error as SidecarError {
-                        guard case .corruptSidecar(_, let place?, _) = error else { continue }
-                        moved.append((repository.sidecarURL(for: photo.id), URL(fileURLWithPath: place), error))
-                    } catch {}
+        return try sidecarLocks.withLock(source.id) {
+            var moved: [(from: URL, to: URL, error: SidecarError)] = []
+            func load(from repository: FileSidecarRepository) throws -> PhotoSidecar? {
+                do {
+                    return try repository.loadSidecar(for: source.id, matching: source.fingerprint)
+                } catch let error as SidecarError {
+                    guard case .corruptSidecar(_, let place?, _) = error else { throw error }
+                    moved.append((repository.sidecarURL(for: source.id), URL(fileURLWithPath: place), error))
+                    return nil
                 }
-                guard moved.contains(where: { $0.from == portable.sidecarURL(for: photo.id) }) else {
-                    return !moved.isEmpty && state != nil
+            }
+            do {
+                let local = fallback.isAvailable ? try load(from: fallback) : nil
+                let portable = try load(from: folder)
+                guard let last = moved.last else { return nil }
+
+                let curation = PhotoCuration(rating: photo.rating, flag: photo.flag, keywords: photo.keywords)
+                // Without a sidecar, a virtual copy counts as deleted.
+                let needsPlaceholder = portable == nil && (!curation.isNeutral || photo.variantOf != nil)
+                guard state != nil || needsPlaceholder else { return last.error }
+                var sidecar: PhotoSidecar
+                if let portable {
+                    sidecar = portable
+                } else {
+                    sidecar = try untouchedSidecar(for: source, in: folder, movesDamagedManifest: true)
+                    sidecar.curation = curation
                 }
-                var sidecar = try untouchedSidecar(for: source, in: portable, movesDamagedManifest: false)
-                sidecar.curation = PhotoCuration(rating: photo.rating, flag: photo.flag, keywords: photo.keywords)
                 if let state {
                     sidecar = sidecar.updating(adjustments: state.adjustments).updating(snapshots: state.snapshots)
                 } else {
                     // Older than any edits that the iPad still has.
                     sidecar.modifiedAt = Date(timeIntervalSince1970: 0)
                 }
-                // Without a sidecar, a virtual copy counts as deleted.
-                if state != nil || !sidecar.curation.isNeutral || photo.variantOf != nil {
-                    let copies = IndexedSidecars(repository: portable, portable: nil, local: nil)
+                let copies = IndexedSidecars(repository: folder, portable: portable, local: local)
+                do {
                     try writeLockedPortable(sidecar, for: source, copies: copies, backingUp: false)
+                } catch let error as SidecarError where error.isReadOnlyWrite && (state != nil || local == nil) {
+                    try writeFallback(sidecar, for: source)
+                    if state != nil { reportReadOnlySave(of: source) }
                 }
-                return false
-            }
-            if needsSave, let state {
-                _ = try updateIndexedEdits(for: source, migrateDocuments: false) {
-                    $0.updating(adjustments: state.adjustments).updating(snapshots: state.snapshots)
+                return last.error
+            } catch {
+                // As it was, so that the next attempt starts from the same place.
+                for file in moved where !fileManager.fileExists(atPath: file.from.path) {
+                    try? fileManager.moveItem(at: file.to, to: file.from)
                 }
+                throw error
             }
-        } catch {
-            // As it was, so that the next attempt starts from the same place.
-            for file in moved where !fileManager.fileExists(atPath: file.from.path) {
-                try? fileManager.moveItem(at: file.to, to: file.from)
-            }
-            throw error
         }
-        return moved.last?.error
     }
 
     /// Copies `sourceURL` into App storage. See the type documentation for

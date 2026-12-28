@@ -132,7 +132,7 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         let saves: [@Sendable (PhotoLibraryService, PhotoAsset) async throws -> Void] = [
             { try await $0.saveAdjustments(PhotoAdjustments(exposure: 2), for: $1) },
             { try await $0.saveSnapshots([snapshot], for: $1) },
-            { try await $0.setFlag(.pick, for: $1) },
+            { try await $0.setFlag(.reject, for: $1) },
         ]
         for (number, save) in saves.enumerated() {
             let service = try makeService(named: "Support\(number)")
@@ -143,7 +143,7 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
             let scanned = try await onlyPhoto(service, photo.libraryID)
             XCTAssertEqual(scanned.rating, 4, "\(number)")
             XCTAssertEqual(scanned.keywords.map(\.displayValue), ["Harbor"], "\(number)")
-            XCTAssertEqual(scanned.flag, .pick, "\(number)")
+            XCTAssertEqual(scanned.flag, number == 2 ? .reject : .pick, "\(number)")
         }
     }
 
@@ -273,5 +273,68 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         let scanned = try await onlyPhoto(service, photo.libraryID)
         XCTAssertEqual(scanned.rating, 4)
         XCTAssertTrue(scanned.hasEdits)
+    }
+
+    /// Only the iPad had edits, because the folder refused them.
+    func testDamagedEditsOnTheIPadAloneKeepTheRatingTheFlagAndTheKeywords() async throws {
+        let cases = [(false, false), (true, false), (false, true), (true, true)]
+        for (number, (isOpen, isReadOnly)) in cases.enumerated() {
+            let label = "open \(isOpen), read-only \(isReadOnly)"
+            let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store\(number)"))
+            let service = try makeService(named: "Support\(number)", store: store)
+            let (photo, repository) = try await makeDamagedPhoto(in: service, folder: "Photos\(number)")
+            let local = FileSidecarRepository(
+                libraryRootURL: temporaryDirectory.appendingPathComponent("Store\(number)/IndexedEdits")
+            )
+            try FileManager.default.createDirectory(at: local.editsDirectoryURL, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(
+                at: repository.sidecarURL(for: photo.id), to: local.sidecarURL(for: photo.id)
+            )
+            let edits = repository.editsDirectoryURL.path
+            if isReadOnly { try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: edits) }
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: edits) }
+
+            let moved = try await store.setAsideDamagedEdits(
+                of: photo, libraryRoot: repository.libraryRootURL,
+                replacingWith: isOpen ? (PhotoAdjustments(exposure: 2), []) : nil
+            )
+            guard case .corruptSidecar(_, .some, _)? = moved else { return XCTFail(label) }
+            if !isOpen { try await service.saveAdjustments(PhotoAdjustments(exposure: 2), for: photo) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: edits)
+
+            let opened = try await service.adjustments(for: photo)
+            XCTAssertEqual(opened.exposure, 2, label)
+            await scan(service, photo.libraryID)
+            let scanned = try await onlyPhoto(service, photo.libraryID)
+            XCTAssertEqual(scanned.rating, 4, label)
+            XCTAssertEqual(scanned.flag, .pick, label)
+            XCTAssertEqual(scanned.keywords.map(\.displayValue), ["Harbor"], label)
+            XCTAssertTrue(scanned.hasEdits, label)
+        }
+    }
+
+    /// Each attempt has to get further, or the photo stays closed forever.
+    func testAPhotoOpensAlthoughTheFileOfTheLibraryIsDamagedToo() async throws {
+        for isRated in [false, true] {
+            let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store-\(isRated)"))
+            let service = try makeService(named: "Support-\(isRated)", store: store)
+            var (photo, repository) = try await makeDamagedPhoto(in: service, folder: "Photos-\(isRated)")
+            if !isRated {
+                photo.rating = 0
+                photo.flag = .none
+                photo.keywords = []
+            }
+            try damaged.write(to: repository.manifestURL)
+            var hasOpened = false
+            for _ in 0..<4 where !hasOpened {
+                do {
+                    _ = try await service.adjustments(for: photo)
+                    hasOpened = true
+                } catch SidecarError.corruptSidecar(_, .none, _) {
+                    _ = try? await store.setAsideDamagedEdits(of: photo, libraryRoot: repository.libraryRootURL)
+                } catch {}
+            }
+            XCTAssertTrue(hasOpened, "rated \(isRated)")
+        }
     }
 }

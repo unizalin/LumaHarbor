@@ -262,14 +262,11 @@ public final class PhotoDocumentEditor: ObservableObject {
             },
             saveAdjustments: { [weak session] adjustments, photo in
                 let state = await session?.documentEdits(for: photo.id)
-                do {
+                try await Self.replacingDamagedEdits(
+                    of: photo.id.rawValue, with: (adjustments, state?.snapshots), dependencies: dependencies
+                ) {
                     try await store.saveAdjustments(
                         adjustments, documentID: photo.id.rawValue, snapshotsForRecovery: state?.snapshots
-                    )
-                } catch {
-                    throw try await Self.replacingDamagedEdits(
-                        after: error, documentID: photo.id.rawValue, adjustments: adjustments,
-                        snapshots: state?.snapshots, dependencies: dependencies
                     )
                 }
                 if let projectEditState {
@@ -287,37 +284,42 @@ public final class PhotoDocumentEditor: ObservableObject {
             },
             saveSnapshots: { [weak session] snapshots, photo in
                 let state = await session?.documentEdits(for: photo.id)
-                do {
+                try await Self.replacingDamagedEdits(
+                    of: photo.id.rawValue, with: (state?.adjustments, snapshots), dependencies: dependencies
+                ) {
                     try await store.saveSnapshots(
                         snapshots, documentID: photo.id.rawValue, adjustmentsForRecovery: state?.adjustments
-                    )
-                } catch {
-                    throw try await Self.replacingDamagedEdits(
-                        after: error, documentID: photo.id.rawValue, adjustments: state?.adjustments,
-                        snapshots: snapshots, dependencies: dependencies
                     )
                 }
             }
         ))
     }
 
-    /// The edit file of a connected photo was damaged while the photo is open.
-    /// Sets it aside and writes what is on screen to a new one, or no save would
-    /// ever succeed. Returns the error to show, which is `error` when this is
-    /// something else. `PhotoDocumentStore` does the same for App copies.
+    /// Saves. When the edit file of a connected photo was damaged while the
+    /// photo is open, sets it aside, writes what is on screen to a new one and
+    /// throws the error that tells the user. Otherwise no save would ever
+    /// succeed. `PhotoDocumentStore` does the same for App copies.
     private static func replacingDamagedEdits(
-        after error: Error, documentID: UUID, adjustments: PhotoAdjustments?, snapshots: [EditSnapshot]?,
-        dependencies: PhotoDocumentEditorDependencies
-    ) async throws -> Error {
-        // A partial caller cannot reconstruct what was in the damaged file.
-        guard case .corruptSidecar(_, .none, _)? = error as? SidecarError, let adjustments, let snapshots,
-              let resolve = dependencies.resolveIndexedAsset else { return error }
-        let document = try await dependencies.store.loadDocument(id: documentID)
-        guard let id = document.indexedPhotoID,
-              case .external(_, let root, _, let photo?) = try await resolve(document.workingURL, id) else { return error }
-        return try await dependencies.store.setAsideDamagedEdits(
-            of: photo, libraryRoot: root, replacingWith: (adjustments, snapshots)
-        ) ?? error
+        of documentID: UUID, with state: (adjustments: PhotoAdjustments?, snapshots: [EditSnapshot]?),
+        dependencies: PhotoDocumentEditorDependencies, save: @Sendable () async throws -> Void
+    ) async throws {
+        do {
+            try await save()
+        } catch let error as SidecarError {
+            // A partial caller cannot reconstruct what was in the damaged file.
+            guard case .corruptSidecar(_, .none, _) = error,
+                  let adjustments = state.adjustments, let snapshots = state.snapshots,
+                  let resolve = dependencies.resolveIndexedAsset else { throw error }
+            let document = try await dependencies.store.loadDocument(id: documentID)
+            guard let id = document.indexedPhotoID,
+                  case .external(_, let root, _, let photo?) = try await resolve(document.workingURL, id) else { throw error }
+            if let moved = try await dependencies.store.setAsideDamagedEdits(
+                of: photo, libraryRoot: root, replacingWith: (adjustments, snapshots)
+            ) { throw moved }
+            // Adjustments and snapshots are saved on their own. The other save
+            // has replaced the file and told the user.
+            try await save()
+        }
     }
 
     public convenience init(applicationSupportURL: URL, userDefaults: UserDefaults = .standard) {
