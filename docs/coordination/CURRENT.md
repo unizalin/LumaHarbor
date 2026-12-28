@@ -9,7 +9,7 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-28 第一次掃描同時讀多張照片。撰寫者 Claude，分支 `claude/parallel-first-scan`，基底 `0fc78344`，PR 連結待補，依 [D-074](DECISIONS.md) 第 4 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 F。
+- 2026-12-28 第一次掃描同時讀多張照片。撰寫者 Claude，分支 `claude/parallel-first-scan`，基底 `0fc78344`，[PR #194](https://github.com/unizalin/LumaHarbor/pull/194)，依 [D-074](DECISIONS.md) 第 4 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 F。
   - 做法：最多同時讀 6 張，仍照原本的順序決定每張照片的身分。第一張先單獨讀，2 秒內讀完才同時讀多張。磁碟慢、有檔案逾時，或檔案還在雲端時，一次讀一張。
   - 實測（1,000 張 24 MP 合成照片，新舊交錯）：檔案已在記憶體 8.96 → 3.11 秒；從磁碟讀 10.75 → 3.37 與 3.80 秒，2.8 到 3.2 倍。依序核對的結果指紋新舊相同。
   - 代價：記憶體最高由約 30 MB 變成約 60 MB，總運算量多約四成。掃描中換照片，換完停 0.15 秒時，第一張畫面由 28 ms 變成 46 ms，但掃描只剩三分之一的時間。
