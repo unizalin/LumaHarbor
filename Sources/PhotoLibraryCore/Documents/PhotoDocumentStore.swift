@@ -66,8 +66,10 @@ public actor PhotoDocumentStore {
     /// App copy after its damaged edit file has been set aside.
     nonisolated let libraryIndex = OSAllocatedUnfairLock<PhotoIndexStore?>(initialState: nil)
 
-    /// Keeps a failed rebuild from being retried as a partial first save.
-    private var pendingSidecarRecoveries: [UUID: SidecarError] = [:]
+    /// Keeps a failed rebuild from being retried as a partial first save. The
+    /// sidecar has the rating, flag and keywords from before the file was moved,
+    /// because the library takes a missing file as none.
+    private var pendingSidecarRecoveries: [UUID: (error: SidecarError, sidecar: PhotoSidecar)] = [:]
     /// In-memory lifecycle of every receipt `openInPlace`/`importCopy` has
     /// minted in *this* actor instance's lifetime. Backs
     /// `rollbackNewDocument(_:)`'s single-use, unforgeable-receipt
@@ -1309,15 +1311,13 @@ public actor PhotoDocumentStore {
             }
         } catch let error as SidecarError {
             guard case .corruptSidecar(_, .some, _) = error else { throw error }
-            pendingSidecarRecoveries[documentID] = error
+            pendingSidecarRecoveries[documentID] = (error, try newAppCopySidecar(for: document))
         }
 
-        if let quarantine = pendingSidecarRecoveries[documentID] {
+        if let (quarantine, sidecar) = pendingSidecarRecoveries[documentID] {
             guard let adjustments, let snapshots else { throw quarantine }
             do {
-                try repository.write(
-                    sidecar: newAppCopySidecar(for: document).updating(adjustments: adjustments).updating(snapshots: snapshots)
-                )
+                try repository.write(sidecar: sidecar.updating(adjustments: adjustments).updating(snapshots: snapshots))
             } catch {
                 if case .corruptSidecar(_, let quarantinedAt, let reason) = quarantine {
                     throw SidecarError.corruptSidecar(

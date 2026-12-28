@@ -1735,6 +1735,14 @@ public final class LibraryViewModel: ObservableObject {
                 // drop its error on top of the one they're looking at now. The
                 // damaged file is still there for the next opening.
                 guard isOpening(photo, in: library, generation) else { return }
+                if var failure = loadFailure {
+                    // Before `open`, so that no save meets the damaged file.
+                    do { _ = try await services.libraryService.adjustments(for: photo) } catch { failure = error }
+                    // Even if the user has just moved on: the next opening has
+                    // nothing to report.
+                    alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: failure)
+                    guard isOpening(photo, in: library, generation) else { return }
+                }
                 guard !editor.hasPendingWrites, pendingBatchOperation == batch,
                       editorState == (editor.adjustments, editor.snapshots) else { continue }
 
@@ -1745,11 +1753,6 @@ public final class LibraryViewModel: ObservableObject {
                     isReadOnly: !library.isWritable,
                     snapshots: snapshots
                 )
-                if let loadFailure {
-                    alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: loadFailure)
-                    // Only now, because the next opening has nothing to report.
-                    _ = try? await services.libraryService.adjustments(for: photo)
-                }
                 return
             }
         }

@@ -343,9 +343,11 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
     /// A copy in the App with edits, a rating, a flag and a keyword, whose
     /// edit file is then damaged.
     private func makeDamagedAppPhoto(
-        _ name: String, afterRebuildingTheIndex: Bool = false
+        _ name: String, afterRebuildingTheIndex: Bool = false, isRated: Bool = true, fileManager: FileManager = .default
     ) async throws -> (service: PhotoLibraryService, store: PhotoDocumentStore, document: PhotoDocument) {
-        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store-\(name)"))
+        let store = PhotoDocumentStore(
+            rootURL: temporaryDirectory.appendingPathComponent("Store-\(name)"), fileManager: fileManager
+        )
         let service = try makeService(named: "Support-\(name)", store: store)
         let source = try writeFile(
             Data(repeating: 0x30, count: 64), at: temporaryDirectory.appendingPathComponent("\(name).ARW")
@@ -357,14 +359,19 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         if afterRebuildingTheIndex { try await service.resetRebuildableLocalData() }
         try await service.refreshAppStorageProjection(from: [document])
         let photo = try await appPhoto(service, document)
-        try await service.setRating(4, for: photo)
-        try await service.setFlag(.pick, for: photo)
-        try await service.setKeywords(["Harbor"], for: photo)
-        let repository = FileSidecarRepository(
+        if isRated {
+            try await service.setRating(4, for: photo)
+            try await service.setFlag(.pick, for: photo)
+            try await service.setKeywords(["Harbor"], for: photo)
+        }
+        try damaged.write(to: appPhotoFiles(name, document).sidecarURL(for: photo.id))
+        return (service, store, document)
+    }
+
+    private func appPhotoFiles(_ name: String, _ document: PhotoDocument) -> FileSidecarRepository {
+        FileSidecarRepository(
             libraryRootURL: temporaryDirectory.appendingPathComponent("Store-\(name)/Sidecars/\(document.id.uuidString)")
         )
-        try damaged.write(to: repository.sidecarURL(for: photo.id))
-        return (service, store, document)
     }
 
     private func appPhoto(_ service: PhotoLibraryService, _ document: PhotoDocument) async throws -> PhotoAsset {
@@ -478,5 +485,50 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         XCTAssertEqual(photo.rating, 4)
         let reopened = try await store.loadEditState(documentID: document.id)
         XCTAssertTrue(reopened.adjustments.isNeutral)
+    }
+
+    func testAnAppPhotoWithoutARatingGetsNoNewFileAfterDamagedEdits() async throws {
+        let (_, store, document) = try await makeDamagedAppPhoto("unrated", isRated: false)
+        try await assertTells { _ = try await store.loadEditState(documentID: document.id) }
+        let file = appPhotoFiles("unrated", document).sidecarURL(for: PhotoID(document.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// Closes the folder of the edit files after a damaged one was moved out,
+    /// so that the new file cannot be written.
+    private final class ClosingFileManager: FileManager, @unchecked Sendable {
+        override func moveItem(at source: URL, to destination: URL) throws {
+            try super.moveItem(at: source, to: destination)
+            guard destination.path.contains("/quarantine/") else { return }
+            try setAttributes([.posixPermissions: 0o555], ofItemAtPath: source.deletingLastPathComponent().path)
+        }
+    }
+
+    /// Without a file, the library shows no rating until the save is repeated.
+    func testAnAppPhotoKeepsItsRatingWhenTheNewFileIsWrittenLater() async throws {
+        let (service, store, document) = try await makeDamagedAppPhoto("later", fileManager: ClosingFileManager())
+        func save() async throws {
+            try await store.saveAdjustments(
+                PhotoAdjustments(exposure: 2), documentID: document.id, snapshotsForRecovery: []
+            )
+        }
+        let file = appPhotoFiles("later", document).sidecarURL(for: PhotoID(document.id))
+        let folder = file.deletingLastPathComponent().path
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+        try await assertTells(save)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        try await service.refreshAppStorageProjection(from: [document])
+        let unsaved = try await appPhoto(service, document)
+        XCTAssertEqual(unsaved.rating, 0)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder)
+        try await assertTells(save)
+        try await service.refreshAppStorageProjection(from: [document])
+        let photo = try await appPhoto(service, document)
+        XCTAssertEqual(photo.rating, 4)
+        XCTAssertEqual(photo.flag, .pick)
+        XCTAssertEqual(photo.keywords.map(\.displayValue), ["Harbor"])
+        let saved = try await store.loadAdjustments(documentID: document.id)
+        XCTAssertEqual(saved.exposure, 2)
     }
 }
