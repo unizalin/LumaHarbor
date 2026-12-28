@@ -921,6 +921,8 @@
 "Succeeded" = "成功";
 "Failed" = "失敗";
 "Check source access and the export folder, then try again." = "請確認照片來源可存取，且匯出資料夾可寫入，再試一次。";
+"Not exported because the saved edits are damaged:" = "以下照片先前儲存的編輯已經損壞，所以沒有匯出：";
+"Open each photo and edit it again, then export." = "請打開照片重新編輯，再匯出一次。";
 
 /* Preset import results */
 "Preset Import Results" = "預設集匯入結果";

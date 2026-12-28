@@ -77,6 +77,16 @@ public struct BatchExportReport: Sendable, Equatable {
     }
 }
 
+/// Thrown by the `export` closure of `run(sources:)` when the saved edits of a
+/// photo are damaged. This module cannot read edits, so the caller finds out.
+public struct DamagedEditsError: Error {
+    let filename: String
+
+    public init(filename: String) {
+        self.filename = filename
+    }
+}
+
 /// Counts terminal outcomes without retaining per-photo requests or images.
 public struct BatchExportProgress: Sendable, Equatable {
     public let totalCount: Int
@@ -84,7 +94,10 @@ public struct BatchExportProgress: Sendable, Equatable {
     public private(set) var failedCount = 0
     public private(set) var cancelledCount = 0
     public private(set) var skippedCount = 0
+    /// Leaves out `photosWithDamagedEdits`, because they need another remedy.
     public private(set) var firstFailure: String?
+    /// The filenames of photos that fail every time until the user opens them.
+    public private(set) var photosWithDamagedEdits: [String] = []
 
     public init(totalCount: Int) {
         self.totalCount = totalCount
@@ -94,12 +107,16 @@ public struct BatchExportProgress: Sendable, Equatable {
         succeededCount + failedCount + cancelledCount + skippedCount
     }
 
-    fileprivate mutating func record(_ status: BatchExportItemStatus) {
+    fileprivate mutating func record(_ status: BatchExportItemStatus, damagedEditsOf filename: String?) {
         switch status {
         case .succeeded: succeededCount += 1
         case .failed(let message):
             failedCount += 1
-            firstFailure = firstFailure ?? message
+            if let filename {
+                photosWithDamagedEdits.append(filename)
+            } else {
+                firstFailure = firstFailure ?? message
+            }
         case .cancelled: cancelledCount += 1
         case .skipped: skippedCount += 1
         case .pending, .running: break
@@ -182,7 +199,16 @@ public actor BatchExportQueue {
         var progress = BatchExportProgress(totalCount: sources.count)
         await onProgress?(progress)
         for source in sources {
-            progress.record(await exportStatus { try await export(source, exporter) })
+            var filename: String?
+            let status = await exportStatus {
+                do {
+                    return try await export(source, exporter)
+                } catch let error as DamagedEditsError {
+                    filename = error.filename
+                    throw error
+                }
+            }
+            progress.record(status, damagedEditsOf: filename)
             await onProgress?(progress)
         }
         return progress
