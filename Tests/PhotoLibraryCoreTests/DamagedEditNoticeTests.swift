@@ -341,7 +341,9 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
     // MARK: - Ratings of App photos
 
     /// A photo that was never opened or edited has no folder for its edits yet.
-    /// That is not an error, but a folder that cannot be read is one.
+    /// That is not an error, but a folder that cannot be read is one. Reading
+    /// must not create the folder: with an empty one, the library would drop
+    /// the rating that it keeps while the folder is missing.
     func testAnAppPhotoWithoutAnyEditsReadsAsUneditedAndTakesABatchEdit() async throws {
         let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
         let source = try writeFile(Data(repeating: 0x30, count: 64), at: temporaryDirectory.appendingPathComponent("A.ARW"))
@@ -350,9 +352,9 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         let id = creation.document.id
         let sidecars = temporaryDirectory.appendingPathComponent("Store/Sidecars")
         let folder = sidecars.appendingPathComponent(id.uuidString)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
 
         let unedited = try await store.readAppCopyAdjustments(documentID: id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
         let opened = try await store.loadAdjustments(documentID: id)
         XCTAssertEqual(unedited, opened, "The opening shows the same")
 
@@ -375,6 +377,17 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sidecars.path) }
         let unreadable = try? await store.readAppCopyAdjustments(documentID: id)
         XCTAssertNil(unreadable, "An export would go out without the edits")
+    }
+
+    func testReadingAnAppPhotoKeepsTheRatingWhileTheFolderOfItsEditsIsMissing() async throws {
+        let (service, store, document) = try await makeDamagedAppPhoto("missing")
+        try FileManager.default.removeItem(at: appPhotoFiles("missing", document).libraryRootURL)
+        _ = try await store.readAppCopyAdjustments(documentID: document.id)
+        try await service.refreshAppStorageProjection(from: [document])
+        let kept = try await appPhoto(service, document)
+        XCTAssertEqual(kept.rating, 4)
+        XCTAssertEqual(kept.flag, .pick)
+        XCTAssertEqual(kept.keywords.count, 1)
     }
 
     /// A copy in the App with edits, a rating, a flag and a keyword, whose
