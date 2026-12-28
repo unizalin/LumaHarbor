@@ -12,20 +12,26 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
     private let decoder: any RawDecoding
     private let pipeline: AdjustmentPipeline
     private let renderService: ImageRenderService
+    private let preparationService: ImageRenderService?
     private let brushRenderObserverFactory: @Sendable () -> BrushMaskRenderObserver?
     private let stageTimingObserver: @Sendable (PreviewStageTimings) -> Void
     private let decodedPreviewCache: DecodedPreviewCache
     package let skyMaskStore: SkyMaskStore
 
+    /// - Parameter preparationService: Decodes photos before they are opened. It
+    ///   needs a context of its own, or the open photo has to wait for it.
+    ///   Without one, no photo is prepared.
     public init(
         decoder: any RawDecoding = CoreImageRawDecoder(),
         pipeline: AdjustmentPipeline = AdjustmentPipeline(),
         renderService: ImageRenderService = ImageRenderService(),
+        preparationService: ImageRenderService? = nil,
         skyMaskStore: SkyMaskStore = .shared
     ) {
         self.decoder = decoder
         self.pipeline = pipeline
         self.renderService = renderService
+        self.preparationService = preparationService
         self.brushRenderObserverFactory = { nil }
         self.stageTimingObserver = { _ in }
         self.decodedPreviewCache = DecodedPreviewCache()
@@ -36,6 +42,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         decoder: any RawDecoding,
         pipeline: AdjustmentPipeline = AdjustmentPipeline(),
         renderService: ImageRenderService = ImageRenderService(),
+        preparationService: ImageRenderService? = nil,
         brushRenderObserverFactory: @escaping @Sendable () -> BrushMaskRenderObserver?,
         stageTimingObserver: @escaping @Sendable (PreviewStageTimings) -> Void = { _ in },
         decodedPreviewCache: DecodedPreviewCache = DecodedPreviewCache(),
@@ -44,6 +51,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         self.decoder = decoder
         self.pipeline = pipeline
         self.renderService = renderService
+        self.preparationService = preparationService
         self.brushRenderObserverFactory = brushRenderObserverFactory
         self.stageTimingObserver = stageTimingObserver
         self.decodedPreviewCache = decodedPreviewCache
@@ -79,25 +87,7 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
         let isDrag = request.quality == .interactive && request.isContinuousGesture
         let decodeWhiteBalance = (isDrag ? request.dragWhiteBalanceAnchor : nil) ?? parameters.whiteBalance
-        let recipe = RawRenderRecipeResolver().resolve(
-            RawRenderRecipeInput(
-                policy: request.adjustments.rawRenderingCompatibility,
-                quality: request.decodeQuality,
-                whiteBalance: decodeWhiteBalance,
-                lensCorrection: request.adjustments.lensCorrection,
-                cameraProfileRequest: request.cameraProfileRequest
-            ),
-            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
-        )
-        let decodeRequest = RawDecodeRequest(
-            url: request.url,
-            quality: request.decodeQuality,
-            whiteBalance: decodeWhiteBalance,
-            lensCorrection: request.adjustments.lensCorrection,
-            rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
-            cameraProfileRequest: request.cameraProfileRequest,
-            rawRenderRecipe: recipe
-        )
+        let (decodeRequest, recipe, cacheKey) = decodePlan(for: request, whiteBalance: decodeWhiteBalance)
 
         // Spec §11: never decode, hash or encode on the main thread.
         let decoder = self.decoder
@@ -105,11 +95,6 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         let renderService = self.renderService.configured(for: recipe)
         let brushRenderObserver = brushRenderObserverFactory()
         let decodedPreviewCache = self.decodedPreviewCache
-        let cacheKey = DecodedPreviewCache.Key.make(
-            request: decodeRequest,
-            decoderIdentifier: decoder.identifier,
-            resolvedRecipe: recipe
-        )
 
         let stageTimingObserver = self.stageTimingObserver
         let priority: TaskPriority = request.quality == .interactive ? .userInitiated : .utility
@@ -138,22 +123,10 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
                 }
                 base = try await lookup.value()
             } else if let cacheKey {
-                let lookup = try await decodedPreviewCache.lookupOrStartDecode(for: cacheKey, priority: priority) { context in
-                    let fresh = try decoder.decode(decodeRequest)
-                    try Task.checkCancellation()
-                    guard let layout = ImageRenderService.PreviewBaseLayout(
-                        image: fresh.image, maxBytes: decodedPreviewCache.maxBytes
-                    ) else { return .uncached(fresh) }
-                    let retained = await decodedPreviewCache.materializedBase(
-                        for: cacheKey, bytes: layout.bytes, context: context
-                    ) {
-                        guard !Task.isCancelled,
-                              let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
-                        else { return nil }
-                        return fresh.replacingImage(image)
-                    }
-                    return retained.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(fresh)
-                }
+                let lookup = try await Self.startDecode(
+                    decodeRequest, for: cacheKey, in: decodedPreviewCache,
+                    decoder: decoder, renderService: renderService, priority: priority
+                )
                 base = try await lookup.value()
             } else {
                 base = .uncached(try decoder.decode(decodeRequest))
@@ -270,6 +243,54 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         }
     }
 
+    private func decodePlan(
+        for request: PreviewRequest, whiteBalance: RawWhiteBalance
+    ) -> (request: RawDecodeRequest, recipe: ResolvedRawRenderRecipe, key: DecodedPreviewCache.Key?) {
+        let recipe = RawRenderRecipeResolver().resolve(
+            RawRenderRecipeInput(
+                policy: request.adjustments.rawRenderingCompatibility,
+                quality: request.decodeQuality,
+                whiteBalance: whiteBalance,
+                lensCorrection: request.adjustments.lensCorrection,
+                cameraProfileRequest: request.cameraProfileRequest
+            ),
+            capabilities: RawDecoderCapabilities(decoderIdentifier: decoder.identifier)
+        )
+        let decodeRequest = RawDecodeRequest(
+            url: request.url,
+            quality: request.decodeQuality,
+            whiteBalance: whiteBalance,
+            lensCorrection: request.adjustments.lensCorrection,
+            rawRenderingCompatibility: request.adjustments.rawRenderingCompatibility,
+            cameraProfileRequest: request.cameraProfileRequest,
+            rawRenderRecipe: recipe
+        )
+        return (decodeRequest, recipe, DecodedPreviewCache.Key.make(
+            request: decodeRequest, decoderIdentifier: decoder.identifier, resolvedRecipe: recipe
+        ))
+    }
+
+    private static func startDecode(
+        _ request: RawDecodeRequest, for key: DecodedPreviewCache.Key, in cache: DecodedPreviewCache,
+        decoder: any RawDecoding, renderService: ImageRenderService, priority: TaskPriority,
+        preparingNextTo openPath: String? = nil
+    ) async throws -> DecodedPreviewCache.DecodeLookup {
+        try await cache.lookupOrStartDecode(for: key, priority: priority, preparingNextTo: openPath) { context in
+            let fresh = try decoder.decode(request)
+            try Task.checkCancellation()
+            guard let layout = ImageRenderService.PreviewBaseLayout(
+                image: fresh.image, maxBytes: cache.maxBytes
+            ) else { return .uncached(fresh) }
+            let retained = await cache.materializedBase(for: key, bytes: layout.bytes, context: context) {
+                guard !Task.isCancelled,
+                      let image = try? renderService.materializePreviewBase(fresh.image, layout: layout)
+                else { return nil }
+                return fresh.replacingImage(image)
+            }
+            return retained.map(DecodedPreviewCache.Decoded.retained) ?? .uncached(fresh)
+        }
+    }
+
     private static func applyingWhiteBalanceDelta(
         from anchor: RawWhiteBalance, to target: RawWhiteBalance, decoded: DecodedRawImage, url: URL
     ) throws -> CIImage {
@@ -291,6 +312,24 @@ public struct CoreImagePreviewRenderer: PreviewRendering {
         filter.neutral = CIVector(x: temperature + requested.temperatureOffsetKelvin, y: tint + requested.tintOffset)
         filter.targetNeutral = CIVector(x: temperature + anchored.temperatureOffsetKelvin, y: tint + anchored.tintOffset)
         return filter.outputImage ?? decoded.image
+    }
+}
+
+extension CoreImagePreviewRenderer: PreviewPreparing {
+    package func canPrepare(nextTo openPhoto: URL) async -> Bool {
+        guard preparationService != nil else { return false }
+        return await decodedPreviewCache.hasRoomToPrepare(nextTo: openPhoto.standardizedFileURL.path)
+    }
+
+    package func prepare(_ request: PreviewRequest, nextTo openPhoto: URL) async {
+        let whiteBalance = AdjustmentMapping.renderParameters(for: request.adjustments).whiteBalance
+        let (decodeRequest, recipe, key) = decodePlan(for: request, whiteBalance: whiteBalance)
+        guard let key, let preparationService else { return }
+        _ = try? await Self.startDecode(
+            decodeRequest, for: key, in: decodedPreviewCache, decoder: decoder,
+            renderService: preparationService.configured(for: recipe), priority: .utility,
+            preparingNextTo: openPhoto.standardizedFileURL.path
+        ).value()
     }
 }
 

@@ -69,7 +69,8 @@ struct AppServices {
         let previewRenderer = CoreImagePreviewRenderer(
             decoder: decoder,
             pipeline: pipeline,
-            renderService: renderService
+            renderService: renderService,
+            preparationService: ImageRenderService(yields: true)
         )
 
         let libraryService = try PhotoLibraryService(locations: locations, decoder: decoder)

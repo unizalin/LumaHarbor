@@ -4,20 +4,32 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-28，最新的產品程式碼是 `492eb4fb`（重新連結照片的提示），自動測試、兩端建置與 Gemini 審查通過，未安裝。前兩個基準是 `90cdf91e`（搬入 Lightroom 修圖的小修正）與 `ba1e97f9`（Mac 七個視窗，D-075）。再前一個是 `d4002e99`（iPad 視窗與圖庫側欄，D-073），已驗證，以合併後的 `54f44737` 安裝。版本仍是 0.3.2（build 8）。實體 iPad 與 Mac 安裝的都是 `54f44737`。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。實體 iPad 正式版同為 0.3.2（8），描述檔 2026-12-30 21:37 UTC 到期。
+截至 2026-12-28，最新的產品程式碼是 `a20d8223`（Mac 先準備好下一張，D-074），自動測試、兩端建置與 Gemini 審查通過，未安裝。前三個基準是 `492eb4fb`（重新連結照片的提示）、`90cdf91e`（搬入 Lightroom 修圖的小修正）與 `ba1e97f9`（Mac 七個視窗，D-075）。再前一個是 `d4002e99`（iPad 視窗與圖庫側欄，D-073），已驗證，以合併後的 `54f44737` 安裝。版本仍是 0.3.2（build 8）。實體 iPad 安裝的是 `54f44737`（2026-12-27，紀錄已搬到歷史頁），Mac 是 `82199129`（2026-12-28 01:44 由另一個工作階段安裝，安裝紀錄還沒併入）。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。實體 iPad 正式版同為 0.3.2（8），描述檔 2026-12-30 21:37 UTC 到期。
 
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-28 重新連結照片後立刻開另一張又失敗時，關閉照片不再跳出「無法重新開啟」。撰寫者 Claude，分支 `claude/relink-prompt-state`，基底 `dee81553`。畫面、資料格式不變。
+- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，[PR #192](https://github.com/unizalin/LumaHarbor/pull/192)，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
+  - 做法：第一張畫面出現後，用自己的低優先權通道先解碼下一張（往回看時是上一張），一動滑桿就停。快取上限、照片外觀、資料格式都沒變。iPad 沒有開啟。
+  - 實測（24 MP 合成照片）：App 圖庫流程由 86–113 ms 變成 15–27 ms，3.9 到 5.6 倍。拖滑桿最慢一幀的中位數，和舊版相差 −2.1% 到 +2.0%。
+  - 照片顯示區的長邊超過約 1,790 點（Retina 約 900 點）時，停留較久就和以前一樣快。
+  - `PASS`：`a20d8223` 分組與依序測試都是 4,130 項、跳過 44 項、0 失敗（53 秒、353 秒，含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
+  - 依序測試第一輪 `FAIL` 一項（`testPhotosInAFolderThatWasEmptiedAreNew`）：那 5 秒內系統時鐘往回跳 2.09 秒（剛重開機後的對時），測試把檔案當成剛寫完。和這次的程式無關，停止後從頭重跑才通過。
+  - Gemini 唯讀審查（只傳程式與測試的差異）：`79482066`、`15609b0c` 是 `FAIL`，都已修正；`19a0c0d1` 與最後的 `a20d8223` 是 `PASS`。
+  - Mac 隔離測試版與 iPad 模擬器操作 `PASS`（Claude 自評）：切換、拖曝光後立刻切換再切回都正確，修圖只寫到被修的那張，照片檔逐位元組沒變。
+  - 留給下一個 PR（低）：`testAnEditStopsThePreparationAndTheNextSharpPictureStartsItAgain` 沒有檢查先後順序。
+  - 觀察（iPad，這次沒改到的部分）：模擬器裡一秒拖 61 點，滑桿沒有動；1.2 秒拖 79 點就正常。
+  - 發現（舊行為，未改）：產生縮圖時若遇到損壞的修圖檔，會先把它移走，之後開啟那張照片就沒有提示。
+  - `NOT RUN`：實體 iPad 的速度和記憶體。未安裝。
+- 2026-12-28 重新連結照片後立刻開另一張又失敗時，關閉照片不再跳出「無法重新開啟」。撰寫者 Claude，分支 `claude/relink-prompt-state`，基底 `dee81553`，[PR #191](https://github.com/unizalin/LumaHarbor/pull/191) 已合併。畫面、資料格式不變。
   - `PASS`：`492eb4fb` 分組與依序測試都是 4,102 項、跳過 44 項、0 失敗；兩端 Release 建置通過。Gemini 第一次 `FAIL`（只改測試的舊版），改修產品後 `PASS`。
   - `NOT RUN`：在 iPad 上實際操作。
-- 2026-12-28 搬入 Lightroom 修圖時，沒用到的 Point Color 不再列為「沒帶過來」。撰寫者 Claude，分支 `claude/unused-point-color`，基底 `9587de33`，已併入 `82199129`。匯入的數值、照片外觀、資料格式都沒變。
+- 2026-12-28 搬入 Lightroom 修圖時，沒用到的 Point Color 不再列為「沒帶過來」。撰寫者 Claude，分支 `claude/unused-point-color`，基底 `9587de33`，[PR #190](https://github.com/unizalin/LumaHarbor/pull/190) 已合併。匯入的數值、照片外觀、資料格式都沒變。
   - `PASS`：`90cdf91e` 分組與依序測試都是 4,101 項、跳過 44 項、0 失敗；兩端 Release 建置通過（iPad 未簽署）。拿掉修正，新測試會失敗。
   - 分組測試第一次有 1 項失敗，原因是上一則修好的舊問題。
   - Gemini 唯讀審查：第一次 `FAIL`（兩項中），修正後對 `90cdf91e` 是 `PASS`。三項低不改，都是 Lightroom 不會寫出的格式。
   - `NOT RUN`：在 App 內用真實檔案操作。
-- 2026-12-27 Mac 其他七個視窗改用匯出視窗的版面（[D-075](DECISIONS.md)），並修正「複製調整」的按鈕寫成「副本」。撰寫者 Claude，分支 `claude/mac-windows-layout`，基底 `9587de33`，[PR #189](https://github.com/unizalin/LumaHarbor/pull/189)。圖只在本機。
+- 2026-12-27 Mac 其他七個視窗改用匯出視窗的版面（[D-075](DECISIONS.md)），並修正「複製調整」的按鈕寫成「副本」。撰寫者 Claude，分支 `claude/mac-windows-layout`，基底 `9587de33`，[PR #189](https://github.com/unizalin/LumaHarbor/pull/189) 已合併。圖只在本機。
   - 視窗：設定、進階篩選、編輯關鍵字、同步設定（含複製與貼上調整）、搬入 Lightroom 修圖、匯入預設集、筆刷重新命名。共用元件是 `SheetWindow`；設定立刻生效，只用其中的列。
   - 操作上不同的地方：「複製調整」會顯示來源照片；「清除篩選」移到右上角；「搬入 Lightroom 修圖」的高度跟著內容，最高 680；選項太長的語言，一排按鈕改成選單。iPad 只有「複製」兩個字的變更。
   - 不變：每個按鈕做的事、存檔與匯出的內容、RAW 原檔、資料格式。
@@ -27,7 +39,7 @@
   - 畫面 `PASS`（Claude 自評，測試程式擷取，不是安裝版）：七個視窗與草圖逐一對照，看過淺色與 8 種語言（「搬入 Lightroom 修圖」看了 5 種）。重新命名的 Return 與 Escape 鍵、找到照片後視窗變高，都執行過。
   - `NOT RUN`：在 Mac App 與 iPad 上實際操作、旁白、勾選「依拍攝日期篩選」時視窗當場變高。
   - 下一步：合併後安裝到 Mac 與 iPad（使用者已核准）。
-- 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，依 [D-074](DECISIONS.md) 第 2 段。
+- 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，[PR #188](https://github.com/unizalin/LumaHarbor/pull/188) 已合併，依 [D-074](DECISIONS.md) 第 2 段。
   - `Scripts/install-release.sh mac|ipad`：檢查、建置、備份、安裝、比對資料。LumaHarbor 開著、commit 不在主線、空間不足或缺天空模型時會拒絕。
   - `Scripts/run-isolated-mac.sh <測試資料夾>`：開一份碰不到正式圖庫的測試版，沒有隔離好就不啟動。
   - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App、圖庫與 iPad 走完整個流程，共 50 項。故意弄壞六處，都會失敗。
@@ -35,23 +47,6 @@
   - `PASS`：`ed1672b9` 分組測試（54 秒）與依序測試（373 秒）都是 4,095 項、跳過 44 項、0 失敗。產品程式碼和兩端 Release 建置都通過的 `42e23a99` 完全相同。
   - `PASS`：用 60 張合成照片實際開一次隔離版，在圖庫開啟一張照片。測試版沒有開啟任何正式圖庫的檔案；正式圖庫的檔案雜湊、大小、修改時間與照片來源，前後完全相同。使用者的 LumaHarbor 當時一直開著，沒有受影響。
   - `NOT RUN`：用新指令實際安裝到 Mac 與 iPad，等第 5 段。
-- 2026-12-27 加快開發流程，不改產品程式碼。撰寫者 Claude，分支 `claude/faster-dev-loop-2`，基底 `09502d8b`，[PR #187](https://github.com/unizalin/LumaHarbor/pull/187) 已合併，依 [D-074](DECISIONS.md) 第 1 段。細節見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 B 與 C。
-  - 本頁改短，舊紀錄原文搬到封存檔。
-  - `Scripts/test-parallel.py` 把完整測試分組同時跑：連續 10 次 `PASS`，每次 4,095 項、跳過 44 項、0 失敗，54 到 55 秒。依序跑同一版 357 秒，逐項結果相同。合併前仍要依序跑一次。中途停止或逾時，不會留下測試程式。
-  - 修正兩個不穩定的測試，其中 `testABatchDuringAReloadIsNotLost` 曾經卡死，現在一定會結束。
-  - Gemini 唯讀審查（只傳這次的差異與本頁）：第一次對 `42e23a99` 是 `FAIL`（兩項中、三項低），修正後第二次對 `726bd786` 是 `PASS`。剩三項低風險建議，在下一個 PR 處理。
-  - `726bd786` 分組與依序（357 秒）都是 4,095 項、0 失敗。兩端 Release 建置 `PASS`。沒有產品變更，不需安裝。
-- 2026-12-27 新增兩份參考文件，沒有改程式。撰寫者 Claude，分支 `claude/ui-rules-and-map`，基底 `09502d8b`，[PR #186](https://github.com/unizalin/LumaHarbor/pull/186) 已合併。
-  - [畫面規則表](../development/ui-rules.md)：Mac 和 iPad 的字級、間距、設定列與視窗並排，已對到 [D-072](DECISIONS.md) 與 [D-073](DECISIONS.md)，並列出還不一致的地方。改版面前先看。
-  - [修改地圖](../development/change-map.md)：想改什麼、去哪裡改、會不會影響另一個平台。
-  - `PASS`：兩份文件提到的檔案與連結都存在，數字對照 `54f44737` 的程式。建置與測試 `NOT RUN`，因為沒有改程式。
-  - 下一步：見「待使用者決定」。
-- 2026-12-27 安裝 `54f44737`（iPad 所有視窗與圖庫側欄，[D-073](DECISIONS.md)，[PR #184](https://github.com/unizalin/LumaHarbor/pull/184)）。使用者同意兩台都裝，撰寫者 Claude。
-  - iPad 與 Mac 的 Release 版都從 `54f44737` 建置，版本 0.3.2 (8)，簽章有效，都附天空模型。
-  - 21:53 實體 iPad 安裝 `PASS`：安裝前完整備份；安裝後資料與備份相同；能啟動，沒有當機紀錄。啟動後照片紀錄只有 10 張的「最後看到時間」改變。App 內的 319 張照片檔逐檔比對，沒有增減或改變。描述檔仍是 2026-12-30 21:37 UTC 到期。
-  - 22:05 使用者關閉 App 後，Mac 安裝 `PASS`：安裝前完整備份資料與舊版 App；安裝的檔案與建置結果相同，簽章有效，能啟動，沒有當機紀錄。資料檔 168 個與照片紀錄 155 筆逐一比對，完全相同。5 個來源中只有 1 個在線，它的 4 筆修圖檔內容不變，84 張照片檔的數量、大小與修改時間不變；另外 4 個離線，核對為 `NOT RUN`。
-  - `NOT RUN`：在實體 iPad 與正式版 Mac App 上實際操作。安裝與啟動檢查不能取代功能驗收。
-  - 下一步：兩端都已是 `54f44737`，由使用者試用。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。歷史原文：[2026-12-27 以前](archive/CURRENT-history-2026-12-27.md)、[2026-12-03 以前](archive/CURRENT-history-2026-12-03.md)
 - 本頁上限 20 KB。超過時，把較舊的紀錄原文搬到 `archive/`，還沒驗證的項目留在下面的 gate 表。用 `Scripts/check-current.py` 檢查大小與產品基準。
 
@@ -62,7 +57,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `claude/fixed-install-commands` | 以分支最新提交為準 | Claude Code | 基底 `4f05b235`，[D-074](DECISIONS.md) 第 2 段。不改產品程式碼 |
+| `claude/prepare-next-photo` | 以分支最新提交為準 | Claude Code | 基底 `9587de33`，[D-074](DECISIONS.md) 第 3 段。只在 Mac 開啟 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。

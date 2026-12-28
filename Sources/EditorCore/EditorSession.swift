@@ -178,6 +178,17 @@ public final class EditorBrushDisplayState: ObservableObject {
     }
 }
 
+/// A photo that will probably be opened next, with its saved edits.
+public struct UpcomingPhoto: Sendable {
+    public let url: URL
+    public let adjustments: PhotoAdjustments
+
+    public init(url: URL, adjustments: PhotoAdjustments) {
+        self.url = url
+        self.adjustments = adjustments
+    }
+}
+
 /// Drives the editing surface for one photo.
 @MainActor
 public final class EditorSession: ObservableObject {
@@ -427,6 +438,12 @@ public final class EditorSession: ObservableObject {
     internal var histogramTask: Task<Void, Never>?
     internal var originalRenderTask: Task<Void, Never>?
     internal var croppedOriginalTask: Task<Void, Never>?
+    /// Names the photo to decode ahead while the open one is not being edited.
+    /// Without it nothing is prepared.
+    public var upcomingPhoto: (@MainActor () async -> UpcomingPhoto?)?
+    internal var preparation: Task<Void, Never>?
+    /// The photo that is being prepared or already is. An edit forgets it.
+    internal var preparedURL: URL?
     @Published internal var originalNeedsDecode = false
     internal var originalPreviewPixelDimension = 1_600
     internal var previewSubmissionTask: Task<Void, Never>?
@@ -680,6 +697,7 @@ public final class EditorSession: ObservableObject {
         histogramTask?.cancel()
         originalRenderTask?.cancel()
         croppedOriginalTask?.cancel()
+        preparation?.cancel()
         previewSubmissionTask?.cancel()
         eyedropperRefinementTask?.cancel()
         cloudAnalysisTask?.cancel()

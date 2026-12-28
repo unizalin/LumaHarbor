@@ -28,6 +28,7 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 色彩、細節、曲線等面板的內容 | `AdjustmentUI/` 裡名稱以 `Panel.swift` 結尾的檔案 |
 | 工具的名稱與搜尋 | `AdjustmentUI/InspectorCatalog/InspectorCatalog.swift` |
 | 照片算出來的樣子 | `RawProcessingCore/Pipeline/AdjustmentPipeline.swift`；局部調整在 `RawProcessingCore/Pipeline/LocalAdjustmentRenderer.swift` |
+| 開照片與拖滑桿時的預覽、快取、先準備下一張 | `RawProcessingCore/Preview/`、`EditorCore/EditorSession+Preview.swift`。下一張是哪一張由 `LibraryViewModel.swift` 決定，iPad 還沒開啟 |
 | 一鍵初修 | 分析 `RawProcessingCore/FirstEdit/`、流程 `EditorCore/EditorSession+FirstEdit.swift`、畫面 `AdjustmentUI/FirstEditPanel.swift` |
 | 圖庫的篩選與排序 | `EditorCore/LibraryQueryEngine.swift`、`PhotoLibraryCore/Index/PhotoIndexStore.swift` |
 | 連拍分組與照片比較 | `EditorCore/PhotoBurstGrouping.swift`、`AdjustmentUI/PhotoBurstPickView.swift`、`AdjustmentUI/PhotoComparisonView.swift` |

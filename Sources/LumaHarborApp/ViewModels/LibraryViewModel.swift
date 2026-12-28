@@ -128,6 +128,8 @@ public final class LibraryViewModel: ObservableObject {
         }
     }
     @Published private(set) var selectedPhotoID: PhotoID?
+    /// 1 after a step to the next photo, -1 after one to the previous photo.
+    private var photoStep = 1
     var selectedPhotoIDs: Set<PhotoID> { libraryQuery.selectedPhotoIDs }
     var visiblePhotos: [PhotoAsset] { libraryQuery.photos }
     /// The photos of the grid, for the filmstrip and the next and previous photo.
@@ -454,6 +456,7 @@ public final class LibraryViewModel: ObservableObject {
         editor.onSaved = { [weak self] photoID, hasEdits in
             self?.updateEditBadge(photoID: photoID, hasEdits: hasEdits)
         }
+        editor.upcomingPhoto = { [weak self] in await self?.upcomingPhoto() }
         presetLibrary.attach(myRepository: services.myPresetsRepository)
     }
 
@@ -1784,7 +1787,19 @@ public final class LibraryViewModel: ObservableObject {
         }
         let next = index + offset
         guard photos.indices.contains(next) else { return }
+        photoStep = offset
         requestSelectPhoto(photos[next].id)
+    }
+
+    /// The photo after the open one, in the direction of the last step.
+    private func upcomingPhoto() async -> UpcomingPhoto? {
+        guard let services, let library = selectedLibrary, library.isOnline else { return nil }
+        let photos = filmstripPhotos
+        guard let index = photos.firstIndex(where: { $0.id == selectedPhotoID }),
+              photos.indices.contains(index + photoStep) else { return nil }
+        let photo = photos[index + photoStep]
+        guard let adjustments = await services.libraryService.undamagedAdjustments(for: photo) else { return nil }
+        return UpcomingPhoto(url: photo.url(inLibraryRootedAt: library.rootURL), adjustments: adjustments)
     }
 
     // MARK: - Export

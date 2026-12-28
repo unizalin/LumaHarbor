@@ -13,6 +13,8 @@ extension EditorSession {
         snapshots: [EditSnapshot] = []
     ) {
         cancelPendingWork()
+        // The first picture of the prepared photo takes over a running decode.
+        if sourceURL != preparedURL { cancelPreparation() }
         saveSession &+= 1
 
         self.photo = photo
@@ -108,6 +110,7 @@ extension EditorSession {
     /// — this drops `history`, so anything unsaved at this point is gone.
     public func close() {
         cancelPendingWork()
+        cancelPreparation()
         saveSession &+= 1
         photo = nil
         sourceURL = nil
