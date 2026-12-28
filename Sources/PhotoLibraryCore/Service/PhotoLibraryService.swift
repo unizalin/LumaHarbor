@@ -3111,7 +3111,7 @@ public actor PhotoLibraryService {
     /// none, for example because a damaged one was set aside. A neutral value
     /// would count as the user's choice, and the next scan would show it.
     private func indexedCuration(of photo: PhotoAsset) -> PhotoCuration {
-        (try? index.photo(id: photo.id)).map(Self.curation(of:)) ?? .neutral
+        Self.curation(of: (try? index.photo(id: photo.id)) ?? photo)
     }
 
     /// Persists adjustments to the portable sidecar. An iPad document store

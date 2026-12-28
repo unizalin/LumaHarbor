@@ -263,7 +263,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             saveAdjustments: { [weak session] adjustments, photo in
                 let state = await session?.documentEdits(for: photo.id)
                 try await Self.replacingDamagedEdits(
-                    of: photo.id.rawValue, with: (adjustments, state?.snapshots), dependencies: dependencies
+                    of: photo.id, in: session, adjustments: adjustments, dependencies: dependencies
                 ) {
                     try await store.saveAdjustments(
                         adjustments, documentID: photo.id.rawValue, snapshotsForRecovery: state?.snapshots
@@ -285,7 +285,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             saveSnapshots: { [weak session] snapshots, photo in
                 let state = await session?.documentEdits(for: photo.id)
                 try await Self.replacingDamagedEdits(
-                    of: photo.id.rawValue, with: (state?.adjustments, snapshots), dependencies: dependencies
+                    of: photo.id, in: session, snapshots: snapshots, dependencies: dependencies
                 ) {
                     try await store.saveSnapshots(
                         snapshots, documentID: photo.id.rawValue, adjustmentsForRecovery: state?.adjustments
@@ -299,22 +299,25 @@ public final class PhotoDocumentEditor: ObservableObject {
     /// photo is open, sets it aside, writes what is on screen to a new one and
     /// throws the error that tells the user. Otherwise no save would ever
     /// succeed. `PhotoDocumentStore` does the same for App copies.
+    ///
+    /// `adjustments` or `snapshots` is what `save` writes. The other one comes
+    /// from the screen.
     private static func replacingDamagedEdits(
-        of documentID: UUID, with state: (adjustments: PhotoAdjustments?, snapshots: [EditSnapshot]?),
+        of photoID: PhotoID, in session: EditorSession?,
+        adjustments: PhotoAdjustments? = nil, snapshots: [EditSnapshot]? = nil,
         dependencies: PhotoDocumentEditorDependencies, save: @Sendable () async throws -> Void
     ) async throws {
         do {
             try await save()
         } catch let error as SidecarError {
-            // A partial caller cannot reconstruct what was in the damaged file.
-            guard case .corruptSidecar(_, .none, _) = error,
-                  let adjustments = state.adjustments, let snapshots = state.snapshots,
-                  let resolve = dependencies.resolveIndexedAsset else { throw error }
-            let document = try await dependencies.store.loadDocument(id: documentID)
+            guard case .corruptSidecar(_, .none, _) = error, let resolve = dependencies.resolveIndexedAsset else { throw error }
+            let document = try await dependencies.store.loadDocument(id: photoID.rawValue)
             guard let id = document.indexedPhotoID,
-                  case .external(_, let root, _, let photo?) = try await resolve(document.workingURL, id) else { throw error }
+                  case .external(_, let root, _, let photo?) = try await resolve(document.workingURL, id),
+                  let onScreen = session?.documentEdits(for: photoID) else { throw error }
             if let moved = try await dependencies.store.setAsideDamagedEdits(
-                of: photo, libraryRoot: root, replacingWith: (adjustments, snapshots)
+                of: photo, libraryRoot: root,
+                replacingWith: (adjustments ?? onScreen.adjustments, snapshots ?? onScreen.snapshots)
             ) { throw moved }
             // Adjustments and snapshots are saved on their own. The other save
             // has replaced the file and told the user.
@@ -445,7 +448,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                 runtimeDocument = await reconciledInPlaceDocument(loadedDocument, resolvedTo: resolved)
             }
 
-            let state = try await loadEditorState(for: runtimeDocument)
+            let state = try await loadEditorState(for: runtimeDocument, token: token)
             guard isCurrent(token) else {
                 candidateScope?.stop()
                 return
@@ -703,7 +706,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     scope.stop()
                     return
                 }
-                let state = try await self.loadEditorState(for: relinkedDocument)
+                let state = try await self.loadEditorState(for: relinkedDocument, token: token)
                 guard self.isCurrent(token) else {
                     scope.stop()
                     return
@@ -852,7 +855,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     return
                 }
 
-                let state = try await self.loadEditorState(for: creation.document)
+                let state = try await self.loadEditorState(for: creation.document, token: token)
 
                 guard !Task.isCancelled, self.isCurrent(token) else {
                     await self.discard(creation, sourceScope: mode == .inPlace ? scope : nil)
@@ -1096,7 +1099,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                             return
                         }
                     }
-                    let state = try await self.loadEditorState(for: existingDocument, indexed: photo.map { ($0, scopeURL) })
+                    let state = try await self.loadEditorState(for: existingDocument, indexed: photo.map { ($0, scopeURL) }, token: token)
                     guard !Task.isCancelled, self.isCurrent(token) else {
                         scope.stop()
                         return
@@ -1187,7 +1190,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     return
                 }
 
-                let state = try await self.loadEditorState(for: creation.document, indexed: photo.map { ($0, scopeURL) })
+                let state = try await self.loadEditorState(for: creation.document, indexed: photo.map { ($0, scopeURL) }, token: token)
                 guard !Task.isCancelled, self.isCurrent(token) else {
                     await self.discard(creation, sourceScope: scope)
                     return
@@ -1315,7 +1318,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     return
                 }
 
-                let state = try await self.loadEditorState(for: loadedDocument)
+                let state = try await self.loadEditorState(for: loadedDocument, token: token)
                 guard !Task.isCancelled, self.isCurrent(token) else { return }
 
                 let oldFlushed = await self.flushCurrentDocumentIfDirty()
@@ -1433,7 +1436,7 @@ public final class PhotoDocumentEditor: ObservableObject {
     )
 
     private func loadEditorState(
-        for document: PhotoDocument, indexed: (PhotoAsset, URL)? = nil
+        for document: PhotoDocument, indexed: (PhotoAsset, URL)? = nil, token: OperationToken
     ) async throws -> OpenEditorState {
         let decoder = dependencies.decoder
         let workingURL = document.workingURL
@@ -1453,6 +1456,9 @@ public final class PhotoDocumentEditor: ObservableObject {
            case .external(_, let root, _, let photo?) = try await resolve(workingURL, document.indexedPhotoID) {
             connected = (photo, root)
         }
+        // From here on, damaged edits are set aside. Nobody would be told when
+        // another photo has been opened in the meantime.
+        guard isCurrent(token) else { throw CancellationError() }
         var boundDocument = document
         let state: (adjustments: PhotoAdjustments, snapshots: [EditSnapshot])
         do {
@@ -1462,6 +1468,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             state = try await dependencies.store.loadEditState(documentID: document.id)
         } catch {
             guard case .corruptSidecar(_, .none, _)? = error as? SidecarError, let (photo, root) = connected else { throw error }
+            guard isCurrent(token) else { throw CancellationError() }
             // The user is told now, so the next attempt can open the photo.
             throw try await dependencies.store.setAsideDamagedEdits(of: photo, libraryRoot: root) ?? error
         }

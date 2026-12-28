@@ -73,7 +73,7 @@ private struct SelectivelyFailingDecoder: RawDecoding {
 /// gated call has actually been entered (and is now blocked), instead of
 /// guessing with a fixed `Task.sleep` -- a test drives the two operations it
 /// cares about entirely off these signals, never off wall-clock time.
-private final class GatedDecoder: RawDecoding, @unchecked Sendable {
+final class GatedDecoder: RawDecoding, @unchecked Sendable {
     let identifier = DecoderIdentifier(kind: "fake-gated", version: "1")
     private let lock = NSLock()
     private var semaphores: [URL: DispatchSemaphore] = [:]
