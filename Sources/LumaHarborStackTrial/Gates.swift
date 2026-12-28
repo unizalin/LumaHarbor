@@ -128,10 +128,11 @@ struct Gates {
     private mutating func milkyWay(_ transforms: [Int: StackTransform], _ reference: Int, sky: StackPlane, clearSky: Region, ground: Region) {
         func stack(_ scene: NightScene, noise: Bool) -> StackImage {
             let stack = StackAccumulator(width: scene.width, height: scene.height, cleans: true, sky: sky)
+            let light = StackSkyLight(reference: scene.render(reference, noise: noise), sky: sky)
             for i in used {
                 guard let transform = transforms[i] else { continue }
-                let grid = StackWarpGrid(transform.inverse, width: scene.width, height: scene.height)
-                stack.add(scene.render(i, noise: noise), grid: i == reference ? nil : grid)
+                let grid = StackWarpGrid(transform.inverse, width: scene.width, height: scene.height), image = scene.render(i, noise: noise)
+                stack.add(image, grid: i == reference ? nil : grid, light: i == reference ? nil : light.difference(to: image, grid: grid))
             }
             let result = stack.result()
             StackHotPixels.repair(result, exceptSky: sky)

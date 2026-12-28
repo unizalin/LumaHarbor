@@ -21,7 +21,7 @@ final class StarStackerTests: XCTestCase {
 
     /// Frames from the made-up sky, with one thing wrong for some of them.
     private struct Reader: StackFrameReading {
-        enum Flaw { case missing, stacked, otherLens, clouds, shaken, otherSky, turned, breaksLater }
+        enum Flaw { case missing, stacked, otherLens, clouds, shaken, otherSky, turned, litByACar, breaksLater }
 
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
@@ -54,6 +54,12 @@ final class StarStackerTests: XCTestCase {
                 // The first half shows this sky and the second half another one.
                 let other = NightScene.mirrored(image)
                 for i in 0..<image.count { image.pixels[i] = narrow((wide(image.pixels[i]) + wide(other.pixels[i])) / 2) }
+            }
+            if flaws[index] == .litByACar {
+                for i in 0..<image.count {
+                    let light = Float16(0.06 * exp(-Double(i % scene.width) / 120))
+                    image.pixels[i] += SIMD4(light / 2, light * 0.8, light, 0)
+                }
             }
             if flaws[index] == .shaken { image = NightScene.shaken(image) }
             return halfSize ? NightScene.halved(image) : image
@@ -155,6 +161,24 @@ final class StarStackerTests: XCTestCase {
         // The ground is the same in both.
         for x in stride(from: 5, to: 470, by: 11) {
             XCTAssertEqual(results[0].value(x, 310).y, results[1].value(x, 310).y, accuracy: 0.0002)
+        }
+    }
+
+    /// Nobody sees a little more light until the stack is edited.
+    func testTheSkyIsAsBrightAsInTheReference() async throws {
+        var results: [StackImage] = []
+        let scene = scene(6), plan = try await StarStacker(reader: Reader(scene: scene, flaws: [5: .litByACar])).plan(photos(6))
+        XCTAssertEqual(plan.usableCount, 6)
+        for flaws in [[:], [5: .litByACar]] as [[Int: Reader.Flaw]] {
+            let stacker = StarStacker(reader: Reader(scene: scene, flaws: flaws))
+            let done = try await stacker.stack(plan, options: StarStackOptions(), in: folder, name: "sky")
+            results.append(try RawStackFrameReader().frame(at: done.url, halfSize: false))
+        }
+        for y in stride(from: 0, to: 168, by: 24) {
+            for x in stride(from: 0, to: 480, by: 24) {
+                let light = results.map { image in stackMedian((0..<24 * 24).map { image.value(x + $0 % 24, y + $0 / 24).z }) }
+                XCTAssertEqual(light[1], light[0], accuracy: 0.0012, "at \(x), \(y)")
+            }
         }
     }
 

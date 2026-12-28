@@ -141,10 +141,18 @@ private struct StarStackJob {
     private func milkyWay(_ transforms: [StackTransform], _ middle: Int) throws -> StackImage {
         let sky = options.keepsGround ? plan.sky : nil
         let stack = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans, sky: sky)
-        for index in frames.indices {
+        // The reference comes first, because the others take their light from it.
+        var light: StackSkyLight?
+        for (done, index) in ([middle] + frames.indices.filter { $0 != middle }).enumerated() {
             let image = try load(index)
-            stack.add(image, grid: index == middle ? nil : grid(transforms[index].inverse))
-            progress(index + 1, steps)
+            if index == middle {
+                light = plan.sky.map { StackSkyLight(reference: image, sky: $0) }
+                stack.add(image, grid: nil)
+            } else {
+                let grid = grid(transforms[index].inverse)
+                stack.add(image, grid: grid, light: light?.difference(to: image, grid: grid))
+            }
+            progress(done + 1, steps)
         }
         let result = stack.result()
         if options.cleans, sky != nil { StackHotPixels.repair(result, exceptSky: sky) }

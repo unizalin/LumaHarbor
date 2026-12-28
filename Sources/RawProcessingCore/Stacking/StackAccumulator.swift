@@ -35,13 +35,14 @@ package final class StackAccumulator: @unchecked Sendable {
     /// - Parameter grid: Where each pixel of the result lies in this frame, for
     ///   the sky. `nil` takes the frame as it is. The reference has to come this
     ///   way: next to the ground it may be the only one that shows the sky.
-    package func add(_ frame: StackImage, grid: StackWarpGrid?) {
+    /// - Parameter light: What the sky of this frame lacks against the reference.
+    package func add(_ frame: StackImage, grid: StackWarpGrid?, light: StackSkyLight.Difference? = nil) {
         precondition(frame.width == width && frame.height == height)
         added += 1
         let seed = UInt64(added) &* 0x9E37_79B9_7F4A_7C15
-        // The light of the sky changes a little from frame to frame, so a frame
-        // that ends inside the picture would leave a line there. Towards its
-        // edge it gives fewer and fewer pixels.
+        // A little of the light of the sky still differs from frame to frame, so
+        // a frame that ends inside the picture would leave a line there. Towards
+        // its edge it gives fewer and fewer pixels.
         let fade = Float(max(16, width / 70)), right = Float(width - 1), bottom = Float(height - 1)
         stackRows(height) { rows in
             for y in rows {
@@ -51,6 +52,7 @@ package final class StackAccumulator: @unchecked Sendable {
                     continue
                 }
                 let share = StackPlaneRow(self.sky, y: y, height: self.height, width: self.width)
+                let light = light?.row(y)
                 grid.forEach(row: y, width: self.width) { x, point in
                     let share = share[x]
                     var value = SIMD4<Float>.zero
@@ -63,7 +65,7 @@ package final class StackAccumulator: @unchecked Sendable {
                         let inside = min(point.x, right - point.x, point.y, bottom - point.y)
                         if inside < fade, inside < fade * Self.chance(seed &+ UInt64(start + x)) { return }
                         guard let moved = frame.sample(point.x, point.y) else { return }
-                        value += moved * share
+                        value += (light.map { moved + $0[x] } ?? moved) * share
                     }
                     self.add(value, at: start + x)
                 }
