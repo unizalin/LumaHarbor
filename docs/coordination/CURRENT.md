@@ -9,7 +9,7 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
+- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，[PR #192](https://github.com/unizalin/LumaHarbor/pull/192)，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
   - 做法：第一張畫面出現後，用自己的低優先權通道先解碼下一張（往回看時是上一張），一動滑桿就停。快取上限、照片外觀、資料格式都沒變。iPad 沒有開啟。
   - 實測（24 MP 合成照片）：App 圖庫流程由 86–113 ms 變成 15–27 ms，3.9 到 5.6 倍。拖滑桿最慢一幀的中位數，和舊版相差 −2.1% 到 +2.0%。
   - 照片顯示區的長邊超過約 1,790 點（Retina 約 900 點）時，停留較久就和以前一樣快。
