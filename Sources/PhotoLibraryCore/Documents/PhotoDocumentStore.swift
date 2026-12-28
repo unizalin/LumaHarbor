@@ -1181,7 +1181,9 @@ public actor PhotoDocumentStore {
     public func readAppCopyAdjustments(documentID: UUID) throws -> PhotoAdjustments {
         let record = try loadRecord(id: documentID)
         guard record.storageMode == .appCopy else { throw SidecarError.sourceMismatch }
-        return try appCopySidecar(documentID: documentID)?.adjustments
+        // The folder for the edits appears when the photo is first opened or edited.
+        let hasFolder = fileManager.fileExists(atPath: sidecarsDirectoryURL(documentID: documentID).path)
+        return try (hasFolder ? appCopySidecar(documentID: documentID) : nil)?.adjustments
             ?? .neutral(using: record.effectiveRawRenderingCompatibility)
     }
 

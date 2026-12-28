@@ -340,6 +340,36 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
 
     // MARK: - Ratings of App photos
 
+    /// A photo that was never opened or edited has no folder for its edits yet.
+    /// That is not an error, and reading must not create the folder.
+    func testAnAppPhotoWithoutAnyEditsReadsAsUneditedAndTakesABatchEdit() async throws {
+        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store", isDirectory: true))
+        let source = try writeFile(Data(repeating: 0x30, count: 64), at: temporaryDirectory.appendingPathComponent("A.ARW"))
+        let creation = try await store.importCopy(of: source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let id = creation.document.id
+        let folder = temporaryDirectory.appendingPathComponent("Store/Sidecars/\(id.uuidString)")
+
+        let unedited = try await store.readAppCopyAdjustments(documentID: id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        let opened = try await store.loadAdjustments(documentID: id)
+        XCTAssertEqual(unedited, opened, "The opening shows the same")
+
+        try FileManager.default.removeItem(at: folder)
+        let batch = BatchAdjustmentSyncService(
+            loadAdjustments: { try await store.readAppCopyAdjustments(documentID: $0.rawValue) },
+            saveAdjustments: { try await store.saveAdjustments($0, documentID: $1.rawValue) },
+            cameraKelvin: { _ in nil }
+        )
+        let synced = await batch.syncPatch(
+            .extracting([.basicContrast], from: PhotoAdjustments(contrast: 20)),
+            sourcePhotoID: PhotoID(), targetPhotoIDs: [PhotoID(id)]
+        )
+        XCTAssertEqual(synced.results[PhotoID(id)], .success)
+        let edited = try await store.readAppCopyAdjustments(documentID: id)
+        XCTAssertEqual(edited.contrast, 20)
+    }
+
     /// A copy in the App with edits, a rating, a flag and a keyword, whose
     /// edit file is then damaged.
     private func makeDamagedAppPhoto(
