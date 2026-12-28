@@ -1079,6 +1079,15 @@ public actor PhotoDocumentStore {
         try loadEditState(documentID: documentID).adjustments
     }
 
+    /// Reads the edits of an App copy for a place that cannot tell the user
+    /// about a damaged file, such as a thumbnail. The file stays in place, so
+    /// that opening the photo still tells the user.
+    public func readAppCopyAdjustments(documentID: UUID) throws -> PhotoAdjustments {
+        let record = try loadRecord(id: documentID)
+        return try appCopySidecar(documentID: documentID)?.adjustments
+            ?? .neutral(using: record.effectiveRawRenderingCompatibility)
+    }
+
     public func loadSnapshots(documentID: UUID) throws -> [EditSnapshot] {
         try loadEditState(documentID: documentID).snapshots
     }

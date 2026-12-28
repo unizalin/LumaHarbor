@@ -598,7 +598,7 @@ public final class LibraryViewModel: ObservableObject {
         guard let services,
               let folder = await services.libraryService.library(id: photo.libraryID),
               folder.isOnline else { throw LibraryBrowserResolutionError.sourceUnavailable }
-        let adjustments = try await services.loadAdjustments(photo)
+        let adjustments = try await services.libraryService.readAdjustments(for: photo)
         return try await .load(
             photo: photo, url: photo.url(inLibraryRootedAt: folder.rootURL),
             adjustments: adjustments, targetPixelDimension: targetPixelDimension, renderer: services.previewRenderer

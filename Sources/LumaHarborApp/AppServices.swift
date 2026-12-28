@@ -89,7 +89,7 @@ struct AppServices {
                     renderer: CoreImagePreviewRenderer(
                         decoder: decoder, pipeline: pipeline, renderService: ImageRenderService()
                     ),
-                    loadAdjustments: { try await libraryService.adjustments(for: $0) }
+                    loadAdjustments: { try await libraryService.readAdjustments(for: $0) }
                 )
             ),
             previewScheduler: PreviewScheduler(renderer: previewRenderer),
