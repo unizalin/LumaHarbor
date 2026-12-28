@@ -110,19 +110,19 @@ final class StarStackingTests: XCTestCase {
             let stack = StackAccumulator(width: 8, height: 4, cleans: true)
             for index in 0..<9 {
                 let calm = 0.0100 + Float(index % 3) * 0.0002
-                stack.add(picture(index < bright ? SIMD4(0.5, 0.4, 0.3, 0) : SIMD4(calm, calm, calm, 0)), grid: nil, sky: nil)
+                stack.add(picture(index < bright ? SIMD4(0.5, 0.4, 0.3, 0) : SIMD4(calm, calm, calm, 0)), grid: nil)
             }
             XCTAssertEqual(stack.result().value(3, 2).x, 0.0102, accuracy: 0.0002, "\(bright) bright frames")
         }
         let raw = StackAccumulator(width: 8, height: 4, cleans: false)
-        for value in [0.1, 0.1, 0.4] as [Float] { raw.add(picture(SIMD4(value, value, value, 0)), grid: nil, sky: nil) }
+        for value in [0.1, 0.1, 0.4] as [Float] { raw.add(picture(SIMD4(value, value, value, 0)), grid: nil) }
         XCTAssertEqual(raw.result().value(0, 0).y, 0.2, accuracy: 0.0005)
     }
 
     func testKeepsAStarThatEveryFrameShowsALittleDifferently() {
         let stack = StackAccumulator(width: 8, height: 4, cleans: true)
         let lights: [Float] = [0.50, 0.62, 0.55, 0.48, 0.58, 0.60, 0.52, 0.56]
-        for light in lights { stack.add(picture(SIMD4(light, light, light, 0)), grid: nil, sky: nil) }
+        for light in lights { stack.add(picture(SIMD4(light, light, light, 0)), grid: nil) }
         XCTAssertEqual(stack.result().value(1, 1).x, lights.reduce(0, +) / 8, accuracy: 0.002)
     }
 
@@ -130,11 +130,11 @@ final class StarStackingTests: XCTestCase {
         let scene = scene(frames: 4)
         let way = try matched(scene, 0, 2)
         let ground = StackPlane(width: 2, height: 2, pixels: [0, 0, 0, 0])
-        let moved = StackAccumulator(width: 720, height: 480, cleans: true), still = StackAccumulator(width: 720, height: 480, cleans: true)
+        let moved = StackAccumulator(width: 720, height: 480, cleans: true, sky: ground), still = StackAccumulator(width: 720, height: 480, cleans: true)
         for frame in 0..<4 {
             let image = scene.render(frame)
-            moved.add(image, grid: StackWarpGrid(way, width: 720, height: 480), sky: ground)
-            still.add(image, grid: nil, sky: nil)
+            moved.add(image, grid: StackWarpGrid(way, width: 720, height: 480))
+            still.add(image, grid: nil)
         }
         let a = moved.result(), b = still.result()
         for i in stride(from: 0, to: a.count, by: 13) { XCTAssertEqual(a.pixels[i], b.pixels[i]) }
@@ -180,7 +180,7 @@ final class StarStackingTests: XCTestCase {
         func lines(stars: Bool) -> StackImage {
             var images = (0..<5).map { scene.render($0, stars: stars) }
             let mean = StackAccumulator(width: w, height: h, cleans: true)
-            for image in images { mean.add(image, grid: nil, sky: nil) }
+            for image in images { mean.add(image, grid: nil) }
             let hot = StackHotPixels.repair(mean.result(), exceptSky: nil)
             XCTAssertGreaterThan(hot.count, 10)
             for image in images { StackHotPixels.subtract(hot, from: image) }
@@ -214,13 +214,13 @@ final class StarStackingTests: XCTestCase {
 
     func testFindsTreesThatTheSkyModelMissed() throws {
         let scene = scene(frames: 8)
-        let finder = StackGroundFinder(width: 360, height: 240)
+        let finder = StackGroundFinder(width: 360, height: 240, sky: StackPlane(width: 1, height: 1, pixels: [1]))
         for frame in 0..<8 {
             var way = StackTransform.identity(width: 720, height: 480)
             if frame != 4 { way = try matched(scene, frame, 4).inverse }
             finder.add(scene.render(frame).halfSizeLight(), transform: way)
         }
-        let found = finder.refine(StackPlane(width: 1, height: 1, pixels: [1]))
+        let found = finder.refined()
         var trees = 0, seen = 0, open = 0, wrong = 0
         for y in 20..<220 {
             for x in 4..<350 {
@@ -231,5 +231,122 @@ final class StarStackingTests: XCTestCase {
         }
         XCTAssertGreaterThan(Double(seen) / Double(trees), 0.7)
         XCTAssertLessThan(Double(wrong) / Double(open), 0.01)
+    }
+
+    private static let ridgeModel = StackPlane(
+        width: 160, height: 120, pixels: [Float](repeating: 1, count: 160 * 100) + [Float](repeating: 0, count: 160 * 20)
+    )
+    private static let sinkingStars: [SIMD2<Double>] = (0..<12).map { index in
+        let x = 12 + index * 12, y = 45 + index % 3 * 15
+        return SIMD2(Double(x), Double(y))
+    }
+
+    /// Twenty frames of a sky over a dark ridge at row 100, all at half the
+    /// size. The stars sink by four pixels per frame and twinkle.
+    private func sinkingSky(_ body: (Int, StackPlane, StackTransform) -> Void) {
+        let w = 160, h = 120
+        var random = TrialRandom(state: 5)
+        for frame in 0..<20 {
+            let sunk = Double(frame - 10) * 4
+            var pixels = [Float](repeating: 0, count: w * h)
+            for i in pixels.indices {
+                let calm: Float = i / w >= 100 ? 0.001 : 0.03
+                pixels[i] = calm + 0.002 * random.gaussians().x
+            }
+            for star in Self.sinkingStars {
+                let light: Float = 0.6 * (1 + 0.15 * random.gaussians().x)
+                let column = Int(star.x), row = Int(star.y + sunk)
+                for y in row - 5...row + 5 where y >= 0 && y < 100 {
+                    for x in column - 5...column + 5 {
+                        let far = Float((x - column) * (x - column) + (y - row) * (y - row))
+                        pixels[y * w + x] += light * exp(-far / 2)
+                    }
+                }
+            }
+            var way = StackTransform.identity(width: 2 * w, height: 2 * h)
+            way.projection.columns.2.y = 2 * sunk / way.scale
+            body(frame, StackPlane(width: w, height: h, pixels: pixels), way)
+        }
+    }
+
+    /// A bright star is brighter in one frame than in the next, and the sky next
+    /// to the ridge comes from behind it. Neither belongs to the ground.
+    func testTwinklingStarsAndTheSkyNextToTheRidgeAreNoGround() {
+        let finder = StackGroundFinder(width: 160, height: 120, sky: Self.ridgeModel)
+        sinkingSky { finder.add($1, transform: $2) }
+        let found = finder.refined()
+        for star in Self.sinkingStars { XCTAssertGreaterThan(found.pixels[Int(star.y) * 160 + Int(star.x)], 0.9, "star at \(star)") }
+        for y in 60..<100 { XCTAssertGreaterThan(found.pixels[y * 160 + 6], 0.9, "row \(y)") }
+    }
+
+    /// The model may be wrong by many pixels in a dark photo.
+    func testTheBorderOfTheSkyGoesToTheRealRidge() {
+        let w = 600, h = 400
+        func ridge(_ x: Int) -> Int { 300 + Int(5 * sin(Double(x) / 40)) - (x > 350 ? 25 : 0) }
+        func light(ground: Float) -> StackPlane {
+            var random = TrialRandom(state: 3)
+            var pixels = [Float](repeating: 0, count: w * h)
+            for i in pixels.indices {
+                let sky: Float = 0.02 + 0.01 * Float(i % w) / Float(w)
+                pixels[i] = (i / w > ridge(i % w) ? ground : sky) + 0.002 * random.gaussians().x
+            }
+            return StackPlane(width: w, height: h, pixels: pixels)
+        }
+        // Plain steps, up to nine pixels off, at a quarter of the size.
+        var pixels = [Float](repeating: 1, count: 150 * 100)
+        for i in pixels.indices where i / 150 > (i % 150 > 86 ? 68 : 75) { pixels[i] = 0 }
+        let model = StackPlane(width: 150, height: 100, pixels: pixels)
+        for ground: Float in [0.001, 0.12] {
+            let found = StackSkyBorder.snapped(model, to: light(ground: ground))
+            var wrong = 0
+            for x in 0..<w {
+                for y in 0..<h where abs(y - ridge(x)) > 2 {
+                    if (found.pixels[y * w + x] > 0.5) != (y < ridge(x)) { wrong += 1 }
+                }
+            }
+            XCTAssertLessThan(wrong, 60, "ground \(ground)")
+        }
+        // Nobody can see a border here, so the one of the model stays.
+        let same = StackSkyBorder.snapped(model, to: light(ground: 0.025))
+        XCTAssertEqual(same.pixels[200 * w + 100], 1)
+        XCTAssertEqual(same.pixels[350 * w + 100], 0)
+        XCTAssertEqual(same.pixels[297 * w + 100], 1)
+        XCTAssertEqual(same.pixels[320 * w + 100], 0)
+    }
+
+    /// A car lights the sky in some photos. Where they end must not be a line.
+    func testAPhotoThatEndsInsideThePictureLeavesNoEdge() {
+        let stack = StackAccumulator(width: 700, height: 200, cleans: true)
+        for frame in 0..<12 {
+            let image = StackImage(width: 700, height: 200)
+            let light: Float16 = frame > 7 ? 0.06 : 0.03
+            for i in 0..<image.count { image.pixels[i] = SIMD4(light, light, light, 0) }
+            var way = StackTransform.identity(width: 700, height: 200)
+            way.projection.columns.2.y = Double(frame > 7 ? 60 : 0) / way.scale
+            stack.add(image, grid: frame == 0 ? nil : StackWarpGrid(way, width: 700, height: 200))
+        }
+        let result = stack.result()
+        let rows = (0..<200).map { y in (0..<700).map { result.value($0, y).y }.reduce(0, +) / 700 }
+        XCTAssertEqual(rows[20], 0.04, accuracy: 0.0005)
+        XCTAssertEqual(rows[180], 0.03, accuracy: 0.0005)
+        for (a, b) in zip(rows, rows.dropFirst()) { XCTAssertLessThan(abs(a - b), 0.0035) }
+    }
+
+    func testSkyNextToTheRidgeStaysAsBrightAsItIs() {
+        let stack = StackAccumulator(width: 320, height: 240, cleans: true, sky: Self.ridgeModel)
+        sinkingSky { frame, plane, way in
+            let image = StackImage(width: 320, height: 240)
+            for i in 0..<320 * 240 {
+                let light = Float16(plane.pixels[i / 640 * 160 + i % 320 / 2])
+                image.pixels[i] = SIMD4(repeating: light)
+            }
+            stack.add(image, grid: frame == 10 ? nil : StackWarpGrid(way, width: 320, height: 240))
+        }
+        let result = stack.result()
+        for y in stride(from: 100, to: 200, by: 9) {
+            let light = (0..<12).map { result.value($0, y).y }.reduce(0, +) / 12
+            XCTAssertEqual(light, 0.03, accuracy: 0.0015, "row \(y)")
+        }
+        XCTAssertEqual(result.value(6, 210).y, 0.001, accuracy: 0.002)
     }
 }

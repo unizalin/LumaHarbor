@@ -140,10 +140,10 @@ private struct StarStackJob {
 
     private func milkyWay(_ transforms: [StackTransform], _ middle: Int) throws -> StackImage {
         let sky = options.keepsGround ? plan.sky : nil
-        let stack = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans)
+        let stack = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans, sky: sky)
         for index in frames.indices {
             let image = try load(index)
-            stack.add(image, grid: index == middle ? nil : grid(transforms[index].inverse), sky: sky)
+            stack.add(image, grid: index == middle ? nil : grid(transforms[index].inverse))
             progress(index + 1, steps)
         }
         let result = stack.result()
@@ -179,7 +179,7 @@ private struct StarStackJob {
     private func still() throws -> (StackImage, hotPixels: [Int: SIMD4<Float>]) {
         let mean = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans)
         for index in frames.indices {
-            mean.add(try load(index), grid: nil, sky: nil)
+            mean.add(try load(index), grid: nil)
             progress(index + 1, steps)
         }
         let result = mean.result()

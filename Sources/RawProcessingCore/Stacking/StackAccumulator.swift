@@ -7,30 +7,42 @@ package final class StackAccumulator: @unchecked Sendable {
     let width: Int
     let height: Int
     private let cleans: Bool
+    private let sky: StackPlane?
+    private let openSky: StackPlane?
     /// Red, green and blue, and the square of the brightness.
     private let sums: StackBuffer<SIMD4<Float>>
     /// Two per pixel, the brighter one first, with the brightness as fourth value.
     private let brightest: StackBuffer<SIMD4<Float16>>
     private let counts: StackBuffer<UInt16>
+    private var added = 0
     private var pixelCount: Int { width * height }
 
-    /// - Parameter cleans: Leave out what only one or two frames show.
-    package init(width: Int, height: Int, cleans: Bool) {
+    /// - Parameters:
+    ///   - cleans: Leave out what only one or two frames show.
+    ///   - sky: 1 follows the stars, 0 stays with the ground. `nil` is all sky.
+    package init(width: Int, height: Int, cleans: Bool, sky: StackPlane? = nil) {
         self.width = width
         self.height = height
         self.cleans = cleans
+        self.sky = sky
+        openSky = sky?.openSky(margin: 2)
         let count = width * height
         sums = StackBuffer(count: count)
         brightest = StackBuffer(count: cleans ? 2 * count : 0)
         counts = StackBuffer(count: count)
     }
 
-    /// - Parameters:
-    ///   - grid: Where each pixel of the result lies in this frame, for the sky.
-    ///     `nil` takes the frame as it is.
-    ///   - sky: 1 follows the stars, 0 stays with the ground. `nil` is all sky.
-    package func add(_ frame: StackImage, grid: StackWarpGrid?, sky: StackPlane?) {
+    /// - Parameter grid: Where each pixel of the result lies in this frame, for
+    ///   the sky. `nil` takes the frame as it is. The reference has to come this
+    ///   way: next to the ground it may be the only one that shows the sky.
+    package func add(_ frame: StackImage, grid: StackWarpGrid?) {
         precondition(frame.width == width && frame.height == height)
+        added += 1
+        let seed = UInt64(added) &* 0x9E37_79B9_7F4A_7C15
+        // The light of the sky changes a little from frame to frame, so a frame
+        // that ends inside the picture would leave a line there. Towards its
+        // edge it gives fewer and fewer pixels.
+        let fade = Float(max(16, width / 70)), right = Float(width - 1), bottom = Float(height - 1)
         stackRows(height) { rows in
             for y in rows {
                 let start = y * self.width
@@ -38,13 +50,18 @@ package final class StackAccumulator: @unchecked Sendable {
                     for x in 0..<self.width { self.add(wide(frame.pixels[start + x]), at: start + x) }
                     continue
                 }
-                let share = StackPlaneRow(sky, y: y, height: self.height, width: self.width)
+                let share = StackPlaneRow(self.sky, y: y, height: self.height, width: self.width)
                 grid.forEach(row: y, width: self.width) { x, point in
                     let share = share[x]
                     var value = SIMD4<Float>.zero
                     if share < 1 { value = wide(frame.pixels[start + x]) * (1 - share) }
                     if share > 0 {
-                        // The frame does not reach this part of the sky.
+                        // The frame does not reach this part of the sky, or
+                        // the ground covers it there.
+                        if let open = self.openSky,
+                           open.value(at: SIMD2<Double>(point), width: self.width, height: self.height) == 0 { return }
+                        let inside = min(point.x, right - point.x, point.y, bottom - point.y)
+                        if inside < fade, inside < fade * Self.chance(seed &+ UInt64(start + x)) { return }
                         guard let moved = frame.sample(point.x, point.y) else { return }
                         value += moved * share
                     }
@@ -52,6 +69,14 @@ package final class StackAccumulator: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// An even spread of numbers from 0 to 1, the same on every run.
+    @inline(__always)
+    private static func chance(_ seed: UInt64) -> Float {
+        var z = (seed ^ (seed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return Float((z ^ (z >> 31)) & 0xFFFF) / 65536
     }
 
     @inline(__always)

@@ -106,4 +106,12 @@ extension StackPlane {
         let x = Int((point.x + 0.5) * Double(self.width) / Double(width)), y = Int((point.y + 0.5) * Double(self.height) / Double(height))
         return pixels[min(self.height - 1, max(0, y)) * self.width + min(self.width - 1, max(0, x))]
     }
+
+    /// 1 where the sky reaches this far around the pixel, otherwise 0. The sky
+    /// of one frame may lie behind the ground in the next one.
+    func openSky(margin: Int) -> StackPlane {
+        let sky = StackPlane(width: width, height: height, pixels: pixels.map { $0 > 0.5 ? 1 : 0 })
+        guard min(width, height) > 2 * margin else { return sky }
+        return StackPlane(width: width, height: height, pixels: sky.boxBlurred(radius: margin).pixels.map { $0 > 0.999 ? 1 : 0 })
+    }
 }

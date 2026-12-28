@@ -8,6 +8,7 @@ package final class StarTrails: @unchecked Sendable {
     private let width: Int
     private let height: Int
     private let sky: StackPlane?
+    private let openSky: StackPlane?
     /// The brightest starlight that passed every pixel, without the background.
     private let trails: StackImage
     private let stars: StackImage
@@ -24,6 +25,7 @@ package final class StarTrails: @unchecked Sendable {
         self.width = width
         self.height = height
         self.sky = sky
+        openSky = sky?.openSky(margin: 2)
         trails = StackImage(width: width, height: height)
         stars = StackImage(width: width, height: height)
         heights = StackBuffer(count: width * height)
@@ -99,7 +101,10 @@ package final class StarTrails: @unchecked Sendable {
             for y in rows {
                 for (index, neighbor) in neighbors.enumerated() {
                     neighbor.grid.forEach(row: y, width: width) { x, point in
-                        let value = neighbor.image.sample(point.x, point.y)
+                        // Behind the ground the star is no longer there, which
+                        // does not make it a satellite.
+                        let isOpen = self.openSky.map { $0.value(at: SIMD2<Double>(point), width: width, height: self.height) > 0 } ?? true
+                        let value = isOpen ? neighbor.image.sample(point.x, point.y) : nil
                         covered[index * width + x] = value != nil
                         values[index * width + x] = value ?? .zero
                     }
@@ -155,8 +160,10 @@ package final class StarTrails: @unchecked Sendable {
         stackRows(height) { rows in
             for y in rows {
                 let row = self.stars.pixels + y * width
+                // Lamps on the ground do not move with the stars.
+                let share = StackPlaneRow(self.sky, y: y, height: height, width: width)
                 for x in 0..<width {
-                    guard y > 0, y < height - 1, x > 0, x < width - 1 else { row[x] = .zero; continue }
+                    guard y > 0, y < height - 1, x > 0, x < width - 1, share[x] > 0 else { row[x] = .zero; continue }
                     // Noise fades out instead of ending at a hard edge.
                     let t = min(1, max(0, (around(y * width + x) * scale - 4) / 3))
                     row[x] = t > 0 ? narrow(wide(row[x]) * (t * t * (3 - 2 * t))) : .zero

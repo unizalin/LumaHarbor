@@ -14,6 +14,8 @@ public struct StarStackPlan: Sendable {
         /// The camera shook, or the exposure was much longer.
         case longStars
         case noMatch
+        /// From before or after the camera was moved, unlike most of the photos.
+        case cameraMoved
     }
 
     public struct Frame: Sendable {
@@ -21,7 +23,7 @@ public struct StarStackPlan: Sendable {
         public let metadata: RawMetadata?
         public internal(set) var skipReason: SkipReason?
         /// To the reference frame.
-        var transform: StackTransform?
+        package internal(set) var transform: StackTransform?
     }
 
     /// Sorted by capture time.
@@ -31,9 +33,9 @@ public struct StarStackPlan: Sendable {
     public var findsGround: Bool { sky != nil }
     public var usableCount: Int { frames.filter { $0.skipReason == nil }.count }
 
-    let width: Int
-    let height: Int
-    let sky: StackPlane?
+    package let width: Int
+    package let height: Int
+    package let sky: StackPlane?
 
     /// Fewer frames cannot tell a satellite from a star.
     public static let minimumCount = 3
@@ -100,22 +102,37 @@ struct StarStackPlanner {
 
         let reference = align(&frames, stars, StackMatcher(width: width, height: height))
         try requireEnough(frames)
-        if let found = sky { sky = try refine(found, frames, width: size.width, height: size.height) }
+        if let found = sky { sky = try refine(found, frames, reference, width: size.width, height: size.height) }
         return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky)
     }
 
     // MARK: - Steps
 
-    private func refine(_ sky: StackPlane, _ frames: [StarStackPlan.Frame], width: Int, height: Int) throws -> StackPlane {
-        let finder = StackGroundFinder(width: width, height: height)
+    private func refine(_ sky: StackPlane, _ frames: [StarStackPlan.Frame], _ reference: Int, width: Int, height: Int) throws -> StackPlane {
+        let indexes = usable(frames)
+        // A few photos have little noise, and their stars are in other places.
+        let near = indexes.sorted { abs($0 - reference) < abs($1 - reference) }.prefix(5)
+        var sum = [Float](repeating: 0, count: width * height), most = sum
+        for index in near {
+            try Task.checkCancellation()
+            let light = try reader.frame(at: frames[index].url, halfSize: true).light()
+            for i in sum.indices {
+                sum[i] += light.pixels[i]
+                most[i] = max(most[i], light.pixels[i])
+            }
+        }
+        for i in sum.indices { sum[i] = (sum[i] - most[i]) / Float(near.count - 1) }
+        let border = StackSkyBorder.snapped(sky, to: StackPlane(width: width, height: height, pixels: sum))
+
+        let finder = StackGroundFinder(width: width, height: height, sky: border)
         // This many show clearly what moves.
-        let indexes = usable(frames), step = max(1, indexes.count / 24)
+        let step = max(1, indexes.count / 24)
         for index in stride(from: 0, to: indexes.count, by: step).map({ indexes[$0] }) {
             try Task.checkCancellation()
             guard let transform = frames[index].transform else { continue }
             finder.add(try reader.frame(at: frames[index].url, halfSize: true).light(), transform: transform.inverse)
         }
-        return finder.refine(sky)
+        return finder.refined()
     }
 
     private func usable(_ frames: [StarStackPlan.Frame]) -> [Int] { frames.indices.filter { frames[$0].skipReason == nil } }
@@ -170,7 +187,43 @@ struct StarStackPlanner {
             }
         }
         frames[reference].skipReason = nil
+        skipOtherViews(&frames, reference, matcher)
         return reference
+    }
+
+    /// The sky turns evenly. When it jumps, somebody moved the camera, and the
+    /// ground and the lines of the stars no longer fit together.
+    private func skipOtherViews(_ frames: inout [StarStackPlan.Frame], _ reference: Int, _ matcher: StackMatcher) {
+        let indexes = usable(frames), w = matcher.identity.center.x * 2, h = matcher.identity.center.y * 2
+        let places: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(w, 0), SIMD2(w / 2, h / 2), SIMD2(0, h), SIMD2(w, h)]
+        var seconds: [Double] = [], moves: [[SIMD2<Double>]] = []
+        for (a, b) in zip(indexes, indexes.dropFirst()) {
+            guard let from = frames[a].transform, let to = frames[b].transform,
+                  let start = frames[a].metadata?.captureDate, let end = frames[b].metadata?.captureDate, end > start else { return }
+            let way = from.followed(by: to.inverse)
+            seconds.append(end.timeIntervalSince(start))
+            moves.append(places.map { way($0) - $0 })
+        }
+        let speeds = places.indices.map { place in
+            let all = moves.indices.map { moves[$0][place] / seconds[$0] }
+            return SIMD2(Double(stackMedian(all.map { Float($0.x) })), Double(stackMedian(all.map { Float($0.y) })))
+        }
+        var views = [[indexes[0]]]
+        for (step, index) in indexes.dropFirst().enumerated() {
+            let time = seconds[step]
+            let jumped = places.indices.contains { place in
+                let speed = simd_length(speeds[place])
+                // The clock of the camera shows whole seconds, and after a pause
+                // the way of a star is a curve.
+                let allowed = max(1.5, 0.0006 * max(w, h)) + speed * (1 + time * (0.03 + 0.00008 * time))
+                return simd_distance(moves[step][place], speeds[place] * time) > allowed
+            }
+            if jumped { views.append([index]) } else { views[views.count - 1].append(index) }
+        }
+        // Without one view for most of the photos nobody can say which is right.
+        guard let main = views.max(by: { $0.count < $1.count }), main.count * 2 > indexes.count,
+              main.count >= StarStackPlan.minimumCount, main.contains(reference) else { return }
+        for index in indexes where !main.contains(index) { frames[index].skipReason = .cameraMoved }
     }
 
     private struct Alignment {

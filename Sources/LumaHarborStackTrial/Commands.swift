@@ -35,10 +35,11 @@ enum Commands {
         for (index, frame) in plan.frames.enumerated() {
             print(index == plan.referenceIndex ? "*" : " ", frame.url.lastPathComponent, frame.skipReason.map { "skipped: \($0)" } ?? "used")
         }
+        printMotion(plan)
+        // White is sky, black is ground.
+        if !measures, let sky = plan.sky { writePicture(StackImage(sky), output.appendingPathComponent("sky.png"), whole: true) }
+        if ProcessInfo.processInfo.environment["PLAN"] != nil { return }
         let reference = plan.frames[plan.referenceIndex].url
-        if !measures, let sky = try await reader.sky(in: reference) {
-            writePicture(StackImage(sky), output.appendingPathComponent("sky.png"), whole: true)
-        }
         for product in products {
             let name = reference.deletingPathExtension().lastPathComponent + (product == .trails ? "-trails" : "-stack")
             var done: StarStackOutcome!
@@ -56,6 +57,22 @@ enum Commands {
         writePicture(single, output.appendingPathComponent("single.png"), whole: true)
         writePicture(single, output.appendingPathComponent("single-detail.png"), whole: false)
         print("photos unchanged", try photos.map(hash) == before)
+    }
+
+    /// How far the sky moved since the frame before, in pixels per second, at five places.
+    private static func printMotion(_ plan: StarStackPlan) {
+        let usable = plan.frames.filter { $0.transform != nil }
+        let w = Double(plan.width), h = Double(plan.height)
+        let places: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(w, 0), SIMD2(w / 2, h / 2), SIMD2(0, h), SIMD2(w, h)]
+        for (a, b) in zip(usable, usable.dropFirst()) {
+            guard let from = a.transform, let to = b.transform, let start = a.metadata?.captureDate, let end = b.metadata?.captureDate else { continue }
+            let way = from.followed(by: to.inverse), seconds = max(1, end.timeIntervalSince(start))
+            let moves = places.map { place -> String in
+                let d: SIMD2<Double> = way(place) - place
+                return String(format: "%6.3f %6.3f", d.x / seconds, d.y / seconds)
+            }
+            print("motion", b.url.lastPathComponent, Int(seconds), "s", moves.joined(separator: " | "))
+        }
     }
 
     private static func hash(_ url: URL) throws -> SHA256.Digest { SHA256.hash(data: try Data(contentsOf: url, options: .mappedIfSafe)) }

@@ -18,6 +18,8 @@ package final class StackGroundFinder: @unchecked Sendable {
             count += 1
         }
 
+        var mean: Float { sum / max(1, count) }
+
         /// How much the values differ, without the highest one: that may be a satellite.
         @inline(__always)
         var variance: Float {
@@ -30,14 +32,19 @@ package final class StackGroundFinder: @unchecked Sendable {
 
     private let width: Int
     private let height: Int
+    /// What the sky model found.
+    private let sky: StackPlane
+    private let openSky: StackPlane
     private let stillSamples: StackBuffer<Samples>
     private let movedSamples: StackBuffer<Samples>
     private var still: UnsafeMutablePointer<Samples> { stillSamples.address }
     private var moved: UnsafeMutablePointer<Samples> { movedSamples.address }
 
-    package init(width: Int, height: Int) {
+    package init(width: Int, height: Int, sky: StackPlane) {
         self.width = width
         self.height = height
+        self.sky = sky
+        openSky = sky.openSky(margin: 3)
         stillSamples = StackBuffer(count: width * height)
         movedSamples = StackBuffer(count: width * height)
     }
@@ -62,6 +69,8 @@ package final class StackGroundFinder: @unchecked Sendable {
                         let x1 = Int(point.x.rounded(.down)), y1 = Int(point.y.rounded(.down))
                         guard x1 >= 0, y1 >= 0, x1 + 1 < width, y1 + 1 < height, x + 1 < width, y + 1 < height else { return }
                         self.still[start + x].add(Self.between(pixels.address + start + x, width, tx, ty))
+                        // Behind the ground there is nothing to see of this sky.
+                        guard self.openSky.value(at: SIMD2<Double>(point), width: width, height: height) > 0 else { return }
                         self.moved[start + x].add(Self.between(pixels.address + y1 * width + x1, width, tx, ty))
                     }
                 }
@@ -76,11 +85,15 @@ package final class StackGroundFinder: @unchecked Sendable {
     }
 
     /// Takes the found ground out of the sky.
-    package func refine(_ sky: StackPlane) -> StackPlane {
+    package func refined() -> StackPlane {
         var difference = [Float](repeating: 0, count: width * height), total = difference
+        let around = StackPlane(width: width, height: height, pixels: difference.indices.map { moved[$0].mean }).boxBlurred(radius: 24)
         for i in difference.indices where moved[i].count >= 4 {
             let a = moved[i].variance, b = still[i].variance
-            difference[i] = a - b
+            // Bright stars twinkle by a part of their light. They are brighter than
+            // the sky around them, but only when the frames follow them.
+            let star = max(0, moved[i].mean - max(still[i].mean, around.pixels[i]))
+            difference[i] = a - b - star * star
             total[i] = a + b
         }
         let near = StackPlane(width: width, height: height, pixels: difference).boxBlurred(radius: 2)

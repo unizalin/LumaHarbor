@@ -33,11 +33,21 @@ final class NightScene: @unchecked Sendable {
     let lines: [Line]
     let hotPixels: [Int: SIMD4<Float>]
     let hasHotPixels: Bool
+    /// Air makes the stars twinkle: how much their light differs from frame to
+    /// frame, as a part of it.
+    let flicker: Double
+    /// The camera was moved after so many frames, by so many pixels.
+    let pushedFrames: Int
+    let push: SIMD2<Int>
 
     init(
         width: Int, height: Int, frames: Int, seconds: Double = 22, bend: Double = 0.002,
-        starCount: Int = 5200, lines: [Line] = [], hotPixelCount: Int = 0
+        starCount: Int = 5200, lines: [Line] = [], hotPixelCount: Int = 0,
+        flicker: Double = 0.15, pushedFrames: Int = 0, push: SIMD2<Int> = .zero
     ) {
+        self.flicker = flicker
+        self.pushedFrames = pushedFrames
+        self.push = push
         self.width = width
         self.height = height
         self.frames = frames
@@ -87,6 +97,12 @@ final class NightScene: @unchecked Sendable {
     }
 
     func turn(_ time: Double) -> simd_quatd { simd_quatd(angle: step * time, axis: axis) }
+
+    /// How the camera of this frame saw the sky, seen from the one after the push.
+    private func aim(_ frame: Int) -> simd_quatd {
+        guard frame < pushedFrames else { return simd_quatd(angle: 0, axis: SIMD3(0, 0, 1)) }
+        return simd_quatd(angle: Double(push.x) / focal, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: -Double(push.y) / focal, axis: SIMD3(1, 0, 0))
+    }
 
     /// Where the sky at a point of one frame lies in another frame.
     func truth(_ point: SIMD2<Double>, from first: Int, to second: Int) -> SIMD2<Double>? {
@@ -149,7 +165,8 @@ final class NightScene: @unchecked Sendable {
 
     func render(_ frame: Int, noise: Bool = true, stars drawsStars: Bool = true) -> StackImage {
         let image = StackImage(width: width, height: height)
-        let now = turn(Double(frame) + exposure / 2)
+        let aim = aim(frame), shift = frame < pushedFrames ? push : .zero
+        let now = aim * turn(Double(frame) + exposure / 2)
         let cell = 8, columns = width / cell + 2, rows = height / cell + 2
         let back = now.inverse
         var light = [SIMD4<Float>](repeating: .zero, count: columns * rows)
@@ -173,11 +190,13 @@ final class NightScene: @unchecked Sendable {
             }
         }
         if drawsStars {
-            let moments = [0.0, 0.25, 0.5, 0.75, 1].map { turn(Double(frame) + exposure * $0) }
+            let moments = [0.0, 0.25, 0.5, 0.75, 1].map { aim * turn(Double(frame) + exposure * $0) }
+            var random = TrialRandom(state: UInt64(frame + 1) &* 77_003)
             for star in stars {
+                let light = max(0.2, 1 + Float(flicker) * random.gaussians().x)
                 for moment in moments {
                     guard let point = project(moment.act(star.direction)) else { continue }
-                    splat(point, star.color / 5, into: sums.baseAddress!)
+                    splat(point, star.color * light / 5, into: sums.baseAddress!)
                 }
             }
         }
@@ -186,8 +205,8 @@ final class NightScene: @unchecked Sendable {
             for x in 0..<self.width {
                 let i = y * self.width + x
                 var value = target.address[i]
-                if self.isGround(x, y) {
-                    value = self.groundColor(x, y)
+                if self.isGround(x - shift.x, y - shift.y) {
+                    value = self.groundColor(x - shift.x, y - shift.y)
                 } else {
                     for line in self.lines where line.frame == frame { value += self.lineLight(line, x, y) }
                 }

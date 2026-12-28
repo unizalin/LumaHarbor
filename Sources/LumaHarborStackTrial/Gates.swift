@@ -90,16 +90,17 @@ struct Gates {
         let model = skyPlane(seesTrees: false), clock = ContinuousClock()
         var found: StackPlane!
         print("looking for trees", clock.measure {
-            let finder = StackGroundFinder(width: scene.width / 2, height: scene.height / 2)
+            let finder = StackGroundFinder(width: scene.width / 2, height: scene.height / 2, sky: model)
             for i in used { if let transform = transforms[i] { finder.add(lights[i]!, transform: transform.inverse) } }
-            found = finder.refine(model)
+            found = finder.refined()
         })
         let calm = plain.render(reference, noise: false)
         func stack(_ sky: StackPlane) -> StackImage {
-            let stack = StackAccumulator(width: scene.width, height: scene.height, cleans: true)
+            let stack = StackAccumulator(width: scene.width, height: scene.height, cleans: true, sky: sky)
             for i in used {
                 guard let transform = transforms[i] else { continue }
-                stack.add(plain.render(i, noise: false), grid: StackWarpGrid(transform.inverse, width: scene.width, height: scene.height), sky: sky)
+                let grid = StackWarpGrid(transform.inverse, width: scene.width, height: scene.height)
+                stack.add(plain.render(i, noise: false), grid: i == reference ? nil : grid)
             }
             return stack.result()
         }
@@ -126,11 +127,11 @@ struct Gates {
 
     private mutating func milkyWay(_ transforms: [Int: StackTransform], _ reference: Int, sky: StackPlane, clearSky: Region, ground: Region) {
         func stack(_ scene: NightScene, noise: Bool) -> StackImage {
-            let stack = StackAccumulator(width: scene.width, height: scene.height, cleans: true)
+            let stack = StackAccumulator(width: scene.width, height: scene.height, cleans: true, sky: sky)
             for i in used {
                 guard let transform = transforms[i] else { continue }
                 let grid = StackWarpGrid(transform.inverse, width: scene.width, height: scene.height)
-                stack.add(scene.render(i, noise: noise), grid: i == reference ? nil : grid, sky: sky)
+                stack.add(scene.render(i, noise: noise), grid: i == reference ? nil : grid)
             }
             let result = stack.result()
             StackHotPixels.repair(result, exceptSky: sky)
@@ -156,7 +157,7 @@ struct Gates {
     ) -> (result: StackImage, still: StackImage) {
         let used = self.used
         let mean = StackAccumulator(width: scene.width, height: scene.height, cleans: true)
-        for i in used { mean.add(scene.render(i, stars: drawsStars), grid: nil, sky: nil) }
+        for i in used { mean.add(scene.render(i, stars: drawsStars), grid: nil) }
         let still = mean.result()
         let hotPixels = StackHotPixels.repair(still, exceptSky: nil)
         let trails = StarTrails(width: scene.width, height: scene.height, sky: sky)

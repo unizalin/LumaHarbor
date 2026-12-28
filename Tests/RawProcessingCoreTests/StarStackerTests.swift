@@ -97,6 +97,18 @@ final class StarStackerTests: XCTestCase {
         XCTAssertEqual(plan.usableCount, 4, "\(plan.frames.map(\.skipReason))")
     }
 
+    /// The first photo is often a try, and the hand on the camera moves it.
+    func testPhotosFromBeforeTheCameraMovedAreLeftOut() async throws {
+        let moved = NightScene(
+            width: 480, height: 320, frames: 9, seconds: 90, starCount: 1100, pushedFrames: 2, push: SIMD2(9, -6)
+        )
+        let plan = try await StarStacker(reader: Reader(scene: moved)).plan(photos(9))
+        XCTAssertEqual(plan.frames.map(\.skipReason), [.cameraMoved, .cameraMoved] + [StarStackPlan.SkipReason?](repeating: nil, count: 7))
+        // A pause does not count, and a photo that is missing does not either.
+        let paused = try await StarStacker(reader: Reader(scene: scene(12), flaws: [3: .clouds, 4: .clouds, 5: .clouds])).plan(photos(12))
+        XCTAssertEqual(paused.usableCount, 9, "\(paused.frames.map(\.skipReason))")
+    }
+
     func testTooFewPhotosAreRefused() async throws {
         do {
             _ = try await StarStacker(reader: Reader(scene: scene(4), flaws: [0: .missing, 1: .otherLens])).plan(photos(4))
