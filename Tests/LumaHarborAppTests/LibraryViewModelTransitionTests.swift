@@ -1,8 +1,10 @@
+import AdjustmentUI
 import Combine
 import CoreGraphics
 import EditorCore
 import Foundation
 import Localization
+import os
 import XCTest
 @testable import LumaHarborApp
 @testable import PhotoLibraryCore
@@ -251,6 +253,201 @@ final class LibraryViewModelTransitionTests: AppViewModelTestCase {
             "A photo the user left put its error on screen over the one they're on"
         )
         XCTAssertEqual(model.editor.photo?.id, second.id)
+    }
+
+    /// Two photos. The first one has edits and four stars, and its edit file
+    /// is damaged.
+    private func makeDamagedLibrary(
+        decoder: (any RawDecoding)? = nil,
+        didLoadAdjustments: @escaping @Sendable (PhotoAsset) async -> Void = { _ in }
+    ) async throws -> (model: LibraryViewModel, first: PhotoAsset, second: PhotoAsset, repository: FileSidecarRepository) {
+        try seedPhotos(["DSC0001.ARW", "DSC0002.ARW"])
+        let services = try makeServices(didLoadAdjustments: didLoadAdjustments, decoder: decoder)
+        let library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let model = await makeModel(services: services, libraryID: library.id)
+        let first = try XCTUnwrap(model.photos.first)
+        try await services.libraryService.saveAdjustments(PhotoAdjustments(exposure: 1), for: first)
+        try await services.libraryService.setRating(4, for: first)
+        let repository = FileSidecarRepository(libraryRootURL: libraryRoot)
+        try Self.damaged.write(to: repository.sidecarURL(for: first.id))
+        return (model, first, try XCTUnwrap(model.photos.last), repository)
+    }
+
+    private static let damaged = Data("{ damaged".utf8)
+
+    /// The opening tells about the damaged file once, sets it aside, and the
+    /// photo can be edited again.
+    private func assertOpeningTells(
+        _ model: LibraryViewModel, _ photo: PhotoAsset, _ repository: FileSidecarRepository
+    ) async throws {
+        XCTAssertNil(model.alert)
+        let file = repository.sidecarURL(for: photo.id)
+        XCTAssertEqual(try? Data(contentsOf: file), Self.damaged)
+        // A save right after the opening must not meet the damaged file.
+        var wasInPlaceAtOpening: Bool?
+        let opening = model.editor.$photo.filter { $0?.id == photo.id }.first().sink { _ in
+            wasInPlaceAtOpening = FileManager.default.fileExists(atPath: file.path)
+        }
+        defer { opening.cancel() }
+        model.requestSelectPhoto(photo.id)
+        await waitUntilAppCondition("the damaged photo to open") {
+            await MainActor.run { model.editor.photo?.id == photo.id }
+        }
+        XCTAssertEqual(wasInPlaceAtOpening, false)
+        XCTAssertEqual(model.alert?.title, L10n.t("Couldn't read saved edits"))
+        let kept = try FileManager.default.contentsOfDirectory(
+            at: repository.quarantineDirectoryURL, includingPropertiesForKeys: nil
+        )
+        XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [Self.damaged])
+        XCTAssertTrue(model.editor.adjustments.isNeutral)
+        model.editor.setAdjustment(.exposure, to: 2)
+        let saved = await model.editor.flushPendingEdits()
+        XCTAssertTrue(saved)
+        XCTAssertNil(model.editor.alert)
+        let sidecar = try repository.loadSidecar(for: photo.id)
+        XCTAssertEqual(sidecar?.adjustments.exposure, 2)
+        XCTAssertEqual(sidecar?.curation.rating, 4)
+    }
+
+    func testOpeningADamagedPhotoTellsAndSetsTheFileAside() async throws {
+        let (model, first, _, repository) = try await makeDamagedLibrary()
+        try await assertOpeningTells(model, first, repository)
+    }
+
+    /// Nobody sees the message of a photo that was left, so the file has to
+    /// wait for the next opening.
+    func testLeavingBeforeADamagedPhotoOpensKeepsTheMessageForLater() async throws {
+        let gate = AsyncGate()
+        let (model, first, second, repository) = try await makeDamagedLibrary { photo in
+            if photo.relativePath == "DSC0001.ARW" { await gate.enter() }
+        }
+        model.requestSelectPhoto(first.id)
+        await waitUntilAppCondition("the damaged edits to be read") { await gate.enteredCount > 0 }
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        await gate.open()
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(model.editor.photo?.id, second.id)
+        try await assertOpeningTells(model, first, repository)
+    }
+
+    /// The RAW is read again before the file is set aside. That read stops when
+    /// the user moves on, and the file stays.
+    func testLeavingWhileADamagedFileIsSetAsideKeepsTheMessageForLater() async throws {
+        let raw = libraryRoot.appendingPathComponent("DSC0001.ARW")
+        let kept = temporaryDirectory.appendingPathComponent("kept.ARW")
+        let isFirstRead = OSAllocatedUnfairLock(initialState: true)
+        let (model, first, second, repository) = try await makeDamagedLibrary { photo in
+            guard photo.relativePath == "DSC0001.ARW",
+                  isFirstRead.withLock({ isFirst in defer { isFirst = false }; return isFirst }) else { return }
+            // A pipe in place of the RAW holds the next read until the test writes.
+            try? FileManager.default.moveItem(at: raw, to: kept)
+            mkfifo(raw.path, 0o644)
+        }
+        model.requestSelectPhoto(first.id)
+        let pipe = OSAllocatedUnfairLock<Int32>(initialState: -1)
+        await waitUntilAppCondition("the RAW to be read again") {
+            guard FileManager.default.fileExists(atPath: kept.path) else { return false }
+            return pipe.withLock { $0 = open(raw.path, O_WRONLY | O_NONBLOCK); return $0 >= 0 }
+        }
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the user to move on") { await model.selectedPhotoID == second.id }
+        let descriptor = pipe.withLock { $0 }
+        XCTAssertEqual(write(descriptor, "x", 1), 1)
+        close(descriptor)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        XCTAssertNil(model.alert)
+        try FileManager.default.removeItem(at: raw)
+        try FileManager.default.moveItem(at: kept, to: raw)
+        try await assertOpeningTells(model, first, repository)
+    }
+
+    func testABatchEditLeavesDamagedEditsForTheOpening() async throws {
+        let (model, first, second, repository) = try await makeDamagedLibrary()
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        model.editor.setAdjustment(.contrast, to: 20)
+        for round in 1...2 {
+            let transaction = await model.syncSettings(
+                groups: Set(AdjustmentSyncGroup.allCases), sourceID: second.id, targetIDs: [first.id]
+            )
+            guard case .failure? = transaction?.results[first.id] else {
+                return XCTFail("round \(round): \(String(describing: transaction?.results[first.id]))")
+            }
+        }
+        model.alert = nil
+        try await assertOpeningTells(model, first, repository)
+    }
+
+    /// An edit to the photo that is still on the screen is saved first. If that
+    /// fails, the damaged photo does not open, so its file has to stay.
+    func testAnEditWhileADamagedPhotoLoadsIsSavedBeforeTheFileIsSetAside() async throws {
+        let gate = AsyncGate()
+        let reads = OSAllocatedUnfairLock<[Bool]>(initialState: [])
+        let folder = libraryRoot!
+        let (model, first, second, repository) = try await makeDamagedLibrary { photo in
+            guard photo.relativePath == "DSC0001.ARW" else { return }
+            let file = FileSidecarRepository(libraryRootURL: folder).sidecarURL(for: photo.id)
+            reads.withLock { $0.append(FileManager.default.fileExists(atPath: file.path)) }
+            await gate.enter()
+        }
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the other photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        model.requestSelectPhoto(first.id)
+        await waitUntilAppCondition("the damaged edits to be read") { await gate.enteredCount > 0 }
+        XCTAssertEqual(model.editor.photo?.id, second.id)
+        model.editor.setAdjustment(.exposure, to: 2)
+        await gate.open()
+        await waitUntilAppCondition("the damaged photo to open") {
+            await MainActor.run { model.editor.photo?.id == first.id }
+        }
+        XCTAssertEqual(reads.withLock { $0 }, [true, true])
+        XCTAssertEqual(try repository.loadSidecar(for: second.id)?.adjustments.exposure, 2)
+        XCTAssertEqual(model.alert?.title, L10n.t("Couldn't read saved edits"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.sidecarURL(for: first.id).path))
+    }
+
+    /// The second export must not go out without the edits.
+    func testABatchExportLeavesDamagedEditsForTheOpening() async throws {
+        let (model, first, second, repository) = try await makeDamagedLibrary(decoder: SucceedingRawDecoder())
+        model.toggleMultiSelect(first.id)
+        model.toggleMultiSelect(second.id)
+        for round in 1...2 {
+            let directory = temporaryDirectory.appendingPathComponent("Export-\(round)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            model.startBatchExport(to: directory, options: .default)
+            await waitUntilAppCondition("the batch export to finish") { await !model.isBatchExporting }
+            let failed = model.batchExportItems.filter { if case .failed = $0.status { true } else { false } }
+            XCTAssertEqual(failed.map(\.request.baseFilename), ["DSC0001"], "round \(round)")
+            let exported = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            XCTAssertEqual(exported.map { $0.deletingPathExtension().lastPathComponent }, ["DSC0002"], "round \(round)")
+        }
+        try await assertOpeningTells(model, first, repository)
+    }
+
+    /// The text says whether the file was moved, so it has to match the disk.
+    func testTheMessageOfADamagedLibraryFileSaysThatItWasSetAside() async throws {
+        let (model, _, second, repository) = try await makeDamagedLibrary()
+        let manifest = libraryRoot.appendingPathComponent(".lumaharbor/library.json")
+        try? FileManager.default.removeItem(at: repository.sidecarURL(for: second.id))
+        try Self.damaged.write(to: manifest)
+        model.requestSelectPhoto(second.id)
+        await waitUntilAppCondition("the photo to open") {
+            await MainActor.run { model.editor.photo?.id == second.id }
+        }
+        let expected = SidecarError.corruptManifest(quarantinedAt: "moved", reason: "")
+        XCTAssertEqual(model.alert?.message, expected.errorDescription)
+        XCTAssertEqual(model.alert?.nextStep, expected.recoverySuggestion)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifest.path))
     }
 
     func testSelectingNothingCancelsAPendingOpen() async throws {

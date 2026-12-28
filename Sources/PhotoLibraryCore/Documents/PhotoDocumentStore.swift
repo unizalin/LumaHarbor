@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 import RawProcessingCore
 
 /// Opens and persists single-photo documents outside a full library — the
@@ -61,9 +62,14 @@ public actor PhotoDocumentStore {
     /// For the sidecars in the source folders. The library service writes
     /// ratings, flags and keywords to them, and this store writes edits.
     nonisolated let sidecarLocks = SidecarLocks()
+    /// Set by the library service. Knows the rating, flag and keywords of an
+    /// App copy after its damaged edit file has been set aside.
+    nonisolated let libraryIndex = OSAllocatedUnfairLock<PhotoIndexStore?>(initialState: nil)
 
-    /// Keeps a failed rebuild from being retried as a partial first save.
-    private var pendingSidecarRecoveries: [UUID: SidecarError] = [:]
+    /// Keeps a failed rebuild from being retried as a partial first save. The
+    /// sidecar has the rating, flag and keywords from before the file was moved,
+    /// because the library takes a missing file as none.
+    private var pendingSidecarRecoveries: [UUID: (error: SidecarError, sidecar: PhotoSidecar)] = [:]
     /// In-memory lifecycle of every receipt `openInPlace`/`importCopy` has
     /// minted in *this* actor instance's lifetime. Backs
     /// `rollbackNewDocument(_:)`'s single-use, unforgeable-receipt
@@ -1197,10 +1203,34 @@ public actor PhotoDocumentStore {
             return (sidecar.adjustments, sidecar.snapshots)
         }
         let repository = try sidecarRepository(documentID: documentID)
-        if let sidecar = try repository.loadSidecar(for: PhotoID(documentID)) {
-            return (sidecar.adjustments, sidecar.snapshots)
+        do {
+            if let sidecar = try repository.loadSidecar(for: PhotoID(documentID)) {
+                return (sidecar.adjustments, sidecar.snapshots)
+            }
+        } catch let error as SidecarError {
+            // The library takes a missing file as no rating, flag or keywords.
+            if case .corruptSidecar(_, .some, _) = error,
+               let sidecar = try? newAppCopySidecar(for: loadDocument(id: documentID)), !sidecar.curation.isNeutral {
+                try? repository.write(sidecar: sidecar)
+            }
+            throw error
         }
         return (.neutral(using: record.effectiveRawRenderingCompatibility), [])
+    }
+
+    /// Without edits, but with the rating, flag and keywords that the library shows.
+    private func newAppCopySidecar(for document: PhotoDocument) throws -> PhotoSidecar {
+        let id = PhotoID(document.id)
+        var sidecar = PhotoSidecar(
+            photoID: id,
+            sourceRelativePath: document.workingURL.lastPathComponent,
+            sourceFingerprint: document.workingFingerprint,
+            adjustments: .neutral(using: try loadRecord(id: document.id).effectiveRawRenderingCompatibility)
+        )
+        if let photo = try? libraryIndex.withLock({ $0 })?.photo(id: id) {
+            sidecar.curation = PhotoCuration(rating: photo.rating, flag: photo.flag, keywords: photo.keywords)
+        }
+        return sidecar
     }
 
     /// A read-only snapshot for rebuilding the App-copy index. Sidecar writes
@@ -1281,19 +1311,13 @@ public actor PhotoDocumentStore {
             }
         } catch let error as SidecarError {
             guard case .corruptSidecar(_, .some, _) = error else { throw error }
-            pendingSidecarRecoveries[documentID] = error
+            pendingSidecarRecoveries[documentID] = (error, try newAppCopySidecar(for: document))
         }
 
-        if let quarantine = pendingSidecarRecoveries[documentID] {
+        if let (quarantine, sidecar) = pendingSidecarRecoveries[documentID] {
             guard let adjustments, let snapshots else { throw quarantine }
             do {
-                try repository.write(sidecar: PhotoSidecar(
-                    photoID: photoID,
-                    sourceRelativePath: document.workingURL.lastPathComponent,
-                    sourceFingerprint: document.workingFingerprint,
-                    adjustments: adjustments,
-                    snapshots: snapshots
-                ))
+                try repository.write(sidecar: sidecar.updating(adjustments: adjustments).updating(snapshots: snapshots))
             } catch {
                 if case .corruptSidecar(_, let quarantinedAt, let reason) = quarantine {
                     throw SidecarError.corruptSidecar(
@@ -1310,14 +1334,7 @@ public actor PhotoDocumentStore {
             throw quarantine
         }
 
-        let record = try loadRecord(id: documentID)
-        let baseline = PhotoSidecar(
-            photoID: photoID,
-            sourceRelativePath: document.workingURL.lastPathComponent,
-            sourceFingerprint: document.workingFingerprint,
-            adjustments: .neutral(using: record.effectiveRawRenderingCompatibility)
-        )
-        try repository.write(sidecar: updating(baseline))
+        try repository.write(sidecar: updating(newAppCopySidecar(for: document)))
     }
 
     /// Reclaims two different traces a process kill can leave behind, both

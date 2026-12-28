@@ -41,8 +41,7 @@ private actor EditStore {
         // Read first: a slow read returns what was there when it started.
         let value = values[name] ?? .neutral
         await loadGates[name]?.enter()
-        // A damaged file is moved away, so only the first read reports it.
-        if damagedNames.remove(name) != nil {
+        if damagedNames.contains(name) {
             throw LibraryError.sidecar(.corruptSidecar(photoID: photo.id, quarantinedAt: nil, reason: "test"))
         }
         return value

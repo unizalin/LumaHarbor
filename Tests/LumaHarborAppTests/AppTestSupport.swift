@@ -301,6 +301,7 @@ class AppViewModelTestCase: XCTestCase {
     /// two async steps under the test's control.
     func makeServices(
         loadAdjustments: (@Sendable (PhotoAsset) async throws -> PhotoAdjustments)? = nil,
+        didLoadAdjustments: @escaping @Sendable (PhotoAsset) async -> Void = { _ in },
         saveAdjustments: (@Sendable (PhotoAdjustments, PhotoAsset) async throws -> Void)? = nil,
         loadSnapshots: (@Sendable (PhotoAsset) async throws -> [EditSnapshot])? = nil,
         saveSnapshots: (@Sendable ([EditSnapshot], PhotoAsset) async throws -> Void)? = nil,
@@ -338,7 +339,10 @@ class AppViewModelTestCase: XCTestCase {
             renderService: renderService,
             previewRenderer: renderer,
             loadAdjustments: loadAdjustments ?? { photo in
-                try await libraryService.adjustments(for: photo)
+                let result: Result<PhotoAdjustments, Error>
+                do { result = .success(try await libraryService.readAdjustments(for: photo)) } catch { result = .failure(error) }
+                await didLoadAdjustments(photo)
+                return try result.get()
             },
             saveAdjustments: saveAdjustments ?? { adjustments, photo in
                 try await libraryService.saveAdjustments(adjustments, for: photo)
