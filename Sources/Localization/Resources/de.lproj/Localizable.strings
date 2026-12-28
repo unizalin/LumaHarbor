@@ -921,6 +921,8 @@
 "Succeeded" = "Erfolgreich";
 "Failed" = "Fehlgeschlagen";
 "Check source access and the export folder, then try again." = "Prüfe, ob die Fotoquelle zugänglich und der Exportordner beschreibbar ist. Versuche es dann erneut.";
+"Not exported because the saved edits are damaged:" = "Nicht exportiert, weil die gespeicherten Bearbeitungen beschädigt sind:";
+"Open each photo and edit it again, then export." = "Öffne jedes Foto, bearbeite es erneut und exportiere es dann noch einmal.";
 
 /* Preset import results */
 "Preset Import Results" = "Ergebnisse des Vorgabenimports";

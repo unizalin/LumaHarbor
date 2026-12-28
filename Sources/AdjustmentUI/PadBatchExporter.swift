@@ -63,14 +63,18 @@ public struct PadBatchExporter: Sendable {
                 reading: sourceFolder == nil ? nil : sourceURL, writing: directory
             ) { coordinatedSource, destination in
                 let adjustments: PhotoAdjustments
-                if let sourceFolder {
-                    guard coordinatedSource?.standardizedFileURL == sourceURL.standardizedFileURL else {
-                        throw RawDecodingError.fileUnavailable(path: photo.relativePath)
+                do {
+                    if let sourceFolder {
+                        guard coordinatedSource?.standardizedFileURL == sourceURL.standardizedFileURL else {
+                            throw RawDecodingError.fileUnavailable(path: photo.relativePath)
+                        }
+                        adjustments = try await documents.readIndexedAdjustments(for: photo, libraryRoot: sourceFolder.rootURL)
+                    } else {
+                        // A damaged file stays for the opening, which tells the user.
+                        adjustments = try await documents.readAppCopyAdjustments(documentID: id.rawValue)
                     }
-                    adjustments = try await documents.readIndexedAdjustments(for: photo, libraryRoot: sourceFolder.rootURL)
-                } else {
-                    // A damaged file stays for the opening, which tells the user.
-                    adjustments = try await documents.readAppCopyAdjustments(documentID: id.rawValue)
+                } catch SidecarError.corruptSidecar {
+                    throw DamagedEditsError(filename: photo.filename)
                 }
 
                 try Task.checkCancellation()

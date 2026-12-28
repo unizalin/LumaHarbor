@@ -921,6 +921,8 @@
 "Succeeded" = "Correctas";
 "Failed" = "Fallidas";
 "Check source access and the export folder, then try again." = "Comprueba que puedes acceder al origen de las fotos y escribir en la carpeta de exportación. Después, vuelve a intentarlo.";
+"Not exported because the saved edits are damaged:" = "No se exportaron porque las ediciones guardadas están dañadas:";
+"Open each photo and edit it again, then export." = "Abre cada foto, edítala de nuevo y vuelve a exportarla.";
 
 /* Preset import results */
 "Preset Import Results" = "Resultados de la importación de ajustes preestablecidos";

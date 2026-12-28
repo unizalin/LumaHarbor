@@ -382,6 +382,15 @@ struct PadBatchExportSheet: View {
                     }
                 }
                 .touchWindowRow()
+                if !progress.photosWithDamagedEdits.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.t("Not exported because the saved edits are damaged:"))
+                        Text(progress.photosWithDamagedEdits.joined(separator: "\n"))
+                        Text(L10n.t("Open each photo and edit it again, then export."))
+                            .editorSupportingText()
+                    }
+                    .padding(.vertical, 12)
+                }
                 if let failure = progress.firstFailure {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(failure)

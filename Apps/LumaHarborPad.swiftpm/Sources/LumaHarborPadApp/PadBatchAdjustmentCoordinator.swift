@@ -43,6 +43,8 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
                 let asset = try await Self.indexedPhoto(id, libraryService: libraryService)
                 if asset.libraryID == .appStorage {
                     try await documentStore.saveAdjustments(adjustments, documentID: asset.id.rawValue)
+                    // For photos that the grid's list does not contain, too.
+                    await libraryService.projectDocumentEditState(adjustments, for: id)
                 } else {
                     try await libraryService.saveAdjustments(adjustments, for: asset)
                 }
@@ -319,9 +321,6 @@ final class PadBatchAdjustmentCoordinator: ObservableObject {
             guard let asset = library.photos.first(where: { $0.id == targetID }),
                   let adjustments = try? await Self.load(asset, libraryService: libraryService, documentStore: documentStore)
             else { continue }
-            if asset.libraryID == .appStorage {
-                await libraryService.projectDocumentEditState(adjustments, for: targetID)
-            }
             library.markPhotoHasEdits(targetID, hasEdits: !adjustments.isNeutral)
         }
     }
