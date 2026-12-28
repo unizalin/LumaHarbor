@@ -337,4 +337,107 @@ final class DamagedEditNoticeTests: TemporaryDirectoryTestCase {
             XCTAssertTrue(hasOpened, "rated \(isRated)")
         }
     }
+
+    // MARK: - Ratings of App photos
+
+    /// A copy in the App with edits, a rating, a flag and a keyword, whose
+    /// edit file is then damaged.
+    private func makeDamagedAppPhoto(
+        _ name: String, afterRebuildingTheIndex: Bool = false
+    ) async throws -> (service: PhotoLibraryService, store: PhotoDocumentStore, document: PhotoDocument) {
+        let store = PhotoDocumentStore(rootURL: temporaryDirectory.appendingPathComponent("Store-\(name)"))
+        let service = try makeService(named: "Support-\(name)", store: store)
+        let source = try writeFile(
+            Data(repeating: 0x30, count: 64), at: temporaryDirectory.appendingPathComponent("\(name).ARW")
+        )
+        let creation = try await store.importCopy(of: source, bookmarkData: nil)
+        await store.finalizeCreation(creation)
+        let document = creation.document
+        try await store.saveAdjustments(PhotoAdjustments(exposure: 1), documentID: document.id)
+        if afterRebuildingTheIndex { try await service.resetRebuildableLocalData() }
+        try await service.refreshAppStorageProjection(from: [document])
+        let photo = try await appPhoto(service, document)
+        try await service.setRating(4, for: photo)
+        try await service.setFlag(.pick, for: photo)
+        try await service.setKeywords(["Harbor"], for: photo)
+        let repository = FileSidecarRepository(
+            libraryRootURL: temporaryDirectory.appendingPathComponent("Store-\(name)/Sidecars/\(document.id.uuidString)")
+        )
+        try damaged.write(to: repository.sidecarURL(for: photo.id))
+        return (service, store, document)
+    }
+
+    private func appPhoto(_ service: PhotoLibraryService, _ document: PhotoDocument) async throws -> PhotoAsset {
+        let index = await service.indexStore
+        return try XCTUnwrap(index.photo(id: PhotoID(document.id)))
+    }
+
+    private func assertTells(_ work: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async throws {
+        do {
+            try await work()
+            XCTFail("The user has to be told", file: file, line: line)
+        } catch SidecarError.corruptSidecar(_, .some, _) {}
+    }
+
+    /// On the main actor, or XCTest loses some of the failures of this loop.
+    @MainActor
+    func testAnAppPhotoKeepsItsRatingFlagAndKeywordsAfterDamagedEdits() async throws {
+        let snapshot = EditSnapshot(name: "New", adjustments: .neutral)
+        typealias Step = (PhotoLibraryService, PhotoDocumentStore, PhotoDocument) async throws -> Void
+        let steps: [(name: String, run: Step)] = [
+            ("opened", { _, store, document in
+                try await self.assertTells { _ = try await store.loadEditState(documentID: document.id) }
+            }),
+            ("opened-saved", { _, store, document in
+                try await self.assertTells { _ = try await store.loadEditState(documentID: document.id) }
+                try await store.saveAdjustments(PhotoAdjustments(exposure: 2), documentID: document.id)
+            }),
+            ("opened-snapshot", { _, store, document in
+                try await self.assertTells { _ = try await store.loadEditState(documentID: document.id) }
+                try await store.saveSnapshots([snapshot], documentID: document.id)
+            }),
+            ("opened-refreshed-flag", { service, store, document in
+                try await self.assertTells { _ = try await store.loadEditState(documentID: document.id) }
+                try await service.refreshAppStorageProjection(from: [document])
+                try await service.setFlag(.reject, for: self.appPhoto(service, document))
+            }),
+            ("lost-saved", { _, store, document in
+                try FileManager.default.removeItem(at: self.temporaryDirectory.appendingPathComponent(
+                    "Store-lost-saved-false/Sidecars/\(document.id.uuidString)/.lumaharbor"
+                ))
+                try await store.saveAdjustments(PhotoAdjustments(exposure: 2), documentID: document.id)
+            }),
+            ("damaged-while-open", { _, store, document in
+                try await self.assertTells {
+                    try await store.saveAdjustments(
+                        PhotoAdjustments(exposure: 2), documentID: document.id, snapshotsForRecovery: [snapshot]
+                    )
+                }
+            }),
+        ]
+        for step in steps {
+            for rebuildsTheIndex in [false, true] where step.name != "lost-saved" || !rebuildsTheIndex {
+                let label = "\(step.name), index rebuilt \(rebuildsTheIndex)"
+                let (service, store, document) = try await makeDamagedAppPhoto("\(step.name)-\(rebuildsTheIndex)")
+                try await step.run(service, store, document)
+                if rebuildsTheIndex { try await service.resetRebuildableLocalData() }
+                try await service.refreshAppStorageProjection(from: [document])
+                let photo = try await appPhoto(service, document)
+                XCTAssertEqual(photo.rating, 4, label)
+                XCTAssertEqual(photo.flag, step.name.hasSuffix("flag") ? .reject : .pick, label)
+                XCTAssertEqual(photo.keywords.map(\.displayValue), ["Harbor"], label)
+            }
+        }
+    }
+
+    @MainActor
+    func testAnAppPhotoKeepsItsRatingWhenTheIndexWasRebuiltBefore() async throws {
+        let (service, store, document) = try await makeDamagedAppPhoto("rebuilt-before", afterRebuildingTheIndex: true)
+        try await assertTells { _ = try await store.loadEditState(documentID: document.id) }
+        try await service.refreshAppStorageProjection(from: [document])
+        let photo = try await appPhoto(service, document)
+        XCTAssertEqual(photo.rating, 4)
+        let reopened = try await store.loadEditState(documentID: document.id)
+        XCTAssertTrue(reopened.adjustments.isNeutral)
+    }
 }

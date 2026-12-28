@@ -412,7 +412,9 @@ public actor PhotoLibraryService {
             ?? FileBookmarkStore(directoryURL: locations.bookmarksDirectoryURL)
         self.registryTransactionStore = registryTransactionStore
             ?? FileRegistryTransactionStore(directoryURL: locations.registryTransactionsDirectoryURL)
-        self.index = try PhotoIndexStore(databaseURL: locations.databaseURL)
+        let index = try PhotoIndexStore(databaseURL: locations.databaseURL)
+        self.index = index
+        indexedEditStore?.libraryIndex.withLock { $0 = index }
         self.decoder = decoder
         self.scanner = scanner
         self.indexedEditStore = indexedEditStore
@@ -1668,6 +1670,7 @@ public actor PhotoLibraryService {
             for id in libraries.keys { libraries[id]?.lastScanAt = nil }
             for folder in libraries.values { try freshIndex.upsert(library: folder) }
             index = freshIndex
+            indexedEditStore?.libraryIndex.withLock { $0 = freshIndex }
             folderListings.removeAll()
             unreportedPhotoIDs.removeAll()
         } catch {

@@ -15,11 +15,14 @@ final class ThumbnailRenderServiceContractTests: XCTestCase {
     }
 
     /// Opening a photo tells the user about damaged edits, and sets the file
-    /// aside. Thumbnails and comparisons cannot tell, so they must not.
+    /// aside. Thumbnails and comparisons cannot tell, so they must not. Nor
+    /// must the reads of the Mac editor, because the user can leave meanwhile.
     func testThumbnailsAndComparisonsLeaveDamagedEditsForTheOpening() throws {
         for (path, start, end, reads) in [
             ("Sources/LumaHarborApp/AppServices.swift", "edits: EditedThumbnailSource(", "previewScheduler:",
              ["libraryService.readAdjustments(for:"]),
+            ("Sources/LumaHarborApp/AppServices.swift", "decoder: decoder,\n            renderService: renderService,",
+             "saveAdjustments:", ["libraryService.readAdjustments(for:"]),
             ("Sources/LumaHarborApp/ViewModels/LibraryViewModel.swift", "func loadComparisonPreview(", "\n    }",
              ["libraryService.readAdjustments(for:"]),
             ("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadAppServices.swift", "static func loadAdjustments(", "\n    }",

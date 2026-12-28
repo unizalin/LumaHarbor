@@ -372,9 +372,8 @@ public final class LibraryViewModel: ObservableObject {
             // `services.libraryService.adjustments(for:)` directly -- the
             // same seam the currently-open photo's own load/save already
             // goes through, generic over *any* `PhotoAsset`, not just the
-            // open one. In production `AppServices.makeDefault()` wires
-            // both to the identical `libraryService` call either way; the
-            // difference only matters for tests, which override this seam
+            // open one. It also leaves a damaged file in place, so that
+            // opening the photo tells the user. Tests override this seam
             // (`AppTestSupport.makeServices(loadAdjustments:saveAdjustments:)`)
             // to observe every write, target photos included.
             return try await services.loadAdjustments(asset)
@@ -1700,7 +1699,6 @@ public final class LibraryViewModel: ObservableObject {
         openTask = Task { [weak self] in
             guard let self, let services else { return }
             let url = photo.url(inLibraryRootedAt: library.rootURL)
-            var loadFailure: Error?
 
             // The editor still shows the previous photo, and accepts edits to
             // it, until `open` below. Those edits, or a batch sync they start,
@@ -1723,19 +1721,19 @@ public final class LibraryViewModel: ObservableObject {
                 // replaced. Open at neutral so the photo is still viewable.
                 var adjustments = PhotoAdjustments.neutral
                 var snapshots: [EditSnapshot] = []
+                var loadFailure: Error?
                 do {
                     let loaded = try await services.loadAdjustments(photo)
                     snapshots = try await services.loadSnapshots(photo)
                     adjustments = loaded
                 } catch {
-                    // Kept for the alert: a damaged file is moved away, so
-                    // reading again would not report it.
                     loadFailure = error
                 }
 
                 // The user may have moved on while the sidecar was being read.
                 // A late read must not open the photo they left, and must not
-                // drop its error on top of the one they're looking at now.
+                // drop its error on top of the one they're looking at now. The
+                // damaged file is still there for the next opening.
                 guard isOpening(photo, in: library, generation) else { return }
                 guard !editor.hasPendingWrites, pendingBatchOperation == batch,
                       editorState == (editor.adjustments, editor.snapshots) else { continue }
@@ -1749,6 +1747,8 @@ public final class LibraryViewModel: ObservableObject {
                 )
                 if let loadFailure {
                     alert = UserAlert(title: L10n.t("Couldn't read saved edits"), error: loadFailure)
+                    // Only now, because the next opening has nothing to report.
+                    _ = try? await services.libraryService.adjustments(for: photo)
                 }
                 return
             }

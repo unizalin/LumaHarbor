@@ -26,7 +26,9 @@ struct AppServices {
     /// A function rather than a direct call so a test can decide *when* the read
     /// completes — that ordering is the whole point of the stale-load rule in
     /// the addendum, and it can't be exercised by racing a real file read.
-    /// Production wires this straight to `libraryService.adjustments(for:)`.
+    /// Production wires this to `libraryService.readAdjustments(for:)`, which
+    /// leaves a damaged file in place. Only the opening sets it aside, once the
+    /// user is told.
     let loadAdjustments: @Sendable (PhotoAsset) async throws -> PhotoAdjustments
 
     /// The matching write. Same reasoning: the addendum requires that an edit
@@ -102,7 +104,7 @@ struct AppServices {
             renderService: renderService,
             previewRenderer: previewRenderer,
             loadAdjustments: { photo in
-                try await libraryService.adjustments(for: photo)
+                try await libraryService.readAdjustments(for: photo)
             },
             saveAdjustments: { adjustments, photo in
                 try await libraryService.saveAdjustments(adjustments, for: photo)
