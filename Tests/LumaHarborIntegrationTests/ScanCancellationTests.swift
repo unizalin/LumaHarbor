@@ -229,7 +229,7 @@ final class ScanCancellationTests: TemporaryDirectoryTestCase {
     }
 
     /// Codex pre-landing review, Task 8 round: `PhotoLibraryService`'s new
-    /// `inspectWithTimeout(...)` (added to race a file's inspection against
+    /// `withProviderTimeout(...)` (added to race a file's inspection against
     /// a 30-second provider timeout) originally raced the two sides via
     /// independent, unstructured `Task { }`s with no bridge back to the
     /// scan's own cancellation at all -- so cancelling a scan no longer

@@ -87,6 +87,8 @@ final class ScanStampStore: @unchecked Sendable {
     /// Every file this scan came to, also those that did not open.
     var seen: [String: ScanStamp] { lock.withLock { seenFiles } }
 
+    func seen(at relativePath: String) -> ScanStamp? { lock.withLock { seenFiles[relativePath] } }
+
     func see(_ stamp: ScanStamp, at relativePath: String) {
         lock.withLock { seenFiles[relativePath] = stamp }
     }
