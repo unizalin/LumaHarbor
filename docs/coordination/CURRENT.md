@@ -4,12 +4,23 @@
 
 ## 已驗證的產品基準
 
-截至 2026-12-28，最新的產品程式碼是 `a20d8223`（Mac 先準備好下一張，D-074），自動測試、兩端建置與 Gemini 審查通過，未安裝。前三個基準是 `492eb4fb`（重新連結照片的提示）、`90cdf91e`（搬入 Lightroom 修圖的小修正）與 `ba1e97f9`（Mac 七個視窗，D-075）。再前一個是 `d4002e99`（iPad 視窗與圖庫側欄，D-073），已驗證，以合併後的 `54f44737` 安裝。版本仍是 0.3.2（build 8）。實體 iPad 安裝的是 `54f44737`（2026-12-27，紀錄已搬到歷史頁），Mac 是 `82199129`（2026-12-28 01:44 由另一個工作階段安裝，安裝紀錄還沒併入）。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。實體 iPad 正式版同為 0.3.2（8），描述檔 2026-12-30 21:37 UTC 到期。
+截至 2026-12-28，最新的產品程式碼是 `d5e6acf9`（第一次掃描同時處理多張，D-074），自動測試、兩端建置與 Gemini 審查通過，未安裝。前四個基準是 `a20d8223`（Mac 先準備好下一張，D-074）、`492eb4fb`（重新連結照片的提示）、`90cdf91e`（搬入 Lightroom 修圖的小修正）與 `ba1e97f9`（Mac 七個視窗，D-075）。再前一個是 `d4002e99`（iPad 視窗與圖庫側欄，D-073），已驗證，以合併後的 `54f44737` 安裝。版本仍是 0.3.2（build 8）。實體 iPad 安裝的是 `54f44737`（2026-12-27，紀錄已搬到歷史頁），Mac 是 `82199129`（2026-12-28 01:44 由另一個工作階段安裝，安裝紀錄還沒併入）。已安裝的 Mac 正式版以下方最新的安裝紀錄為準。版本號沒有變，要分辨新舊須比對執行檔雜湊。實體 iPad 正式版同為 0.3.2（8），描述檔 2026-12-30 21:37 UTC 到期。
 
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，[PR #192](https://github.com/unizalin/LumaHarbor/pull/192)，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
+- 2026-12-28 第一次掃描同時讀多張照片。撰寫者 Claude，分支 `claude/parallel-first-scan`，基底 `0fc78344`，PR 連結待補，依 [D-074](DECISIONS.md) 第 4 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 F。
+  - 做法：最多同時讀 6 張，仍照原本的順序決定每張照片的身分。第一張先單獨讀，2 秒內讀完才同時讀多張。磁碟慢、有檔案逾時，或檔案還在雲端時，一次讀一張。
+  - 實測（1,000 張 24 MP 合成照片，新舊交錯）：檔案已在記憶體 8.96 → 3.11 秒；從磁碟讀 10.75 → 3.37 與 3.80 秒，2.8 到 3.2 倍。依序核對的結果指紋新舊相同。
+  - 代價：記憶體最高由約 30 MB 變成約 60 MB，總運算量多約四成。掃描中換照片，換完停 0.15 秒時，第一張畫面由 28 ms 變成 46 ms，但掃描只剩三分之一的時間。
+  - `PASS`：`d5e6acf9` 分組與依序測試都是 4,140 項、跳過 44 項、0 失敗（53 秒、370 秒，含天空模型）；兩端 Release 建置通過（iPad 未簽署）。取消、逾時、拔除磁碟都有測試。拿掉保護，對應的測試會失敗。
+  - Gemini 唯讀審查（只傳程式與測試的差異）：`4ffd7098` 是 `FAIL`，一項高、四項中，都已修正；`5eca1d5e` 是 `PASS`，兩項低也修正；最後的 `d5e6acf9` 是 `PASS`，沒有發現。
+  - Mac 隔離測試版與 iPad 模擬器操作 `PASS`（Claude 自評）：新照片、重複檔、壞檔、色標、停止掃描、搬動已修圖的照片、換照片、改曝光。照片檔逐位元組沒變，正式圖庫沒有變動。「停止」與在 Mac 用視窗加入資料夾是在 `4ffd7098` 操作的。
+  - 上一則留下的測試順序檢查也在這裡補上。
+  - 已知限制：磁碟沒有回應又不回報錯誤時，最多 6 個讀取一起卡住（以前是 1 個），縮圖和直方圖可能較早停住。
+  - `NOT RUN`：實體 iPad 的速度、外接硬碟、記憶卡、網路磁碟。未安裝。
+  - 下一步：D-074 第 5 段，用固定指令安裝到 Mac 與 iPad，等使用者指示。
+- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，[PR #192](https://github.com/unizalin/LumaHarbor/pull/192) 已合併，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
   - 做法：第一張畫面出現後，用自己的低優先權通道先解碼下一張（往回看時是上一張），一動滑桿就停。快取上限、照片外觀、資料格式都沒變。iPad 沒有開啟。
   - 實測（24 MP 合成照片）：App 圖庫流程由 86–113 ms 變成 15–27 ms，3.9 到 5.6 倍。拖滑桿最慢一幀的中位數，和舊版相差 −2.1% 到 +2.0%。
   - 照片顯示區的長邊超過約 1,790 點（Retina 約 900 點）時，停留較久就和以前一樣快。
@@ -29,24 +40,6 @@
   - 分組測試第一次有 1 項失敗，原因是上一則修好的舊問題。
   - Gemini 唯讀審查：第一次 `FAIL`（兩項中），修正後對 `90cdf91e` 是 `PASS`。三項低不改，都是 Lightroom 不會寫出的格式。
   - `NOT RUN`：在 App 內用真實檔案操作。
-- 2026-12-27 Mac 其他七個視窗改用匯出視窗的版面（[D-075](DECISIONS.md)），並修正「複製調整」的按鈕寫成「副本」。撰寫者 Claude，分支 `claude/mac-windows-layout`，基底 `9587de33`，[PR #189](https://github.com/unizalin/LumaHarbor/pull/189) 已合併。圖只在本機。
-  - 視窗：設定、進階篩選、編輯關鍵字、同步設定（含複製與貼上調整）、搬入 Lightroom 修圖、匯入預設集、筆刷重新命名。共用元件是 `SheetWindow`；設定立刻生效，只用其中的列。
-  - 操作上不同的地方：「複製調整」會顯示來源照片；「清除篩選」移到右上角；「搬入 Lightroom 修圖」的高度跟著內容，最高 680；選項太長的語言，一排按鈕改成選單。iPad 只有「複製」兩個字的變更。
-  - 不變：每個按鈕做的事、存檔與匯出的內容、RAW 原檔、資料格式。
-  - `PASS`：`ba1e97f9` 依序跑完整測試 4,100 項、跳過 44 項、0 失敗（407 秒，含天空模型）。Mac Release 與 iPad Release（未簽署）建置通過。
-  - Gemini 唯讀審查（只傳這次的差異）：第一次對 `708d3cf7`，兩份都是 `FAIL`，兩項中、兩項低，都已修正。最重要的一項是「搬入 Lightroom 修圖」的高度跨過 680 時，預覽全部重算、縮圖列跳回開頭；先重現再修好，現在重算 0 張、位置不變。第二次對 `ba1e97f9` 是 `PASS`。之後只改文件。
-  - 留給下一個 PR（低）：這一項的測試只檢查程式寫法，沒有真的把視窗推過上限。
-  - 畫面 `PASS`（Claude 自評，測試程式擷取，不是安裝版）：七個視窗與草圖逐一對照，看過淺色與 8 種語言（「搬入 Lightroom 修圖」看了 5 種）。重新命名的 Return 與 Escape 鍵、找到照片後視窗變高，都執行過。
-  - `NOT RUN`：在 Mac App 與 iPad 上實際操作、旁白、勾選「依拍攝日期篩選」時視窗當場變高。
-  - 下一步：合併後安裝到 Mac 與 iPad（使用者已核准）。
-- 2026-12-27 安裝與開測試版改用固定指令，不改產品程式碼。撰寫者 Claude，分支 `claude/fixed-install-commands`，基底 `4f05b235`，[PR #188](https://github.com/unizalin/LumaHarbor/pull/188) 已合併，依 [D-074](DECISIONS.md) 第 2 段。
-  - `Scripts/install-release.sh mac|ipad`：檢查、建置、備份、安裝、比對資料。LumaHarbor 開著、commit 不在主線、空間不足或缺天空模型時會拒絕。
-  - `Scripts/run-isolated-mac.sh <測試資料夾>`：開一份碰不到正式圖庫的測試版，沒有隔離好就不啟動。
-  - `PASS`：`Scripts/tests/test-install-scripts.sh` 用假的 App、圖庫與 iPad 走完整個流程，共 50 項。故意弄壞六處，都會失敗。
-  - Gemini 唯讀審查第一次對 `e1ba8cb8` 是 `FAIL`：iPad 沒檢查 App 是否開著、空資料夾會被當成相同、開啟後的資料變動被放過等。已全部修正。第二次對 `53172885` 仍是 `FAIL`：行程清單很長時會誤判失敗，也已修正。第三次對 `ed1672b9` 是 `PASS`，沒有新發現。
-  - `PASS`：`ed1672b9` 分組測試（54 秒）與依序測試（373 秒）都是 4,095 項、跳過 44 項、0 失敗。產品程式碼和兩端 Release 建置都通過的 `42e23a99` 完全相同。
-  - `PASS`：用 60 張合成照片實際開一次隔離版，在圖庫開啟一張照片。測試版沒有開啟任何正式圖庫的檔案；正式圖庫的檔案雜湊、大小、修改時間與照片來源，前後完全相同。使用者的 LumaHarbor 當時一直開著，沒有受影響。
-  - `NOT RUN`：用新指令實際安裝到 Mac 與 iPad，等第 5 段。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。歷史原文：[2026-12-27 以前](archive/CURRENT-history-2026-12-27.md)、[2026-12-03 以前](archive/CURRENT-history-2026-12-03.md)
 - 本頁上限 20 KB。超過時，把較舊的紀錄原文搬到 `archive/`，還沒驗證的項目留在下面的 gate 表。用 `Scripts/check-current.py` 檢查大小與產品基準。
 
@@ -57,7 +50,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `claude/prepare-next-photo` | 以分支最新提交為準 | Claude Code | 基底 `9587de33`，[D-074](DECISIONS.md) 第 3 段。只在 Mac 開啟 |
+| `claude/parallel-first-scan` | 以分支最新提交為準 | Claude Code | 基底 `0fc78344`，[D-074](DECISIONS.md) 第 4 段 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
@@ -69,7 +62,7 @@
 | `NOT RUN` | 在實體 iPad 上操作：一鍵初修（雲層、放平、主角強調、構圖）、連拍挑片與提示、新照片自動出現、縮圖顯示修圖後、搬入 Lightroom 修圖、反轉遮罩與直立橢圓遮罩、App 內照片的旗標與關鍵字、多選修圖、直式貼底面板（D-071）、新版面與視窗（D-072、D-073） | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
 | `NOT RUN` | Mac 正式版以滑鼠操作：新版面（D-072）、編輯預設與進階篩選視窗、裁切比例、角度與強度滑桿、按住看原圖、工具列「»」內的選單 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
 | `NOT RUN` | 旁白實際操作、外接鍵盤（含 Escape 鍵）、iPad mini、分割畫面、iOS 17、macOS 14 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
-| `NOT RUN` | 外接磁碟、網路磁碟或雲端資料夾：快速重掃、新照片、存檔中拔除、對照檔保護 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
+| `NOT RUN` | 外接磁碟、網路磁碟或雲端資料夾：第一次掃描、快速重掃、新照片、存檔中拔除、對照檔保護 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
 | `NOT RUN` | 和 Lightroom 實際畫面比較、備份還原，以及新增翻譯的母語者檢查 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
 | `NOT RUN` | PR #111 在實體 iPad 的來源重新連接（選對與選錯資料夾）、預設集匯入、備份匯出與還原 | [PR #111](https://github.com/unizalin/LumaHarbor/pull/111) |
 | `NOT RUN` | IPAD-F2 從唯讀外接 SD 卡批次匯出全解析度照片並量測記憶體峰值。需要 iPad 同時接外接卡與 Mac（USB-C Hub） | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md#結果) |
