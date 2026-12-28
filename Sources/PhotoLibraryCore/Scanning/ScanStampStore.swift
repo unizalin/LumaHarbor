@@ -104,9 +104,9 @@ final class ScanStampStore: @unchecked Sendable {
     /// What the last scan before this one recorded.
     var knownStamps: [String: ScanStamp] { known.mapValues(\.stamp) }
 
+    /// The scan records the file again when it comes to it.
     func file(at relativePath: String, stamp: ScanStamp) -> CheckedFile? {
         guard let file = known[relativePath], file.stamp == stamp else { return nil }
-        lock.withLock { checked[relativePath] = file }
         return file
     }
 

@@ -12,20 +12,26 @@ private final class UnevenDecoder: RawDecoding, Sendable {
         var mostAtOnce = 0
         var readTogether: Set<String> = []
         var started: [String] = []
+        var startedAlone: Set<String> = []
     }
 
     let identifier = DecoderIdentifier(kind: "uneven", version: "test")
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let hanging: String?
     private let gate: InspectionGate?
+    private let slow: String?
 
-    init(hanging: String? = nil, gate: InspectionGate? = nil) {
+    /// Without a name every file waits at the gate.
+    init(hanging: String? = nil, gate: InspectionGate? = nil, slow: String? = nil) {
         self.hanging = hanging
         self.gate = gate
+        self.slow = slow
     }
 
     var mostAtOnce: Int { state.withLock { $0.mostAtOnce } }
     var started: [String] { state.withLock { $0.started } }
+    /// The files that began while no other one was read, except the hanging one.
+    var startedAlone: Set<String> { state.withLock { $0.startedAlone } }
     /// The files that were read while another one was read too.
     var readTogether: Set<String> { state.withLock { $0.readTogether } }
 
@@ -34,13 +40,15 @@ private final class UnevenDecoder: RawDecoding, Sendable {
     func readMetadata(at url: URL) throws -> RawMetadata {
         let name = url.lastPathComponent
         state.withLock {
+            if $0.running.subtracting([hanging ?? ""]).isEmpty { $0.startedAlone.insert(name) }
             $0.running.insert(name)
             $0.mostAtOnce = max($0.mostAtOnce, $0.running.count)
             if $0.running.count > 1 { $0.readTogether.formUnion($0.running) }
             $0.started.append(name)
         }
         defer { state.withLock { _ = $0.running.remove(name) } }
-        if name == hanging { gate?.enterAndWait(ignoringCancellation: true) }
+        if hanging == nil || name == hanging { gate?.enterAndWait(ignoringCancellation: true) }
+        if name == slow { Thread.sleep(forTimeInterval: 2.1) }
         let number = Int(name.filter(\.isNumber)) ?? 0
         Thread.sleep(forTimeInterval: Double((number * 7) % 5) / 1_000)
         if name.contains("damaged") { throw RawDecodingError.corruptedFile(path: name) }
@@ -156,6 +164,17 @@ final class ScanSideBySideTests: TemporaryDirectoryTestCase {
         try FileManager.default.copyItem(
             at: root.appendingPathComponent("day0/photo-0.ARW"), to: root.appendingPathComponent("day2/twin.ARW")
         )
+    }
+
+    /// Files with different content. Returns them in the order of the walk.
+    private func seedNumbered(_ root: URL, count: Int) async throws -> [String] {
+        for number in 0..<count {
+            try writeFile(Data(repeating: UInt8(number), count: 512), at: root.appendingPathComponent(String(format: "P%02d.ARW", number)))
+        }
+        var walk: [String] = []
+        for await case .discovered(let files) in FolderScanner().scan(root: root) { walk += files.map(\.relativePath) }
+        XCTAssertEqual(walk.count, count)
+        return walk
     }
 
     /// The first scan, and a second one after files were moved, copied and changed.
@@ -286,12 +305,7 @@ final class ScanSideBySideTests: TemporaryDirectoryTestCase {
 
     func testAFileThatHangsFailsAloneAndTheRestIsReadOneByOne() async throws {
         let root = try makeSubdirectory("Photos")
-        for number in 0..<20 {
-            try writeFile(Data(repeating: UInt8(number), count: 512), at: root.appendingPathComponent(String(format: "P%02d.ARW", number)))
-        }
-        var walk: [String] = []
-        for await case .discovered(let files) in FolderScanner().scan(root: root) { walk += files.map(\.relativePath) }
-        XCTAssertEqual(walk.count, 20)
+        let walk = try await seedNumbered(root, count: 20)
         let gate = InspectionGate()
         defer { gate.release() }
         let decoder = UnevenDecoder(hanging: walk[3], gate: gate)
@@ -311,12 +325,79 @@ final class ScanSideBySideTests: TemporaryDirectoryTestCase {
         let outcome = await scan.value
         XCTAssertEqual(outcome.failures, [walk[3]])
         XCTAssertEqual(outcome.batches.joined().map(\.path), walk.filter { $0 != walk[3] })
-        XCTAssertEqual(decoder.started.suffix(13), walk.suffix(13), "One after the other")
+        XCTAssertEqual(decoder.started.suffix(13), walk.suffix(13))
+        XCTAssertTrue(decoder.startedAlone.isSuperset(of: walk.suffix(13)), "One after the other")
+    }
+
+    /// Six files that share a slow drive could all take longer than the limit.
+    func testASlowDriveGetsOneFileAfterTheOther() async throws {
+        let root = try makeSubdirectory("Photos")
+        let walk = try await seedNumbered(root, count: 12)
+        let decoder = UnevenDecoder(slow: walk[0])
+        let service = try makeService("support", decoder: decoder, atOnce: 6)
+        let outcome = await scan(service, try await addLibrary(service, at: root), withIDs: false)
+        XCTAssertEqual(outcome.counts.first, 12)
+        XCTAssertEqual(decoder.mostAtOnce, 1)
+    }
+
+    /// A copy that goes on after the read may not count as a complete file,
+    /// only because the file before it took long.
+    func testAFileThatWasReadTooEarlyIsLeftForALaterScan() async throws {
+        let root = try makeSubdirectory("Photos")
+        let walk = try await seedNumbered(root, count: 3)
+        let gate = InspectionGate()
+        let decoder = UnevenDecoder(hanging: walk[1], gate: gate)
+        let service = try makeService("support", decoder: decoder, atOnce: 6)
+        let id = try await addLibrary(service, at: root)
+        for (number, path) in walk.enumerated() {
+            try writeFile(Data(repeating: UInt8(number), count: 1_024), at: root.appendingPathComponent(path))
+        }
+        let events = Task {
+            var arriving: Int?
+            for await event in service.scan(libraryID: id, leavesArrivingFiles: true) {
+                if case .finished(let result) = event { arriving = result.arrivingCount }
+            }
+            return arriving
+        }
+        try await waitUntil { decoder.started.count == 3 }
+        // Longer than a file that opens counts as arriving.
+        try await Task.sleep(for: .milliseconds(3_100))
+        gate.release()
+        let arriving = await events.value
+        XCTAssertEqual(arriving, 2)
+        let indexed = try await service.photos(inLibrary: id)
+        XCTAssertEqual(indexed.map(\.relativePath), [walk[1]])
+    }
+
+    func testAScanThatStopsRemembersNothingOfTheFilesBehind() async throws {
+        let root = try makeSubdirectory("Photos")
+        let walk = try await seedNumbered(root, count: 20)
+        for path in walk {
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: root.appendingPathComponent(path).path
+            )
+        }
+        let gate = InspectionGate()
+        defer { gate.release() }
+        let stopped = UnevenDecoder(hanging: walk[3], gate: gate)
+        let service = try makeService("support", decoder: stopped, atOnce: 4, batchSize: 20)
+        let id = try await addLibrary(service, at: root)
+        let scan = Task { await self.scan(service, id, withIDs: false) }
+        try await waitUntil { stopped.started.count == 7 }
+        try await Task.sleep(for: .milliseconds(100))
+        scan.cancel()
+        _ = await scan.value
+        let stamps = ApplicationSupportLocations(baseURL: temporaryDirectory.appendingPathComponent("support"))
+            .scanStampsURL.appendingPathComponent("\(id).plist")
+        try await waitUntil { FileManager.default.fileExists(atPath: stamps.path) }
+        let store = ScanStampStore(url: stamps, environment: ScanStampStore.currentEnvironment(decoder: stopped.identifier))
+        XCTAssertEqual(Set(store.knownStamps.keys), Set(walk[..<3]))
     }
 
     func testScansThatRunTogetherShareTheNumberOfFiles() async throws {
-        let decoder = UnevenDecoder()
-        let service = try makeService("support", decoder: decoder, atOnce: 6, batchSize: 32)
+        let gate = InspectionGate()
+        let decoder = UnevenDecoder(gate: gate)
+        let service = try makeService("support", decoder: decoder, atOnce: 3, batchSize: 32)
         var ids: [LibraryID] = []
         for name in ["A", "B", "C"] {
             let root = try makeSubdirectory(name)
@@ -328,11 +409,12 @@ final class ScanSideBySideTests: TemporaryDirectoryTestCase {
         async let a = scan(service, ids[0], withIDs: false)
         async let b = scan(service, ids[1], withIDs: false)
         async let c = scan(service, ids[2], withIDs: false)
+        // From here on all three run. Each one would read three files alone.
+        try await waitUntil { gate.started == 3 }
+        gate.release()
         let counts = await [a, b, c].map(\.counts.first)
         XCTAssertEqual(counts, [60, 60, 60])
-        // Reads that began when fewer scans ran come to their end: 6 + 3 + 2.
-        XCTAssertLessThanOrEqual(decoder.mostAtOnce, 11)
-        XCTAssertGreaterThan(decoder.mostAtOnce, 1)
+        XCTAssertEqual(decoder.mostAtOnce, 3)
     }
 
     /// Downloads share the connection, and each file has the same limit of time.

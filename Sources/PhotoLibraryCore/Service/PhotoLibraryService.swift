@@ -242,6 +242,9 @@ public actor PhotoLibraryService {
     private let providerTimeoutSleep: @Sendable (Duration) async throws -> Void
     /// How many files are read side by side. Scans that run together share it.
     private let filesReadAtOnce: Int
+    /// A drive that takes longer for one file gets them one after the other.
+    /// Side by side, healthy files could run into `providerRequestTimeout`.
+    static let slowFileRead: Duration = .seconds(2)
 
     /// How many `performScan` calls are currently running, across every
     /// library. Incremented at the top of `performScan` and decremented via
@@ -1966,7 +1969,8 @@ public actor PhotoLibraryService {
         var moved = 0
         var cancelled = false
         var unreadPaths: [String] = []
-        var filesReadAtOnce = self.filesReadAtOnce
+        // The first file shows whether the drive is fast enough for more.
+        var isDriveFast: Bool?
         var arriving: [String: FolderListing.ArrivingFile] = [:]
         // Nothing is new in the first scan, or when the index is built again.
         let marksAdded = folder.lastScanAt != nil
@@ -1999,42 +2003,55 @@ public actor PhotoLibraryService {
                 var inspectedLabels: [PhotoID: ColorLabelInspection] = [:]
                 batch.reserveCapacity(files.count)
                 var started = files.startIndex
-                var readings: [Task<Inspection<FileReading>, Never>] = []
+                var readings: [Task<EndedReading, Never>] = []
                 defer { readings.forEach { $0.cancel() } }
 
                 for file in files {
                     let consumerLeft = await emitter.isCancelled
                     if Task.isCancelled || consumerLeft { cancelled = true; break }
 
-                    while started < files.endIndex, readings.count < max(1, filesReadAtOnce / activeScanCount) {
+                    let atOnce = isDriveFast == true ? max(1, filesReadAtOnce / activeScanCount) : 1
+                    while started < files.endIndex, readings.count < atOnce {
                         let next = files[started]
                         // Downloads would share the connection, but each file
                         // has the same limit of time. So one after the other.
                         if !readings.isEmpty, next.mustBeDownloaded || files[started - 1].mustBeDownloaded { break }
                         started += 1
                         readings.append(Task { [decoder] in
-                            await self.withProviderTimeout {
+                            let result = await self.withProviderTimeout {
                                 Self.read(next, stamps: stamps, decoder: decoder)
                             }
+                            return EndedReading(result: result, endedAt: Date())
                         })
                     }
                     // Files are read side by side, but each one gets its
                     // identity in the order of the walk, after those before it.
                     let reading = await Self.value(of: readings)
                     readings.removeFirst()
+                    let outcome = await self.identify(
+                        reading.result, of: file, manifest: scanManifest, root: folder.rootURL, libraryID: libraryID
+                    )
                     // Hung reads keep their threads. One at a time leaves the
                     // most for everything else.
-                    if case .timedOut = reading { filesReadAtOnce = 1 }
-                    let outcome = await self.identify(
-                        reading, of: file, manifest: scanManifest, root: folder.rootURL, libraryID: libraryID
-                    )
+                    if case .timedOut = outcome {
+                        isDriveFast = false
+                    } else if case .success(let read) = reading.result, let duration = read.duration {
+                        isDriveFast = isDriveFast != false && duration < Self.slowFileRead
+                    }
 
-                    if leavesArrivingFiles, let stamp = stamps.seen(at: file.relativePath),
-                       Self.mayBeArriving(outcome), stamp.isArriving(opened: Self.hasOpened(outcome)) {
+                    // The file may have changed while it waited for its turn,
+                    // so what counts is its age when it was read.
+                    if leavesArrivingFiles, let stamp = stamps.seen(at: file.relativePath), Self.mayBeArriving(outcome),
+                       stamp.isArriving(opened: Self.hasOpened(outcome), now: reading.endedAt) {
                         arriving[file.relativePath] = .init(stamp: stamp, opened: Self.hasOpened(outcome))
                         unreadPaths.append(file.relativePath)
                         stamps.forget(file.relativePath)
                         continue
+                    }
+                    // Only now: a scan that stops leaves no trace of the files
+                    // behind the one it came to.
+                    if case .success(let read) = reading.result, let checked = read.checked {
+                        stamps.record(checked, at: file.relativePath, now: reading.endedAt)
                     }
 
                     switch outcome {
@@ -2409,6 +2426,16 @@ public actor PhotoLibraryService {
         var status = PhotoStatus.ready
         var failureReason: String?
         let label: ColorLabelInspection
+        /// For the next scan. Only of a file that opened and stayed the same.
+        var checked: ScanStampStore.CheckedFile?
+        /// How long the drive and the decoder took, without the wait for a
+        /// thread. `nil` when the last scan already knew the file.
+        var duration: Duration?
+    }
+
+    private struct EndedReading: Sendable {
+        let result: Inspection<FileReading>
+        let endedAt: Date
     }
 
     private struct InspectedPhoto: Sendable {
@@ -2467,8 +2494,10 @@ public actor PhotoLibraryService {
             timeout: @escaping @Sendable () async -> Inspection<Value>?
         ) {
             lock.lock()
-            self.continuation = continuation
+            let isTooLate = isCancelled
+            if !isTooLate { self.continuation = continuation }
             lock.unlock()
+            guard !isTooLate else { return continuation.resume(returning: .cancelled) }
 
             let task = Task { [weak self] in
                 let outcome = await inspect()
@@ -2491,12 +2520,11 @@ public actor PhotoLibraryService {
             lock.unlock()
 
             if cancelledNow {
-                // The caller was already cancelled by the time this race
-                // began (or `cancel()` won this exact race) -- stop the
+                // `cancel()` came since the check above -- stop the
                 // inspection immediately rather than letting it run
-                // needlessly, and resolve now since a concurrent `cancel()`
-                // may have found `inspectTask` still nil and been unable to
-                // do either of these itself.
+                // needlessly, and resolve now since that `cancel()` may have
+                // found `inspectTask` still nil and been unable to do either
+                // of these itself.
                 task.cancel()
                 resolve(.cancelled)
                 return
@@ -2530,8 +2558,11 @@ public actor PhotoLibraryService {
             continuation = nil
             let timer = timeoutTask
             timeoutTask = nil
+            let task = inspectTask
             lock.unlock()
             timer?.cancel()
+            // After a timeout it may still wait for a thread.
+            task?.cancel()
             pending?.resume(returning: value)
         }
     }
@@ -2601,7 +2632,7 @@ public actor PhotoLibraryService {
     }
 
     /// The first result. The reads behind it end with the caller too.
-    private static func value(of readings: [Task<Inspection<FileReading>, Never>]) async -> Inspection<FileReading> {
+    private static func value(of readings: [Task<EndedReading, Never>]) async -> EndedReading {
         await withTaskCancellationHandler {
             await readings[0].value
         } onCancel: {
@@ -2614,7 +2645,9 @@ public actor PhotoLibraryService {
         _ file: ScannedFile, stamps: ScanStampStore, decoder: any RawDecoding
     ) -> Inspection<FileReading> {
         let url = file.url
+        let start = ContinuousClock.now
         let stamp = ScanStamp(of: url)
+        // Here, because a read that times out returns nothing.
         if let stamp { stamps.see(stamp, at: file.relativePath) }
         let known = stamp.flatMap { stamps.file(at: file.relativePath, stamp: $0) }
         let fingerprint: FileFingerprint
@@ -2633,6 +2666,7 @@ public actor PhotoLibraryService {
         do {
             if let known {
                 reading.metadata = known.metadata
+                reading.checked = known
             } else {
                 reading.metadata = try decoder.readMetadata(at: url)
                 if !decoder.supportsFile(at: url) {
@@ -2640,9 +2674,7 @@ public actor PhotoLibraryService {
                     reading.failureReason = RawDecodingError
                         .unsupportedFormat(path: url.path).errorDescription
                 } else if let stamp, stamp == ScanStamp(of: url) {
-                    stamps.record(
-                        .init(stamp: stamp, fingerprint: fingerprint, metadata: reading.metadata), at: file.relativePath
-                    )
+                    reading.checked = .init(stamp: stamp, fingerprint: fingerprint, metadata: reading.metadata)
                 }
             }
         } catch RawDecodingError.cancelled {
@@ -2662,6 +2694,7 @@ public actor PhotoLibraryService {
             reading.status = .failed
             reading.failureReason = (error as NSError).localizedDescription
         }
+        if known == nil { reading.duration = start.duration(to: .now) }
         return .success(reading)
     }
 

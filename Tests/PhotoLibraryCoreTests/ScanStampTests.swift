@@ -135,7 +135,7 @@ final class ScanStampTests: TemporaryDirectoryTestCase {
 
         for isComplete in [false, true] {
             let next = ScanStampStore(url: url, environment: "")
-            XCTAssertNotNil(next.file(at: "A.ARW", stamp: file.stamp))
+            next.record(try XCTUnwrap(next.file(at: "A.ARW", stamp: file.stamp)), at: "A.ARW")
             try save(next, isComplete: isComplete)
             let reopened = ScanStampStore(url: url, environment: "")
             XCTAssertNotNil(reopened.file(at: "A.ARW", stamp: file.stamp))
