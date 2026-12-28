@@ -9,7 +9,7 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-28 iPad 外接資料夾的修圖檔損壞時會提示。撰寫者 Claude，分支 `claude/ipad-damaged-edit-notice`，基底 `44a101e0`，使用者核准。
+- 2026-12-28 iPad 外接資料夾的修圖檔損壞時會提示。撰寫者 Claude，分支 `claude/ipad-damaged-edit-notice`，基底 `44a101e0`，[PR #197](https://github.com/unizalin/LumaHarbor/pull/197)，使用者核准。
   - 開啟照片：第一次提示並把壞檔移到 `quarantine/`，再點一次就能打開。存檔：保存壞檔，用畫面上的修圖重建，並提示再試一次。以前不是沒有提示，就是打不開或離不開那張照片。掃描不再移走壞檔。
   - 一併修正評分：壞檔移走後立刻存檔，新檔的評分、旗標與關鍵字是空的，下次掃描就會清掉原值。Mac 也有這個舊問題。現在會沿用圖庫裡的值。
   - `PASS`：四項重現測試在舊程式上都失敗，修正後通過。拿掉四個保護，測試都會失敗。`d611014e` 分組與依序測試都是 4,153 項、跳過 44 項、0 失敗（53 秒、98 秒，含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
@@ -39,18 +39,6 @@
   - 上一則留下的測試順序檢查也在這裡補上。
   - 已知限制：磁碟沒有回應又不回報錯誤時，最多 6 個讀取一起卡住（以前是 1 個），縮圖和直方圖可能較早停住。
   - iPad 也啟用。`NOT RUN`：實體 iPad 的速度與記憶體、外接硬碟、記憶卡、網路磁碟。
-- 2026-12-28 Mac 看照片時先準備好下一張。撰寫者 Claude，分支 `claude/prepare-next-photo`，基底 `9587de33`，已併入 `459de717`，[PR #192](https://github.com/unizalin/LumaHarbor/pull/192) 已合併，依 [D-074](DECISIONS.md) 第 3 段。數字與限制見[方案](../superpowers/plans/2026-12-25-optimization-proposal.md)的 D。
-  - 做法：第一張畫面出現後，用自己的低優先權通道先解碼下一張（往回看時是上一張），一動滑桿就停。快取上限、照片外觀、資料格式都沒變。iPad 沒有開啟。
-  - 實測（24 MP 合成照片）：App 圖庫流程由 86–113 ms 變成 15–27 ms，3.9 到 5.6 倍。拖滑桿最慢一幀的中位數，和舊版相差 −2.1% 到 +2.0%。
-  - 照片顯示區的長邊超過約 1,790 點（Retina 約 900 點）時，停留較久就和以前一樣快。
-  - `PASS`：`a20d8223` 分組與依序測試都是 4,130 項、跳過 44 項、0 失敗（53 秒、353 秒，含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
-  - 依序測試第一輪 `FAIL` 一項（`testPhotosInAFolderThatWasEmptiedAreNew`）：那 5 秒內系統時鐘往回跳 2.09 秒（剛重開機後的對時），測試把檔案當成剛寫完。和這次的程式無關，停止後從頭重跑才通過。
-  - Gemini 唯讀審查（只傳程式與測試的差異）：`79482066`、`15609b0c` 是 `FAIL`，都已修正；`19a0c0d1` 與最後的 `a20d8223` 是 `PASS`。
-  - Mac 隔離測試版與 iPad 模擬器操作 `PASS`（Claude 自評）：切換、拖曝光後立刻切換再切回都正確，修圖只寫到被修的那張，照片檔逐位元組沒變。
-  - 留給下一個 PR（低）：`testAnEditStopsThePreparationAndTheNextSharpPictureStartsItAgain` 沒有檢查先後順序。
-  - 觀察（iPad，這次沒改到的部分）：模擬器裡一秒拖 61 點，滑桿沒有動；1.2 秒拖 79 點就正常。
-  - 當時發現「縮圖會悄悄移走損壞的修圖檔」，由 `claude/damaged-edit-notice` 修正。
-  - `NOT RUN`：實體 iPad 的速度和記憶體。
 - 後續驗收細節寫入 `docs/testing/reports/`，本頁只更新基準、分支、待完成 gate 與下一步。歷史原文：[2026-12-27 以前](archive/CURRENT-history-2026-12-27.md)、[2026-12-03 以前](archive/CURRENT-history-2026-12-03.md)
 - 本頁上限 20 KB。超過時，把較舊的紀錄原文搬到 `archive/`，還沒驗證的項目留在下面的 gate 表。用 `Scripts/check-current.py` 檢查大小與產品基準。
 
