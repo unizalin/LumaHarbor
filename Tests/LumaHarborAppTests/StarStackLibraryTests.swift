@@ -1,6 +1,7 @@
 import EditorCore
 import XCTest
 import simd
+@testable import AdjustmentUI
 @testable import LumaHarborApp
 @testable import LumaHarborStackTrial
 @testable import PhotoLibraryCore
@@ -97,6 +98,33 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         model.openStarStack()
         XCTAssertNil(model.starStack)
         await waitUntilAppCondition("the stack to open") { await MainActor.run { model.selectedPhotoID == photo.id } }
+    }
+
+    /// Escape and Return run the action that a button had at first. Escape once
+    /// closed the window during the work instead of going back to the choices.
+    func testEscapeAndReturnFollowTheCurrentStep() async throws {
+        let model = try await model()
+        select(4, in: model)
+        model.presentStarStack()
+        let session = try XCTUnwrap(model.starStack)
+        await session.analyse()
+        await waitUntilAppCondition("the folder check") { await MainActor.run { session.canStart } }
+        var cancelled = 0, hidden = 0
+        let window = StarStackWindow(
+            session: session, loadThumbnail: { _ in nil }, chooseFolder: {}, hide: { hidden += 1 }, cancel: { cancelled += 1 }
+        )
+        let escape = window.leave, enter = try XCTUnwrap(window.main)
+
+        enter.run()
+        XCTAssertEqual(session.phase, .stacking)
+        enter.run()
+        XCTAssertEqual(hidden, 1)
+        escape.run()
+        XCTAssertEqual(cancelled, 0, "The window stays")
+        await waitUntilAppCondition("the choices") { await MainActor.run { session.phase == .ready } }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: libraryRoot.path).filter { $0.hasSuffix(".dng") }, [])
+        escape.run()
+        XCTAssertEqual(cancelled, 1)
     }
 
     func testAnotherSelectionMadeMeanwhileStays() async throws {

@@ -56,22 +56,29 @@ public struct StarStackWindow: View {
     /// Leaves room for the title and the buttons, also on a small screen.
     private var tallest: CGFloat { max(200, min(620, (NSScreen.main?.visibleFrame.height ?? 800) - 190)) }
 
-    private var leave: SheetAction {
-        switch session.phase {
-        case .analysing, .ready: return SheetAction(L10n.t("Cancel"), run: cancel)
-        case .failed: return SheetAction(L10n.t("Close"), run: cancel)
-        case .stacking, .finished: return SheetAction(L10n.t("Cancel"), run: session.stop)
+    // The Escape and Return keys keep the action that a button had at first, so
+    // both actions look at the step when they run and not when they are made.
+
+    var leave: SheetAction {
+        var title = L10n.t("Cancel")
+        if case .failed = session.phase { title = L10n.t("Close") }
+        return SheetAction(title) {
+            switch session.phase {
+            case .analysing, .ready, .failed: cancel()
+            case .stacking, .finished: session.stop()
+            }
         }
     }
 
-    private var main: SheetAction? {
+    var main: SheetAction? {
+        let title: String
         switch session.phase {
         case .analysing, .failed: return nil
-        case .ready:
-            return SheetAction(
-                String(format: L10n.t("Stack %d Photos"), session.chosen.count), isEnabled: session.canStart, run: session.start
-            )
-        case .stacking, .finished: return SheetAction(L10n.t("Continue in Background"), run: hide)
+        case .ready: title = String(format: L10n.t("Stack %d Photos"), session.chosen.count)
+        case .stacking, .finished: title = L10n.t("Continue in Background")
+        }
+        return SheetAction(title, isEnabled: session.phase != .ready || session.canStart) {
+            if session.phase == .ready { session.start() } else { hide() }
         }
     }
 
