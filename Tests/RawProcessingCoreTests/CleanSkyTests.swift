@@ -40,8 +40,16 @@ final class CleanSkyTests: XCTestCase {
         /// How much of the noise there is more in the corners.
         var corners: Float = 0.4
         var aurora: Float = 0
+        /// A band of yellow light above the horizon. Below it the air swallows
+        /// the blue light.
+        var haze: Float = 0
         /// The light of the ground, `nil` without one.
         var ground: Float?
+        var groundColor = SIMD3<Float>(1.05, 1, 0.9)
+        /// A blue lamp on the ground.
+        var lamp: SIMD2<Float>?
+        /// A dark hut on the ridge, from its middle.
+        var hut: Float?
         var hotPoints = 0
         /// All light is this many times as strong, and the noise too.
         var exposure: Float = 1
@@ -65,8 +73,17 @@ final class CleanSkyTests: XCTestCase {
 
         func light(_ x: Int, _ y: Int) -> SIMD3<Float> {
             let u = Float(x) / Float(width), v = Float(y) / Float(height)
-            if let ground, Float(y) > ridge(x) { return SIMD3(1.05, 1, 0.9) * ground * (1 + 0.25 * sin(Float(x) / 21) * sin(Float(y) / 13)) }
+            if let ground, Float(y) > ridge(x) {
+                let own = groundColor * ground * (1 + 0.25 * sin(Float(x) / 21) * sin(Float(y) / 13))
+                guard let lamp, hypot(Float(x) - lamp.x, Float(y) - lamp.y) < 8 else { return own }
+                return SIMD3(3000, 5000, 9000)
+            }
+            if let hut, abs(Float(x) - hut) < 45, Float(y) > ridge(x) - 40 { return SIMD3(repeating: 25) }
             var result = air * (1 + (slope.x * u + slope.y * v) / 340) + SIMD3(1.05, 1, 0.95) * band * milkyWay(Float(x), Float(y))
+            if haze > 0 {
+                let above = (v - 0.62) / 0.15, below = cleanSkyStep(v, 0.62, 0.84)
+                result += SIMD3(0.95, 1, 0.3) * haze * exp(-above * above) - SIMD3(0.1, 0.12, 0.4) * air * below
+            }
             if aurora > 0 {
                 let place = (u - 0.86) * 0.8 + (v - 0.7) * 0.6, strength = aurora * exp(-place * place / 0.03)
                 result += SIMD3(0.12, 1, 0.45) * strength
@@ -266,6 +283,29 @@ final class CleanSkyTests: XCTestCase {
             XCTAssertGreaterThan(adjustments.exposure, 3.8)
             XCTAssertLessThan(adjustments.exposure, 4.6)
         }
+    }
+
+    /// Close to the horizon there is more light, and below it less, above all
+    /// less blue. That once stayed as brown and black bands, because it is
+    /// greener than the rest of the sky and was taken for an aurora.
+    func testTheBandsAboveTheHorizonGo() async throws {
+        var sky = Sky()
+        (sky.haze, sky.ground) = (150, 20)
+        let (picture, _) = try await cleaned(try stack(sky))
+        var clear = sky
+        clear.haze = 0
+        let (wanted, _) = try await cleaned(try stack(clear, "clear"))
+        var bands: [String] = [], places = 0
+        for y in stride(from: 12, to: 300, by: 24) {
+            for x in stride(from: 12, to: sky.width - 12, by: 24) where Float(y) < sky.ridge(x) - 16 {
+                let left = picture.middle(x, y) - wanted.middle(x, y)
+                places += 1
+                // It was 150, and its colours more than 50 apart.
+                if abs(left.y) > 0.4 * sky.band || left.max() - left.min() > 0.15 * sky.band { bands.append("\(x), \(y): \(left)") }
+            }
+        }
+        XCTAssertGreaterThan(places, 200)
+        XCTAssertEqual(bands, [])
     }
 
     func testTheUserCanKeepTheLightOfTheAir() async throws {
@@ -487,6 +527,43 @@ final class CleanSkyTests: XCTestCase {
         }
         // Without the model the photo still works.
         _ = try await cleaned(folder.appendingPathComponent("stack.dng"))
+    }
+
+    private func model(_ sky: Sky, moved: Float = 0) -> StackPlane {
+        StackPlane(width: 144, height: 96, pixels: (0..<144 * 96).map { Float($0 / 144 * 4) > sky.ridge($0 % 144 * 4) + moved ? 0 : 1 })
+    }
+
+    /// The green light of a red roof is as strong as that of the sky, so its
+    /// edge was not found. The upper part of the roof was taken for sky.
+    func testARedRoofBeginsWhereItIs() async throws {
+        var sky = Sky()
+        (sky.ground, sky.groundColor) = (400, SIMD3(6, 1, 0.4))
+        let (picture, _) = try await cleaned(try stack(sky), horizon: model(sky, moved: 14))
+        for x in stride(from: 40, to: sky.width - 20, by: 10) {
+            let ridge = Int(sky.ridge(x)), roof = picture.middle(x, ridge + 4, 2), above = picture.middle(x, ridge - 12, 5)
+            XCTAssertGreaterThan(roof.x, 2 * roof.y, "\(x) \(roof)")
+            XCTAssertLessThan(above.x - above.y, 15, "\(x) \(above)")
+        }
+    }
+
+    /// The lower edge is bright here, so nothing dark reaches it.
+    func testADarkHutBehindBrightGrassIsNoSky() async throws {
+        var sky = Sky()
+        (sky.ground, sky.hut) = (900, 400)
+        let (picture, _) = try await cleaned(try stack(sky), horizon: model(sky))
+        // As sky it would be darker than the light of the air and end at 0.
+        for x in stride(from: 370, to: 432, by: 6) { XCTAssertGreaterThan(picture.middle(x, Int(sky.ridge(x)) - 18, 3).y, 10, "\(x)") }
+    }
+
+    /// Ground with light on it keeps the colour that it has.
+    func testALampDoesNotColourTheGroundAroundIt() async throws {
+        var sky = Sky()
+        (sky.ground, sky.groundColor, sky.lamp) = (420, SIMD3(1, 1, 1), SIMD2(400, 356))
+        let (picture, _) = try await cleaned(try stack(sky), horizon: model(sky))
+        for x in [372, 380, 420, 428] {
+            let color = picture.middle(x, 356, 3)
+            XCTAssertEqual(color.z, color.x, accuracy: 0.15 * color.y, "\(x) \(color)")
+        }
     }
 
     /// It can be wrong on a dark photo, and then the sky must not become ground.

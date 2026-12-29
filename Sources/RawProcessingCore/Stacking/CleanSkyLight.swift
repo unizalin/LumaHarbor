@@ -13,10 +13,11 @@ extension CleanSkyPainter {
         }
         let centers = cells.indices.map { terms((Double($0 % columns) + 0.5) * Double(cell), (Double($0 / columns) + 0.5) * Double(cell)) }
         let brightness = max(1, stackMedian(cells.map(\.y))), open = openCells(look, ground), scale = neutral(open, look)
-        var used = withoutAurora(open, look)
+        var used = withoutAurora(open, look), empty: [Int] = []
         if let band = CleanSkyBand(used.map { centers[$0] }, used.map { Double(cells[$0].x / 4 + cells[$0].y / 2 + cells[$0].z / 4) }) {
             let left = used.filter { band.distance(centers[$0]) > 1.5 }
             if left.count > 20 { used = left }
+            empty = withoutStrongAurora(open, look).filter { band.distance(centers[$0]) > 1.5 }
         }
         // From a small part of the picture nobody can tell how the light goes on.
         let share = Double(used.count) / Double(cells.count), hold = 0.01 + max(0, 0.1 - share) / 0.1, near = 0.04 * Double(brightness)
@@ -44,14 +45,80 @@ extension CleanSkyPainter {
             return min(0.05 * brightness, max(0, left.y - (left.x + left.z) / 2))
         })
         for _ in 0..<3 { green = green.smoothed() }
-        let spacing = Float(cell)
+        // Close to the horizon there is a band of light, and below it the air
+        // swallows some, blue first. No curved plane follows that. What is
+        // left where nothing but air can be is taken away as well.
+        let sky = skyCells(look, ground), spacing = Float(cell), isEmpty = Set(empty)
         return (0..<3).map { channel in
+            func light(_ x: Float, _ y: Float) -> Float {
+                Float(simd_dot(terms(Double(x), Double(y)), planes[channel])) + (channel == 1 ? green.value(x, y) : 0)
+            }
+            // A little may be noise or a faint cloud, and stays.
+            let usual = 0.08 * brightness / scale[channel]
+            func clear(_ value: Float) -> Float { value * cleanSkyStep(abs(value) / usual, 0.5, 1.5) }
+            let left = sky.indices.map { i in
+                sky[i].map { $0[channel] - light((Float(i % columns) + 0.5) * spacing, (Float(i / columns) + 0.5) * spacing) }
+            }
+            var more = acrossRows(left.indices.map { isEmpty.contains($0) ? left[$0].map(clear) : nil }, columns, rows)
+            // The air cannot add more light than there is.
+            for i in more.indices { if let left = left[i] { more[i] = min(more[i], left > 0 ? left : clear(left)) } }
+            let rest = CleanSkyGrid(columns: columns, rows: rows, start: spacing / 2, spacing: spacing, values: more).smoothed()
             // One more value on every side reaches over the edge of the picture.
             let values = (0..<(rows + 2) * (columns + 2)).map { i -> Float in
                 let x = Float(i % (columns + 2)) * spacing, y = Float(i / (columns + 2)) * spacing
-                return Float(simd_dot(terms(Double(x), Double(y)), planes[channel])) + (channel == 1 ? green.value(x, y) : 0)
+                return light(x, y) + rest.value(x, y)
             }
             return CleanSkyGrid(columns: columns + 2, rows: rows + 2, start: 0, spacing: spacing, values: values)
+        }
+    }
+
+    /// The light of the air is the same at the same height above the horizon.
+    /// Cells without a value take it from the same row, and rows without any
+    /// from the next one.
+    private func acrossRows(_ known: [Float?], _ columns: Int, _ rows: Int) -> [Float] {
+        let lines = (0..<rows).map { y -> [Float]? in
+            let own = (0..<columns).compactMap { x in known[y * columns + x].map { (x: x, value: $0) } }
+            guard own.count >= 3 else { return nil }
+            return (0..<columns).map { x in
+                if let value = known[y * columns + x] { return value }
+                // Mostly from the closest ones.
+                let nearest = own.map { abs($0.x - x) }.min()!
+                var sum: Float = 0, weights: Float = 0
+                for cell in own {
+                    let weight = exp(-Float(abs(cell.x - x) - nearest) / 3)
+                    sum += weight * cell.value
+                    weights += weight
+                }
+                return sum / weights
+            }
+        }
+        return (0..<rows).flatMap { y in
+            (0..<rows).sorted { (abs($0 - y), $0) < (abs($1 - y), $1) }.lazy.compactMap { lines[$0] }.first ?? [Float](repeating: 0, count: columns)
+        }
+    }
+
+    /// The cell itself and those that touch it.
+    private func around(_ i: Int, _ columns: Int, _ rows: Int) -> [Int] {
+        (max(0, i / columns - 1)...min(rows - 1, i / columns + 1)).flatMap { v in
+            (max(0, i % columns - 1)...min(columns - 1, i % columns + 1)).map { v * columns + $0 }
+        }
+    }
+
+    /// The colour of the sky in every cell, also when a part of it is ground.
+    private func skyCells(_ look: Look, _ ground: CleanSkyPlane?) -> [SIMD3<Float>?] {
+        guard let ground else { return look.cells }
+        let side = cell / 4, step = max(1, side / 16)
+        return look.cells.indices.map { i in
+            var places: [Int] = [], count = 0
+            for y in stride(from: i / look.columns * side, to: (i / look.columns + 1) * side, by: step) {
+                for x in stride(from: i % look.columns * side, to: (i % look.columns + 1) * side, by: step) where x < smallWidth && y < smallHeight {
+                    count += 1
+                    if ground.pixels[y * smallWidth + x] == 0 { places.append(y * smallWidth + x) }
+                }
+            }
+            if places.count == count { return look.cells[i] }
+            guard places.count * 4 > count else { return nil }
+            return SIMD3(stackMedian(places.map { look.small[0].pixels[$0] }), stackMedian(places.map { look.small[1].pixels[$0] }), stackMedian(places.map { look.small[2].pixels[$0] }))
         }
     }
 
@@ -65,23 +132,40 @@ extension CleanSkyPainter {
 
     /// Much more green than in the least green quarter of the sky is an aurora.
     private func withoutAurora(_ open: [Int], _ look: Look) -> [Int] {
-        let columns = look.columns, rows = look.rows, scale = neutral(open, look), brightness = max(1, stackMedian(look.cells.map(\.y)))
+        guard let (green, limit) = greenLight(open, look) else { return [] }
+        let left = without(Set(open.filter { green[$0] > limit }), open, look)
+        return left.count > look.cells.count / 20 ? left : open.filter { green[$0] <= limit }
+    }
+
+    /// Close to the horizon the air swallows the blue light, and the rest looks
+    /// green too, but only an aurora has much less red.
+    private func withoutStrongAurora(_ open: [Int], _ look: Look) -> [Int] {
+        guard let (green, limit) = greenLight(open, look) else { return [] }
+        let toRed = neutral(open, look).x, brightness = max(1, stackMedian(look.cells.map(\.y)))
+        let lessRed = look.cells.map { $0.y - $0.x * toRed }, usual = open.map { lessRed[$0] }.sorted()[open.count / 4]
+        let isGreen = Set(open.filter { green[$0] > limit })
+        var next = isGreen.filter { lessRed[$0] > usual + 0.15 * brightness }.sorted(), aurora = Set(next)
+        while let i = next.popLast() {
+            for j in around(i, look.columns, look.rows) where isGreen.contains(j) && aurora.insert(j).inserted { next.append(j) }
+        }
+        return without(aurora, open, look)
+    }
+
+    /// How green every cell is, and from where on it is much.
+    private func greenLight(_ open: [Int], _ look: Look) -> (green: [Float], limit: Float)? {
+        let scale = neutral(open, look), brightness = max(1, stackMedian(look.cells.map(\.y)))
         let green = look.cells.map { $0.y - ($0.x * scale.x + $0.z * scale.z) / 2 }, sorted = open.map { green[$0] }.sorted()
-        guard !sorted.isEmpty else { return [] }
-        let calm = sorted[sorted.count / 4], limit = calm + 0.08 * brightness, isOpen = Set(open)
-        var aurora = look.cells.indices.map { green[$0] > limit && isOpen.contains($0) }
+        return sorted.isEmpty ? nil : (green, sorted[sorted.count / 4] + 0.08 * brightness)
+    }
+
+    private func without(_ aurora: Set<Int>, _ open: [Int], _ look: Look) -> [Int] {
+        var aurora = aurora
         // Its faint edge shines a little farther.
         for _ in 0..<2 {
             let before = aurora
-            for i in before.indices where !before[i] {
-                let x = i % columns, y = i / columns
-                aurora[i] = (max(0, y - 1)...min(rows - 1, y + 1)).contains { v in
-                    (max(0, x - 1)...min(columns - 1, x + 1)).contains { before[v * columns + $0] }
-                }
-            }
+            for i in before { aurora.formUnion(around(i, look.columns, look.rows)) }
         }
-        let left = open.filter { !aurora[$0] }
-        return left.count > look.cells.count / 20 ? left : open.filter { green[$0] <= limit }
+        return open.filter { !aurora.contains($0) }
     }
 
     /// The cells without ground.

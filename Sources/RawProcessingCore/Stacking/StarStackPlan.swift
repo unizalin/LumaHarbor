@@ -40,6 +40,8 @@ public struct StarStackPlan: Sendable {
     package let width: Int
     package let height: Int
     package let sky: StackPlane?
+    /// Whether lamps shine in some of the photos next to the reference.
+    let hasLamps: Bool
     var small: StarStackSmallFrames?
 
     /// How large the finished file will be.
@@ -65,7 +67,7 @@ public struct StarStackPlan: Sendable {
         guard let small, let size = small.images.values.first else { return nil }
         var frames = frames
         for index in frames.indices { frames[index].transform = frames[index].transform?.shrunk(by: small.scale) }
-        return StarStackPlan(frames: frames, referenceIndex: referenceIndex, width: size.width, height: size.height, sky: sky)
+        return StarStackPlan(frames: frames, referenceIndex: referenceIndex, width: size.width, height: size.height, sky: sky, hasLamps: hasLamps)
     }
 
     /// Fewer frames cannot tell a satellite from a star.
@@ -157,10 +159,20 @@ struct StarStackPlanner {
            let other = ([reference] + left).first(where: { left.contains($0) && frames[$0].skipReason == nil }) {
             sky = try await horizon(in: frames[other].url)
         }
-        if let found = sky { sky = try refine(found, frames, reference, width: size.width, height: size.height) }
+        var hasLamps = false
+        if var found = sky {
+            let (still, quiet, lamps, hasLamp) = try lookAround(found, frames, reference, width: size.width, height: size.height)
+            hasLamps = hasLamp
+            if quiet != reference {
+                reference = quiet
+                // A person with a lamp may look like ground.
+                found = try await horizon(in: frames[quiet].url) ?? found
+            }
+            sky = try refine(found, still, frames, lamps, width: size.width, height: size.height)
+        }
         // Nobody can look at a photo that does not fit.
         for frame in frames where !frame.canBeStacked { small?.images[frame.url] = nil }
-        return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky, small: small)
+        return StarStackPlan(frames: frames, referenceIndex: reference, width: width, height: height, sky: sky, hasLamps: hasLamps, small: small)
     }
 
     // MARK: - Steps
@@ -175,11 +187,11 @@ struct StarStackPlanner {
     }
 
     /// Half the size, after everything was read once. A drive may be gone now.
-    private func light(of url: URL, width: Int, height: Int) throws -> StackPlane {
+    private func half(of url: URL, width: Int, height: Int) throws -> StackImage {
         try Task.checkCancellation()
         do {
             let image = try reader.frame(at: url, halfSize: true)
-            if image.width == width, image.height == height { return image.light() }
+            if image.width == width, image.height == height { return image }
         } catch is CancellationError { throw CancellationError() } catch {}
         throw StarStackError.unreadable(path: url.path)
     }
@@ -189,29 +201,55 @@ struct StarStackPlanner {
         return indexes.sorted { (abs($0 - middle), $0) < (abs($1 - middle), $1) }
     }
 
-    private func refine(_ sky: StackPlane, _ frames: [StarStackPlan.Frame], _ reference: Int, width: Int, height: Int) throws -> StackPlane {
-        let indexes = usable(frames)
+    /// Looks at the photos next to the reference.
+    /// - Returns: The brightness of what does not move, which photo is the
+    ///   better reference, where any of them may have a lamp, and whether one
+    ///   surely has. The others take their light from the reference, so a lamp
+    ///   that shines in it alone would shine in the result.
+    private func lookAround(
+        _ sky: StackPlane, _ frames: [StarStackPlan.Frame], _ reference: Int, width: Int, height: Int
+    ) throws -> (still: StackPlane, quiet: Int, lamps: [StackSkyLight.Lamps], hasLamp: Bool) {
         // A few photos have little noise, and their stars are in other places.
-        let near = indexes.sorted { abs($0 - reference) < abs($1 - reference) }.prefix(5)
+        let near = usable(frames).sorted { (abs($0 - reference), $0) < (abs($1 - reference), $1) }.prefix(5)
         var sum = [Float](repeating: 0, count: width * height), most = [Float](repeating: -.greatestFiniteMagnitude, count: width * height)
+        var light: StackSkyLight?, differences: [Int: StackSkyLight.Difference] = [:]
         for index in near {
-            let light = try light(of: frames[index].url, width: width, height: height)
+            let image = try half(of: frames[index].url, width: width, height: height), plane = image.light()
             for i in sum.indices {
-                sum[i] += light.pixels[i]
-                most[i] = max(most[i], light.pixels[i])
+                sum[i] += plane.pixels[i]
+                most[i] = max(most[i], plane.pixels[i])
+            }
+            if index == reference {
+                light = StackSkyLight(reference: image, sky: sky)
+            } else if let transform = frames[index].transform, let origin = frames[reference].transform {
+                let grid = StackWarpGrid(origin.followed(by: transform.inverse).halfSize, width: width, height: height)
+                differences[index] = light?.difference(to: image, grid: grid)
             }
         }
         for i in sum.indices { sum[i] = (sum[i] - most[i]) / Float(near.count - 1) }
-        let border = StackSkyBorder.snapped(sky, to: StackPlane(width: width, height: height, pixels: sum))
+        // What most of the others do not have is the lamp of the reference.
+        var votes: [Int: Int] = [:]
+        for cell in differences.values.map(\.unlike).joined() { votes[cell, default: 0] += 1 }
+        let own = Set(votes.filter { $0.value * 2 > differences.count }.keys)
+        var cells = differences.mapValues { $0.unlike.symmetricDifference(own) }
+        cells[reference] = own
+        let quiet = near.min { cells[$0]!.count < cells[$1]!.count }!
+        let lamps = cells.values.filter { !$0.isEmpty }.map { StackSkyLight.Lamps($0, of: differences.values.first!) }
+        return (StackPlane(width: width, height: height, pixels: sum), quiet, lamps, differences.values.contains(where: \.hasLamp))
+    }
 
+    private func refine(
+        _ sky: StackPlane, _ still: StackPlane, _ frames: [StarStackPlan.Frame], _ lamps: [StackSkyLight.Lamps], width: Int, height: Int
+    ) throws -> StackPlane {
+        let indexes = usable(frames), border = StackSkyBorder.snapped(sky, to: still)
         let finder = StackGroundFinder(width: width, height: height, sky: border)
         // This many show clearly what moves.
         let step = max(1, indexes.count / 24)
         for index in stride(from: 0, to: indexes.count, by: step).map({ indexes[$0] }) {
             guard let transform = frames[index].transform else { continue }
-            finder.add(try light(of: frames[index].url, width: width, height: height), transform: transform.inverse)
+            finder.add(try half(of: frames[index].url, width: width, height: height).light(), transform: transform.inverse)
         }
-        return finder.refined()
+        return finder.refined(except: lamps)
     }
 
     private func usable(_ frames: [StarStackPlan.Frame]) -> [Int] { frames.indices.filter { frames[$0].skipReason == nil } }

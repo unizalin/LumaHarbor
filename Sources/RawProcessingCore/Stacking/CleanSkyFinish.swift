@@ -51,21 +51,36 @@ extension CleanSkyPainter {
             }
             return result
         }
-        let base = look.small.map { within(Self.withoutPoints($0), 1.25) }
+        let own = look.small.map { Self.withoutPoints($0) }, base = own.map { within($0, 1.25) }
         let light = CleanSkyPlane(w, h), red = CleanSkyPlane(w, h), blue = CleanSkyPlane(w, h)
-        light.fill { base[0].pixels[$0] / 4 + base[1].pixels[$0] / 2 + base[2].pixels[$0] / 4 }
+        light.fill { i in
+            let all = base[0].pixels[i] / 4 + base[1].pixels[i] / 2 + base[2].pixels[i] / 4
+            let here = own[0].pixels[i] / 4 + own[1].pixels[i] / 2 + own[2].pixels[i] / 4
+            guard here < all else { return all }
+            // Next to a lit wall the ground farther inside is brighter, and
+            // would leave a coloured line along the ridge.
+            for channel in 0..<3 { base[channel].pixels[i] = own[channel].pixels[i] }
+            return here
+        }
         red.fill { base[0].pixels[$0] - base[1].pixels[$0] }
         blue.fill { base[2].pixels[$0] - base[1].pixels[$0] }
         let wide = within(light, 8), wideRed = within(red, 8), wideBlue = within(blue, 8)
-        // Close to black the colour is nothing but the noise of the camera.
-        func part(_ color: CleanSkyPlane) -> CleanSkyPlane {
-            color.fill { color.pixels[$0] / max(wide.pixels[$0], 1) * cleanSkyStep(wide.pixels[$0], 40, 200) }
-            return color
+        func part(_ own: CleanSkyPlane, _ around: CleanSkyPlane) -> CleanSkyPlane {
+            around.fill { i in
+                let level = max(light.pixels[i], 1), far = around.pixels[i] / max(wide.pixels[i], 1)
+                // With enough light every place shows its own colour, and next
+                // to a lamp that is not the colour of the lamp.
+                let color = far + (own.pixels[i] / level - far) * cleanSkyStep(level, 60, 240)
+                // Close to black it is nothing but the noise of the camera. The
+                // contrast of the finished photo makes the rest stronger again.
+                return 0.55 * color * cleanSkyStep(min(level, wide.pixels[i]), 40, 200)
+            }
+            return around
         }
         let ridge = CleanSkyPlane(w, h)
         ridge.fill { ground.pixels[$0] < 1 ? 1 : 0 }
         ridge.spread(3, CleanSkyPlane(w, h), into: ridge)
-        return Ground(share: ground, ridge: ridge.blurred(1), starsAllowed: near, base: base, red: part(wideRed), blue: part(wideBlue))
+        return Ground(share: ground, ridge: ridge.blurred(1), starsAllowed: near, base: base, red: part(red, wideRed), blue: part(blue, wideBlue))
     }
 
     /// The middle value of nine pixels: coloured points of the sensor go.

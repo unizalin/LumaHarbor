@@ -225,7 +225,12 @@ extension CleanSkyPainter {
         if let horizon {
             // Bright ground looks like sky, and only the model knows it. Its
             // border is rough, so dark ground is better off without it.
-            let plane = StackPlane(width: w, height: h, pixels: (0..<w * h).map { light.pixels[$0] })
+            // A red roof under a lamp is as green as the sky, so the colour that
+            // is strongest there counts.
+            let red = look.small[0], blue = look.small[2], usual = green.percentile(0.5)
+            let toRed = usual / max(1, red.percentile(0.5)), toBlue = usual / max(1, blue.percentile(0.5))
+            capped.fill { min(1200, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
+            let strongest = capped.blurred(1.2), plane = StackPlane(width: w, height: h, pixels: (0..<w * h).map { strongest.pixels[$0] })
             let border = StackSkyBorder.snapped(horizon, to: plane), joined = Self.joinedToTheLowerEdge(border)
             var all = 0, bright = 0, sky = 0
             for i in 0..<w * h {
@@ -238,6 +243,7 @@ extension CleanSkyPainter {
             // no sense, and what hangs in the sky is a cloud.
             if sky * 10 > w * h, bright * 5 > all {
                 found.fill { joined[$0] ? max(found.pixels[$0], 1 - border.pixels[$0]) : found.pixels[$0] }
+                addDarkPlaces(light, limit, to: found)
             }
         }
         var count = 0
@@ -246,6 +252,25 @@ extension CleanSkyPainter {
         let result = found.blurred(1.2)
         result.fill { min(1, 4 * result.pixels[$0]) }
         return result
+    }
+
+    /// A dark hut behind bright grass does not reach the lower edge.
+    private func addDarkPlaces(_ light: CleanSkyPlane, _ limit: Float, to ground: CleanSkyPlane) {
+        let w = ground.width, h = ground.height
+        var next = (0..<w * h).filter { ground.pixels[$0] >= 0.5 }
+        while let i = next.popLast() {
+            let x = i % w, y = i / w
+            for (step, room) in [(-1, x), (1, w - 1 - x), (-w, y), (w, h - 1 - y)] {
+                // Between the two, the soft edge of the grass is not dark.
+                for far in 1...3 where far <= room && ground.pixels[i + far * step] < 0.5 && light.pixels[i + far * step] < limit {
+                    for between in 1...far where ground.pixels[i + between * step] < 0.5 {
+                        ground.pixels[i + between * step] = 1
+                        next.append(i + between * step)
+                    }
+                    break
+                }
+            }
+        }
     }
 
     /// The ground of a border (0 is ground) without the islands in the sky.

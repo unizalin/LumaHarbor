@@ -21,7 +21,7 @@ final class StarStackerTests: XCTestCase {
 
     /// Frames from the made-up sky, with one thing wrong for some of them.
     private struct Reader: StackFrameReading {
-        enum Flaw { case missing, stacked, otherLens, clouds, halfClouds, shaken, pushed, otherSky, turned, litByACar, breaksLater, breaksInTheAnalysis, otherSize }
+        enum Flaw { case missing, stacked, otherLens, clouds, halfClouds, shaken, pushed, otherSky, turned, litByACar, lamp, breaksLater, breaksInTheAnalysis, otherSize }
 
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
@@ -69,6 +69,14 @@ final class StarStackerTests: XCTestCase {
                 for i in 0..<image.count {
                     let light = Float16(0.06 * exp(-Double(i % scene.width) / 120))
                     image.pixels[i] += SIMD4(light / 2, light * 0.8, light, 0)
+                }
+            }
+            if flaws[index] == .lamp {
+                // Somebody walks past with a lamp on the head.
+                for i in 0..<image.count {
+                    let far = hypot(Double(i % scene.width) - 330, Double(i / scene.width) - 130)
+                    let light = Float16(min(1.5, 2 * exp(-far / 7)) + 0.03 * exp(-far / 30))
+                    image.pixels[i] += SIMD4(light, light * 0.9, light * 0.8, 0)
                 }
             }
             if flaws[index] == .halfClouds {
@@ -282,6 +290,40 @@ final class StarStackerTests: XCTestCase {
                     XCTAssertEqual(light[1], light[0], accuracy: 0.0012, "at \(x), \(y), \(findsSky)")
                 }
             }
+        }
+    }
+
+    /// The glow of a lamp is no light of the sky. Matching it once left a dark
+    /// hole in the stack and a bright spot in the trails.
+    func testALampInOnePhotoLeavesNoTrace() async throws {
+        func made(_ flaws: [Int: Reader.Flaw]) async throws -> (plan: StarStackPlan, pictures: [StackImage]) {
+            let stacker = StarStacker(reader: Reader(scene: scene(5), flaws: flaws)), plan = try await stacker.plan(photos(5))
+            XCTAssertEqual(plan.usableCount, 5, "\(plan.frames.map(\.skipReason))")
+            var pictures: [StackImage] = []
+            for product in [StarStackOptions.Product.milkyWay, .trails] {
+                pictures.append(try await stacker.render(plan, options: StarStackOptions(product: product)).picture.image)
+            }
+            return (plan, pictures)
+        }
+        async let middle = made([2: .lamp]), next = made([3: .lamp])
+        let dark = try await made([:])
+        XCTAssertEqual(dark.plan.referenceIndex, 2)
+        XCTAssertFalse(dark.plan.hasLamps)
+        for (name, lit) in [("the middle one", try await middle), ("the next one", try await next)] {
+            XCTAssertTrue(lit.plan.hasLamps, name)
+            // Everything takes its light from the reference.
+            XCTAssertEqual(lit.plan.referenceIndex == 2, name == "the next one", name)
+            for (product, pictures) in zip(["Milky Way", "trails"], zip(dark.pictures, lit.pictures)) {
+                for y in stride(from: 0, to: 168, by: 12) {
+                    for x in stride(from: 0, to: 480, by: 12) {
+                        let light = [pictures.0, pictures.1].map { image in stackMedian((0..<144).map { image.value(x + $0 % 12, y + $0 / 12).y }) }
+                        XCTAssertEqual(light[1], light[0], accuracy: 0.004, "\(product), \(name) at \(x), \(y)")
+                    }
+                }
+            }
+            // The lamp is no ground either.
+            let sky = try [dark, lit].map { made in try XCTUnwrap(made.plan.sky) }.map { plane in plane.pixels.prefix(plane.width * 80).reduce(0, +) }
+            XCTAssertEqual(sky[1], sky[0], accuracy: 0.01 * sky[0], name)
         }
     }
 
