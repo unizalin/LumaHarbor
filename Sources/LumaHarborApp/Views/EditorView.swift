@@ -87,6 +87,7 @@ struct EditorView: View {
         .onChange(of: model.editor.sourceURL, initial: true) { _, url in
             model.skyMap.use(url, isStack: model.editor.photo?.metadata.stackedPhotoCount != nil)
         }
+        .onDisappear { model.skyMap.use(nil, isStack: false) }
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle(model.selectedPhoto?.filename ?? "LumaHarbor")
         .toolbar { toolbarContent }

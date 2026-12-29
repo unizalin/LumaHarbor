@@ -60,12 +60,25 @@ public struct SkyRecognizer: Sendable {
     ///   - focals: What the focal length may be, in pixels, the most likely one first.
     ///   - zenith: Leaves out stars that were not up, when time and place are known.
     public func recognize(_ lights: [SkyLight], width: Int, height: Int, focals: [Double], zenith: SIMD3<Double>? = nil) -> RecognizedSky? {
-        let sorted = lights.sorted { ($0.light, $0.place.x, $0.place.y) > ($1.light, $1.place.x, $1.place.y) }
+        withUnsafeCurrentTask { task in
+            // The threads of the work do not belong to the task, so they ask it.
+            // It stays there until this returns.
+            recognize(lights, width: width, height: height, focals: focals, zenith: zenith) { task?.isCancelled ?? false }
+        }
+    }
+
+    private func recognize(
+        _ lights: [SkyLight], width: Int, height: Int, focals: [Double], zenith: SIMD3<Double>?, isCancelled: @escaping () -> Bool
+    ) -> RecognizedSky? {
+        let inside = lights.filter { $0.light.isFinite && $0.place.x >= 0 && $0.place.y >= 0 && $0.place.x < Double(width) && $0.place.y < Double(height) }
+        let sorted = inside.sorted { ($0.light, $0.place.x, $0.place.y) > ($1.light, $1.place.x, $1.place.y) }
         guard sorted.count >= 8, width > 0, height > 0 else { return nil }
-        for focal in focals where focal.isFinite && focal > 0 {
-            let search = Search(catalog: catalog, lights: sorted, width: width, height: height, focal: focal, zenith: zenith)
+        // Other lenses show far too few stars, or draw in another way.
+        let diagonal = simd_length(SIMD2(Double(width), Double(height)))
+        for focal in focals where focal > 0.1 * diagonal && focal < 100 * diagonal {
+            let search = Search(catalog: catalog, lights: sorted, width: width, height: height, focal: focal, zenith: zenith, isCancelled: isCancelled)
             func found(in candidates: some Sequence<Candidate>) -> RecognizedSky? {
-                for candidate in candidates where !Task.isCancelled {
+                for candidate in candidates where !isCancelled() {
                     if let found = search.refined(candidate), found.accident < Self.certain { return found }
                 }
                 return nil
@@ -76,13 +89,13 @@ public struct SkyRecognizer: Sendable {
             for step in steps {
                 for part in search.triangles {
                     let candidates = search.candidates(step: step, triangles: part)
-                    if Task.isCancelled { return nil }
+                    if isCancelled() { return nil }
                     if let found = found(in: candidates.prefix(4)) { return found }
                     others += candidates.dropFirst(4).prefix(24)
                 }
             }
             if let found = found(in: others.sorted { ($0.score, $1.order) > ($1.score, $0.order) }.prefix(24)) { return found }
-            if Task.isCancelled { return nil }
+            if isCancelled() { return nil }
         }
         return nil
     }
@@ -113,14 +126,16 @@ public struct SkyRecognizer: Sendable {
         /// The brightest lights that are not close together.
         private let corners: [SkyLight]
         private let map: LightMap
+        private let isCancelled: () -> Bool
 
-        init(catalog: StarCatalog, lights: [SkyLight], width: Int, height: Int, focal: Double, zenith: SIMD3<Double>?) {
+        init(catalog: StarCatalog, lights: [SkyLight], width: Int, height: Int, focal: Double, zenith: SIMD3<Double>?, isCancelled: @escaping () -> Bool) {
+            self.isCancelled = isCancelled
             self.catalog = catalog
             self.lights = lights
             self.width = width
             self.height = height
             self.focal = focal
-            diagonal = (Double(width * width + height * height)).squareRoot()
+            diagonal = simd_length(SIMD2(Double(width), Double(height)))
             let w = Double(width) / focal, h = Double(height) / focal
             // The part of the whole sky that the picture shows.
             let share = 4 * asin(w * h / ((4 + w * w) * (4 + h * h)).squareRoot()) / (4 * .pi)
@@ -129,6 +144,7 @@ public struct SkyRecognizer: Sendable {
             let stars = catalog.stars.prefix(count).map(\.direction), limit = cos(min(.pi, reach)), all = StackCollector<(Int, [Neighbour])>()
             DispatchQueue.concurrentPerform(iterations: count) { i in
                 var own: [Neighbour] = []
+                if isCancelled() { return all.append([(i, own)]) }
                 for (k, other) in stars.enumerated() where k != i {
                     let c = simd_dot(stars[i], other)
                     if c > limit { own.append(Neighbour(angle: Float(acos(min(1, c))), star: Int32(k))) }
@@ -159,14 +175,14 @@ public struct SkyRecognizer: Sendable {
             let found = StackCollector<Candidate>()
             let view = SkyView(width: width, height: height, turn: matrix_identity_double3x3, focal: focal * step)
             DispatchQueue.concurrentPerform(iterations: triangles.count) { task in
-                if Task.isCancelled { return }
+                if isCancelled() { return }
                 let (i, j, k) = triangles[task]
                 var own: [Candidate] = []
                 match([corners[i].place, corners[j].place, corners[k].place], view) { star, turn in
                     var candidate = view
                     candidate.turn = turn
                     let score = score(candidate, around: star)
-                    if score > 3 { own.append(Candidate(view: candidate, score: score, order: task * 4096 + own.count)) }
+                    if score > 3 { own.append(Candidate(view: candidate, score: score, order: task << 32 + own.count)) }
                 }
                 if !own.isEmpty { found.append(own) }
             }
@@ -191,6 +207,7 @@ public struct SkyRecognizer: Sendable {
             let low = cos(min(.pi, third.angle + third.tolerance)), high = cos(max(0, third.angle - third.tolerance))
             let camera = Self.frame(rays), stars = catalog.stars
             for a in 0..<count {
+                if isCancelled() { return }
                 let all = nearby[a]
                 let forFirst = Self.range(all, first), forSecond = Self.range(all, second)
                 guard !forFirst.isEmpty, !forSecond.isEmpty else { continue }
@@ -266,9 +283,9 @@ public struct SkyRecognizer: Sendable {
                 let stars = min(catalog.stars.count, count * share), radius = 0.0012 * diagonal
                 let rough = pairs(view, stars: stars, lights: 0, radius: radius).expected
                 let result = pairs(view, stars: stars, lights: 3 * rough + 60, radius: radius)
-                let used = min(lights.count, 3 * rough + 60), chance = Double(used) * .pi * radius * radius / Double(width * height)
+                let used = min(lights.count, 3 * rough + 60), chance = Double(used) * .pi * radius * radius / (Double(width) * Double(height))
                 // The view itself could be made to fit three or four of them.
-                let accident = Self.accident(hits: result.pairs.count - 4, of: result.expected, chance: min(0.5, chance))
+                let accident = Self.accident(hits: result.pairs.count - 4, of: result.expected, chance: chance)
                 if accident < best?.accident ?? 0 {
                     best = RecognizedSky(
                         view: view, matches: result.pairs.map { .init(star: $0.star, place: $0.place, miss: $0.miss) },
@@ -351,7 +368,7 @@ public struct SkyRecognizer: Sendable {
         /// The chance, as a power of ten, that at least this many of all expected
         /// stars have a light beside them that does not belong to them.
         static func accident(hits: Int, of expected: Int, chance: Double) -> Double {
-            guard hits > 0, chance > 0, expected >= hits else { return 0 }
+            guard hits > 0, chance > 0, chance < 1, expected >= hits else { return 0 }
             var sum = 0.0, largest = -Double.infinity, terms: [Double] = []
             for k in hits...expected {
                 let term = lgamma(Double(expected + 1)) - lgamma(Double(k + 1)) - lgamma(Double(expected - k + 1))

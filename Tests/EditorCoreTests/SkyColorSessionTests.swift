@@ -71,12 +71,14 @@ final class SkyColorSessionTests: XCTestCase {
         }
     }
 
-    private func session(_ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, freeBytes: Int64 = 1 << 40) -> SkyColorSession {
+    private func session(
+        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
+    ) -> SkyColorSession {
         var recognizer = SkyRecognizer()
         recognizer.steps = [1]
         return SkyColorSession(
             url: url, renderer: Renderer(), faintStars: faintStars, journey: journey,
-            cleaner: CleanSky(reader: Reader(), freeBytes: { _ in freeBytes }, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
+            cleaner: CleanSky(reader: Reader(), freeBytes: freeBytes, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
             recognizer: recognizer, pause: .milliseconds(1)
         )
     }
@@ -187,6 +189,9 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertEqual(session.phase, .failed(.notAStack))
         session.save()
         XCTAssertEqual(session.phase, .failed(.notAStack))
+        // One that is gone is named, and not called something else.
+        let gone = folder.appendingPathComponent("gone.dng"), missing = await opened(gone)
+        XCTAssertEqual(missing.phase, .failed(.file(.unreadable(path: gone.path))))
     }
 
     // MARK: - Leaving
@@ -212,8 +217,90 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: saving.workFolder.path))
     }
 
+    /// Holds the work back when it writes into the folder of the photos.
+    private final class Gate: @unchecked Sendable {
+        private let lock = NSLock(), opening = DispatchSemaphore(value: 0)
+        private var isClosed = false, waiting = 0
+        var count: Int { lock.withLock { waiting } }
+        func close() { lock.withLock { isClosed = true } }
+        func open() {
+            let count = lock.withLock { isClosed = false; return waiting }
+            for _ in 0..<count { opening.signal() }
+        }
+        func pass() {
+            guard lock.withLock({ if isClosed { waiting += 1 }; return isClosed }) else { return }
+            opening.wait()
+        }
+    }
+
+    func testSavingAgainWaitsForTheOneThatWasStopped() async throws {
+        let gate = Gate(), folder = try XCTUnwrap(folder), url = try stack()
+        let session = session(url, freeBytes: { if $0.path == folder.path { gate.pass() }; return 1 << 40 })
+        await session.open()
+        await session.waitUntilIdle()
+        try await Task.sleep(for: .milliseconds(50))
+        gate.close()
+        session.save()
+        for _ in 0..<500 where gate.count == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(gate.count, 1)
+        session.stopSaving()
+        var phases: [SkyColorSession.Phase] = [], finished = 0
+        let watching = session.$phase.sink { phases.append($0) }
+        session.didFinish = { _, _ in finished += 1 }
+        session.save()
+        gate.open()
+        await session.waitUntilIdle()
+        watching.cancel()
+        XCTAssertEqual(phases.count, 3, "\(phases)")
+        XCTAssertEqual(phases.prefix(2), [.ready, .saving], "The end of the first one changes nothing")
+        XCTAssertEqual(finished, 1)
+        XCTAssertEqual(try files(), [sky, "A-stack.dng"].sorted())
+    }
+
+    func testClosingWhileItStillReadsLeavesNothingBehind() async throws {
+        let session = session(try stack()), opening = Task { await session.open() }
+        await Task.yield()
+        await session.closeAndWait()
+        await opening.value
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(session.phase, .reading)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
+        // The window can go away and come back before it is closed.
+        let again = self.session(folder.appendingPathComponent("A-stack.dng")), stopped = Task { await again.open() }
+        stopped.cancel()
+        await stopped.value
+        XCTAssertEqual(again.phase, .reading)
+        await again.open()
+        XCTAssertEqual(again.phase, .ready)
+        await again.closeAndWait()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: again.workFolder.path))
+    }
+
+    func testAfterAProblemTheUserCanTryAgain() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        try await Task.sleep(for: .milliseconds(50))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        session.save()
+        await session.waitUntilIdle()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(session.problem, .folderNotWritable(path: folder.path))
+        for _ in 0..<200 where session.folderProblem == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(session.canSave)
+        // The user puts it right somewhere else and comes back.
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        session.checkFolder()
+        for _ in 0..<200 where session.folderProblem != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(session.canSave)
+        session.typedName = "Another"
+        XCTAssertNil(session.problem)
+        session.save()
+        await session.waitUntilIdle()
+        XCTAssertEqual(try files(), ["A-stack.dng", "Another.dng"])
+    }
+
     func testAFullDriveOrALockedFolderIsNamed() async throws {
-        let url = try stack(), full = session(url, freeBytes: 1000)
+        let url = try stack(), full = session(url, freeBytes: { _ in 1000 })
         await full.open()
         await full.waitUntilIdle()
         XCTAssertNotNil(full.problem)

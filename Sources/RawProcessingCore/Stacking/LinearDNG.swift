@@ -104,7 +104,8 @@ package struct LinearDNG {
         main.add(279, long: [width * height * 6])
         main.add(284, short: [1])
         main.add(305, text: "LumaHarbor")
-        if let date = metadata.captureDate.map(RawMetadata.exifText) {
+        let taken = origin.notes.time?.text ?? metadata.captureDate.map(RawMetadata.exifText)
+        if let date = taken {
             main.add(306, text: date)
             exif.add(36867, text: date)
             exif.add(36868, text: date)
@@ -114,8 +115,8 @@ package struct LinearDNG {
         if let value = metadata.isoSpeed, (1..<65536).contains(value) { exif.add(34855, short: [value]) }
         if let value = metadata.focalLengthMillimeters, value > 0 { exif.add(37386, fraction: [value]) }
         if let value = metadata.lensModel { exif.add(42036, text: value) }
-        if let value = origin.notes.fullFrameFocalLength { exif.add(41989, short: [min(65535, Int(value.rounded()))]) }
-        if let value = origin.notes.offset, metadata.captureDate != nil { exif.add(36881, text: SkyNotes.text(value)) }
+        if let value = origin.notes.fullFrameFocalLength, value >= 1, value < 65535 { exif.add(41989, short: [Int(value.rounded())]) }
+        if let value = origin.notes.offset, (-50400...50400).contains(value), taken != nil { exif.add(36881, text: SkyNotes.text(value)) }
         main.add(50706, bytes: [1, 4, 0, 0])
         main.add(50707, bytes: [1, 1, 0, 0])
         main.add(50708, text: "\(make) \(model)")

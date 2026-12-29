@@ -54,10 +54,10 @@ public final class SkyMapState: ObservableObject {
         status = .looking
         let recognizer = recognizer, names = names
         task = Task { [weak self] in
-            let chart = await Task.detached(priority: .userInitiated) { () -> SkyChart? in
+            let chart = try? await runOffActor(priority: .userInitiated) { () -> SkyChart? in
                 guard let photo = try? NightSkyPhoto(url), let sky = photo.recognize(SkyNotes(url), with: recognizer) else { return nil }
                 return SkyChart(sky.view, names: names, catalog: recognizer.catalog)
-            }.value
+            }
             guard let self, !Task.isCancelled, self.url == url else { return }
             self.status = chart.map(Status.shown) ?? .unknown
         }

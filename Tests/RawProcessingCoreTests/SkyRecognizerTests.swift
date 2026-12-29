@@ -1,4 +1,5 @@
 import XCTest
+import os
 import simd
 @testable import LumaHarborStackTrial
 @testable import RawProcessingCore
@@ -98,6 +99,27 @@ final class SkyRecognizerTests: XCTestCase {
         XCTAssertNil(quick.recognize(nothing.lights, width: nothing.view.width, height: nothing.view.height, focals: nothing.focals))
     }
 
+    /// Every thread has to hear of it, not only the one that belongs to the task.
+    func testItStopsSoonWhenItIsCancelled() async throws {
+        // Many lights that are no stars, and a long lens: there is much to try.
+        let made = MadeUpSky(catalog: .shared, seed: 1, millimeters: 20, isInvented: true), recognizer = SkyRecognizer(), end = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+        XCTAssertGreaterThan(made.lights.count, 60)
+        let task = Task.detached {
+            let found = recognizer.recognize(made.lights, width: made.view.width, height: made.view.height, focals: made.focals.map { $0 * 5 })
+            end.withLock { $0 = .now }
+            return found
+        }
+        for wait in [300, 1500] {
+            try await Task.sleep(for: .milliseconds(wait))
+            XCTAssertNil(end.withLock { $0 }, "It should still be at work after \(wait) ms")
+        }
+        let start = ContinuousClock.now
+        task.cancel()
+        let found = await task.value
+        XCTAssertNil(found)
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(700))
+    }
+
     func testTooLittleToGoByIsNoAnswer() {
         let recognizer = SkyRecognizer(), light = SkyLight(place: SIMD2(10, 10), light: 1)
         XCTAssertNil(recognizer.recognize([], width: 900, height: 600, focals: [500]))
@@ -107,7 +129,16 @@ final class SkyRecognizerTests: XCTestCase {
             return SkyLight(place: SIMD2(x, y), light: Double(i))
         }
         XCTAssertNil(recognizer.recognize(lights, width: 900, height: 600, focals: []))
-        XCTAssertNil(recognizer.recognize(lights, width: 900, height: 600, focals: [.nan, 0, -5, .infinity]))
+        XCTAssertNil(recognizer.recognize(lights, width: 900, height: 600, focals: [.nan, 0, -5, .infinity, 1e12, 1e200, 1e-160]))
+        // Lights that are nowhere in the picture change nothing.
+        let nowhere = [SIMD2(100, 612), SIMD2(1e30, 5), SIMD2(-3, 5), SIMD2(.nan, 5), SIMD2(5, .infinity)].map { SkyLight(place: $0, light: 1e6) }
+            + [SkyLight(place: SIMD2(5, 5), light: .nan)]
+        let made = MadeUpSky(catalog: .shared, seed: 0, millimeters: 20), all = made.lights + nowhere.map {
+            SkyLight(place: $0.place.y == 612 ? SIMD2(100, Double(made.view.height) * 1.1) : $0.place, light: $0.light)
+        }
+        let first = quick.recognize(made.lights, width: made.view.width, height: made.view.height, focals: made.focals)
+        XCTAssertNotNil(first)
+        XCTAssertEqual(quick.recognize(all, width: made.view.width, height: made.view.height, focals: made.focals)?.view, first?.view)
         XCTAssertNil(SkyRecognizer(catalog: StarCatalog(stars: [])).recognize(lights, width: 900, height: 600, focals: [500]))
     }
 

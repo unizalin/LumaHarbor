@@ -34,7 +34,7 @@ public struct SkyView: Equatable, Sendable {
     /// `nil` behind the camera and far beside the picture, where no lens draws.
     public func place(of direction: SIMD3<Double>) -> SIMD2<Double>? {
         let p = turn * direction
-        guard p.z > 0.12 else { return nil }
+        guard p.z > 0.12, !lens.folds(at: SIMD2(p.x, p.y) / p.z) else { return nil }
         return center + focal * lens.bent(SIMD2(p.x, p.y) / p.z)
     }
 
@@ -58,5 +58,16 @@ public struct SkyView: Equatable, Sendable {
         var result = SkyView(width: width, height: height, turn: turn, focal: focal, lens: lens)
         result.focal = focal * Double(max(width, height)) / Double(max(self.width, self.height))
         return result
+    }
+}
+
+private extension StackLens {
+    /// Whether the terms bend this place back over the picture. They only hold
+    /// inside the picture and a little beyond.
+    func folds(at p: SIMD2<Double>) -> Bool {
+        let r = simd_length_squared(p)
+        // Where the distances grow the least on the way there.
+        let least = fourth > 0 ? min(r, max(0, -0.3 * second / fourth)) : r
+        return 1 + 3 * second * least + 5 * fourth * least * least <= 0
     }
 }

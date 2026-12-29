@@ -54,10 +54,18 @@ final class NightSkyTests: XCTestCase {
     }
 
     func testADamagedTableLeavesOutOnlyTheBadLines() {
-        let catalog = StarCatalog(table: "# notes\n10,20,1.5,0.6,Ari,α\n\nx,20,1,0.6,Ari,β\n10,20\n30,-40,0.5,,Eri,\n")
+        let catalog = StarCatalog(table: "# notes\n10,20,1.5,0.6,Ari,α\n\nx,20,1,0.6,Ari,β\n10,20\n30,-40,0.5,,Eri,\nnan,1,1,1,Ari,γ\n1,2,nan,1,Ari,δ\n1,inf,2,1,Ari,ε\n")
         XCTAssertEqual(catalog.stars.map(\.magnitude), [0.5, 1.5])
         XCTAssertNil(catalog.stars[0].color)
         XCTAssertEqual(catalog.stars[1].letter, "α")
+        XCTAssertNil(StarCatalog(table: "10,20,1.5,nan,Ari,α\n").stars[0].color)
+    }
+
+    func testANumberStandsForOnlyOneStar() {
+        let catalog = StarCatalog(table: "10,20,1,0,Vul,1\n20,20,2,0,Vul,α\n30,20,3,0,Vul,ε2\n")
+        let read = SkyFigures.read("Vul,α 13\nVul,ε1 α\nLyr,Vul.α Vul.13\n", catalog: catalog)
+        XCTAssertEqual(read.missing, ["Vul.13", "Vul.13"], "Not the star with the number 1")
+        XCTAssertEqual(read.lines, [[catalog.stars[2].direction, catalog.stars[1].direction]])
     }
 
     func testEveryLineOfTheConstellationsHasItsStars() {
@@ -88,7 +96,9 @@ final class NightSkyTests: XCTestCase {
         for line in (NightSkyResources.text("names") ?? "").split(separator: "\n") where !line.hasPrefix("#") && !line.hasPrefix("key") {
             let parts = line.split(separator: ",", omittingEmptySubsequences: false), key = parts[0].split(separator: " ")
             XCTAssertEqual(parts.count, 9, String(line))
-            if key.count == 2, Double(key[0]) == nil { _ = try star(String(key[0]), String(key[1])) }
+            if key.count == 2, Double(key[0]) == nil {
+                XCTAssertTrue(StarCatalog.shared.stars.contains { $0.constellation == key[0] && $0.letter == key[1] }, String(line))
+            }
         }
     }
 
@@ -138,7 +148,7 @@ final class NightSkyTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(clock.slope(of: view(tilt: 7, pitch: 0.4))), 7, accuracy: 0.01)
         XCTAssertEqual(clock.height(of: view(tilt: 7, pitch: 0.4).middle), 0.4 * 180 / .pi, accuracy: 0.01)
         XCTAssertNil(clock.slope(of: view(tilt: 0, pitch: 1.4)))
-        // Seven hours off: the same stars would stand askew.
+        // Four hours off: the same stars would stand askew.
         let wrong = SkyClock(date: moment.addingTimeInterval(4 * 3600), latitude: 40, longitude: 10)
         XCTAssertGreaterThan(abs(wrong.slope(of: view(tilt: 0, pitch: 0.4)) ?? 90), 12)
     }
@@ -151,6 +161,17 @@ final class NightSkyTests: XCTestCase {
         XCTAssertEqual(try time("2026-07-01T02:30:00").moments(in: newYork), [try date("2026-07-01T06:30:00Z")])
         XCTAssertEqual(try time("2026-11-01T01:30:00").moments(in: taipei), [try date("2026-10-31T17:30:00Z")])
         XCTAssertEqual(try time("2026-11-01T01:30:00").date, try date("2026-11-01T01:30:00Z"))
+    }
+
+    /// The clocks where the computer is may have left out the hour of the photo.
+    func testTheTimeIsReadAsTheCameraWroteIt() throws {
+        let taipei = try XCTUnwrap(TimeZone(identifier: "Asia/Taipei")), written = "2026:03:08 02:30:00"
+        XCTAssertEqual(CameraTime(written)?.moments(in: taipei), [try date("2026-03-07T18:30:00Z")])
+        let notes = SkyNotes([kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: written]])
+        XCTAssertEqual(notes.time, CameraTime(written))
+        XCTAssertEqual(notes.time?.text, written)
+        XCTAssertEqual(SkyNotes([kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: written]]).time, CameraTime(written))
+        for text in ["", "2026:13:08 02:30:00", "2026:02:30 02:30:00", "0000:00:00 00:00:00", "2026:03:08", "2026:03:08 25:00:00"] { XCTAssertNil(CameraTime(text), text) }
     }
 
     func testCitiesHaveNamesInEveryLanguage() throws {
@@ -174,6 +195,19 @@ final class NightSkyTests: XCTestCase {
             XCTAssertLessThan(simd_distance(view.place(of: view.direction(at: place)) ?? .zero, place), 0.01)
         }
         XCTAssertNil(view.place(of: -view.middle))
+        // Far beside the picture the terms of the lens would bend the sky back
+        // over it.
+        for bend in [SIMD2(-0.11, -0.01), SIMD2(-0.11, 0.004), SIMD2(0, -0.06), SIMD2(0.05, 0.02)] {
+            let bent = SkyView(width: 7008, height: 4672, turn: turn, focal: 3900, second: bend.x, fourth: bend.y)
+            var last = 0.0
+            for degrees in stride(from: 1.0, to: 89, by: 1) {
+                let a = degrees * .pi / 180, direction = turn.transpose * SIMD3(sin(a), 0, cos(a))
+                guard let place = bent.place(of: direction) else { continue }
+                XCTAssertGreaterThan(place.x, last, "\(bend) \(degrees)")
+                last = place.x
+            }
+            XCTAssertGreaterThan(last, 7008, "\(bend)")
+        }
         let small = view.scaled(toWidth: 1600, height: 1067), direction = view.direction(at: SIMD2(6000, 900))
         XCTAssertLessThan(simd_distance(small.place(of: direction) ?? .zero, SIMD2(6000, 900) * 1600 / 7008), 0.5)
     }
@@ -228,6 +262,21 @@ final class NightSkyTests: XCTestCase {
                 XCTAssertLessThan(simd_distance(seen, expected), 2, "\(amount) \(place)")
             }
         }
+        // The lines of the constellations go on beyond the edge.
+        for amount in stride(from: -100.0, through: 100, by: 10) where amount != 0 {
+            for (w, h) in [(900.0, 600.0), (600, 900), (640, 637), (2000, 300)] {
+                var lens = LensCorrectionAdjustments.neutral
+                (lens.mode, lens.distortionAmount) = (.manual, amount)
+                let shift = try XCTUnwrap(LensShift(lens, width: w, height: h))
+                var last = 0.0
+                for part in stride(from: 0.02, through: 2, by: 0.02) {
+                    let away = simd_length(shift(SIMD2(0.5 + part / 2, 0.5 + part / 2)) - 0.5) / 0.5.squareRoot()
+                    XCTAssertGreaterThan(away, last, "\(amount) \(w) \(part)")
+                    last = away
+                }
+                XCTAssertLessThan(last, 8, "\(amount) \(w)")
+            }
+        }
     }
 
     // MARK: - What the camera wrote down
@@ -270,6 +319,21 @@ final class NightSkyTests: XCTestCase {
         XCTAssertNil(bare.offset)
         XCTAssertNil(bare.fullFrameFocalLength)
         XCTAssertNil(SkyNotes(folder.appendingPathComponent("nothing.dng")).time)
+        // The stack has the time that the camera wrote, also when the clocks
+        // here have no such hour.
+        for hour in ["2026:03:08 02:30:00", "2026:03:29 01:30:00", "2026:03:29 02:30:00"] {
+            var odd = SkyNotes()
+            odd.time = CameraTime(hour)
+            XCTAssertEqual(SkyNotes(try written(odd, "e.dng")).time?.text, hour)
+        }
+        // Numbers that no camera writes are left out.
+        for number in [Double.nan, .infinity, -5, 0, 1e9] {
+            var odd = SkyNotes()
+            (odd.fullFrameFocalLength, odd.offset) = (number, .min)
+            let read = SkyNotes(try written(odd, "d.dng"))
+            XCTAssertNil(read.fullFrameFocalLength, "\(number)")
+            XCTAssertNil(read.offset)
+        }
     }
 
     /// Some cameras write their numbers the other way round.

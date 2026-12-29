@@ -24,7 +24,10 @@ public enum SkyFigures {
                 var line: [SIMD3<Double>] = []
                 for star in part.split(separator: " ") {
                     let name = star.contains(".") ? String(star) : "\(constellation).\(star)"
-                    if let direction = byName[name] ?? byName[String(name.dropLast())] { line.append(direction) } else { missing.append(name) }
+                    // "ε1" and "ε2" are one point of light in the table, but
+                    // "13" and "1" are two stars.
+                    let isNumber = star.split(separator: ".").last?.first?.isNumber == true
+                    if let direction = byName[name] ?? (!isNumber ? byName[String(name.dropLast())] : nil) { line.append(direction) } else { missing.append(name) }
                 }
                 if line.count > 1 { lines.append(line) }
             }

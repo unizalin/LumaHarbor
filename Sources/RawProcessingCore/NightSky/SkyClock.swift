@@ -61,6 +61,21 @@ public struct CameraTime: Equatable, Sendable {
         components = Self.calendar(timeZone).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
     }
 
+    /// "2026:11:04 04:34:00" as cameras write it.
+    init?(_ text: String) {
+        let parts = text.split { $0 == ":" || $0 == " " }.map { Int($0) }
+        guard parts.count == 6, let year = parts[0], let month = parts[1], let day = parts[2], let hour = parts[3], let minute = parts[4], let second = parts[5] else { return nil }
+        components = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        let calendar = Self.calendar(TimeZone(secondsFromGMT: 0)!)
+        guard year > 0, let date = calendar.date(from: components), CameraTime(date, readIn: calendar.timeZone) == self else { return nil }
+    }
+
+    /// The way a camera writes it.
+    var text: String {
+        let c = components
+        return String(format: "%04d:%02d:%02d %02d:%02d:%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
     private static func calendar(_ timeZone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone

@@ -36,10 +36,12 @@ public struct StarCatalog: Sendable {
         var stars: [Star] = []
         for line in table.utf8.split(separator: UInt8(ascii: "\n")) where line.first != UInt8(ascii: "#") {
             let parts = line.split(separator: UInt8(ascii: ","), omittingEmptySubsequences: false).map { String(Substring($0)) }
-            guard parts.count >= 6, let ascension = Double(parts[0]), let declination = Double(parts[1]), let magnitude = Double(parts[2]) else { continue }
+            // "nan" and "inf" are numbers for Swift.
+            let numbers = parts.prefix(4).map { Double($0).flatMap { $0.isFinite ? $0 : nil } }
+            guard parts.count >= 6, let ascension = numbers[0], let declination = numbers[1], let magnitude = numbers[2] else { continue }
             stars.append(Star(
                 direction: Self.direction(ascension: ascension, declination: declination), magnitude: magnitude,
-                color: Double(parts[3]), constellation: parts[4], letter: parts[5]
+                color: numbers[3], constellation: parts[4], letter: parts[5]
             ))
         }
         self.init(stars: stars)

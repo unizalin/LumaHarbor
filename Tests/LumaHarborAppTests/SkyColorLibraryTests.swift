@@ -31,15 +31,17 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         }
     }
 
-    private func model() async throws -> LibraryViewModel {
+    private func model(_ services: AppServices? = nil) async throws -> LibraryViewModel {
         try seedPhotos(["DSC0.ARW", "DSC1.ARW"])
         try write("A-stack.dng")
-        let services = try makeServices(previewRenderer: Renderer(), decoder: CoreImageRawDecoder()), library = try await addLibrary(services)
+        let services = try services ?? self.services(), library = try await addLibrary(services)
         await runScan(services, libraryID: library.id)
         let model = await makeModel(services: services, libraryID: library.id)
         await waitUntilAppCondition("the photos") { await MainActor.run { model.visiblePhotos.count == 3 } }
         return model
     }
+
+    private func services() throws -> AppServices { try makeServices(previewRenderer: Renderer(), decoder: CoreImageRawDecoder()) }
 
     private func id(_ name: String, in model: LibraryViewModel) throws -> PhotoID { try XCTUnwrap(model.photos.first { $0.filename == name }?.id) }
 
@@ -86,6 +88,38 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         XCTAssertEqual(model.photos.first { $0.filename == "A-stack.dng" }?.metadata.stackedPhotoCount, 12)
         // It is a stack, too, and its window says what to do instead.
         XCTAssertTrue(model.canAdjustSkyColors)
+    }
+
+    func testTheNewPhotoGetsItsBrightnessAlsoInAFolderThatTheUserLeft() async throws {
+        let services = try services(), service = services.libraryService
+        let elsewhere = supportDirectory.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let other = try await service.addLibrary(at: elsewhere, displayName: "Other")
+        let model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
+        XCTAssertNotEqual(first, other.id)
+        XCTAssertTrue(model.libraries.contains { $0.id == other.id })
+        model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        model.presentSkyColors()
+        let session = try XCTUnwrap(model.skyColor)
+        await session.open()
+        let finish = session.didFinish
+        session.didFinish = {
+            finish($0, $1)
+            model.requestSelectLibrary(other.id)
+        }
+        session.save()
+        let name = "A" + L10n.t("-sky") + ".dng"
+        await waitUntilAppCondition("the brightness", timeout: 60) {
+            let photos = (try? await service.photos(inLibrary: first)) ?? []
+            return photos.first { $0.filename == name }?.hasEdits == true
+        }
+        let photos = try await service.photos(inLibrary: first), new = try XCTUnwrap(photos.first { $0.filename == name })
+        let edits = try await service.readAdjustments(for: new)
+        XCTAssertGreaterThan(edits.exposure, 0)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(model.selectedLibraryID, other.id, "The user stays where they are")
+        XCTAssertNil(model.selectedPhotoID)
+        XCTAssertNil(model.alert)
     }
 
     func testTheMapChangesNeitherTheEditsNorTheExport() async throws {

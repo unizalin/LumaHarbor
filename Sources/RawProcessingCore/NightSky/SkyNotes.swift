@@ -50,13 +50,16 @@ public struct SkyNotes: Equatable, Sendable {
     }
 
     init(_ properties: [CFString: Any]) {
-        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any], gps = properties[kCGImagePropertyGPSDictionary] as? [CFString: Any]
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let gps = properties[kCGImagePropertyGPSDictionary] as? [CFString: Any]
         func number(_ values: [CFString: Any]?, _ key: CFString, in range: ClosedRange<Double>) -> Double? {
             (values?[key] as? NSNumber).map(\.doubleValue).flatMap { range.contains($0) ? $0 : nil }
         }
         focalLength = number(exif, kCGImagePropertyExifFocalLength, in: 1...5000)
         fullFrameFocalLength = number(exif, kCGImagePropertyExifFocalLenIn35mmFilm, in: 1...5000)
-        time = RawMetadata.from(imageProperties: properties).captureDate.map { CameraTime($0) }
+        // Not as a date, because the clocks here may have left out this hour.
+        time = ((exif?[kCGImagePropertyExifDateTimeOriginal] ?? tiff?[kCGImagePropertyTIFFDateTime]) as? String).flatMap(CameraTime.init)
+            ?? RawMetadata.from(imageProperties: properties).captureDate.map { CameraTime($0) }
         offset = (exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String).flatMap(Self.seconds)
         if let latitude = (gps?[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue, let longitude = (gps?[kCGImagePropertyGPSLongitude] as? NSNumber)?.doubleValue,
            (0...90).contains(latitude), (0...180).contains(longitude), latitude != 0 || longitude != 0 {

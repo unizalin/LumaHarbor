@@ -43,7 +43,7 @@ public struct SkyNames: Sendable {
         if let name = ownName(of: star) { return name }
         guard let first = star.letter.first, !first.isNumber else { return nil }
         // Neighbours share a letter and have small numbers, as in "α²".
-        let letter = String(star.letter.map { $0.wholeNumberValue.map { Array("⁰¹²³⁴⁵⁶⁷⁸⁹")[$0] } ?? $0 })
+        let letter = String(star.letter.map { $0.wholeNumberValue.flatMap { (0...9).contains($0) ? Array("⁰¹²³⁴⁵⁶⁷⁸⁹")[$0] : nil } ?? $0 })
         guard let constellation = names[star.constellation] else { return "\(letter) \(star.constellation)" }
         return "\(constellation) \(letter)"
     }

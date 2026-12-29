@@ -13,7 +13,7 @@ public struct LensShift: Equatable, Sendable {
 
     /// `nil` when the slider moves nothing.
     public init?(_ lens: LensCorrectionAdjustments, width: Double, height: Double) {
-        guard lens.mode == .manual || lens.mode == .bundledProfile, lens.distortionAmount != 0, width > 0, height > 0 else { return nil }
+        guard lens.mode == .manual || lens.mode == .bundledProfile, lens.distortionAmount != 0, lens.distortionAmount.isFinite, width > 0, height > 0, width + height < .infinity else { return nil }
         let scale = 384 / max(width, height), w = max(2, Int((width * scale).rounded())), h = max(2, Int((height * scale).rounded()))
         // Every pixel knows where it was.
         var places = [Float](repeating: 0, count: 4 * w * h)
@@ -50,8 +50,9 @@ public struct LensShift: Equatable, Sendable {
     public func callAsFunction(_ place: SIMD2<Double>) -> SIMD2<Double> {
         let away = place - 0.5, distance = simd_length(away * size)
         guard distance > 1e-9 else { return place }
-        let k = min(max(1, seen.firstIndex { $0 >= distance } ?? seen.count - 1), seen.count - 1), before = seen[k - 1]
-        let step = 0.99 / 192, there = (Double(k - 1) + (distance - before) / (seen[k] - before)) * step
+        // Beyond the last step it goes on as in the last eight.
+        let k = seen.firstIndex { $0 >= distance }, last = seen.count - 1, from = k.map { max(1, $0) - 1 } ?? last - 8, to = k.map { max(1, $0) } ?? last
+        let step = 0.99 / 192, there = (Double(from) + (distance - seen[from]) / (seen[to] - seen[from]) * Double(to - from)) * step
         return 0.5 + away * (there / distance)
     }
 }

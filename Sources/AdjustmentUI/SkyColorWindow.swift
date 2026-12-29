@@ -25,6 +25,7 @@ public struct SkyColorWindow: View {
         SheetHost { window }
             .interactiveDismissDisabled()
             .task { await session.open() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.checkFolder() }
     }
 
     private var isWide: Bool {
@@ -122,7 +123,7 @@ public struct SkyColorWindow: View {
 
     private var before: some View {
         Button {
-            // The keyboard cannot hold a button down, so it switches.
+            // VoiceOver cannot hold a button down, so it switches.
             showsBefore.toggle()
         } label: { Text(L10n.t("Before")) }
             .buttonStyle(SkyHoldStyle(isHeld: $showsBefore))
@@ -287,16 +288,23 @@ public struct SkyColorWindow: View {
     }
 }
 
-/// Shows something for as long as it is pressed.
+/// Shows something for as long as it is pressed, with the mouse or the space bar.
 private struct SkyHoldStyle: PrimitiveButtonStyle {
     @Binding var isHeld: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 12)
             .frame(minHeight: SheetRowMetrics.controlHeight)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isHeld ? 0.3 : 0.12)))
+            .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
+            .focusable(isEnabled, interactions: .activate)
+            .onKeyPress(keys: [.space], phases: .all) { press in
+                isHeld = press.phase != .up
+                return .handled
+            }
             .gesture(DragGesture(minimumDistance: 0).onChanged { _ in isHeld = true }.onEnded { _ in isHeld = false })
             .accessibilityAction { configuration.trigger() }
     }

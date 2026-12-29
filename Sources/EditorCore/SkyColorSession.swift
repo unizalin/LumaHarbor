@@ -102,7 +102,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     @Published public var calibrates = true { didSet { if calibrates != oldValue { refresh() } } }
     @Published public var skyLight = 1.0 { didSet { if skyLight != oldValue { refresh() } } }
     @Published public var faintStars: Double { didSet { if faintStars != oldValue { refresh() } } }
-    @Published public var typedName: String?
+    @Published public var typedName: String? { didSet { if typedName != oldValue, made?.choice == choice { problem = nil } } }
 
     // The picture.
     @Published public private(set) var before: CGImage?
@@ -127,6 +127,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     let workFolder: URL
     private var stars: NightSkyPhoto?
     private var made: (choice: Choice, outcome: CleanSkyOutcome)?
+    private var opening: Task<Void, Never>?
     private var working: Task<Void, Never>?
     private var saving: Task<Void, Never>?
     private var looking: Task<Void, Never>?
@@ -164,12 +165,22 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     /// Reads the stack and recognises its stars. Cancelling the task stops it.
     public func open() async {
-        guard phase == .reading, stars == nil, !isClosed else { return }
+        guard phase == .reading, opening == nil, !isClosed else { return }
+        let task = Task { await read() }
+        opening = task
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        // It was stopped, so it can begin again.
+        if phase == .reading { opening = nil }
+    }
+
+    private func read() async {
         let url = url, recognizer = recognizer, workFolder = workFolder
         do {
-            let reading = try await Task.detached(priority: .userInitiated) {
+            let reading = try await runOffActor(priority: .userInitiated) {
                 Self.removeOldWorkFolders()
-                guard let kind = StackKind(url) else { throw Problem.notAStack }
+                guard let kind = StackKind(url) else {
+                    throw FileManager.default.isReadableFile(atPath: url.path) ? Problem.notAStack : .file(.unreadable(path: url.path))
+                }
                 switch kind {
                 case .trails: throw Problem.trails
                 case .clean: throw Problem.alreadyClean
@@ -178,9 +189,10 @@ public final class SkyColorSession: ObservableObject, Identifiable {
                 let stars = try NightSkyPhoto(url), notes = SkyNotes(url)
                 try Task.checkCancellation()
                 let sky = stars.recognize(notes, with: recognizer)
+                try Task.checkCancellation()
                 try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: true)
                 return Reading(stars: stars, notes: notes, sky: sky, white: stars.white(sky, catalog: recognizer.catalog))
-            }.value
+            }
             guard !isClosed, !Task.isCancelled else { return }
             use(reading)
         } catch {
@@ -281,15 +293,15 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     /// was not recognised gets another try.
     private func timeChanged() {
         if moments.count < 2, usesSecondMoment { usesSecondMoment = false }
-        guard phase == .ready, sky == nil, let stars, let zenith = clock?.zenith else { return }
         looking?.cancel()
+        guard phase == .ready, sky == nil, let stars, let zenith = clock?.zenith else { return }
         let notes = notes, recognizer = recognizer
         looking = Task { [weak self, pause] in
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled else { return }
-            let found = await Task.detached(priority: .userInitiated) { () -> (RecognizedSky, StarWhite?)? in
+            let found = try? await runOffActor(priority: .userInitiated) { () -> (RecognizedSky, StarWhite?)? in
                 stars.recognize(notes, zenith: zenith, with: recognizer).map { ($0, stars.white($0, catalog: recognizer.catalog)) }
-            }.value
+            }
             guard let self, !Task.isCancelled, !self.isClosed, self.phase == .ready, let found else { return }
             self.use(found.0, found.1)
         }
@@ -359,7 +371,9 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     public var fileName: String { StarStackSession.usableName(typedName ?? suggestedName) }
 
-    private func checkFolder() {
+    /// Again after the user was somewhere else, maybe to make room.
+    public func checkFolder() {
+        guard phase == .ready, !isClosed else { return }
         let folder = url.deletingLastPathComponent(), cleaner = cleaner, url = url
         Task { [weak self] in
             // A drive that fell asleep must not hold up the window.
@@ -371,14 +385,19 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         }
     }
 
-    public var canSave: Bool { phase == .ready && folderProblem == nil && !fileName.isEmpty && problem == nil }
+    /// After a problem with the new file the picture is still there, so the
+    /// user can try again.
+    public var canSave: Bool { phase == .ready && folderProblem == nil && !fileName.isEmpty && (problem == nil || made?.choice == choice) }
 
     /// Waits for the picture of the last choice, then puts it beside the stack.
     public func save() {
         guard canSave else { return }
         phase = .saving
-        let choice = choice, folder = url.deletingLastPathComponent(), name = fileName, working = working
+        problem = nil
+        let choice = choice, folder = url.deletingLastPathComponent(), name = fileName, working = working, last = saving
         saving = Task { [weak self, cleaner] in
+            // One that was stopped may still be at work.
+            await last?.value
             await working?.value
             guard let self, !Task.isCancelled else { return }
             do {
@@ -387,22 +406,23 @@ public final class SkyColorSession: ObservableObject, Identifiable {
                     throw CancellationError()
                 }
                 let url = try await cleaner.copy(made.outcome, to: folder, name: name)
+                // Stopped in the last moment.
+                guard !Task.isCancelled else { return await Task.detached { Self.remove(url) }.value }
                 self.finish(url, made.outcome.adjustments)
             } catch {
+                guard !Task.isCancelled else { return }
                 self.stopped(by: error)
             }
         }
     }
 
     private func finish(_ url: URL, _ adjustments: PhotoAdjustments) {
-        // The file is there, also when the window was closed just now.
         phase = .finished(url)
         didFinish(url, adjustments)
         close()
     }
 
     private func stopped(by error: any Error) {
-        guard !isClosed else { return }
         phase = .ready
         if error is CancellationError { refresh() } else { problem = Self.known(error) }
         checkFolder()
@@ -420,12 +440,11 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     public func close() {
         guard !isClosed else { return }
         isClosed = true
-        looking?.cancel()
-        working?.cancel()
-        saving?.cancel()
+        for task in [opening, looking, working, saving] { task?.cancel() }
         stars = nil
-        let working = working, saving = saving, folder = workFolder
+        let opening = opening, working = working, saving = saving, folder = workFolder
         closing = Task {
+            await opening?.value
             await working?.value
             // Its end calls this function, so it must not be waited for then.
             if case .finished = self.phase {} else { await saving?.value }

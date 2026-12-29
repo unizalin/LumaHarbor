@@ -139,8 +139,9 @@ def read(folder):
         if re.fullmatch(r"[A-Z][A-Za-z]{2}", row["short"] or ""):
             short[last(row["c"])] = row["short"]
     # Without a brightness for the eye, that of a wide band is the nearest one.
-    # These are too bright or too close to another star for the lists.
-    by_hand = {"Q1048396": (1.96, 0.04), "Q2310758": (3.05, -0.18), "Q5098139": (4.51, 0.19)}
+    # These are too bright or too close to another star for the lists. The last
+    # one, 13 Vulpeculae, has no brightness there at all.
+    by_hand = {"Q1048396": (1.96, 0.04), "Q2310758": (3.05, -0.18), "Q5098139": (4.51, 0.19), "Q4549389": (4.57, None)}
     stars = {}
     for path in sorted(glob.glob(f"{folder}/*-light.csv")):
         constellation = os.path.basename(path)[: -len("-light.csv")]
@@ -171,7 +172,8 @@ def read(folder):
         for star, at in place.items():
             values = light[star]
             if star in by_hand:
-                v, b = by_hand[star][0], sum(by_hand[star])
+                v, color = by_hand[star]
+                b = None if color is None else v + color
             elif V in values:
                 v, b = best(values[V]), best(values[B]) if B in values else None
             elif G in values:
@@ -186,7 +188,7 @@ def read(folder):
 
 
 def letter(star):
-    """The Greek letter, as in "Alpha Lyrae", "alf Lyr" or "α² Librae", or the
+    """The Greek letter, as in "Alpha Lyrae" or "α² Librae", or the
     number of Flamsteed, as in "31 Lyncis"."""
     for name in star["names"]:
         found = re.match(r"(?:\* )?([a-z]+|[α-ω])\.?([0-9¹²³]*)[ _]", name.strip(), re.IGNORECASE)

@@ -1456,8 +1456,16 @@ public final class LibraryViewModel: ObservableObject {
 
     private var starStackPlace: (library: LibraryFolder, path: String)? {
         guard case .finished(let outcome) = starStack?.phase else { return nil }
-        return libraries.lazy.compactMap { library in Self.path(of: outcome.url, in: library).map { (library, $0) } }.first
+        // The bar asks again whenever something on screen changes, and a drive
+        // that fell asleep takes long to answer.
+        let folders = libraries.map(\.rootURL)
+        if knownStackPlace?.url != outcome.url || knownStackPlace?.folders != folders {
+            knownStackPlace = (outcome.url, folders, libraries.lazy.compactMap { library in Self.path(of: outcome.url, in: library).map { (library.id, $0) } }.first)
+        }
+        guard let place = knownStackPlace?.place, let library = libraries.first(where: { $0.id == place.library }) else { return nil }
+        return (library, place.path)
     }
+    private var knownStackPlace: (url: URL, folders: [URL], place: (library: LibraryID, path: String)?)?
 
     func openStarStack() {
         guard case .finished(let outcome) = starStack?.phase else { return }
@@ -1529,15 +1537,31 @@ public final class LibraryViewModel: ObservableObject {
 
     /// The settings have to be there before the editor reads them.
     private func openCleanSky(_ photo: PhotoAsset, _ adjustments: PhotoAdjustments) {
-        guard let services else { return }
         Task {
-            do {
-                try await services.libraryService.saveAdjustments(adjustments, for: photo)
-                await reloadPhotos(afterChanging: [photo.id])
-            } catch {
-                alert = UserAlert(title: L10n.t("The brightness and curve of the new photo could not be saved. The photo itself is there."), error: error)
-            }
-            requestSelectPhoto(photo.id)
+            await brighten(photo, adjustments)
+            // The user may have gone to another folder meanwhile.
+            if selectedLibraryID == photo.libraryID { requestSelectPhoto(photo.id) }
+        }
+    }
+
+    /// The user is in another folder already. The new photo gets its
+    /// brightness all the same and is not opened later.
+    private func brightenAwaitedStack(in libraryID: LibraryID) async {
+        guard let awaited = awaitedStack, awaited.libraryID == libraryID, let adjustments = awaited.adjustments,
+              let photo = try? await services?.libraryService.photos(inLibrary: libraryID).first(where: { $0.relativePath == awaited.path }),
+              awaitedStack?.path == awaited.path, awaitedStack?.adjustments != nil else { return }
+        awaitedStack = nil
+        await brighten(photo, adjustments)
+    }
+
+    private func brighten(_ photo: PhotoAsset, _ adjustments: PhotoAdjustments) async {
+        do {
+            try await services?.libraryService.saveAdjustments(adjustments, for: photo)
+            // The grid may already have a dark picture of it.
+            saveCounts.photoWasSaved(photo.id)
+            if selectedLibraryID == photo.libraryID { await reloadPhotos(afterChanging: [photo.id]) }
+        } catch {
+            alert = UserAlert(title: L10n.t("The brightness and curve of the new photo could not be saved. The photo itself is there."), error: error)
         }
     }
 
@@ -1625,7 +1649,7 @@ public final class LibraryViewModel: ObservableObject {
                let index = libraries.firstIndex(where: { $0.id == updated.id }) {
                 libraries[index] = updated
             }
-            guard result.libraryID == selectedLibraryID else { return }
+            guard result.libraryID == selectedLibraryID else { return await brightenAwaitedStack(in: result.libraryID) }
             libraryQuery.replacePhotoIDs(newPhotoIDs)
             await reloadPhotos()
         }.value
