@@ -595,13 +595,15 @@ final class CleanSkyTests: XCTestCase {
     /// A lit wall or tent on dark ground is no sky, and its dark surroundings
     /// do not take its colour away.
     func testALitWallOnDarkGroundKeepsItsColour() async throws {
-        var sky = Sky()
-        (sky.ground, sky.horizon, sky.wall) = (15, 0.6, SIMD2(400, 320))
-        let (picture, _) = try await cleaned(try stack(sky), horizon: model(sky)), wall = picture.middle(400, 320, 6)
-        XCTAssertGreaterThan(wall.x, 1.15 * wall.y, "\(wall)")
-        XCTAssertLessThan(wall.z, 0.8 * wall.y, "\(wall)")
-        // The ground above it stays ground, and is not black.
-        XCTAssertEqual(picture.middle(400, 275, 3).y, picture.middle(300, 300, 3).y, accuracy: 3)
+        for exposure in [Float(1), 2.5] {
+            var sky = Sky()
+            (sky.ground, sky.horizon, sky.wall, sky.exposure) = (15, 0.6, SIMD2(400, 320), exposure)
+            let (picture, _) = try await cleaned(try stack(sky, "wall\(exposure)"), horizon: model(sky)), wall = picture.middle(400, 320, 6)
+            XCTAssertGreaterThan(wall.x, 1.15 * wall.y, "\(wall)")
+            XCTAssertLessThan(wall.z, 0.8 * wall.y, "\(wall)")
+            // The ground above it stays ground, and is not black.
+            XCTAssertEqual(picture.middle(400, 275, 3).y, picture.middle(300, 300, 3).y, accuracy: 3)
+        }
     }
 
     /// It can be wrong on a dark photo, and then the sky must not become ground.

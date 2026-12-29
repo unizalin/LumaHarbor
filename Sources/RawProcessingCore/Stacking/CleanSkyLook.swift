@@ -227,7 +227,8 @@ extension CleanSkyPainter {
         let red = look.small[0], blue = look.small[2], usual = max(1, green.percentile(0.5))
         func toGreen(_ color: CleanSkyPlane) -> Float { min(4, max(0.25, usual / max(1, color.percentile(0.5)))) }
         let toRed = toGreen(red), toBlue = toGreen(blue)
-        capped.fill { min(1200, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
+        let most = max(1200, 4 * usual)
+        capped.fill { min(most, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
         let strongest = capped.blurred(1.2)
         if let horizon {
             // Bright ground looks like sky, and only the model knows it. Its
@@ -281,23 +282,31 @@ extension CleanSkyPainter {
     /// A lit tent on dark ground is much brighter than the sky, also than an
     /// aurora between branches. What reaches the upper edge is always sky.
     private func addLitPlaces(_ light: CleanSkyPlane, to ground: CleanSkyPlane) {
-        let w = ground.width, h = ground.height, limit = 2 * light.percentile(0.5) { ground.pixels[$0] < 0.5 }
-        var seen = (0..<w * h).map { ground.pixels[$0] >= 0.5 }, islands: [[Int]] = []
-        for start in 0..<w * h where !seen[start] {
-            var island = [start], done = 0
-            seen[start] = true
-            while done < island.count {
-                let i = island[done], x = i % w
-                done += 1
-                for next in [x > 0 ? i - 1 : i, x < w - 1 ? i + 1 : i, max(i - w, i % w), i + w < w * h ? i + w : i] where !seen[next] {
-                    seen[next] = true
-                    island.append(next)
-                }
-            }
-            islands.append(island)
+        let w = ground.width, h = ground.height
+        var seen = (0..<w * h).map { ground.pixels[$0] >= 0.5 }, island: [Int] = [], done = 0
+        guard seen.contains(true) else { return }
+        let limit = 2 * light.percentile(0.5) { ground.pixels[$0] < 0.5 }
+        func add(_ i: Int) {
+            guard !seen[i] else { return }
+            seen[i] = true
+            island.append(i)
         }
-        for island in islands where !island.contains(where: { $0 < w }) && stackMedian(island.map { light.pixels[$0] }) > limit {
-            for i in island { ground.pixels[i] = 1 }
+        for start in 0..<w * h where !seen[start] {
+            island.removeAll(keepingCapacity: true)
+            add(start)
+            done = 0
+            while done < island.count {
+                let i = island[done]
+                done += 1
+                if i % w > 0 { add(i - 1) }
+                if i % w < w - 1 { add(i + 1) }
+                if i >= w { add(i - w) }
+                if i < (h - 1) * w { add(i + w) }
+            }
+            // The first place found is the highest one.
+            if start >= w, stackMedian(island.map { light.pixels[$0] }) > limit {
+                for i in island { ground.pixels[i] = 1 }
+            }
         }
     }
 
