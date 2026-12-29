@@ -128,6 +128,10 @@ struct RootView: View {
                 .preferredColorScheme(theme.colorScheme)
             }
         }
+        .sheet(item: Binding(get: { model.skyColor }, set: { if $0 == nil { model.endSkyColors() } })) { session in
+            SkyColorWindow(session: session, close: model.endSkyColors)
+                .preferredColorScheme(theme.colorScheme)
+        }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet()
                 .environmentObject(model)
@@ -150,6 +154,11 @@ struct RootView: View {
             // Cheapest reliable way to notice the SSD came back or went away.
             Task { await model.refreshAvailability() }
         }
+    }
+
+    private var adjustFinishedStack: (() -> Void)? {
+        guard model.canAdjustFinishedStack else { return nil }
+        return { model.presentSkyColorsOfFinishedStack() }
     }
 
     private func adjustmentSettings(for action: AdjustmentTransferAction) -> some View {
@@ -245,7 +254,7 @@ struct RootView: View {
                 if let session = model.starStack, !model.isShowingStarStack {
                     StarStackBar(
                         session: session, openTitle: model.isStarStackInLibrary ? L10n.t("Open Photo") : L10n.t("Show in Finder"),
-                        open: model.openStarStack, showWindow: { model.isShowingStarStack = true }, close: model.endStarStack
+                        open: model.openStarStack, adjustSky: adjustFinishedStack, showWindow: { model.isShowingStarStack = true }, close: model.endStarStack
                     )
                 }
             }

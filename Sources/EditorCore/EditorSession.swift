@@ -500,6 +500,9 @@ public final class EditorSession: ObservableObject {
         var recipe: PhotoAdjustments { request.adjustments }
     }
     internal var displayedFrameContext: FrameContext?
+    /// What `previewImage` was made with. After a change it follows a moment
+    /// later, together with the new picture.
+    public var previewAdjustments: PhotoAdjustments? { displayedFrameContext?.recipe }
 
     internal struct ActiveBrushMaskGesture {
         let context: BrushMaskGestureContext

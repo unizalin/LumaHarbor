@@ -15,9 +15,14 @@ package struct LinearDNG {
         package var baselineExposure: Double
         /// What the decoder takes off the shadows of this camera, in thousandths.
         package var shadowBias: Double
+        /// Where and when, for the map of the stars.
+        package var notes: SkyNotes
 
-        package init(metadata: RawMetadata, white: SIMD2<Double>, baselineExposure: Double, shadowBias: Double = 5) {
+        package init(
+            metadata: RawMetadata, white: SIMD2<Double>, baselineExposure: Double, shadowBias: Double = 5, notes: SkyNotes = SkyNotes()
+        ) {
             self.metadata = metadata
+            self.notes = notes
             // Damaged files have values that no camera writes.
             let isWhite = white.x > 0.2 && white.x < 0.7 && white.y > 0.2 && white.y < 0.6
             self.white = isWhite ? white : SIMD2(0.3127, 0.3290)
@@ -109,6 +114,8 @@ package struct LinearDNG {
         if let value = metadata.isoSpeed, (1..<65536).contains(value) { exif.add(34855, short: [value]) }
         if let value = metadata.focalLengthMillimeters, value > 0 { exif.add(37386, fraction: [value]) }
         if let value = metadata.lensModel { exif.add(42036, text: value) }
+        if let value = origin.notes.fullFrameFocalLength { exif.add(41989, short: [min(65535, Int(value.rounded()))]) }
+        if let value = origin.notes.offset, metadata.captureDate != nil { exif.add(36881, text: SkyNotes.text(value)) }
         main.add(50706, bytes: [1, 4, 0, 0])
         main.add(50707, bytes: [1, 1, 0, 0])
         main.add(50708, text: "\(make) \(model)")
@@ -125,19 +132,35 @@ package struct LinearDNG {
         main.add(50739, fraction: [1 / Double(headroom)])
         main.add(50778, short: [23])
 
-        return data(main, exif)
+        return data(main, exif, origin.notes.place.map(gps))
     }
 
-    private static func data(_ main: TIFFDirectory, _ exif: TIFFDirectory) -> Data {
+    private static func data(_ main: TIFFDirectory, _ exif: TIFFDirectory, _ gps: TIFFDirectory?) -> Data {
         var main = main
-        let exifStart = 8 + main.byteCount(extraEntries: 2)
+        let exifStart = 8 + main.byteCount(extraEntries: gps == nil ? 2 : 3)
         main.add(34665, long: [exifStart])
-        let pixels = exifStart + exif.byteCount(extraEntries: 0)
-        main.add(273, long: [pixels])
+        let gpsStart = exifStart + exif.byteCount(extraEntries: 0)
+        if gps != nil { main.add(34853, long: [gpsStart]) }
+        main.add(273, long: [gpsStart + (gps?.byteCount(extraEntries: 0) ?? 0)])
         var data = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0])
         data.append(main.data(at: 8))
         data.append(exif.data(at: exifStart))
+        if let gps { data.append(gps.data(at: gpsStart)) }
         return data
+    }
+
+    private static func gps(_ place: SIMD2<Double>) -> TIFFDirectory {
+        func parts(_ value: Double) -> [Double] {
+            let seconds = (abs(value) * 3600 * 1000).rounded() / 1000, minutes = (seconds / 60).rounded(.down)
+            return [(minutes / 60).rounded(.down), minutes.truncatingRemainder(dividingBy: 60), seconds - minutes * 60]
+        }
+        var gps = TIFFDirectory()
+        gps.add(0, bytes: [2, 3, 0, 0])
+        gps.add(1, text: place.x < 0 ? "S" : "N")
+        gps.add(2, fraction: parts(place.x))
+        gps.add(3, text: place.y < 0 ? "W" : "E")
+        gps.add(4, fraction: parts(place.y))
+        return gps
     }
 
     /// Starts the description of a stacked file. The number of photos, the
@@ -179,6 +202,7 @@ package struct LinearDNG {
         let kind: Kind
         private let main: TIFFDirectory
         private let exif: TIFFDirectory
+        private let gps: TIFFDirectory?
 
         /// - Parameter data: The beginning of the file.
         init?(_ data: Data) {
@@ -189,15 +213,16 @@ package struct LinearDNG {
                   let marks = main.text(270).flatMap(LinearDNG.marks(of:)), let frameCount = marks.first.flatMap({ Int($0) }),
                   let kind = marks.count > 2 ? Kind(rawValue: String(marks[2])) : .stars else { return nil }
             (self.width, self.height, self.start, self.frameCount, self.kind, self.main, self.exif) = (width, height, start, frameCount, kind, main, exif)
+            gps = main[34853].flatMap { TIFFDirectory(data, at: $0) }
         }
 
         /// The beginning of a file with other pixels and everything else kept.
         func header(as kind: Kind) -> Data {
             var main = main
-            main.remove([270, 273, 34665])
+            main.remove([270, 273, 34665, 34853])
             let bias = self.main.text(270).flatMap(LinearDNG.marks(of:)).flatMap { $0.count > 1 ? Double($0[1]) : nil }
             main.add(270, text: LinearDNG.marks(frameCount, bias ?? 5, kind))
-            return LinearDNG.data(main, exif)
+            return LinearDNG.data(main, exif, gps)
         }
     }
 

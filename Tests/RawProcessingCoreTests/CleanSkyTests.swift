@@ -795,6 +795,37 @@ final class CleanSkyTests: XCTestCase {
         _ = try await clean().clean(old, in: folder, name: "new")
     }
 
+    func testItSaysWhenThereIsHardlyAnyClearSky() async throws {
+        var sky = Sky()
+        let much = try await clean(Reader(horizon: model(sky))).clean(try stack(sky), in: folder, name: "much")
+        XCTAssertTrue(much.foundClearSky)
+        sky.ground = 60
+        sky.horizon = 0.12
+        let little = try await clean(Reader(horizon: model(sky))).clean(try stack(sky), in: folder, name: "little")
+        XCTAssertFalse(little.foundClearSky)
+    }
+
+    /// The window works in a folder of its own and only copies the file at the end.
+    func testTheFinishedFileCanBePutSomewhereElse() async throws {
+        var sky = Sky()
+        (sky.width, sky.height) = (240, 160)
+        let url = try stack(sky), cleaner = clean(), work = folder.appendingPathComponent("work"), target = folder.appendingPathComponent("photos")
+        for new in [work, target] { try FileManager.default.createDirectory(at: new, withIntermediateDirectories: true) }
+        let outcome = try await cleaner.clean(url, in: work, name: "new")
+        try cleaner.check(target, for: url)
+        let first = try await cleaner.copy(outcome, to: target, name: "A-sky"), second = try await cleaner.copy(outcome, to: target, name: "A-sky")
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path).sorted(), [first.lastPathComponent, second.lastPathComponent].sorted())
+        for copy in [first, second] { XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: outcome.url)) }
+        let full = clean(freeBytes: 1_000_000)
+        XCTAssertThrowsError(try full.check(target, for: url)) { XCTAssertEqual($0 as? StarStackError, .notEnoughSpace(neededBytes: Int64(LinearDNG.byteCount(width: 240, height: 160)) + 200_000_000)) }
+        do {
+            _ = try await full.copy(outcome, to: target, name: "B")
+            XCTFail("the drive is full")
+        } catch { XCTAssertNotNil(error as? StarStackError) }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path).count, 2)
+    }
+
     func testAProblemLeavesNoFileBehind() async throws {
         var sky = Sky()
         (sky.width, sky.height) = (240, 160)

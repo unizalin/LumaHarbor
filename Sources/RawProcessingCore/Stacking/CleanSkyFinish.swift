@@ -223,7 +223,7 @@ extension CleanSkyPainter {
             work.spread(16, scratch, into: near)
             near.blur(kernels.glow, scratch, into: near)
         }
-        let quietest = faint < 0.5 ? 2.5 - 3.5 * faint : 1.5 * (1 - faint), knee = 480 * finish.unit, strength = 0.65 + 0.35 * more
+        let quietest = faint < 0.5 ? 2.5 - 3.5 * faint : 1.5 * (1 - faint), knee = Self.starKnee * finish.unit, strength = 0.65 + 0.35 * more
         for y in 0..<side {
             let row = y * side, real = work.pixels, allowed = scratch.pixels
             stretch(finish.noise, y: y0 + y, x: x0, count: side, scale: 4, into: real)
@@ -291,6 +291,17 @@ extension CleanSkyPainter {
     /// more, and no more of it stays than of that one.
     private static let usualNoise: Float = 10
 
+    /// From about here on, in values of the new file, stars lose light.
+    static let starKnee: Float = 480
+
+    /// How much more light a star had than in the new file, where its brightest
+    /// place has this value. The opposite of `tamed`.
+    static func lost(_ peak: Float) -> Float {
+        // Beyond this nothing in the file is that bright.
+        let part = min(8, peak / starKnee)
+        return part > 0.01 ? sinh(part) / part : 1
+    }
+
     /// How much of its light a star keeps: all when faint, little when bright.
     @inline(__always)
     private static func tamed(_ light: Float) -> Float { light > 0.01 ? asinh(light) / light : 1 }
@@ -332,7 +343,7 @@ extension CleanSkyPainter {
             for x in 0..<side where share[x] < 1 { hasGround = true }
         }
         guard hasGround else { return false }
-        let knee = 480 * finish.unit, black = 20 * finish.unit - Self.pedestal(finish.unit)
+        let knee = Self.starKnee * finish.unit, black = 20 * finish.unit - Self.pedestal(finish.unit)
         for channel in 0..<3 { enlarge(ground.base[channel], x0: x0, y0: y0, into: planes[12 + channel]) }
         for i in 0..<count {
             // A stone changes all colours, a point of the sensor only one of them.

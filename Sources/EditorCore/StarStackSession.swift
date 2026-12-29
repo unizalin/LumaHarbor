@@ -170,9 +170,11 @@ public final class StarStackSession: ObservableObject, Identifiable {
         return base + (product == .trails ? L10n.t("-trails") : L10n.t("-stack"))
     }
 
+    public var fileName: String { Self.usableName(typedName ?? suggestedName) }
+
     /// Without what a file name cannot have.
-    public var fileName: String {
-        var name = (typedName ?? suggestedName).components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters))
+    nonisolated static func usableName(_ typed: String) -> String {
+        var name = typed.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters))
             .joined(separator: "-").trimmingCharacters(in: .whitespaces)
         if name.lowercased().hasSuffix(".dng") { name = String(name.dropLast(4)) }
         // A name with a dot in front would hide the file.

@@ -1,0 +1,337 @@
+import CoreGraphics
+import Localization
+import XCTest
+import simd
+@testable import EditorCore
+@testable import LumaHarborStackTrial
+@testable import RawProcessingCore
+
+/// What the window for the colours of a stack does between opening and the new
+/// file, and when the editor has a map of the stars.
+@MainActor
+final class SkyColorSessionTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("SkyColorSessionTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: - A made-up stack
+
+    private enum Night {
+        static let width = 480, height = 320
+        /// The Swan, high in the sky.
+        static let view: SkyView = {
+            let ahead = StarCatalog.direction(ascension: 300, declination: 32), right = simd_normalize(simd_cross(ahead, SIMD3(0, 0, 1)))
+            return SkyView(width: width, height: height, turn: simd_double3x3(rows: [right, simd_cross(ahead, right), ahead]), focal: 266.7, second: 0, fourth: 0)
+        }()
+        static let image = MadeUpSky.stack(view, catalog: .shared, sun: SIMD3(0.8, 1, 1.5))
+        /// The clock of the camera, without a zone.
+        static let taken = ISO8601DateFormatter().date(from: "2026-11-01T01:30:00Z")!
+    }
+
+    /// - Parameter millimeters: 20 mm fit the view.
+    private func stack(_ name: String = "A-stack", kind: LinearDNG.Kind = .stars, millimeters: Double? = 20, notes: SkyNotes = SkyNotes()) throws -> URL {
+        let url = folder.appendingPathComponent(name + ".dng")
+        // Written in the current zone, as cameras have no other.
+        let wall = Night.taken.addingTimeInterval(-Double(TimeZone.current.secondsFromGMT(for: Night.taken)))
+        let metadata = RawMetadata(pixelWidth: Night.width, pixelHeight: Night.height, captureDate: wall, cameraModel: "ILCE-7M4", focalLengthMillimeters: millimeters)
+        try LinearDNG.write(
+            Night.image, origin: .init(metadata: metadata, white: SIMD2(0.38, 0.38), baselineExposure: 0, notes: notes), frameCount: 12, kind: kind, to: url
+        )
+        return url
+    }
+
+    private struct Reader: StackFrameReading {
+        func metadata(of url: URL) throws -> RawMetadata { RawMetadata() }
+        func isStacked(_ url: URL) -> Bool { true }
+        func frame(at url: URL, halfSize: Bool) throws -> StackImage { throw RawDecodingError.corruptedFile(path: url.path) }
+        func origin(of url: URL) throws -> LinearDNG.Origin { throw RawDecodingError.corruptedFile(path: url.path) }
+        func sky(in url: URL) async throws -> StackPlane? { nil }
+    }
+
+    /// The colour in the middle of the file stands for the picture.
+    private struct Renderer: PreviewRendering {
+        func render(_ request: PreviewRequest) async throws -> PreviewImage {
+            let file = try StackedFile(request.url)
+            var pixel = [UInt16](repeating: 0, count: 3)
+            guard pixel.withUnsafeMutableBufferPointer({ file.read(x: 240, y: 160, width: 1, height: 1, into: $0.baseAddress!) }) else { throw StarStackError.writeFailed }
+            var bytes = pixel.map { UInt8(clamping: Int($0) / 64) } + [255]
+            let context = try XCTUnwrap(CGContext(
+                data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            return PreviewImage(cgImage: try XCTUnwrap(context.makeImage()), pixelSize: CGSize(width: 1, height: 1))
+        }
+    }
+
+    private func session(_ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, freeBytes: Int64 = 1 << 40) -> SkyColorSession {
+        var recognizer = SkyRecognizer()
+        recognizer.steps = [1]
+        return SkyColorSession(
+            url: url, renderer: Renderer(), faintStars: faintStars, journey: journey,
+            cleaner: CleanSky(reader: Reader(), freeBytes: { _ in freeBytes }, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
+            recognizer: recognizer, pause: .milliseconds(1)
+        )
+    }
+
+    private func opened(_ url: URL, journey: SkyColorSession.Journey? = nil) async -> SkyColorSession {
+        let session = session(url, journey: journey)
+        await session.open()
+        return session
+    }
+
+    private func files() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
+
+    private let sky = "A" + L10n.t("-sky") + ".dng"
+
+    // MARK: - The window
+
+    func testItShowsTheMapAndBothPicturesBeforeAnythingIsSaved() async throws {
+        let url = try stack(), before = try Data(contentsOf: url), session = await opened(url)
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertNotNil(session.sky)
+        guard case .knownStars(let count) = session.white?.source else { return XCTFail("\(String(describing: session.white))") }
+        XCTAssertGreaterThan(count, 30)
+        XCTAssertEqual(try XCTUnwrap(session.white).factors.x, 1.25, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(session.white).factors.z, 0.667, accuracy: 0.03)
+        XCTAssertTrue(try XCTUnwrap(session.chart).marks.count > 3)
+        XCTAssertTrue(session.isWorking)
+        await session.waitUntilIdle()
+        XCTAssertFalse(session.isWorking)
+        XCTAssertNotNil(session.before)
+        XCTAssertNotNil(session.after)
+        XCTAssertNil(session.problem)
+        XCTAssertNil(session.folderProblem)
+        XCTAssertTrue(session.canSave)
+        XCTAssertEqual(session.fileName + ".dng", sky)
+        XCTAssertEqual(try files(), ["A-stack.dng"])
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        await session.closeAndWait()
+    }
+
+    func testTheSavedFileIsTheOneThatWasSeen() async throws {
+        let url = try stack(), before = try Data(contentsOf: url), session = await opened(url)
+        await session.waitUntilIdle()
+        var finished: [(URL, PhotoAdjustments)] = []
+        session.didFinish = { finished.append(($0, $1)) }
+        session.save()
+        XCTAssertEqual(session.phase, .saving)
+        await session.waitUntilIdle()
+        XCTAssertEqual(finished.count, 1)
+        XCTAssertEqual(try files(), [sky, "A-stack.dng"].sorted())
+        XCTAssertEqual(session.phase, .finished(try XCTUnwrap(finished.first).0))
+        XCTAssertGreaterThan(finished[0].1.exposure, 0, "The new file starts bright")
+        XCTAssertEqual(StackKind(finished[0].0), .clean)
+        XCTAssertEqual(SkyNotes(finished[0].0), SkyNotes(url))
+        // Its bright stars lost light, and it is recognised all the same.
+        let (first, second) = (try NightSkyPhoto(url), try NightSkyPhoto(finished[0].0))
+        let sky = try XCTUnwrap(first.recognize(SkyNotes(url))), same = try XCTUnwrap(second.recognize(SkyNotes(url)))
+        XCTAssertGreaterThan(simd_dot(sky.view.middle, same.view.middle), cos(0.1 * .pi / 180))
+        let brightest = first.lights.prefix(12).map(\.place)
+        let still = second.lights.prefix(8).count { light in brightest.contains { simd_distance($0, light.place) < 2 } }
+        XCTAssertGreaterThanOrEqual(still, 7)
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        // A second one gets a number and replaces nothing.
+        let again = await opened(url)
+        again.save()
+        await again.waitUntilIdle()
+        XCTAssertEqual(try files().count, 3)
+    }
+
+    func testOnlyTheLastChoiceIsWorkedOutAndSaved() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        let first = session.after
+        for value in stride(from: 0.9, through: 0.1, by: -0.2) { session.faintStars = value }
+        session.calibrates = false
+        XCTAssertTrue(session.isWorking)
+        session.save()
+        await session.waitUntilIdle()
+        guard case .finished(let url) = session.phase else { return XCTFail("\(session.phase)") }
+        XCTAssertFalse(first === session.after)
+        // The same choices in a new window give the same file.
+        let other = await opened(try stack("B-stack"))
+        (other.faintStars, other.calibrates) = (session.faintStars, false)
+        other.save()
+        await other.waitUntilIdle()
+        guard case .finished(let same) = other.phase else { return XCTFail("\(other.phase)") }
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: same))
+    }
+
+    func testWithoutKnownStarsTheColourIsAGuessAndSavingStillWorks() async throws {
+        let session = await opened(try stack(millimeters: nil))
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertNil(session.sky)
+        XCTAssertNil(session.chart)
+        guard case .allStars = session.white?.source else { return XCTFail("\(String(describing: session.white))") }
+        XCTAssertTrue(session.canSave)
+        await session.closeAndWait()
+    }
+
+    func testFilesThatAreNoStackOfStarsAreRefused() async throws {
+        for (kind, problem) in [(LinearDNG.Kind.trails, SkyColorSession.Problem.trails), (.clean, .alreadyClean)] {
+            let session = await opened(try stack("\(kind)", kind: kind))
+            XCTAssertEqual(session.phase, .failed(problem))
+            XCTAssertFalse(session.canSave)
+        }
+        let photo = folder.appendingPathComponent("photo.jpg")
+        try Data("nothing".utf8).write(to: photo)
+        let session = await opened(photo)
+        XCTAssertEqual(session.phase, .failed(.notAStack))
+        session.save()
+        XCTAssertEqual(session.phase, .failed(.notAStack))
+    }
+
+    // MARK: - Leaving
+
+    func testCancellingLeavesNothingBehind() async throws {
+        let working = await opened(try stack())
+        XCTAssertTrue(working.isWorking)
+        working.save()
+        await working.closeAndWait()
+        XCTAssertEqual(try files(), ["A-stack.dng"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: working.workFolder.path))
+
+        let saving = await opened(try stack())
+        await saving.waitUntilIdle()
+        saving.save()
+        saving.stopSaving()
+        XCTAssertEqual(saving.phase, .ready)
+        await saving.waitUntilIdle()
+        XCTAssertTrue(saving.canSave)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: saving.workFolder.path))
+        await saving.closeAndWait()
+        XCTAssertEqual(try files().filter { $0.hasPrefix(".") }, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saving.workFolder.path))
+    }
+
+    func testAFullDriveOrALockedFolderIsNamed() async throws {
+        let url = try stack(), full = session(url, freeBytes: 1000)
+        await full.open()
+        await full.waitUntilIdle()
+        XCTAssertNotNil(full.problem)
+        XCTAssertFalse(full.canSave)
+        await full.closeAndWait()
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        let locked = await opened(url)
+        await locked.waitUntilIdle()
+        for _ in 0..<200 where locked.folderProblem == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(locked.folderProblem)
+        XCTAssertFalse(locked.canSave)
+        XCTAssertNotNil(locked.after, "The picture is there all the same")
+        await locked.closeAndWait()
+    }
+
+    // MARK: - Time and place
+
+    func testTheCameraZoneAndThePlaceAreTwoThings() async throws {
+        let session = await opened(try stack())
+        XCTAssertNil(session.milkyWayCenter)
+        XCTAssertNil(session.clockCity)
+        XCTAssertTrue(session.canSave, "Nobody has to say where it was")
+        session.zone = .zone("Asia/Taipei")
+        XCTAssertEqual(session.moments.count, 1)
+        XCTAssertEqual(session.moment, Night.taken.addingTimeInterval(-8 * 3600))
+        // The hour that comes twice in New York.
+        session.zone = .zone("America/New_York")
+        XCTAssertEqual(session.moments.count, 2)
+        session.usesSecondMoment = true
+        XCTAssertEqual(session.moment, Night.taken.addingTimeInterval(5 * 3600))
+        session.zone = .zone("Asia/Taipei")
+        XCTAssertFalse(session.usesSecondMoment)
+
+        session.place = .city(try XCTUnwrap(SkyPlace.all.first { $0.id == "Europe/Madrid" }))
+        XCTAssertEqual(session.clockCity?.id, "Europe/Madrid")
+        XCTAssertNotNil(session.milkyWayCenter)
+        session.place = .coordinates
+        XCTAssertNil(session.whereabouts)
+        (session.latitude, session.longitude) = ("70,5", "−20.25")
+        XCTAssertEqual(session.whereabouts, SIMD2(70.5, -20.25))
+        XCTAssertEqual(session.milkyWayCenter, .neverHere)
+        for (latitude, longitude) in [("91", "0"), ("abc", "0"), ("", ""), ("10", "181"), ("nan", "0")] {
+            (session.latitude, session.longitude) = (latitude, longitude)
+            XCTAssertNil(session.whereabouts, "\(latitude) \(longitude)")
+        }
+        await session.closeAndWait()
+    }
+
+    func testAWrongTimeZoneShowsInTheHorizon() async throws {
+        let session = await opened(try stack())
+        // The place and the zones where the photo stands upright, askew, or
+        // shows stars that are not up.
+        let up = Night.view.turn.transpose * simd_normalize(SIMD3(0, -0.5, 0.87))
+        var found: (latitude: Double, longitude: Double)?
+        let gmt = Night.taken
+        for longitude in stride(from: -180.0, to: 180, by: 2) {
+            let latitude = asin(up.z) * 180 / .pi, clock = SkyClock(date: gmt, latitude: latitude, longitude: longitude)
+            if simd_dot(clock.zenith, up) > 0.9995 { found = (latitude, longitude) }
+        }
+        let place = try XCTUnwrap(found)
+        session.zone = .written(0)
+        session.place = .coordinates
+        (session.latitude, session.longitude) = ("\(place.latitude)", "\(place.longitude)")
+        XCTAssertNil(session.strangeSlope)
+        XCTAssertFalse(session.isBelowHorizon)
+        session.zone = .written(3 * 3600)
+        XCTAssertGreaterThan(try XCTUnwrap(session.strangeSlope), 12)
+        session.zone = .written(8 * 3600)
+        XCTAssertTrue(session.strangeSlope != nil || session.isBelowHorizon)
+        await session.closeAndWait()
+    }
+
+    func testThePhotoKnowsBetterThanTheLastJourney() async throws {
+        var notes = SkyNotes()
+        (notes.offset, notes.place) = (-3 * 3600, SIMD2(-33.5, -70.25))
+        let journey = SkyColorSession.Journey(zone: .zone("Asia/Tokyo"), place: .unknown, latitude: "", longitude: "")
+        let written = await opened(try stack(notes: notes), journey: journey)
+        XCTAssertEqual(written.zone, .written(-3 * 3600))
+        XCTAssertEqual(written.place, .coordinates)
+        XCTAssertEqual(try XCTUnwrap(written.whereabouts).x, -33.5, accuracy: 1e-3)
+        XCTAssertEqual(written.clockCity?.id, "America/Santiago")
+        await written.closeAndWait()
+        let bare = await opened(try stack(), journey: journey)
+        XCTAssertEqual(bare.zone, .zone("Asia/Tokyo"))
+        XCTAssertEqual(bare.journey, journey)
+        await bare.closeAndWait()
+    }
+
+    // MARK: - The map in the editor
+
+    func testTheEditorHasAMapOnlyForStacksOfStars() async throws {
+        let map = SkyMapState()
+        map.isOn = true
+        map.use(try stack("trails", kind: .trails), isStack: true)
+        await map.waitUntilIdle()
+        XCTAssertEqual(map.status, .unavailable)
+
+        let stars = try stack()
+        map.use(stars, isStack: false)
+        await map.waitUntilIdle()
+        XCTAssertEqual(map.status, .unavailable, "Other photos are not even opened")
+
+        map.isOn = false
+        map.use(stars, isStack: true)
+        await map.waitUntilIdle()
+        XCTAssertEqual(map.status, .available, "Nothing is worked out before it is needed")
+        map.isOn = true
+        await map.waitUntilIdle()
+        guard case .shown(let chart) = map.status else { return XCTFail("\(map.status)") }
+        XCTAssertGreaterThan(chart.marks.count, 3)
+        map.isOn = false
+        map.isOn = true
+        XCTAssertEqual(map.status, .shown(chart), "It is still known")
+        map.use(try stack("clean", kind: .clean, millimeters: nil), isStack: true)
+        await map.waitUntilIdle()
+        XCTAssertEqual(map.status, .unknown)
+        map.use(nil, isStack: false)
+        XCTAssertEqual(map.status, .unavailable)
+    }
+}

@@ -265,18 +265,21 @@ public struct StarStackBar: View {
     @ObservedObject private var session: StarStackSession
     private let open: () -> Void
     private let openTitle: String
+    private let adjustSky: (() -> Void)?
     private let showWindow: () -> Void
     private let close: () -> Void
 
     /// - Parameters:
     ///   - open: Shows the finished file.
+    ///   - adjustSky: Goes on with the colours of the sky, `nil` when that is not possible.
     ///   - close: Ends the work or takes the bar away.
     public init(
-        session: StarStackSession, openTitle: String, open: @escaping () -> Void, showWindow: @escaping () -> Void, close: @escaping () -> Void
+        session: StarStackSession, openTitle: String, open: @escaping () -> Void, adjustSky: (() -> Void)? = nil, showWindow: @escaping () -> Void, close: @escaping () -> Void
     ) {
         self.session = session
         self.openTitle = openTitle
         self.open = open
+        self.adjustSky = adjustSky
         self.showWindow = showWindow
         self.close = close
     }
@@ -289,6 +292,7 @@ public struct StarStackBar: View {
             }
             Spacer(minLength: 0)
             if case .finished = session.phase {
+                if let adjustSky { Button(L10n.t("Adjust Sky Colors…"), action: adjustSky) }
                 Button(openTitle, action: open)
                 Button(action: close) {
                     Image(systemName: "xmark")

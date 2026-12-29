@@ -1,0 +1,152 @@
+# Names of stars, constellations and nebulae. The first column is the star of a constellation, a constellation, or a place in the sky.
+# Constellations without a name use their short name, as in "β Cyg".
+key,en,zh-Hant,zh-Hans,ja,ko,de,es,fr
+CMa α,Sirius,天狼星,天狼星,シリウス,시리우스,Sirius,Sirio,Sirius
+Car α,Canopus,老人星,老人星,カノープス,카노푸스,Canopus,Canopo,Canopus
+Cen α,Alpha Centauri,南門二,南门二,ケンタウルス座α星,센타우루스자리 알파,Alpha Centauri,Alfa Centauri,Alpha Centauri
+Boo α,Arcturus,大角星,大角星,アークトゥルス,아크투루스,Arktur,Arturo,Arcturus
+Lyr α,Vega,織女星,织女星,ベガ,베가,Wega,Vega,Véga
+Aur α,Capella,五車二,五车二,カペラ,카펠라,Capella,Capella,Capella
+Ori β,Rigel,參宿七,参宿七,リゲル,리겔,Rigel,Rigel,Rigel
+CMi α,Procyon,南河三,南河三,プロキオン,프로키온,Prokyon,Proción,Procyon
+Ori α,Betelgeuse,參宿四,参宿四,ベテルギウス,베텔게우스,Beteigeuze,Betelgeuse,Bételgeuse
+Eri α,Achernar,水委一,水委一,アケルナル,아케르나르,Achernar,Achernar,Achernar
+Cen β,Hadar,馬腹一,马腹一,ハダル,하다르,Hadar,Hadar,Hadar
+Aql α,Altair,牛郎星,牛郎星,アルタイル,알타이르,Altair,Altair,Altaïr
+Cru α,Acrux,十字架二,十字架二,アクルックス,아크룩스,Acrux,Ácrux,Acrux
+Tau α,Aldebaran,畢宿五,毕宿五,アルデバラン,알데바란,Aldebaran,Aldebarán,Aldébaran
+Sco α,Antares,心宿二,心宿二,アンタレス,안타레스,Antares,Antares,Antarès
+Vir α,Spica,角宿一,角宿一,スピカ,스피카,Spica,Espiga,Spica
+Gem β,Pollux,北河三,北河三,ポルックス,폴룩스,Pollux,Pólux,Pollux
+PsA α,Fomalhaut,北落師門,北落师门,フォーマルハウト,포말하우트,Fomalhaut,Fomalhaut,Fomalhaut
+Cyg α,Deneb,天津四,天津四,デネブ,데네브,Deneb,Deneb,Deneb
+Cru β,Mimosa,十字架三,十字架三,ミモザ,미모사,Mimosa,Mimosa,Mimosa
+Leo α,Regulus,軒轅十四,轩辕十四,レグルス,레굴루스,Regulus,Régulo,Régulus
+CMa ε,Adhara,弧矢七,弧矢七,アダーラ,아다라,Adhara,Adhara,Adhara
+Gem α,Castor,北河二,北河二,カストル,카스토르,Kastor,Cástor,Castor
+Cru γ,Gacrux,十字架一,十字架一,ガクルックス,가크룩스,Gacrux,Gacrux,Gacrux
+Sco λ,Shaula,尾宿八,尾宿八,シャウラ,샤울라,Shaula,Shaula,Shaula
+Ori γ,Bellatrix,參宿五,参宿五,ベラトリックス,벨라트릭스,Bellatrix,Bellatrix,Bellatrix
+Tau β,Elnath,五車五,五车五,エルナト,엘나트,Elnath,Elnath,Elnath
+Ori ε,Alnilam,參宿二,参宿二,アルニラム,알닐람,Alnilam,Alnilam,Alnilam
+UMa ε,Alioth,玉衡,玉衡,アリオト,알리오트,Alioth,Alioth,Alioth
+UMa α,Dubhe,天樞,天枢,ドゥーベ,두베,Dubhe,Dubhe,Dubhe
+UMa η,Alkaid,搖光,摇光,アルカイド,알카이드,Alkaid,Alkaid,Alkaïd
+UMa ζ,Mizar,開陽,开阳,ミザール,미자르,Mizar,Mizar,Mizar
+Per α,Mirfak,天船三,天船三,ミルファク,미르파크,Mirfak,Mirfak,Mirfak
+UMi α,Polaris,北極星,北极星,北極星,북극성,Polarstern,Estrella polar,Étoile polaire
+Hya α,Alphard,星宿一,星宿一,アルファルド,알파드,Alphard,Alfard,Alphard
+Ari α,Hamal,婁宿三,娄宿三,ハマル,하말,Hamal,Hamal,Hamal
+Per β,Algol,大陵五,大陵五,アルゴル,알골,Algol,Algol,Algol
+Leo β,Denebola,五帝座一,五帝座一,デネボラ,데네볼라,Denebola,Denébola,Denebola
+And α,Alpheratz,壁宿二,壁宿二,アルフェラッツ,알페라츠,Alpheratz,Alpheratz,Alphératz
+Sgr σ,Nunki,斗宿四,斗宿四,ヌンキ,눈키,Nunki,Nunki,Nunki
+10.685 41.269,Andromeda Galaxy,仙女座星系,仙女座星系,アンドロメダ銀河,안드로메다은하,Andromedagalaxie,Galaxia de Andrómeda,Galaxie d’Andromède
+23.462 30.660,Triangulum Galaxy,三角座星系,三角座星系,さんかく座銀河,삼각형자리 은하,Dreiecksgalaxie,Galaxia del Triángulo,Galaxie du Triangle
+34.750 57.130,Double Cluster,英仙座雙星團,英仙座双星团,二重星団,페르세우스 이중성단,Doppelsternhaufen,Cúmulo Doble,Double Amas
+56.750 24.117,Pleiades,昴宿星團,昴星团,プレアデス星団,플레이아데스성단,Plejaden,Pléyades,Pléiades
+66.750 15.870,Hyades,畢宿星團,毕星团,ヒアデス星団,히아데스성단,Hyaden,Híades,Hyades
+83.822 -5.391,Orion Nebula,獵戶座大星雲,猎户座大星云,オリオン大星雲,오리온성운,Orionnebel,Nebulosa de Orión,Nébuleuse d’Orion
+97.980 4.940,Rosette Nebula,玫瑰星雲,玫瑰星云,ばら星雲,장미성운,Rosettennebel,Nebulosa Roseta,Nébuleuse de la Rosette
+60.200 36.400,California Nebula,加利福尼亞星雲,加利福尼亚星云,カリフォルニア星雲,캘리포니아성운,Kaliforniennebel,Nebulosa California,Nébuleuse Californie
+130.100 19.670,Beehive Cluster,鬼宿星團,鬼星团,プレセペ星団,벌집성단,Praesepe,Cúmulo del Pesebre,Amas de la Crèche
+314.750 44.370,North America Nebula,北美洲星雲,北美洲星云,北アメリカ星雲,북아메리카성운,Nordamerikanebel,Nebulosa Norteamérica,Nébuleuse de l’Amérique du Nord
+291.350 20.100,Coathanger,衣架星團,衣架星团,コートハンガー星団,옷걸이성단,Kleiderbügelhaufen,Cúmulo de la Percha,Amas du Cintre
+250.423 36.461,Hercules Cluster,武仙座球狀星團,武仙座球状星团,ヘルクレス座球状星団,헤르쿨레스 구상성단,Herkuleshaufen,Cúmulo de Hércules,Amas d’Hercule
+270.920 -24.380,Lagoon Nebula,礁湖星雲,礁湖星云,干潟星雲,석호성운,Lagunennebel,Nebulosa de la Laguna,Nébuleuse de la Lagune
+274.700 -13.810,Eagle Nebula,老鷹星雲,鹰状星云,わし星雲,독수리성운,Adlernebel,Nebulosa del Águila,Nébuleuse de l’Aigle
+268.460 -34.790,Ptolemy Cluster,托勒密星團,托勒密星团,トレミー星団,프톨레마이오스성단,Ptolemäus-Sternhaufen,Cúmulo de Ptolomeo,Amas de Ptolémée
+201.697 -47.480,Omega Centauri,半人馬座 ω 星團,半人马座 ω 星团,オメガ星団,센타우루스자리 오메가성단,Omega Centauri,Omega Centauri,Oméga du Centaure
+161.265 -59.866,Carina Nebula,船底座星雲,船底座星云,イータカリーナ星雲,용골자리 성운,Carinanebel,Nebulosa de Carina,Nébuleuse de la Carène
+160.740 -64.400,Southern Pleiades,南天七姐妹星團,南天七姐妹星团,南のプレアデス星団,남쪽 플레이아데스성단,Südliche Plejaden,Pléyades del Sur,Pléiades du Sud
+192.500 -62.500,Coalsack,煤袋星雲,煤袋星云,コールサック,석탄자루성운,Kohlensack,Saco de Carbón,Sac de Charbon
+80.894 -69.756,Large Magellanic Cloud,大麥哲倫雲,大麦哲伦云,大マゼラン雲,대마젤란은하,Große Magellansche Wolke,Gran Nube de Magallanes,Grand Nuage de Magellan
+13.187 -72.829,Small Magellanic Cloud,小麥哲倫雲,小麦哲伦云,小マゼラン雲,소마젤란은하,Kleine Magellansche Wolke,Pequeña Nube de Magallanes,Petit Nuage de Magellan
+And,,仙女座,仙女座,アンドロメダ座,안드로메다자리,,,
+Ant,,唧筒座,唧筒座,ポンプ座,공기펌프자리,,,
+Aps,,天燕座,天燕座,ふうちょう座,극락조자리,,,
+Aqr,,寶瓶座,宝瓶座,みずがめ座,물병자리,,,
+Aql,,天鷹座,天鹰座,わし座,독수리자리,,,
+Ara,,天壇座,天坛座,さいだん座,제단자리,,,
+Ari,,白羊座,白羊座,おひつじ座,양자리,,,
+Aur,,御夫座,御夫座,ぎょしゃ座,마차부자리,,,
+Boo,,牧夫座,牧夫座,うしかい座,목동자리,,,
+Cae,,雕具座,雕具座,ちょうこくぐ座,조각칼자리,,,
+Cam,,鹿豹座,鹿豹座,きりん座,기린자리,,,
+Cnc,,巨蟹座,巨蟹座,かに座,게자리,,,
+CVn,,獵犬座,猎犬座,りょうけん座,사냥개자리,,,
+CMa,,大犬座,大犬座,おおいぬ座,큰개자리,,,
+CMi,,小犬座,小犬座,こいぬ座,작은개자리,,,
+Cap,,摩羯座,摩羯座,やぎ座,염소자리,,,
+Car,,船底座,船底座,りゅうこつ座,용골자리,,,
+Cas,,仙后座,仙后座,カシオペヤ座,카시오페이아자리,,,
+Cen,,半人馬座,半人马座,ケンタウルス座,센타우루스자리,,,
+Cep,,仙王座,仙王座,ケフェウス座,세페우스자리,,,
+Cet,,鯨魚座,鲸鱼座,くじら座,고래자리,,,
+Cha,,蝘蜓座,蝘蜓座,カメレオン座,카멜레온자리,,,
+Cir,,圓規座,圆规座,コンパス座,컴퍼스자리,,,
+Col,,天鴿座,天鸽座,はと座,비둘기자리,,,
+Com,,后髮座,后发座,かみのけ座,머리털자리,,,
+CrA,,南冕座,南冕座,みなみのかんむり座,남쪽왕관자리,,,
+CrB,,北冕座,北冕座,かんむり座,북쪽왕관자리,,,
+Crv,,烏鴉座,乌鸦座,からす座,까마귀자리,,,
+Crt,,巨爵座,巨爵座,コップ座,컵자리,,,
+Cru,,南十字座,南十字座,みなみじゅうじ座,남십자자리,,,
+Cyg,,天鵝座,天鹅座,はくちょう座,백조자리,,,
+Del,,海豚座,海豚座,いるか座,돌고래자리,,,
+Dor,,劍魚座,剑鱼座,かじき座,황새치자리,,,
+Dra,,天龍座,天龙座,りゅう座,용자리,,,
+Equ,,小馬座,小马座,こうま座,조랑말자리,,,
+Eri,,波江座,波江座,エリダヌス座,에리다누스자리,,,
+For,,天爐座,天炉座,ろ座,화로자리,,,
+Gem,,雙子座,双子座,ふたご座,쌍둥이자리,,,
+Gru,,天鶴座,天鹤座,つる座,두루미자리,,,
+Her,,武仙座,武仙座,ヘルクレス座,헤르쿨레스자리,,,
+Hor,,時鐘座,时钟座,とけい座,시계자리,,,
+Hya,,長蛇座,长蛇座,うみへび座,바다뱀자리,,,
+Hyi,,水蛇座,水蛇座,みずへび座,물뱀자리,,,
+Ind,,印第安座,印第安座,インディアン座,인디언자리,,,
+Lac,,蝎虎座,蝎虎座,とかげ座,도마뱀자리,,,
+Leo,,獅子座,狮子座,しし座,사자자리,,,
+LMi,,小獅座,小狮座,こじし座,작은사자자리,,,
+Lep,,天兔座,天兔座,うさぎ座,토끼자리,,,
+Lib,,天秤座,天秤座,てんびん座,천칭자리,,,
+Lup,,豺狼座,豺狼座,おおかみ座,이리자리,,,
+Lyn,,天貓座,天猫座,やまねこ座,살쾡이자리,,,
+Lyr,,天琴座,天琴座,こと座,거문고자리,,,
+Men,,山案座,山案座,テーブルさん座,테이블산자리,,,
+Mic,,顯微鏡座,显微镜座,けんびきょう座,현미경자리,,,
+Mon,,麒麟座,麒麟座,いっかくじゅう座,외뿔소자리,,,
+Mus,,蒼蠅座,苍蝇座,はえ座,파리자리,,,
+Nor,,矩尺座,矩尺座,じょうぎ座,직각자자리,,,
+Oct,,南極座,南极座,はちぶんぎ座,팔분의자리,,,
+Oph,,蛇夫座,蛇夫座,へびつかい座,뱀주인자리,,,
+Ori,,獵戶座,猎户座,オリオン座,오리온자리,,,
+Pav,,孔雀座,孔雀座,くじゃく座,공작자리,,,
+Peg,,飛馬座,飞马座,ペガスス座,페가수스자리,,,
+Per,,英仙座,英仙座,ペルセウス座,페르세우스자리,,,
+Phe,,鳳凰座,凤凰座,ほうおう座,봉황자리,,,
+Pic,,繪架座,绘架座,がか座,화가자리,,,
+Psc,,雙魚座,双鱼座,うお座,물고기자리,,,
+PsA,,南魚座,南鱼座,みなみのうお座,남쪽물고기자리,,,
+Pup,,船尾座,船尾座,とも座,고물자리,,,
+Pyx,,羅盤座,罗盘座,らしんばん座,나침반자리,,,
+Ret,,網罟座,网罟座,レチクル座,그물자리,,,
+Sge,,天箭座,天箭座,や座,화살자리,,,
+Sgr,,人馬座,人马座,いて座,궁수자리,,,
+Sco,,天蠍座,天蝎座,さそり座,전갈자리,,,
+Scl,,玉夫座,玉夫座,ちょうこくしつ座,조각가자리,,,
+Sct,,盾牌座,盾牌座,たて座,방패자리,,,
+Ser,,巨蛇座,巨蛇座,へび座,뱀자리,,,
+Sex,,六分儀座,六分仪座,ろくぶんぎ座,육분의자리,,,
+Tau,,金牛座,金牛座,おうし座,황소자리,,,
+Tel,,望遠鏡座,望远镜座,ぼうえんきょう座,망원경자리,,,
+Tri,,三角座,三角座,さんかく座,삼각형자리,,,
+TrA,,南三角座,南三角座,みなみのさんかく座,남쪽삼각형자리,,,
+Tuc,,杜鵑座,杜鹃座,きょしちょう座,큰부리새자리,,,
+UMa,,大熊座,大熊座,おおぐま座,큰곰자리,,,
+UMi,,小熊座,小熊座,こぐま座,작은곰자리,,,
+Vel,,船帆座,船帆座,ほ座,돛자리,,,
+Vir,,室女座,室女座,おとめ座,처녀자리,,,
+Vol,,飛魚座,飞鱼座,とびうお座,날치자리,,,
+Vul,,狐狸座,狐狸座,こぎつね座,여우자리,,,

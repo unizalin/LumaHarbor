@@ -124,6 +124,16 @@ struct LibraryGridView: View {
             }
 
             ToolbarItem(placement: .automatic) {
+                if model.canAdjustSkyColors {
+                    Button(action: model.presentSkyColors) {
+                        CaptionedToolbarLabel(L10n.t("Sky Colors and Star Map"), caption: L10n.t("Sky Colors"), systemImage: SkyMapButton.symbol)
+                    }
+                    .captionedToolbarControl()
+                    .help(L10n.t("Take the colors of this stack from its stars and see the star map"))
+                }
+            }
+
+            ToolbarItem(placement: .automatic) {
                 if model.selectedPhotoIDs.count > 1 {
                     Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
                         .disabled(model.isSyncingSettings)

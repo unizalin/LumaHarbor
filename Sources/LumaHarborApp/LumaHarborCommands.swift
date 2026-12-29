@@ -97,6 +97,9 @@ struct LumaHarborCommands: Commands {
             Button(L10n.t("Stack Night Sky…"), action: model.presentStarStack)
                 .disabled(!model.canStackStars || model.isReviewingPhotos)
 
+            Button(L10n.t("Sky Colors and Star Map…"), action: model.presentSkyColors)
+                .disabled(!model.canAdjustSkyColors)
+
             Button(L10n.t("Show Original")) {
                 model.editor.isShowingOriginal.toggle()
             }

@@ -16,7 +16,8 @@ final class SheetWindowContractTests: XCTestCase {
         for (path, count) in [
             ("LumaHarborApp/Views/LibraryFilterSheets", 2), ("LumaHarborApp/Views/ImportPresetSheet", 1),
             ("AdjustmentUI/AdjustmentSettingsSheet", 1), ("AdjustmentUI/LightroomImportView", 1),
-            ("AdjustmentUI/LocalAdjustmentsPanel", 1), ("AdjustmentUI/StarStackWindow", 1)
+            ("AdjustmentUI/LocalAdjustmentsPanel", 1), ("AdjustmentUI/StarStackWindow", 1),
+            ("AdjustmentUI/SkyColorWindow", 1)
         ] {
             let source = try Self.source("Sources/\(path).swift")
             XCTAssertEqual(source.components(separatedBy: "SheetWindow(\n").count - 1, count, path)
