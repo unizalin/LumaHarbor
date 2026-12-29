@@ -45,7 +45,7 @@
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
-| `claude/clean-sky-prototype` | 看分支本身 | Claude Code | 僅本機，只有文件。[星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 1 步已由 PR #202 合併（`37b73d6c`）。第 2 步的小原型在 Mac 和 iPad 模擬器量完，實體 iPad `NOT RUN`（連不上）。之後等使用者開始：乾淨星空、星空顏色與星圖、iPad 視窗（[D-078](DECISIONS.md)） |
+| `claude/clean-sky-prototype` | 看分支本身 | Claude Code | 僅本機，只有文件。[星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 1 步已由 PR #202 合併（`37b73d6c`）。第 2 步的小原型 `PASS`，不合併：實體 iPad 3.6 到 6.2 秒，記憶體最高 285 MB。疊圖本身在實體 iPad 上 `NOT RUN`。之後等使用者開始：乾淨星空、星空顏色與星圖、iPad 視窗（[D-078](DECISIONS.md)） |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
