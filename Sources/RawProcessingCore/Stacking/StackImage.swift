@@ -43,16 +43,21 @@ package final class StackImage: @unchecked Sendable {
         guard x >= 1, y >= 1, x < Float(width - 2), y < Float(height - 2) else { return nil }
         let x0 = Int(x), y0 = Int(y)
         let wx = Self.weights(x - Float(x0)), wy = Self.weights(y - Float(y0))
-        var result = SIMD4<Float>.zero
+        var result = SIMD4<Float>.zero, darkest = SIMD4<Float>(repeating: .greatestFiniteMagnitude)
         var row = pixels + ((y0 - 1) * width + x0 - 1)
         for j in 0..<4 {
-            var line = wide(row[0]) * wx[0]
-            line += wide(row[1]) * wx[1]
-            line += wide(row[2]) * wx[2]
-            line += wide(row[3]) * wx[3]
+            var line = SIMD4<Float>.zero
+            for i in 0..<4 {
+                let value = wide(row[i])
+                line += value * wx[i]
+                darkest.replace(with: value, where: value .< darkest)
+            }
             result += line * wy[j]
             row += width
         }
+        // Next to a sharp star the curve swings below the sky, which would
+        // leave dark points around it.
+        result.replace(with: darkest, where: result .< darkest)
         return result
     }
 

@@ -126,6 +126,48 @@ final class StarStackingTests: XCTestCase {
         XCTAssertEqual(stack.result().value(1, 1).x, lights.reduce(0, +) / 8, accuracy: 0.002)
     }
 
+    private func flatSky(_ width: Int, _ light: Float) -> StackImage {
+        let image = StackImage(width: width, height: width)
+        for i in 0..<image.count { image.pixels[i] = SIMD4(repeating: Float16(light)) }
+        return image
+    }
+
+    /// Three photos once kept only the darkest value next to a star. A tree of
+    /// the reference has to stay as dark as it is.
+    func testFewPhotosKeepStarsAndTreesAndLoseSatellites() {
+        let width = 120, star = 60 * 120 + 60, beside = star + 2, tree = 30 * 120 + 60, line = 90 * 120 + 60
+        let grid = StackWarpGrid(StackMatcher(width: width, height: width).identity, width: width, height: width)
+        for count in [3, 4] {
+            for reference in 0..<count {
+                let stack = StackAccumulator(width: width, height: width, cleans: true)
+                for i in 0..<count {
+                    let image = flatSky(width, 0.0100 + 0.0002 * Float(i % 3)), isReference = i == reference
+                    image.pixels[star] = SIMD4(repeating: [0.50, 0.40, 0.42, 0.46][i])
+                    image.pixels[beside] = SIMD4(repeating: [0.06, -0.02, 0.05, 0.05][i])
+                    image.pixels[tree] = SIMD4(repeating: isReference ? 0.002 : 0.0102)
+                    if i == (reference + 1) % count { image.pixels[line] = SIMD4(repeating: 0.2) }
+                    stack.add(image, grid: isReference ? nil : grid)
+                }
+                let result = stack.result(), name = "\(count) photos, reference \(reference)"
+                XCTAssertGreaterThan(result.pixels[star].x, 0.42, name)
+                XCTAssertGreaterThan(result.pixels[beside].x, 0.005, name)
+                XCTAssertLessThan(result.pixels[tree].x, count == 3 ? 0.003 : 0.0065, name)
+                XCTAssertEqual(Float(result.pixels[line].x), 0.0102, accuracy: 0.0005, name)
+            }
+        }
+    }
+
+    /// The curve between the pixels of a sharp star swings below the sky.
+    func testAMovedPhotoHasNoDarkRingsAroundItsStars() {
+        let image = flatSky(24, 0.01)
+        image.pixels[12 * 24 + 12] = SIMD4(repeating: 1)
+        for step in 0..<400 {
+            let x = 9 + Float(step % 20) * 0.3, y = 9 + Float(step / 20) * 0.3
+            XCTAssertGreaterThanOrEqual(image.sample(x, y)!.x, 0.0099)
+        }
+        XCTAssertEqual(image.sample(12, 12)!.x, 1, accuracy: 0.001)
+    }
+
     func testTheGroundIsTheMeanOfFramesThatDidNotMove() throws {
         let scene = scene(frames: 4)
         let way = try matched(scene, 0, 2)

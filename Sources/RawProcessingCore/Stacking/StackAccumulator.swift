@@ -13,7 +13,10 @@ package final class StackAccumulator: @unchecked Sendable {
     private let sums: StackBuffer<SIMD4<Float>>
     /// Two per pixel, the brighter one first, with the brightness as fourth value.
     private let brightest: StackBuffer<SIMD4<Float16>>
+    /// The two highest bits tell that the brightest or the second brightest
+    /// value was not moved. In the sky only the reference was not.
     private let counts: StackBuffer<UInt16>
+    private static let first: UInt16 = 0x8000, second: UInt16 = 0x4000, number: UInt16 = 0x3FFF
     private var added = 0
     private var pixelCount: Int { width * height }
 
@@ -48,7 +51,7 @@ package final class StackAccumulator: @unchecked Sendable {
             for y in rows {
                 let start = y * self.width
                 guard let grid else {
-                    for x in 0..<self.width { self.add(wide(frame.pixels[start + x]), at: start + x) }
+                    for x in 0..<self.width { self.add(wide(frame.pixels[start + x]), at: start + x, isMoved: false) }
                     continue
                 }
                 let share = StackPlaneRow(self.sky, y: y, height: self.height, width: self.width)
@@ -67,7 +70,7 @@ package final class StackAccumulator: @unchecked Sendable {
                         guard let moved = frame.sample(point.x, point.y) else { return }
                         value += (light.map { moved + $0[x] } ?? moved) * share
                     }
-                    self.add(value, at: start + x)
+                    self.add(value, at: start + x, isMoved: share > 0)
                 }
             }
         }
@@ -82,22 +85,25 @@ package final class StackAccumulator: @unchecked Sendable {
     }
 
     @inline(__always)
-    private func add(_ value: SIMD4<Float>, at index: Int) {
+    private func add(_ value: SIMD4<Float>, at index: Int, isMoved: Bool) {
         var value = value
         let light = (value.x + value.y + value.z) / 3, count = counts.address[index]
+        var origin = count & ~Self.number
         value.w = light
         if cleans {
             let first = brightest.address + 2 * index, second = first + 1
             if count == 0 || light > Float(first.pointee.w) {
                 second.pointee = first.pointee
                 first.pointee = narrow(value)
-            } else if count == 1 || light > Float(second.pointee.w) {
+                origin = (isMoved ? 0 : Self.first) | (origin & Self.first == 0 ? 0 : Self.second)
+            } else if count & Self.number == 1 || light > Float(second.pointee.w) {
                 second.pointee = narrow(value)
+                origin = (isMoved ? 0 : Self.second) | origin & Self.first
             }
         }
         value.w = light * light
         sums.address[index] += value
-        counts.address[index] = count + 1
+        counts.address[index] = (count & Self.number + 1) | origin
     }
 
     package func result() -> StackImage {
@@ -114,7 +120,7 @@ package final class StackAccumulator: @unchecked Sendable {
     @inline(__always)
     private func mean(at index: Int, noise: StackNoise?) -> SIMD4<Float> {
         var sum = sums.address[index]
-        let count = Float(counts.address[index])
+        let origin = counts.address[index] & ~Self.number, count = Float(counts.address[index] & Self.number)
         guard count > 0 else { return .zero }
         let squares = sum.w
         sum.w = 0
@@ -125,13 +131,35 @@ package final class StackAccumulator: @unchecked Sendable {
         second.w = 0
         let others = sum - first - second
         let calm = (others.x + others.y + others.z) / 3 / (count - 2)
+        let most = (calm * (count - 2) + b) / (count - 1)
+        // Few frames cannot tell how much a star flickers. Without the two
+        // brightest values only the darkest is left. That is right for the
+        // ground and for a tree of the reference in front of the sky, but a RAW
+        // file also has dark points next to its bright stars, many below zero.
+        if count < 5 {
+            let isGround = origin == Self.first | Self.second, isTree = origin == 0 && calm > 0 && calm < noise.sky
+            if b > calm + 3.5 * noise[calm], isGround || isTree || !isNearStar(index, noise) { return others / (count - 2) }
+            let flicker = 0.1 * max(0, most - noise.sky)
+            return a > most + 3.5 * max(noise[calm], flicker) ? (others + second) / (count - 1) : sum / count
+        }
         // How much the other frames differ here, for stars that flicker.
-        let own = count >= 5 ? max(0, (squares - a * a - b * b) / (count - 2) - calm * calm).squareRoot() * 1.4 : 0
+        let own = max(0, (squares - a * a - b * b) / (count - 2) - calm * calm).squareRoot() * 1.4
         let limit = 3.5 * max(noise[calm], own)
         if b > calm + limit { return others / (count - 2) }
-        let most = (calm * (count - 2) + b) / (count - 1)
         if a > most + limit { return (others + second) / (count - 1) }
         return sum / count
+    }
+
+    /// Whether something much brighter than the sky is at most six pixels away.
+    private func isNearStar(_ index: Int, _ noise: StackNoise) -> Bool {
+        let x = index % width, y = index / width, limit = noise.sky + 8 * noise[noise.sky]
+        for row in stride(from: max(0, y - 6), through: min(height - 1, y + 6), by: 2) {
+            for column in stride(from: max(0, x - 6), through: min(width - 1, x + 6), by: 2) {
+                let i = row * width + column, sum = sums.address[i]
+                if sum.x + sum.y + sum.z > 3 * limit * Float(counts.address[i] & Self.number) { return true }
+            }
+        }
+        return false
     }
 
     /// How much the frames typically differ at every brightness.
@@ -139,16 +167,19 @@ package final class StackAccumulator: @unchecked Sendable {
         var samples = [[Float]](repeating: [], count: StackNoise.steps)
         let counts = self.counts.address, sums = self.sums.address
         var most: UInt16 = 0
-        for index in 0..<pixelCount { most = max(most, counts[index]) }
+        for index in 0..<pixelCount { most = max(most, counts[index] & Self.number) }
         guard most >= 3 else { return StackNoise(values: [Float](repeating: .greatestFiniteMagnitude, count: StackNoise.steps)) }
         let free = Float(most - 1)
-        for index in stride(from: 0, to: pixelCount, by: max(1, pixelCount / 400_000)) where counts[index] == most {
+        var light: [Float] = []
+        for index in stride(from: 0, to: pixelCount, by: max(1, pixelCount / 400_000)) where counts[index] & Self.number == most {
             let sum = sums[index], mean = (sum.x + sum.y + sum.z) / 3 / Float(most)
+            let point = SIMD2(Double(index % width), Double(index / width))
+            if (sky?.value(at: point, width: width, height: height) ?? 1) > 0.5 { light.append(mean) }
             samples[StackNoise.step(mean)].append(max(0, sum.w / Float(most) - mean * mean) * Float(most) / free)
         }
         // The middle of these values lies a little below their mean.
         let shift = pow(1 - 2 / (9 * free), 3)
-        return StackNoise(values: samples.map { $0.count < 60 ? .nan : (stackMedian($0) / shift).squareRoot() })
+        return StackNoise(values: samples.map { $0.count < 60 ? .nan : (stackMedian($0) / shift).squareRoot() }, sky: stackMedian(light))
     }
 }
 
@@ -156,9 +187,12 @@ package final class StackAccumulator: @unchecked Sendable {
 struct StackNoise: Sendable {
     static let steps = 32
     let values: [Float]
+    /// How bright the sky is between the stars.
+    let sky: Float
 
     /// - Parameter values: `nan` where too little was seen; the nearest value takes its place.
-    init(values: [Float]) {
+    init(values: [Float], sky: Float = 0) {
+        self.sky = sky
         let known = values.indices.filter { !values[$0].isNaN }
         self.values = values.indices.map { index in
             known.min { abs($0 - index) < abs($1 - index) }.map { values[$0] } ?? 0
