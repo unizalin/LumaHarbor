@@ -379,6 +379,36 @@ final class CleanSkyTests: XCTestCase {
         XCTAssertLessThan(kept[0.5]![6000]!, kept[0.5]![500]!, "\(kept)")
     }
 
+    /// Three photos have three times the noise of a long series. What stays of
+    /// it must not grow with it, and the stars must not get lost in it.
+    func testFewPhotosLeaveNoMoreNoiseThanManyDo() async throws {
+        var left: [Float] = [], sky = Sky()
+        sky.stars = Sky.crowd(sky.width, sky.height)
+        let calm = try Picture(try stack(sky, "calm"))
+        // As strong as in real stacks of 23 and of 3 photos.
+        for noise in [50, 125] as [Float] {
+            sky.noise = noise
+            let url = try stack(sky, "stack-\(Int(noise))"), before = try Picture(url), (after, _) = try await cleaned(url)
+            var lights: [[Float]] = [[], []]
+            for (k, picture) in [before, after].enumerated() {
+                for y in stride(from: 48, to: 360, by: 12) {
+                    for x in stride(from: 48, to: 550, by: 12) {
+                        for i in 0..<8 { lights[k].append(abs(picture.light(x + i, y) - picture.light(x + i, y + 2))) }
+                    }
+                }
+            }
+            left.append(stackMedian(lights[1]))
+            XCTAssertLessThan(stackMedian(lights[1]), 0.6 * stackMedian(lights[0]), "\(noise)")
+            for light in [1800, 6000] as [Float] {
+                let stars = sky.stars.filter { $0.light == light && $0.place.x > 30 && $0.place.y > 30 && $0.place.x < 546 && $0.place.y < 354 }
+                XCTAssertGreaterThan(stars.count, 8)
+                XCTAssertEqual(stars.filter { after.star($0) > 60 }.count, stars.count, "\(light) with \(noise)")
+                XCTAssertEqual(stackMedian(stars.map { after.size($0) / calm.size($0) }), 1, accuracy: 0.1, "\(light) with \(noise)")
+            }
+        }
+        XCTAssertLessThan(left[1], 1.2 * left[0], "\(left)")
+    }
+
     func testNoDarkRingAroundABrightStar() async throws {
         var sky = Sky()
         sky.stars = [Sky.Star(place: SIMD2(150, 150), light: 60000, glow: 0.016), Sky.Star(place: SIMD2(400, 210), light: 30000, glow: 0.01)]

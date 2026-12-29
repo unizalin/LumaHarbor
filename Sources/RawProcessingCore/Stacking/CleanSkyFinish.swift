@@ -199,14 +199,12 @@ extension CleanSkyPainter {
         let quietest = faint < 0.5 ? 2.5 - 3.5 * faint : 1.5 * (1 - faint), knee = 480 * finish.unit, strength = 0.65 + 0.35 * more
         for y in 0..<side {
             let row = y * side, real = work.pixels, allowed = scratch.pixels
-            // Above the middle the noise alone decides, and no longer the crowd.
-            if more > 0 {
-                stretch(finish.noise, y: y0 + y, x: x0, count: side, scale: 4, into: real)
-                for x in 0..<side { real[x] = pow(max(1, noise[row + x] / max(real[x], 0.1)), more) }
-            }
+            stretch(finish.noise, y: y0 + y, x: x0, count: side, scale: 4, into: real)
             if hasGround { stretch(finish.ground!.starsAllowed, y: y0 + y, x: x0, count: side, scale: 4, into: allowed) }
             for x in 0..<side {
-                let i = row + x, sure = more > 0 ? real[x] : 1, height = top.pixels[i], value = clear.pixels[i]
+                let i = row + x, still = max(real[x], 0.1), height = top.pixels[i], value = clear.pixels[i]
+                // Above the middle the noise alone decides, and no longer the crowd.
+                let sure = more > 0 ? pow(max(1, noise[i] / still), more) : 1
                 let shape = max(cleanSkyStep(value / max(height, 1e-3), 0, 0.2), cleanSkyStep(value * sure, 8, 40))
                 var part = height * sure <= 3.5 ? 0 : cleanSkyStep(height * sure, 3.5, 8.75 - 3.75 * more) * pow(min(1, height / 120), quietest) * shape
                 // The glow around the brightest stars gets as dark as they do.
@@ -220,8 +218,9 @@ extension CleanSkyPainter {
                 // The bright ones lose light, or the photo could not show them.
                 // All of a star loses the same, otherwise it gets wide.
                 let own = max(0, light.pixels[i]) * part * strength, peak = max(own, 0.6 * tallest * noise[i] * strength)
-                let tamed = own > 0 ? pow(Self.tamed(peak / knee), 0.8 * (1 - more)) * pow(Self.tamed(own / knee), 0.2 * (1 - more)) : 0
-                light.pixels[i] = own * tamed + light.pixels[i] * (1 - star) * 0.4
+                let tamed = own > 0 ? pow(Self.tamed(peak / knee), 0.9 * (1 - more)) * pow(Self.tamed(own / knee), 0.1 * (1 - more)) : 0
+                let left = 0.4 * min(1, Self.usualNoise * finish.unit / still)
+                light.pixels[i] = own * tamed + light.pixels[i] * (1 - star) * left
                 clear.pixels[i] = own * tamed
             }
         }
@@ -260,6 +259,10 @@ extension CleanSkyPainter {
             sure.pixels[i] = cleanSkyStep(abs(contrast) / max(planes[4].pixels[i], 0.1), 12, 30)
         }
     }
+
+    /// The noise of a long series, about 25 photos. A stack of few photos has
+    /// more, and no more of it stays than of that one.
+    private static let usualNoise: Float = 10
 
     /// How much of its light a star keeps: all when faint, little when bright.
     @inline(__always)

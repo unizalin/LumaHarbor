@@ -162,7 +162,7 @@ extension CleanSkyPainter {
     /// The brightest ones, each of them once.
     private static func apart(_ stars: [BrightStar]) -> [BrightStar] {
         var kept: [BrightStar] = []
-        for star in stars.sorted(by: { ($0.light, $0.place.x) > ($1.light, $1.place.x) }) {
+        for star in stars.sorted(by: { ($0.light, $0.place.x, $0.place.y) > ($1.light, $1.place.x, $1.place.y) }) {
             guard kept.count < 60 else { break }
             if !kept.contains(where: { abs($0.place.x - star.place.x) < 7 && abs($0.place.y - star.place.y) < 7 }) { kept.append(star) }
         }
@@ -251,14 +251,19 @@ extension CleanSkyPainter {
     /// The ground of a border (0 is ground) without the islands in the sky.
     private static func joinedToTheLowerEdge(_ border: StackPlane) -> [Bool] {
         let w = border.width, h = border.height
-        var joined = [Bool](repeating: false, count: w * h), next = Array((h - 1) * w..<h * w)
-        while let i = next.popLast() {
-            guard !joined[i], border.pixels[i] < 0.5 else { continue }
+        var joined = [Bool](repeating: false, count: w * h), next: [Int] = []
+        // Marked when it is found, so that every place waits only once.
+        func add(_ i: Int) {
+            guard !joined[i], border.pixels[i] < 0.5 else { return }
             joined[i] = true
-            if i % w > 0 { next.append(i - 1) }
-            if i % w < w - 1 { next.append(i + 1) }
-            if i >= w { next.append(i - w) }
-            if i < (h - 1) * w { next.append(i + w) }
+            next.append(i)
+        }
+        for i in (h - 1) * w..<h * w { add(i) }
+        while let i = next.popLast() {
+            if i % w > 0 { add(i - 1) }
+            if i % w < w - 1 { add(i + 1) }
+            if i >= w { add(i - w) }
+            if i < (h - 1) * w { add(i + w) }
         }
         return joined
     }
