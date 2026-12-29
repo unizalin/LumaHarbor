@@ -276,13 +276,16 @@ public final class SkyMaskStore: @unchecked Sendable {
         sources.lazy.compactMap { ($0 as? ModelSkyMaskSource)?.model as? any SceneLabelModel }.first
     }
 
-    public static let shared: SkyMaskStore = {
+    public static let shared = installed(cacheDirectory: defaultCacheDirectory())
+
+    /// - Parameter cacheDirectory: `nil` keeps the masks in memory only.
+    package static func installed(cacheDirectory: URL?) -> SkyMaskStore {
         var sources: [any SkyMaskSource] = [EmbeddedSkyMatteSource()]
         if let model = DETRSkyModel.installed() {
             sources.append(ModelSkyMaskSource(model: model))
         }
-        return SkyMaskStore(cacheDirectory: defaultCacheDirectory(), sources: sources)
-    }()
+        return SkyMaskStore(cacheDirectory: cacheDirectory, sources: sources)
+    }
 
     package func releaseModelCaches() async {
 #if os(macOS)

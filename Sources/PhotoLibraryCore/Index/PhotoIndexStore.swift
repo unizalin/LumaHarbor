@@ -11,7 +11,7 @@ import RawProcessingCore
 /// synchronous SQLite call, and making callers `await` each row would push
 /// suspension points into the middle of scan batches for no benefit.
 public final class PhotoIndexStore: @unchecked Sendable {
-    public static let schemaVersion = 8
+    public static let schemaVersion = 9
 
     private let database: SQLiteDatabase
     /// Recursive because `transaction` re-enters through `upsertPhoto`.
@@ -265,6 +265,10 @@ public final class PhotoIndexStore: @unchecked Sendable {
                         """)
                 }
 
+                if version < 9 {
+                    try addColumnIfNeeded("stacked_photo_count", to: "photo", definition: "INTEGER")
+                }
+
                 try migrationHook()
 
                 try database.run(
@@ -324,7 +328,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
         "pixel_width", "pixel_height", "iso_speed", "shutter_speed", "aperture", "orientation",
         "status", "failure_reason", "has_edits", "last_seen_at", "last_edit_at",
         "variant_of", "variant_name", "format_normalized", "rating", "flag",
-        "curation_migration_pending", "color_label"
+        "curation_migration_pending", "color_label", "stacked_photo_count"
     ]
     private static let photoColumns = photoColumnList.joined(separator: ", ")
     private static let qualifiedPhotoColumns = photoColumnList.map { "p.\($0)" }.joined(separator: ", ")
@@ -537,7 +541,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
             INSERT INTO photo (
                 \(Self.photoColumns), filename_normalized, relative_directory
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(photo_id) DO UPDATE SET
                 library_id          = excluded.library_id,
                 relative_path       = excluded.relative_path,
@@ -553,6 +557,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 shutter_speed       = excluded.shutter_speed,
                 aperture            = excluded.aperture,
                 orientation         = excluded.orientation,
+                stacked_photo_count = excluded.stacked_photo_count,
                 status              = excluded.status,
                 failure_reason      = excluded.failure_reason,
                 has_edits           = excluded.has_edits,
@@ -591,6 +596,7 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 .text(photo.flag.rawValue),
                 .integer(photo.curationMigrationPending ? 1 : 0),
                 photo.colorLabel.map { .text($0.rawValue) } ?? .null,
+                photo.metadata.stackedPhotoCount.map { .integer(Int64($0)) } ?? .null,
                 .text(Self.normalizeForSearch(Self.filenameComponent(of: photo.relativePath))),
                 .text(Self.directoryComponent(of: photo.relativePath))
             ])
@@ -1419,7 +1425,8 @@ public final class PhotoIndexStore: @unchecked Sendable {
                 isoSpeed: row.optionalInt(11).map(Int.init),
                 shutterSpeed: row.optionalDouble(12),
                 aperture: row.optionalDouble(13),
-                orientation: row.optionalInt(14).map(Int.init)
+                orientation: row.optionalInt(14).map(Int.init),
+                stackedPhotoCount: row.optionalInt(27).map(Int.init)
             ),
             status: PhotoStatus(rawValue: row.string(15)) ?? .pending,
             failureReason: row.optionalString(16),

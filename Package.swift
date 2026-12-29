@@ -107,7 +107,12 @@ let package = Package(
         // coefficients/metrics only; it is never part of the shipping app.
         .executableTarget(name: "LumaHarborProfileCalibrate", dependencies: ["RawProcessingCore"]),
 
-        .testTarget(name: "RawProcessingCoreTests", dependencies: ["RawProcessingCore"]),
+        // Developer-only star stacking command. It measures the core with a
+        // synthetic night sky and stacks a folder of RAW files outside the
+        // app. It is never part of the shipping app.
+        .executableTarget(name: "LumaHarborStackTrial", dependencies: ["RawProcessingCore"]),
+
+        .testTarget(name: "RawProcessingCoreTests", dependencies: ["RawProcessingCore", "LumaHarborStackTrial"]),
         .testTarget(
             name: "PresetCoreTests",
             dependencies: ["PresetCore", "RawProcessingCore", "PhotoLibraryCore"],
@@ -115,14 +120,14 @@ let package = Package(
         ),
         .testTarget(
             name: "LumaHarborAppTests",
-            dependencies: ["LumaHarborApp", "AdjustmentUI", "EditorCore", "PhotoLibraryCore", "RawProcessingCore", "PresetCore", "Localization"]
+            dependencies: ["LumaHarborApp", "AdjustmentUI", "EditorCore", "PhotoLibraryCore", "RawProcessingCore", "PresetCore", "Localization", "LumaHarborStackTrial"]
         ),
         .testTarget(name: "PhotoLibraryCoreTests", dependencies: ["PhotoLibraryCore", "PresetCore"]),
         .testTarget(
             name: "LumaHarborIntegrationTests",
             dependencies: ["EditorCore", "PhotoLibraryCore", "RawProcessingCore"]
         ),
-        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore", "Localization"]),
+        .testTarget(name: "EditorCoreTests", dependencies: ["EditorCore", "Localization", "LumaHarborStackTrial"]),
         .testTarget(name: "AdjustmentUITests", dependencies: ["AdjustmentUI", "EditorCore", "RawProcessingCore"])
     ]
 )

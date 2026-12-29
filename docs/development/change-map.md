@@ -30,6 +30,7 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 照片算出來的樣子 | `RawProcessingCore/Pipeline/AdjustmentPipeline.swift`；局部調整在 `RawProcessingCore/Pipeline/LocalAdjustmentRenderer.swift` |
 | 開照片與拖滑桿時的預覽、快取、先準備下一張 | `RawProcessingCore/Preview/`、`EditorCore/EditorSession+Preview.swift`。下一張是哪一張由 `LibraryViewModel.swift` 決定，iPad 還沒開啟 |
 | 一鍵初修 | 分析 `RawProcessingCore/FirstEdit/`、流程 `EditorCore/EditorSession+FirstEdit.swift`、畫面 `AdjustmentUI/FirstEditPanel.swift` |
+| 星空疊圖（目前只有 Mac 有畫面） | 算法 `RawProcessingCore/Stacking/`，入口是 `StarStacker.swift`；流程 `EditorCore/StarStackSession.swift`；視窗 `AdjustmentUI/StarStackWindow.swift`、`StarStackViews.swift`；圖庫的入口與進度列 `LibraryViewModel.swift`。量測與試疊用 `LumaHarborStackTrial`，不進 App |
 | 圖庫的篩選與排序 | `EditorCore/LibraryQueryEngine.swift`、`PhotoLibraryCore/Index/PhotoIndexStore.swift` |
 | 連拍分組與照片比較 | `EditorCore/PhotoBurstGrouping.swift`、`AdjustmentUI/PhotoBurstPickView.swift`、`AdjustmentUI/PhotoComparisonView.swift` |
 | 同步設定時會複製什麼 | `AdjustmentUI/AdjustmentSyncGroup.swift`、`PhotoLibraryCore/Batch/BatchAdjustmentSyncService.swift` |

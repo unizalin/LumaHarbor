@@ -119,6 +119,15 @@ struct RootView: View {
             )
             .preferredColorScheme(theme.colorScheme)
         }
+        .sheet(isPresented: $model.isShowingStarStack) {
+            if let session = model.starStack {
+                StarStackWindow(
+                    session: session, loadThumbnail: model.loadThumbnailData(for:), chooseFolder: model.chooseStarStackFolder,
+                    hide: { model.isShowingStarStack = false }, cancel: model.endStarStack
+                )
+                .preferredColorScheme(theme.colorScheme)
+            }
+        }
         .sheet(isPresented: $model.isShowingExportSheet) {
             ExportSheet()
                 .environmentObject(model)
@@ -231,6 +240,14 @@ struct RootView: View {
                 PhotoDigitShortcuts(isEnabled: { model.canApplyPhotoDigitShortcut },
                                     handle: model.applyPhotoDigitShortcut)
                 .allowsHitTesting(false)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let session = model.starStack, !model.isShowingStarStack {
+                    StarStackBar(
+                        session: session, openTitle: model.isStarStackInLibrary ? L10n.t("Open Photo") : L10n.t("Show in Finder"),
+                        open: model.openStarStack, showWindow: { model.isShowingStarStack = true }, close: model.endStarStack
+                    )
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let lightroom = model.finishedLightroomImport {

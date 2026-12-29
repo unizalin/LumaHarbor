@@ -60,6 +60,8 @@ enum PhotoBurstRule {
     static func isCandidate(_ photo: PhotoAsset) -> Bool {
         photo.metadata.captureDate != nil && !photo.isVirtualCopy
             && photo.status != .unsupported && photo.status != .failed
+            // It has the time of a photo, but it is a result of its own.
+            && photo.metadata.stackedPhotoCount == nil
     }
 
     /// Candidates of each camera in each source, oldest first. Two cameras can

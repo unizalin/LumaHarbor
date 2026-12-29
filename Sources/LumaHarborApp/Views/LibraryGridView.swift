@@ -114,6 +114,16 @@ struct LibraryGridView: View {
             }
 
             ToolbarItem(placement: .automatic) {
+                if model.canStackStars {
+                    Button(action: model.presentStarStack) {
+                        CaptionedToolbarLabel(L10n.t("Stack Night Sky"), caption: L10n.t("Stack"), systemImage: "square.3.layers.3d")
+                    }
+                    .captionedToolbarControl()
+                    .help(L10n.t("Stack three or more photos of the same night sky"))
+                }
+            }
+
+            ToolbarItem(placement: .automatic) {
                 if model.selectedPhotoIDs.count > 1 {
                     Button(L10n.t("Sync Settings…")) { model.adjustmentTransferAction = .sync }
                         .disabled(model.isSyncingSettings)

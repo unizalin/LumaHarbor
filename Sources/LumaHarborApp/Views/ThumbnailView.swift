@@ -148,6 +148,7 @@ struct PhotoGridCell: View {
                             .help(L10n.t("Included in the current batch selection"))
                     }
                     if isNew { NewPhotoMark() }
+                    if let count = photo.metadata.stackedPhotoCount { StarStackMark(count) }
                 }
                 .padding(4)
             }
