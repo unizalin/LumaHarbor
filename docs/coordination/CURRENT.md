@@ -9,12 +9,12 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-29 Mac 新增「疊圖」：把同一片星空的 3 張以上 RAW 疊成一個 DNG，有銀河（星星對齊、雜訊變少）和星軌兩種。撰寫者 Claude，分支 `claude/star-stacking`，基底 `9a860086`，依 [D-078](DECISIONS.md) 的 goal 第 1 步，不安裝。方法、數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
+- 2026-12-29 Mac 新增「疊圖」：把同一片星空的 3 張以上 RAW 疊成一個 DNG，有銀河（星星對齊、雜訊變少）和星軌兩種。撰寫者 Claude，分支 `claude/star-stacking`，基底 `9a860086`，依 [D-078](DECISIONS.md) 的 goal 第 1 步，[PR #202](https://github.com/unizalin/LumaHarbor/pull/202)，使用者核准在取消測試通過後合併，不安裝。方法、數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
   - 圖庫索引從第 8 版升到第 9 版，只多一個「疊了幾張」的欄位。修圖檔格式不變，RAW 不會被改。
   - 操作時找到並修好：視窗把選項擠掉、旁白開著時停止回應、疊圖中按 Escape 會關掉整個視窗、只有 3、4 張時亮星旁的黑點、中間那張拍壞時選錯基準、改回選項後按「疊圖」沒有反應。
   - `PASS`：`3a3210d6` 分組與依序測試都是 4,249 項、跳過 44 項、0 失敗（含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
   - `PASS`：合成星空 3、4、5、6、12 張與 16 張全尺寸的門檻全部通過。實拍兩組用了 23／25 與 30／31 張，被略過的三張都是移動過相機；分析 16 與 30 秒，疊銀河 20 與 22 秒，星軌 50 與 55 秒（兩組同時跑），記憶體最高約 2.8 GB，RAW 前後相同。數字都在 `3a3210d6` 量。
-  - `PASS`：Mac 測試版（`57e89894`）用實拍照片操作，從選照片到打開成品，含取消、背景繼續、改名、不能寫入的資料夾、少於三張、結束 App。最後版本 `3a3210d6` 也操作過：分析、100 %、算到一半改選項再改回、換成星軌、疊圖、同名自動加 `-1`、完成後選取新檔，都是 `PASS`。疊圖途中取消在最後版本是 `NOT RUN`（`57e89894` 是 `PASS`），補上前不合併。
+  - `PASS`：Mac 測試版（`57e89894`）用實拍照片操作，從選照片到打開成品，含取消、背景繼續、改名、不能寫入的資料夾、少於三張、結束 App。最後版本 `3a3210d6` 也操作過：分析、100 %、算到一半改選項再改回、換成星軌、疊圖、同名自動加 `-1`、完成後選取新檔，以及剛開始與疊到第 5 張時取消，都是 `PASS`；取消後沒有留下檔案，照片前後相同。
   - `PASS`：iPad 模擬器（`6cb5ba75`）：第 8 版索引升級後照片與「已編輯」記號都在；疊圖 DNG 與 RAW 都能打開，調整後有存檔。iPad 還沒有疊圖視窗。
   - Gemini 唯讀審查（只傳程式、測試與規格）七次：前三次 `FAIL`，之後四次 `PASS`。最後一次剩三個低項：一個是測試寫法，已修正；另兩個留到下一個 PR：疊完才回來的資料夾檢查沒有取消、最後一張讀不到時分析的進度文字停在「尋找星星」。
   - `NOT RUN`：實體 iPad、Lightroom、其他語言的畫面、在視窗裡換資料夾、第三組星空。
@@ -45,7 +45,7 @@
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
-| `claude/star-stacking` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 1 步，送 PR。接著是 iPad mini 原型、乾淨星空、星空顏色與星圖、iPad 視窗（[D-078](DECISIONS.md)） |
+| `claude/star-stacking` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 1 步在 PR #202。下一步等使用者開始：iPad mini 原型、乾淨星空、星空顏色與星圖、iPad 視窗（[D-078](DECISIONS.md)） |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
