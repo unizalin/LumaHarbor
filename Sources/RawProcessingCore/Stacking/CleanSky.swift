@@ -182,7 +182,7 @@ final class CleanSkyPainter: @unchecked Sendable {
         work.begin(steps: halfParts + 4 * cloudParts + 3 * fullParts)
 
         let look = try look()
-        let ground = findGround(look)
+        let found = findGround(look), ground = found?.share
         let air = skyLight(look, ground), brightness = brightness(look, air, ground), unit = brightness.unit
         let skyLight = air.map { $0.scaled(Float(options.skyLight)) }
         let grain = grain(look), noise = noise(look)
@@ -195,7 +195,7 @@ final class CleanSkyPainter: @unchecked Sendable {
         let colors = colors(quiet, unit)
         try work.check()
         let finish = Finish(
-            skyLight: skyLight, grain: grain, noise: noise, quiet: quiet, colors: colors, ground: ground.map { groundLight($0, look) }, unit: unit
+            skyLight: skyLight, grain: grain, noise: noise, quiet: quiet, colors: colors, ground: found.map { groundLight($0.share, $0.own, look) }, unit: unit
         )
         try write(finish, to: url)
         return adjustments(brightness)

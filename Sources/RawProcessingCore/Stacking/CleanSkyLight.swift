@@ -60,7 +60,7 @@ extension CleanSkyPainter {
             let left = sky.indices.map { i in
                 sky[i].map { $0[channel] - light((Float(i % columns) + 0.5) * spacing, (Float(i / columns) + 0.5) * spacing) }
             }
-            var more = acrossRows(left.indices.map { isEmpty.contains($0) ? left[$0].map(clear) : nil }, columns, rows)
+            var more = Self.acrossRows(left.indices.map { isEmpty.contains($0) ? left[$0].map(clear) : nil }, columns, rows)
             // The air cannot add more light than there is.
             for i in more.indices {
                 if let left = left[i] {
@@ -81,9 +81,9 @@ extension CleanSkyPainter {
     }
 
     /// The light of the air is the same at the same height above the horizon.
-    /// Cells without a value take it from the same row, and rows without any
-    /// from the next one.
-    private func acrossRows(_ known: [Float?], _ columns: Int, _ rows: Int) -> [Float] {
+    /// Cells without a value take it from the same row. Rows without any lie
+    /// between the next ones, and above all others the light soon ends.
+    static func acrossRows(_ known: [Float?], _ columns: Int, _ rows: Int) -> [Float] {
         let lines = (0..<rows).map { y -> [Float]? in
             let own = (0..<columns).compactMap { x in known[y * columns + x].map { (x: x, value: $0) } }
             guard own.count >= 3 else { return nil }
@@ -100,8 +100,17 @@ extension CleanSkyPainter {
                 return sum / weights
             }
         }
-        return (0..<rows).flatMap { y in
-            (0..<rows).sorted { (abs($0 - y), $0) < (abs($1 - y), $1) }.lazy.compactMap { lines[$0] }.first ?? [Float](repeating: 0, count: columns)
+        return (0..<rows).flatMap { y -> [Float] in
+            if let line = lines[y] { return line }
+            let above = lines[..<y].lastIndex { $0 != nil }, below = lines[y...].firstIndex { $0 != nil }
+            switch (above, below) {
+            case let (above?, below?):
+                let share = Float(y - above) / Float(below - above)
+                return zip(lines[above]!, lines[below]!).map { $0 + ($1 - $0) * share }
+            case let (above?, nil): return lines[above]!
+            case let (nil, below?): return lines[below]!.map { $0 * pow(0.5, Float(below - y)) }
+            case (nil, nil): return [Float](repeating: 0, count: columns)
+            }
         }
     }
 

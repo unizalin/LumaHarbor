@@ -210,7 +210,8 @@ extension CleanSkyPainter {
     // MARK: - Ground
 
     /// 1 on the ground, at a quarter of the size, `nil` when there is none.
-    func findGround(_ look: Look) -> CleanSkyPlane? {
+    /// `share` has a soft edge that reaches a little into the sky.
+    func findGround(_ look: Look) -> (share: CleanSkyPlane, own: CleanSkyPlane)? {
         let w = smallWidth, h = smallHeight, green = look.small[1], capped = CleanSkyPlane(w, h)
         capped.fill { min(1200, max(0, green.pixels[$0])) }
         // Dark, and joined to the lower edge.
@@ -224,8 +225,9 @@ extension CleanSkyPainter {
         }
         // A red roof under a lamp is as green as the sky, so for bright ground
         // the colour that is strongest there counts.
-        let red = look.small[0], blue = look.small[2], usual = max(1, green.percentile(0.5))
-        func toGreen(_ color: CleanSkyPlane) -> Float { min(4, max(0.25, usual / max(1, color.percentile(0.5)))) }
+        func isSky(_ i: Int) -> Bool { found.pixels[i] < 0.5 }
+        let red = look.small[0], blue = look.small[2], usual = max(1, green.percentile(0.5, where: isSky))
+        func toGreen(_ color: CleanSkyPlane) -> Float { min(4, max(0.25, usual / max(1, color.percentile(0.5, where: isSky)))) }
         let toRed = toGreen(red), toBlue = toGreen(blue)
         let most = max(1200, 4 * usual)
         capped.fill { min(most, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
@@ -255,7 +257,7 @@ extension CleanSkyPainter {
         guard Double(count) > 0.002 * Double(w * h) else { return nil }
         let result = found.blurred(1.2)
         result.fill { min(1, 4 * result.pixels[$0]) }
-        return result
+        return (result, found)
     }
 
     /// A dark hut behind bright grass does not reach the lower edge.
@@ -264,18 +266,21 @@ extension CleanSkyPainter {
         // Bright ground says nothing about how dark the sky can be.
         let limit = 0.45 * light.percentile(0.5) { ground.pixels[$0] < 0.5 }
         var next = (0..<w * h).filter { ground.pixels[$0] >= 0.5 }
-        while let i = next.popLast() {
-            let x = i % w, y = i / w
-            for (step, room) in [(-1, x), (1, w - 1 - x), (-w, y), (w, h - 1 - y)] {
-                // Between the two, the soft edge of the grass is not dark.
-                for far in 1...3 where far <= room && ground.pixels[i + far * step] < 0.5 && light.pixels[i + far * step] < limit {
-                    for between in 1...far where ground.pixels[i + between * step] < 0.5 {
-                        ground.pixels[i + between * step] = 1
-                        next.append(i + between * step)
-                    }
-                    break
+        func look(from i: Int, _ step: Int, _ room: Int) {
+            // Between the two, the soft edge of the grass is not dark.
+            for far in 1...3 where far <= room && ground.pixels[i + far * step] < 0.5 && light.pixels[i + far * step] < limit {
+                for between in 1...far where ground.pixels[i + between * step] < 0.5 {
+                    ground.pixels[i + between * step] = 1
+                    next.append(i + between * step)
                 }
+                return
             }
+        }
+        while let i = next.popLast() {
+            look(from: i, -1, i % w)
+            look(from: i, 1, w - 1 - i % w)
+            look(from: i, -w, i / w)
+            look(from: i, w, h - 1 - i / w)
         }
     }
 

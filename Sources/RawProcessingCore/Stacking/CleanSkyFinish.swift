@@ -29,7 +29,7 @@ extension CleanSkyPainter {
         let blue: CleanSkyPlane
     }
 
-    func groundLight(_ ground: CleanSkyPlane, _ look: Look) -> Ground {
+    func groundLight(_ ground: CleanSkyPlane, _ found: CleanSkyPlane, _ look: Look) -> Ground {
         let w = smallWidth, h = smallHeight, allowed = CleanSkyPlane(w, h)
         allowed.fill { ground.pixels[$0] > 0.01 ? 1 : 0 }
         allowed.spread(5, CleanSkyPlane(w, h), into: allowed)
@@ -53,16 +53,27 @@ extension CleanSkyPainter {
             return result
         }
         let own = look.small.map { Self.withoutPoints($0) }, base = own.map { within($0, 1.25) }
-        let light = CleanSkyPlane(w, h), red = CleanSkyPlane(w, h), blue = CleanSkyPlane(w, h)
-        light.fill { i in
-            let all = base[0].pixels[i] / 4 + base[1].pixels[i] / 2 + base[2].pixels[i] / 4
-            let here = own[0].pixels[i] / 4 + own[1].pixels[i] / 2 + own[2].pixels[i] / 4
-            guard here < all else { return all }
-            // Next to a lit wall the ground farther inside is brighter, and
-            // would leave a coloured line along the ridge.
-            for channel in 0..<3 { base[channel].pixels[i] = own[channel].pixels[i] }
-            return here
+        // Next to a lit wall the ground farther inside is brighter, and would
+        // leave a coloured line along the ridge. What is certainly ground keeps
+        // its own light there, and what is closer to the sky takes the same.
+        @Sendable func grey(_ planes: [CleanSkyPlane], _ i: Int) -> Float { planes[0].pixels[i] / 4 + planes[1].pixels[i] / 2 + planes[2].pixels[i] / 4 }
+        let sure = CleanSkyPlane(w, h), isDarker = CleanSkyPlane(w, h)
+        sure.fill { found.pixels[$0] < 0.5 ? 1 : 0 }
+        sure.spread(1, CleanSkyPlane(w, h), into: sure)
+        sure.fill { 1 - sure.pixels[$0] }
+        isDarker.fill { sure.pixels[$0] > 0 && grey(own, $0) < grey(base, $0) ? 1 : 0 }
+        for (own, base) in zip(own, base) { base.fill { isDarker.pixels[$0] > 0 ? own.pixels[$0] : base.pixels[$0] } }
+        let count = sure.blurred(1.25), beside = base.map { plane in
+            let result = CleanSkyPlane(w, h)
+            result.fill { plane.pixels[$0] * sure.pixels[$0] }
+            let sum = result.blurred(1.25)
+            result.fill { count.pixels[$0] > 1e-4 ? sum.pixels[$0] / count.pixels[$0] : plane.pixels[$0] }
+            return result
         }
+        isDarker.fill { sure.pixels[$0] == 0 && grey(beside, $0) < grey(base, $0) ? 1 : 0 }
+        for (beside, base) in zip(beside, base) { base.fill { isDarker.pixels[$0] > 0 ? beside.pixels[$0] : base.pixels[$0] } }
+        let light = CleanSkyPlane(w, h), red = CleanSkyPlane(w, h), blue = CleanSkyPlane(w, h)
+        light.fill { grey(base, $0) }
         red.fill { base[0].pixels[$0] - base[1].pixels[$0] }
         blue.fill { base[2].pixels[$0] - base[1].pixels[$0] }
         let wide = within(light, 8), wideRed = within(red, 8), wideBlue = within(blue, 8)

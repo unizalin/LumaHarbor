@@ -577,6 +577,36 @@ final class CleanSkyTests: XCTestCase {
         XCTAssertGreaterThan(pictures[1].middle(300, 300).y, 1.5 * pictures[0].middle(300, 300).y)
     }
 
+    /// A Milky Way that lies above the horizon leaves whole rows of the sky
+    /// without a free place. The light of the horizon ends slowly in them.
+    func testRowsWithoutAFreePlaceLieBetweenTheOthers() {
+        func rows(_ values: [Float?]) -> [Float] {
+            let all = CleanSkyPainter.acrossRows(values.flatMap { [Float?](repeating: $0, count: 4) }, 4, values.count)
+            return values.indices.map { all[4 * $0 + 3] }
+        }
+        XCTAssertEqual(rows([nil, nil, 8, nil, nil, nil, 24, nil]), [2, 4, 8, 12, 16, 20, 24, 24])
+        XCTAssertEqual(rows([0, nil, nil, nil, 100]), [0, 25, 50, 75, 100])
+        XCTAssertEqual(rows([nil, nil]), [0, 0])
+        // Two places are too few to stand for a row.
+        XCTAssertEqual(CleanSkyPainter.acrossRows([5, 5, nil, 1, 1, 1], 3, 2), [0.5, 0.5, 0.5, 1, 1, 1])
+    }
+
+    /// Above snow the sky looks the same as above dark ground.
+    func testTheSkyAboveBrightGroundHasNoLine() async throws {
+        var pictures: [Picture] = [], sky = Sky()
+        (sky.horizon, sky.band) = (0.6, 250)
+        for ground in [Float(70), 1100] {
+            sky.ground = ground
+            pictures.append(try await cleaned(try stack(sky, "ground\(ground)"), horizon: model(sky)).0)
+        }
+        for x in stride(from: 40, to: sky.width - 20, by: 10) {
+            for y in stride(from: 20, through: 4, by: -2) {
+                let place = Int(sky.ridge(x)) - y
+                XCTAssertEqual(pictures[1].middle(x, place, 1).y, pictures[0].middle(x, place, 1).y, accuracy: 30, "\(x) \(y)")
+            }
+        }
+    }
+
     /// Ground with light on it keeps the colour that it has.
     func testALampDoesNotColourTheGroundAroundIt() async throws {
         for color in [SIMD3<Float>(1, 1, 1), SIMD3(1.6, 1, 0.5)] {
