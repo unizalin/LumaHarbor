@@ -16,7 +16,7 @@ final class SheetWindowContractTests: XCTestCase {
         for (path, count) in [
             ("LumaHarborApp/Views/LibraryFilterSheets", 2), ("LumaHarborApp/Views/ImportPresetSheet", 1),
             ("AdjustmentUI/AdjustmentSettingsSheet", 1), ("AdjustmentUI/LightroomImportView", 1),
-            ("AdjustmentUI/LocalAdjustmentsPanel", 1)
+            ("AdjustmentUI/LocalAdjustmentsPanel", 1), ("AdjustmentUI/StarStackWindow", 1)
         ] {
             let source = try Self.source("Sources/\(path).swift")
             XCTAssertEqual(source.components(separatedBy: "SheetWindow(\n").count - 1, count, path)
@@ -62,6 +62,16 @@ final class SheetWindowContractTests: XCTestCase {
         XCTAssertTrue(long.contains { $0 is NSPopUpButton })
         // One choice alone can be too long as well. The menu then shortens it.
         XCTAssertTrue(controls([String(repeating: "Mis ajustes preestablecidos ", count: 4), "B"]).contains { $0 is NSPopUpButton })
+    }
+
+    /// In an open sheet a new `ViewThatFits` or lazy row made the window keep its
+    /// small height, and the app hung with VoiceOver on. Both only happen in the
+    /// app itself, not in a test, so this checks the two parts of the solution.
+    func testTheStackingWindowHasAHostAndAHeightOfItsOwn() throws {
+        let source = try Self.source("Sources/AdjustmentUI/StarStackWindow.swift")
+        XCTAssertTrue(source.contains("SheetHost { window }"))
+        XCTAssertTrue(source.contains(".frame(height: contentHeight.map"))
+        XCTAssertFalse(source.contains("idealHeight"))
     }
 
     /// `ViewThatFits` builds the content again when it changes its mind. All

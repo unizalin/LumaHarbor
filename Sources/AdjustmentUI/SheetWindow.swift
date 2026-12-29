@@ -81,6 +81,26 @@ public struct SheetWindow<Content: View>: View {
     }
 }
 
+/// For a window whose content changes completely while it is open.
+///
+/// A sheet asks its content for toolbar buttons before it knows its own size.
+/// `ViewThatFits` and lazy rows need the size first. When they appear in an open
+/// sheet, each waits for the other, and with VoiceOver on the app hangs. In a
+/// host of its own the content no longer gets that question.
+struct SheetHost<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View { Host(content: content).fixedSize() }
+
+    private struct Host: NSViewRepresentable {
+        let content: Content
+        func makeNSView(context: Context) -> NSHostingView<Content> { NSHostingView(rootView: content) }
+        func updateNSView(_ view: NSHostingView<Content>, context: Context) { view.rootView = content }
+    }
+}
+
 /// One line of a window: its name in a column of its own, and beside it the
 /// control, with any note below the control. All controls of a window start on
 /// the same line.

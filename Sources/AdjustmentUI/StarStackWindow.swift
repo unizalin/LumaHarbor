@@ -30,46 +30,15 @@ public struct StarStackWindow: View {
     }
 
     public var body: some View {
-        Group {
-            switch session.phase {
-            case .analysing(let done, let total):
-                small(leave: SheetAction(L10n.t("Cancel"), run: cancel)) {
-                    ProgressView(value: Double(done), total: Double(max(1, total))) { Text(StarStackText.analysis(done, total)) }
-                    Text(L10n.t("The photos stay as they are.")).starStackNote()
-                }
-            case .failed(let problem):
-                small(leave: SheetAction(L10n.t("Close"), run: cancel)) {
-                    Text(StarStackText.problem(problem)).fixedSize(horizontal: false, vertical: true)
-                }
-            case .ready:
-                choices
-            case .stacking, .finished:
-                small(
-                    leave: SheetAction(L10n.t("Cancel"), run: session.stop),
-                    main: SheetAction(L10n.t("Continue in Background"), run: hide)
-                ) {
-                    ProgressView(value: session.progress?.fraction ?? 0) { Text(StarStackText.progress(session.progress)) }
-                    Text(L10n.t("With “Continue in Background” you can pick and edit photos meanwhile. Cancel leaves no file behind."))
-                        .starStackNote()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .interactiveDismissDisabled()
-        .task { await session.analyse() }
+        SheetHost { window }
+            .interactiveDismissDisabled()
+            .task { await session.analyse() }
     }
 
-    private func small(leave: SheetAction, main: SheetAction? = nil, @ViewBuilder content: () -> some View) -> some View {
-        SheetWindow(L10n.t("Stack Night Sky"), leave: leave, main: main, content: content)
-    }
-
-    // MARK: - Choices
-
-    private var choices: some View {
+    private var window: some View {
         SheetWindow(
-            L10n.t("Stack Night Sky"), width: 620, leave: SheetAction(L10n.t("Cancel"), run: cancel),
-            main: SheetAction(String(format: L10n.t("Stack %d Photos"), session.chosen.count), isEnabled: session.canStart, run: session.start),
-            mainNote: destination
+            L10n.t("Stack Night Sky"), width: session.phase == .ready ? 620 : 440, leave: leave, main: main,
+            mainNote: session.phase == .ready && session.folderProblem == nil ? destination : nil
         ) {
             // As tall as its content. It only scrolls when that is too tall.
             ScrollView {
@@ -78,10 +47,53 @@ public struct StarStackWindow: View {
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(idealHeight: contentHeight, maxHeight: contentHeight)
+            // Not an ideal height: the window kept the height of the first step
+            // and hid nearly all choices.
+            .frame(height: contentHeight.map { min($0, tallest) })
         }
-        .frame(maxHeight: 760)
     }
+
+    /// Leaves room for the title and the buttons, also on a small screen.
+    private var tallest: CGFloat { max(200, min(620, (NSScreen.main?.visibleFrame.height ?? 800) - 190)) }
+
+    private var leave: SheetAction {
+        switch session.phase {
+        case .analysing, .ready: return SheetAction(L10n.t("Cancel"), run: cancel)
+        case .failed: return SheetAction(L10n.t("Close"), run: cancel)
+        case .stacking, .finished: return SheetAction(L10n.t("Cancel"), run: session.stop)
+        }
+    }
+
+    private var main: SheetAction? {
+        switch session.phase {
+        case .analysing, .failed: return nil
+        case .ready:
+            return SheetAction(
+                String(format: L10n.t("Stack %d Photos"), session.chosen.count), isEnabled: session.canStart, run: session.start
+            )
+        case .stacking, .finished: return SheetAction(L10n.t("Continue in Background"), run: hide)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch session.phase {
+        case .analysing(let done, let total):
+            ProgressView(value: Double(done), total: Double(max(1, total))) { Text(StarStackText.analysis(done, total)) }
+            Text(L10n.t("The photos stay as they are.")).starStackNote()
+        case .failed(let problem):
+            Text(StarStackText.problem(problem)).fixedSize(horizontal: false, vertical: true)
+        case .ready:
+            choices
+        case .stacking, .finished:
+            ProgressView(value: session.progress?.fraction ?? 0) { Text(StarStackText.progress(session.progress)) }
+            Text(L10n.t("With “Continue in Background” you can pick and edit photos meanwhile. Cancel leaves no file behind."))
+                .starStackNote()
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Choices
 
     private var destination: String {
         let size = StarStackText.size(session.fileByteCount)
@@ -91,7 +103,7 @@ public struct StarStackWindow: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private var choices: some View {
         Text(summary).fixedSize(horizontal: false, vertical: true)
         StarStackComparison(session: session)
         HStack(alignment: .firstTextBaseline) {
