@@ -222,6 +222,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     }
 
     private func look(_ plan: StarStackPlan, _ choice: Choice) async {
+        guard !Task.isCancelled else { return }
         small.single = stacker.smallReference(plan, photos: choice.photos)
         guard choice.photos.count >= StarStackPlan.minimumCount else {
             small.stacked = nil

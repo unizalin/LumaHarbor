@@ -130,9 +130,9 @@ struct StarStackPlanner {
         // The photo in the middle shows where the sky is. When it turns out to
         // be a bad one, another photo has to, because its sky was elsewhere.
         let readable = frames, allStars = stars, indexes = usable(frames)
-        var left = middleFirst(indexes), sky: StackPlane?, reference = left[0]
+        var left = middleFirst(indexes), sky: StackPlane?, reference = left[0], seen = reference
         for _ in 0..<3 {
-            let seen = left.removeFirst()
+            seen = left.removeFirst()
             (frames, stars) = (readable, allStars)
             sky = try await horizon(in: frames[seen].url)
             // Lights and textures on the ground are no stars.
@@ -151,6 +151,10 @@ struct StarStackPlanner {
             if left.isEmpty { break }
         }
         try requireEnough(frames)
+        if frames[seen].skipReason != nil,
+           let other = ([reference] + left).first(where: { left.contains($0) && frames[$0].skipReason == nil }) {
+            sky = try await horizon(in: frames[other].url)
+        }
         if let found = sky { sky = try refine(found, frames, reference, width: size.width, height: size.height) }
         // Nobody can look at a photo that does not fit.
         for frame in frames where !frame.canBeStacked { small?.images[frame.url] = nil }
@@ -169,11 +173,13 @@ struct StarStackPlanner {
     }
 
     /// Half the size, after everything was read once. A drive may be gone now.
-    private func light(of url: URL) throws -> StackPlane {
+    private func light(of url: URL, width: Int, height: Int) throws -> StackPlane {
         try Task.checkCancellation()
-        do { return try reader.frame(at: url, halfSize: true).light() } catch is CancellationError { throw CancellationError() } catch {
-            throw StarStackError.unreadable(path: url.path)
-        }
+        do {
+            let image = try reader.frame(at: url, halfSize: true)
+            if image.width == width, image.height == height { return image.light() }
+        } catch is CancellationError { throw CancellationError() } catch {}
+        throw StarStackError.unreadable(path: url.path)
     }
 
     private func middleFirst(_ indexes: [Int]) -> [Int] {
@@ -187,7 +193,7 @@ struct StarStackPlanner {
         let near = indexes.sorted { abs($0 - reference) < abs($1 - reference) }.prefix(5)
         var sum = [Float](repeating: 0, count: width * height), most = sum
         for index in near {
-            let light = try light(of: frames[index].url)
+            let light = try light(of: frames[index].url, width: width, height: height)
             for i in sum.indices {
                 sum[i] += light.pixels[i]
                 most[i] = max(most[i], light.pixels[i])
@@ -201,7 +207,7 @@ struct StarStackPlanner {
         let step = max(1, indexes.count / 24)
         for index in stride(from: 0, to: indexes.count, by: step).map({ indexes[$0] }) {
             guard let transform = frames[index].transform else { continue }
-            finder.add(try light(of: frames[index].url), transform: transform.inverse)
+            finder.add(try light(of: frames[index].url, width: width, height: height), transform: transform.inverse)
         }
         return finder.refined()
     }
@@ -286,7 +292,8 @@ struct StarStackPlanner {
         // A push while the photo was taken moves the stars and stretches them.
         // Both together need less proof than long stars alone.
         let isInMainView = skipOtherViews(&frames, reference, matcher) { (second[$0]?.length ?? 0) > typical * 1.25 }
-        let isGood = isInMainView && !isLong(second[reference]?.length ?? 0) && second[reference]?.strangers ?? 0 <= 0.25
+        // Photos that fit nobody have nothing to compare them with.
+        let isGood = usable(frames).count >= StarStackPlan.minimumCount && isInMainView && !isLong(second[reference]?.length ?? 0) && second[reference]?.strangers ?? 0 <= 0.25
         return (isGood, second.count * 2 > indexes.count)
     }
 

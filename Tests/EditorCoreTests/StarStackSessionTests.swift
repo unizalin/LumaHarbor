@@ -24,13 +24,23 @@ final class StarStackSessionTests: XCTestCase {
     private final class Log: @unchecked Sendable {
         private let lock = NSLock()
         private var count = 0
-        private var waits = false
+        private var free: Int?
+        private var waiting = 0
         private let gate = DispatchSemaphore(value: 0)
         var loads: Int { lock.withLock { count } }
-        func holdUp() { lock.withLock { waits = true } }
-        func goOn() { lock.withLock { waits = false }; gate.signal() }
+        var isHolding: Bool { lock.withLock { waiting > 0 } }
+        func holdUp(after loads: Int = 0) { lock.withLock { free = loads } }
+        func goOn() {
+            for _ in 0..<lock.withLock({ free = nil; defer { waiting = 0 }; return waiting }) { gate.signal() }
+        }
         func load() {
-            let waits = lock.withLock { count += 1; return self.waits }
+            let waits = lock.withLock {
+                count += 1
+                guard let left = free else { return false }
+                free = max(0, left - 1)
+                if left == 0 { waiting += 1 }
+                return left == 0
+            }
             if waits { gate.wait() }
         }
     }
@@ -149,9 +159,10 @@ final class StarStackSessionTests: XCTestCase {
     func testAChoiceTakenBackIsStackedAgain() async throws {
         for looksAtIt in [true, false] {
             let session = await session(4)
+            // The first photo is the single one beside the stack.
+            log.holdUp(after: 1)
             session.showsFullSize = true
-            while session.progress == nil { try await Task.sleep(for: .milliseconds(2)) }
-            log.holdUp()
+            while !log.isHolding { try await Task.sleep(for: .milliseconds(5)) }
             if !looksAtIt { session.showsFullSize = false }
             session.cleans = false
             session.cleans = true
