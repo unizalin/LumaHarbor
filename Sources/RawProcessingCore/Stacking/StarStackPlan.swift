@@ -223,51 +223,67 @@ struct StarStackPlanner {
         for index in indexes {
             if let found = second[index] {
                 frames[index].transform = found.transform
-                if let length = found.length, isLong(length) { frames[index].skipReason = .longStars }
-                // The camera was turned before the exposure ended.
-                if found.strangers > 0.25 { frames[index].skipReason = .cameraMoved }
+                if let length = found.length, isLong(length) {
+                    frames[index].skipReason = .longStars
+                } else if found.strangers > 0.25 {
+                    // The camera was turned before the exposure ended.
+                    frames[index].skipReason = .cameraMoved
+                }
             } else {
                 frames[index].skipReason = isLong(stackMedian(stars[index].prefix(200).map(\.elongation))) ? .longStars : .noMatch
             }
         }
         frames[reference].skipReason = nil
-        skipOtherViews(&frames, reference, matcher)
+        // A push while the photo was taken moves the stars and stretches them.
+        // Both together need less proof than long stars alone.
+        skipOtherViews(&frames, reference, matcher) { (second[$0]?.length ?? 0) > typical * 1.25 }
         return reference
     }
 
     /// The sky turns evenly. When it jumps, somebody moved the camera, and the
     /// ground and the lines of the stars no longer fit together.
-    private func skipOtherViews(_ frames: inout [StarStackPlan.Frame], _ reference: Int, _ matcher: StackMatcher) {
+    private func skipOtherViews(
+        _ frames: inout [StarStackPlan.Frame], _ reference: Int, _ matcher: StackMatcher, isStretched: (Int) -> Bool
+    ) {
         let indexes = usable(frames), w = matcher.identity.center.x * 2, h = matcher.identity.center.y * 2
         let places: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(w, 0), SIMD2(w / 2, h / 2), SIMD2(0, h), SIMD2(w, h)]
-        var seconds: [Double] = [], moves: [[SIMD2<Double>]] = []
-        for (a, b) in zip(indexes, indexes.dropFirst()) {
+        func motion(_ a: Int, _ b: Int) -> (seconds: Double, ways: [SIMD2<Double>])? {
             guard let from = frames[a].transform, let to = frames[b].transform,
-                  let start = frames[a].metadata?.captureDate, let end = frames[b].metadata?.captureDate, end > start else { return }
+                  let start = frames[a].metadata?.captureDate, let end = frames[b].metadata?.captureDate, end > start else { return nil }
             let way = from.followed(by: to.inverse)
-            seconds.append(end.timeIntervalSince(start))
-            moves.append(places.map { way($0) - $0 })
+            return (end.timeIntervalSince(start), places.map { way($0) - $0 })
         }
+        let steps = zip(indexes, indexes.dropFirst()).compactMap { motion($0, $1) }
+        guard steps.count == indexes.count - 1 else { return }
         let speeds = places.indices.map { place in
-            let all = moves.indices.map { moves[$0][place] / seconds[$0] }
+            let all = steps.map { $0.ways[place] / $0.seconds }
             return SIMD2(Double(stackMedian(all.map { Float($0.x) })), Double(stackMedian(all.map { Float($0.y) })))
         }
-        var views = [[indexes[0]]]
-        for (step, index) in indexes.dropFirst().enumerated() {
-            let time = seconds[step]
-            let jumped = places.indices.contains { place in
-                let speed = simd_length(speeds[place])
+        func fits(_ index: Int, after last: Int) -> Bool {
+            guard let motion = motion(last, index) else { return false }
+            return places.indices.allSatisfy { place in
+                let speed = simd_length(speeds[place]), time = motion.seconds
                 // The clock of the camera shows whole seconds, and after a pause
                 // the way of a star is a curve.
                 let allowed = max(1.5, 0.0006 * max(w, h)) + speed * (1 + time * (0.03 + 0.00008 * time))
-                return simd_distance(moves[step][place], speeds[place] * time) > allowed
+                return simd_distance(motion.ways[place], speeds[place] * time) <= allowed
             }
-            if jumped { views.append([index]) } else { views[views.count - 1].append(index) }
+        }
+        var views = [[indexes[0]]]
+        for index in indexes.dropFirst() {
+            // One photo out of its place does not end a view, because the next
+            // ones may be back in it.
+            let fitting = views.indices.filter { fits(index, after: views[$0].last!) }
+            if let view = fitting.max(by: { (views[$0].count, $0) < (views[$1].count, $1) }) {
+                views[view].append(index)
+            } else {
+                views.append([index])
+            }
         }
         // Without one view for most of the photos nobody can say which is right.
         guard let main = views.max(by: { $0.count < $1.count }), main.count * 2 > indexes.count,
               main.count >= StarStackPlan.minimumCount, main.contains(reference) else { return }
-        for index in indexes where !main.contains(index) { frames[index].skipReason = .cameraMoved }
+        for index in indexes where !main.contains(index) { frames[index].skipReason = isStretched(index) ? .longStars : .cameraMoved }
     }
 
     private struct Alignment {
@@ -284,6 +300,7 @@ struct StarStackPlanner {
 
     private func matches(_ indexes: [Int], _ reference: Int, _ stars: [[StackStar]], _ matcher: StackMatcher) -> [Int: Alignment] {
         var result = [reference: Alignment(transform: matcher.identity)]
+        var steps: [Int: (last: Int, transform: StackTransform)] = [:]
         let before = Array(indexes.filter { $0 < reference }.reversed()), after = indexes.filter { $0 > reference }
         for side in [before, after] {
             var last = reference
@@ -297,17 +314,27 @@ struct StarStackPlanner {
                 let direct = matcher.match(stars[index], stars[reference], guesses: [chained])
                 // Far from the reference few stars are left in both.
                 let isGood = (direct?.starCount ?? 0) * 3 >= toLast.starCount
-                let transform = isGood ? direct!.transform : chained, longest = Self.longest(toLast.elongation)
                 result[index] = Alignment(
-                    transform: transform, match: isGood ? direct : nil, length: toLast.elongation,
-                    // Clouds in one of the two hide stars, but not in both.
-                    strangers: min(
-                        matcher.strangers(stars[index], in: stars[last], step, longest: longest),
-                        matcher.strangers(stars[index], in: stars[reference], transform, longest: longest)
-                    )
+                    transform: isGood ? direct!.transform : chained, match: isGood ? direct : nil, length: toLast.elongation
                 )
+                steps[index] = (last, step)
                 last = index
             }
+        }
+        // Clouds in one of two frames hide stars, but not in both. Next to the
+        // reference the second one is the frame on its other side.
+        for (index, step) in steps {
+            guard let found = result[index], let length = found.length else { continue }
+            func strangers(in other: Int, _ transform: StackTransform) -> Double {
+                matcher.strangers(stars[index], in: stars[other], transform, longest: Self.longest(length))
+            }
+            var shares = [strangers(in: step.last, step.transform)]
+            if step.last != reference {
+                shares.append(strangers(in: reference, found.transform))
+            } else if let other = (index < reference ? after : before).first(where: { result[$0] != nil }), let place = result[other]?.transform {
+                shares.append(strangers(in: other, found.transform.followed(by: place.inverse)))
+            }
+            result[index]?.strangers = shares.min()!
         }
         return result
     }

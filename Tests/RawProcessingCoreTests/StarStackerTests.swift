@@ -21,7 +21,7 @@ final class StarStackerTests: XCTestCase {
 
     /// Frames from the made-up sky, with one thing wrong for some of them.
     private struct Reader: StackFrameReading {
-        enum Flaw { case missing, stacked, otherLens, clouds, shaken, otherSky, turned, litByACar, breaksLater }
+        enum Flaw { case missing, stacked, otherLens, clouds, halfClouds, shaken, pushed, otherSky, turned, litByACar, breaksLater }
 
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
@@ -61,7 +61,12 @@ final class StarStackerTests: XCTestCase {
                     image.pixels[i] += SIMD4(light / 2, light * 0.8, light, 0)
                 }
             }
+            if flaws[index] == .halfClouds {
+                let cloudy = scene.render(index, stars: false)
+                for i in 0..<image.count where i % scene.width < scene.width / 2 { image.pixels[i] = cloudy.pixels[i] }
+            }
             if flaws[index] == .shaken { image = NightScene.shaken(image) }
+            if flaws[index] == .pushed { image = NightScene.pushed(image) }
             return halfSize ? NightScene.halved(image) : image
         }
 
@@ -118,6 +123,18 @@ final class StarStackerTests: XCTestCase {
         // A pause does not count, and a photo that is missing does not either.
         let paused = try await StarStacker(reader: Reader(scene: scene(12), flaws: [3: .clouds, 4: .clouds, 5: .clouds])).plan(photos(12))
         XCTAssertEqual(paused.usableCount, 9, "\(paused.frames.map(\.skipReason))")
+    }
+
+    /// A knock moves one photo, and the next one is back in its place.
+    func testOneBadPhotoDoesNotTakeTheOthersAlong() async throws {
+        let plan = try await StarStacker(reader: Reader(scene: scene(9), flaws: [3: .pushed])).plan(photos(9))
+        XCTAssertEqual(plan.frames.map(\.skipReason), (0..<9).map { $0 == 3 ? .cameraMoved : nil })
+    }
+
+    func testCloudsInTheReferenceDoNotBlameTheOthers() async throws {
+        let plan = try await StarStacker(reader: Reader(scene: scene(8), flaws: [4: .halfClouds])).plan(photos(8))
+        XCTAssertEqual(plan.referenceIndex, 4)
+        XCTAssertEqual(plan.usableCount, 8, "\(plan.frames.map(\.skipReason))")
     }
 
     /// Whoever takes the camera away before the last photo ends turns it.
@@ -230,7 +247,7 @@ final class StarStackerTests: XCTestCase {
         let reader = Reader(scene: scene(7), flaws: [1: .clouds, 5: .shaken]), stacker = StarStacker(reader: reader)
         let plan = try await stacker.plan(photos(7), previewBytes: 1_000_000)
         XCTAssertEqual(plan.frames.map(\.canBeStacked), (0..<7).map { $0 != 1 })
-        XCTAssertEqual(plan.frames[5].skipReason, .longStars)
+        XCTAssertEqual(plan.frames.map(\.skipReason), [nil, .fewStars, nil, nil, nil, .longStars, nil])
         let all = try await stacker.stack(plan, options: StarStackOptions(), photos: Set(photos(7)), in: folder, name: "all")
         XCTAssertEqual(all.frameCount, 6)
         let good = try await stacker.stack(plan, options: StarStackOptions(), in: folder, name: "good")
@@ -466,6 +483,16 @@ private extension NightScene {
                 var sum = SIMD4<Float>.zero
                 for step in 0..<15 { sum += image.value(min(image.width - 1, x + step), y) }
                 result.pixels[y * image.width + x] = narrow(sum / 15)
+            }
+        }
+        return result
+    }
+
+    static func pushed(_ image: StackImage) -> StackImage {
+        let result = StackImage(width: image.width, height: image.height)
+        for y in 0..<image.height {
+            for x in 0..<image.width {
+                result.pixels[y * image.width + x] = narrow(image.value(min(image.width - 1, max(0, x - 9)), min(image.height - 1, y + 6)))
             }
         }
         return result
