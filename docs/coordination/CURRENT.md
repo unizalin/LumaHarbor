@@ -9,7 +9,7 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-29 星空疊圖第 4 步後半：補測第三組實拍，並修好找到的問題。7 張直幅，用了 6 張，畫面裡有亮著燈的房子、頭燈、走動的人和草地。撰寫者 Claude，分支 `claude/star-stacking-third-series`，基底 `5bab96cf`，依 [D-078](DECISIONS.md)，PR_LINK，已合併，還沒安裝。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
+- 2026-12-29 星空疊圖第 4 步後半：補測第三組實拍，並修好找到的問題。7 張直幅，用了 6 張，畫面裡有亮著燈的房子、頭燈、走動的人和草地。撰寫者 Claude，分支 `claude/star-stacking-third-series`，基底 `5bab96cf`，依 [D-078](DECISIONS.md)，[PR #205](https://github.com/unizalin/LumaHarbor/pull/205)，已合併，還沒安裝。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
   - 修好：頭燈的光暈造成黑洞、方塊和白斑；地平線上的棕黑橫帶；紅屋頂上緣和暗小屋被當成天空；燈旁的地面染色。雪地占一半以上、暗地上的帳篷等情況用自製畫面重現後也修好。
   - `PASS`：三組實拍、兩種白平衡，共 6 份成品，加上 3、4、5 張的 12 份，每項門檻都通過，沒有放寬。都在 `fd92d059` 量。前兩組的疊圖和星軌與修正前逐位元相同。
   - `PASS`：`fd92d059` 分組與依序測試都是 4,287 項、跳過 44 項、0 失敗（含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
@@ -35,7 +35,7 @@
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
-| `claude/star-stacking-third-series` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 4 步已由 [PR #204](https://github.com/unizalin/LumaHarbor/pull/204) 和 PR_LINK 合併。第 1 到 3 步已由 PR #202、#203 合併。之後等使用者開始：星空顏色與星圖（第 5 步，下載星表前要先問）、iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
+| `claude/star-stacking-third-series` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 4 步已由 [PR #204](https://github.com/unizalin/LumaHarbor/pull/204) 和 [PR #205](https://github.com/unizalin/LumaHarbor/pull/205) 合併。第 1 到 3 步已由 PR #202、#203 合併。之後等使用者開始：星空顏色與星圖（第 5 步，下載星表前要先問）、iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
