@@ -100,7 +100,7 @@ struct StarStackSmallFrames: Sendable {
         let bySpace = (Double(width * height) / pixels).squareRoot()
         // More than a window can show would be a waste.
         let bySide = Double(max(width, height)) / 1_200
-        scale = 2 * max(1, Int(max(bySpace, bySide).rounded(.up)))
+        scale = 2 * max(1, min(width, height, Int(max(bySpace, bySide).rounded(.up))))
     }
 }
 

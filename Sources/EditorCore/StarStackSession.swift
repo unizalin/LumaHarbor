@@ -80,6 +80,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private var stacking: Task<Void, Never>?
     /// The stack of a choice, in work or done.
     private var running: (choice: Choice, task: Task<StarStackResult, any Error>)?
+    /// Ends when the stacks that nobody wants any more have stopped.
+    private var ending: Task<Void, Never>?
     private var fullSingleURL: URL?
     private var isClosed = false
 
@@ -117,7 +119,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     }
 
     private func showAnalysis(_ done: Int, _ total: Int) {
-        guard case .analysing(let last, _) = phase, done > last else { return }
+        guard !isClosed, case .analysing(let last, _) = phase, done > last else { return }
         phase = .analysing(done: done, total: total)
     }
 
@@ -192,7 +194,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
             let found: StarStackError? = await Task.detached {
                 do { try stacker.check(folder, for: plan); return nil } catch { return Self.known(error) }
             }.value
-            guard let self, self.folder == folder else { return }
+            guard let self, !self.isClosed, self.folder == folder else { return }
             folderProblem = found
         }
     }
@@ -212,9 +214,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
         let choice = choice
         problem = nil
         if let running, running.choice != choice {
-            running.task.cancel()
             full.stacked = nil
-            progress = nil
+            forgetRunning()
         }
         looking?.cancel()
         looking = Task { [weak self] in await self?.look(plan, choice) }
@@ -256,12 +257,10 @@ public final class StarStackSession: ObservableObject, Identifiable {
     /// made only once.
     private func fullSize(_ plan: StarStackPlan, _ choice: Choice) -> Task<StarStackResult, any Error> {
         if let running, running.choice == choice { return running.task }
-        let before = running?.task
-        before?.cancel()
-        progress = nil
-        let task = Task { [stacker, weak self] in
+        forgetRunning()
+        let task = Task { [stacker, ending, weak self] in
             // Two at a time would need twice the memory.
-            _ = await before?.result
+            await ending?.value
             try Task.checkCancellation()
             return try await stacker.render(plan, options: choice.options, photos: choice.photos) { done, total in
                 Task { @MainActor in self?.showProgress(done, total, of: choice) }
@@ -272,7 +271,11 @@ public final class StarStackSession: ObservableObject, Identifiable {
     }
 
     private func forgetRunning() {
-        running?.task.cancel()
+        if let task = running?.task {
+            task.cancel()
+            // It waits for the ones before it on its own.
+            ending = Task { _ = await task.result }
+        }
         running = nil
         progress = nil
     }

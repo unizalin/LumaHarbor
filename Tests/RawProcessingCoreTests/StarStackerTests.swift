@@ -27,6 +27,11 @@ final class StarStackerTests: XCTestCase {
         var flaws: [Int: Flaw] = [:]
         var findsSky = true
         var hasGround = true
+        /// Photos of the ground with hardly any sky.
+        var lowHorizon: Set<Int> = []
+        enum Vanishing { case beforeTheHorizon, afterTheHorizon }
+        var vanishing: Vanishing?
+        private let horizons = Steps()
         var onLoad: @Sendable (Int) -> Void = { _ in }
 
         static func index(_ url: URL) -> Int { Int(url.deletingPathExtension().lastPathComponent.dropFirst(3))! }
@@ -45,6 +50,7 @@ final class StarStackerTests: XCTestCase {
 
         func frame(at url: URL, halfSize: Bool) throws -> StackImage {
             let index = Self.index(url)
+            if vanishing == .afterTheHorizon, !horizons.all.isEmpty { throw RawDecodingError.corruptedFile(path: url.path) }
             if !halfSize {
                 onLoad(index)
                 if flaws[index] == .breaksLater { throw RawDecodingError.corruptedFile(path: url.path) }
@@ -76,8 +82,11 @@ final class StarStackerTests: XCTestCase {
         }
 
         func sky(in url: URL) async throws -> StackPlane? {
+            horizons.add(1, 1)
+            if vanishing == .beforeTheHorizon { throw RawDecodingError.corruptedFile(path: url.path) }
             guard findsSky else { return nil }
             let w = scene.width / 2, h = scene.height / 2
+            if lowHorizon.contains(Self.index(url)) { return StackPlane(width: w, height: h, pixels: (0..<w * h).map { $0 < w * 4 ? 1 : 0 }) }
             return StackPlane(width: w, height: h, pixels: (0..<w * h).map { hasGround && scene.isGround($0 % w * 2, $0 / w * 2) ? 0 : 1 })
         }
     }
@@ -147,6 +156,37 @@ final class StarStackerTests: XCTestCase {
             let plan = try await StarStacker(reader: Reader(scene: scene(9), flaws: [4: flaw])).plan(photos(9))
             XCTAssertEqual(plan.frames.map(\.skipReason), (0..<9).map { $0 == 4 ? reason : nil }, "\(flaw)")
             XCTAssertNotEqual(plan.referenceIndex, 4, "\(flaw)")
+        }
+    }
+
+    /// Without a majority the good photos still decide, and not the bad one between them.
+    func testABadPhotoInTheMiddleOfAFewGoodOnes() async throws {
+        let flaws: [Int: Reader.Flaw] = [0: .otherSky, 1: .otherSky, 2: .otherSky, 6: .otherSky, 4: .shaken]
+        let plan = try await StarStacker(reader: Reader(scene: scene(8), flaws: flaws)).plan(photos(8))
+        XCTAssertNotEqual(plan.referenceIndex, 4)
+        XCTAssertEqual(plan.frames[4].skipReason, .longStars, "\(plan.frames.map(\.skipReason))")
+    }
+
+    /// A photo of the ground in between once took the stars of all others away.
+    func testAPhotoWithAnotherHorizonDoesNotDecideWhereTheSkyIs() async throws {
+        var reader = Reader(scene: scene(9), flaws: [4: .otherSky])
+        reader.lowHorizon = [4]
+        let plan = try await StarStacker(reader: reader).plan(photos(9)), clean = try await StarStacker(reader: Reader(scene: scene(9))).plan(photos(9))
+        XCTAssertEqual(plan.usableCount, 8)
+        let sky = try XCTUnwrap(plan.sky).pixels.filter { $0 > 0.5 }.count, wanted = try XCTUnwrap(clean.sky).pixels.filter { $0 > 0.5 }.count
+        XCTAssertEqual(Double(sky), Double(wanted), accuracy: Double(wanted) * 0.02)
+    }
+
+    func testAPhotoThatVanishesDuringTheAnalysisIsNamed() async throws {
+        for vanishes in [Reader.Vanishing.beforeTheHorizon, .afterTheHorizon] {
+            var reader = Reader(scene: scene(4))
+            reader.vanishing = vanishes
+            do {
+                _ = try await StarStacker(reader: reader).plan(photos(4))
+                XCTFail("The photo is gone")
+            } catch {
+                guard case .unreadable = error as? StarStackError else { return XCTFail("\(vanishes): \(error)") }
+            }
         }
     }
 

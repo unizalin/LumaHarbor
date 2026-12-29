@@ -145,6 +145,26 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertNil(session.full.stacked, "The memory is free again")
     }
 
+    /// Going back to a choice once gave the work that its change had stopped.
+    func testAChoiceTakenBackIsStackedAgain() async throws {
+        for looksAtIt in [true, false] {
+            let session = await session(4)
+            session.showsFullSize = true
+            while session.progress == nil { try await Task.sleep(for: .milliseconds(2)) }
+            log.holdUp()
+            if !looksAtIt { session.showsFullSize = false }
+            session.cleans = false
+            session.cleans = true
+            log.goOn()
+            await session.waitUntilIdle()
+            if looksAtIt { XCTAssertNotNil(session.full.stacked) }
+            session.start()
+            await session.waitUntilIdle()
+            guard case .finished = session.phase else { return XCTFail("\(session.phase), \(looksAtIt)") }
+        }
+        XCTAssertEqual(try files().count, 2)
+    }
+
     func testLeftOutPhotosAndTooFewPhotos() async throws {
         var reader = reader(6)
         reader.cloudy = [1]
