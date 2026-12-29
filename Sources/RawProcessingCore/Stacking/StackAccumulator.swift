@@ -87,7 +87,7 @@ package final class StackAccumulator: @unchecked Sendable {
         var value = value
         value.w = (value.x + value.y + value.z) / 3
         let second = brightest.address + 2 * index + 1, origin = counts.address[index]
-        guard origin & Self.second == 0 || value.w < Float(second.pointee.w) else { return }
+        guard value.w.isFinite, origin & Self.second == 0 || value.w < Float(second.pointee.w) else { return }
         second.pointee = narrow(value)
         counts.address[index] = origin | Self.second
     }
@@ -152,8 +152,10 @@ package final class StackAccumulator: @unchecked Sendable {
         guard let noise else { return sum / count }
         if count < 3 {
             // One or two cannot tell what is right. Only what is bright beside
-            // something as dark as the sky, far from any star, is no star.
-            guard let (bright, dark) = pair(index), bright.w > dark.w + 4 * noise[dark.w], abs(dark.w - noise.sky) < 5 * noise[noise.sky],
+            // something as dark as the sky, far from any star, is no star. The
+            // darkest of many values lies below the sky, so it is no measure.
+            guard let (bright, dark) = pair(index), bright.w > max(dark.w, noise.sky) + 4 * noise[dark.w],
+                  dark.w > noise.sky - 5 * noise[noise.sky], dark.w < noise.sky + 3 * noise[noise.sky],
                   !isNearStar(index, noise) else { return sum / count }
             return SIMD4(dark.x, dark.y, dark.z, 0)
         }

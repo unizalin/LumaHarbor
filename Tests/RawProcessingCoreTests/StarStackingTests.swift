@@ -177,12 +177,20 @@ final class StarStackingTests: XCTestCase {
                             image.pixels[y * width + 60] = SIMD4(repeating: y == 4 ? [0.50, 0.40, 0.42, 0.46, 0.48][i] : 0.0102)
                             image.pixels[y * width + 62] = SIMD4(repeating: y == 4 ? [0.06, -0.02, 0.05, 0.05, 0.06][i] : 0.0102)
                         }
+                        // One photo shows nothing beside these stars.
+                        for x in stride(from: 70, to: 110, by: 8) {
+                            image.pixels[2 * width + x] = SIMD4(repeating: 0.4)
+                            image.pixels[2 * width + x + 2] = SIMD4(repeating: i == 1 ? 0.0102 : 0.05)
+                        }
                         stack.add(image, grid: i == reference ? nil : grid)
                     }
                     let result = stack.result(), name = "\(count) photos, reference \(reference), plane \(plane)"
                     for y in 1..<8 { XCTAssertEqual(Float(result.pixels[y * width + 20 + y].x), 0.0102, accuracy: 0.0005, name) }
                     XCTAssertGreaterThan(result.pixels[4 * width + 60].x, 0.39, name)
-                    if reference != 1 { XCTAssertGreaterThan(result.pixels[4 * width + 62].x, -0.001, name) }
+                    if reference != 1 {
+                        XCTAssertGreaterThan(result.pixels[4 * width + 62].x, -0.001, name)
+                        for x in stride(from: 70, to: 110, by: 8) { XCTAssertGreaterThan(result.pixels[2 * width + x + 2].x, 0.02, name) }
+                    }
                 }
             }
         }
