@@ -26,10 +26,17 @@ package struct LinearDNG {
         }
     }
 
+    /// What a finished file shows. Files from before this was written down show stars.
+    package enum Kind: String, Sendable {
+        case stars, trails
+        /// Stars without the light of the sky, see `CleanSky`.
+        case clean
+    }
+
     /// Linear colours with the primaries of ITU-R BT.2020.
     package static let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
     /// Noise goes a little below black, and that part must not be cut off.
-    private static let black: Float = 2048
+    static let black: Float = 2048
     /// Bright stars go beyond the white of the picture, by up to one exposure
     /// value. The decoder cuts off everything above the white level, so that
     /// level is the brightest value and the baseline exposure makes up for it.
@@ -39,14 +46,14 @@ package struct LinearDNG {
 
     /// - Parameter frameCount: Kept in the file, to tell a stack from a photo.
     package static func write(
-        _ image: StackImage, origin: Origin, frameCount: Int, to url: URL, isCancelled: () -> Bool = { false }
+        _ image: StackImage, origin: Origin, frameCount: Int, kind: Kind = .stars, to url: URL, isCancelled: () -> Bool = { false }
     ) throws {
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
         let file = try FileHandle(forWritingTo: url)
         defer { try? file.close() }
-        try file.write(contentsOf: header(width: image.width, height: image.height, origin: origin, frameCount: frameCount))
+        try file.write(contentsOf: header(width: image.width, height: image.height, origin: origin, marks: marks(frameCount, origin.shadowBias, kind)))
         let rowsAtOnce = 256, width = image.width
         for start in stride(from: 0, to: image.height, by: rowsAtOnce) {
             if isCancelled() { throw CancellationError() }
@@ -73,7 +80,7 @@ package struct LinearDNG {
 
     // MARK: - Header
 
-    private static func header(width: Int, height: Int, origin: Origin, frameCount: Int) -> Data {
+    private static func header(width: Int, height: Int, origin: Origin, marks: String) -> Data {
         let metadata = origin.metadata
         let make = metadata.cameraMake ?? "LumaHarbor", model = metadata.cameraModel ?? "Night sky stack"
         var main = TIFFDirectory(), exif = TIFFDirectory()
@@ -83,7 +90,7 @@ package struct LinearDNG {
         main.add(258, short: [16, 16, 16])
         main.add(259, short: [1])
         main.add(262, short: [34892])
-        main.add(270, text: "\(description) \(frameCount) \(String(format: "%.2f", origin.shadowBias))")
+        main.add(270, text: marks)
         main.add(271, text: make)
         main.add(272, text: model)
         main.add(274, short: [1])
@@ -118,6 +125,11 @@ package struct LinearDNG {
         main.add(50739, fraction: [1 / Double(headroom)])
         main.add(50778, short: [23])
 
+        return data(main, exif)
+    }
+
+    private static func data(_ main: TIFFDirectory, _ exif: TIFFDirectory) -> Data {
+        var main = main
         let exifStart = 8 + main.byteCount(extraEntries: 2)
         main.add(34665, long: [exifStart])
         let pixels = exifStart + exif.byteCount(extraEntries: 0)
@@ -128,9 +140,13 @@ package struct LinearDNG {
         return data
     }
 
-    /// Starts the description of a stacked file. The number of photos and the
-    /// shadow bias of the camera follow.
+    /// Starts the description of a stacked file. The number of photos, the
+    /// shadow bias of the camera and what the file shows follow.
     private static let description = "LumaHarbor stack"
+
+    private static func marks(_ frameCount: Int, _ shadowBias: Double, _ kind: Kind) -> String {
+        "\(description) \(frameCount) \(String(format: "%.2f", shadowBias)) \(kind.rawValue)"
+    }
 
     /// How many photos a stacked file was made from, `nil` for other files.
     package static func frameCount(in properties: [CFString: Any]?) -> Int? { marks(in: properties)?.first.flatMap { Int($0) } }
@@ -143,8 +159,46 @@ package struct LinearDNG {
 
     private static func marks(in properties: [CFString: Any]?) -> [Substring]? {
         let tiff = properties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        guard let text = tiff?[kCGImagePropertyTIFFImageDescription] as? String, text.hasPrefix(description + " ") else { return nil }
+        return (tiff?[kCGImagePropertyTIFFImageDescription] as? String).flatMap(marks(of:))
+    }
+
+    private static func marks(of text: String) -> [Substring]? {
+        guard text.hasPrefix(description + " ") else { return nil }
         return text.dropFirst(description.count + 1).split(separator: " ")
+    }
+
+    // MARK: - Reading
+
+    /// Where the pixels of a file from `write` are. Other files give `nil`.
+    struct Layout: Sendable {
+        let width: Int
+        let height: Int
+        /// The first byte of the pixels.
+        let start: Int
+        let frameCount: Int
+        let kind: Kind
+        private let main: TIFFDirectory
+        private let exif: TIFFDirectory
+
+        /// - Parameter data: The beginning of the file.
+        init?(_ data: Data) {
+            guard data.prefix(4) == Data([0x49, 0x49, 42, 0]), let main = TIFFDirectory(data, at: 8), let place = main[34665],
+                  let exif = TIFFDirectory(data, at: place),
+                  let width = main[256], let height = main[257], let start = main[273], width > 0, height > 0, width < 100_000, height < 100_000,
+                  main[258] == 16, main[259] == 1, main[262] == 34892, main[277] == 3, main[278] == height, main[279] == width * height * 6,
+                  let marks = main.text(270).flatMap(LinearDNG.marks(of:)), let frameCount = marks.first.flatMap({ Int($0) }),
+                  let kind = marks.count > 2 ? Kind(rawValue: String(marks[2])) : .stars else { return nil }
+            (self.width, self.height, self.start, self.frameCount, self.kind, self.main, self.exif) = (width, height, start, frameCount, kind, main, exif)
+        }
+
+        /// The beginning of a file with other pixels and everything else kept.
+        func header(as kind: Kind) -> Data {
+            var main = main
+            main.remove([270, 273, 34665])
+            let bias = self.main.text(270).flatMap(LinearDNG.marks(of:)).flatMap { $0.count > 1 ? Double($0[1]) : nil }
+            main.add(270, text: LinearDNG.marks(frameCount, bias ?? 5, kind))
+            return LinearDNG.data(main, exif)
+        }
     }
 
     /// From XYZ to the colours of the file, made so that the white of the
@@ -167,8 +221,40 @@ package struct LinearDNG {
 }
 
 /// One table of a TIFF file, little endian.
-private struct TIFFDirectory {
+private struct TIFFDirectory: Sendable {
     private var entries: [(tag: Int, type: Int, count: Int, value: Data)] = []
+
+    init() {}
+
+    /// Reads a table, `nil` when a part of it is missing.
+    init?(_ data: Data, at start: Int) {
+        let data = Data(data)
+        func number(_ at: Int, _ bytes: Int) -> Int? {
+            guard at >= 0, at + bytes <= data.count else { return nil }
+            return (0..<bytes).reduce(0) { $0 | Int(data[at + $1]) << (8 * $1) }
+        }
+        guard let count = number(start, 2) else { return nil }
+        for i in 0..<count {
+            let at = start + 2 + 12 * i
+            guard let tag = number(at, 2), let type = number(at + 2, 2), let items = number(at + 4, 4), let place = number(at + 8, 4),
+                  let size = [1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8][type], items <= data.count else { return nil }
+            let first = items * size <= 4 ? at + 8 : place
+            guard first + items * size <= data.count else { return nil }
+            entries.append((tag, type, items, data.subdata(in: first..<first + items * size)))
+        }
+    }
+
+    /// The first number of an entry.
+    subscript(tag: Int) -> Int? {
+        guard let entry = entries.first(where: { $0.tag == tag }), entry.type == 3 || entry.type == 4, entry.count > 0 else { return nil }
+        return entry.value.prefix(entry.type == 3 ? 2 : 4).reversed().reduce(0) { $0 << 8 | Int($1) }
+    }
+
+    func text(_ tag: Int) -> String? {
+        entries.first { $0.tag == tag && $0.type == 2 }.flatMap { String(data: $0.value.prefix { $0 != 0 }, encoding: .ascii) }
+    }
+
+    mutating func remove(_ tags: Set<Int>) { entries.removeAll { tags.contains($0.tag) } }
 
     mutating func add(_ tag: Int, bytes: [UInt8]) { entries.append((tag, 1, bytes.count, Data(bytes))) }
 

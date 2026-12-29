@@ -121,8 +121,10 @@ struct StarStackPlanner {
             } catch {
                 frames[index].skipReason = .unreadable
             }
-            progress(index + 1, frames.count)
+            if index + 1 < frames.count { progress(index + 1, frames.count) }
         }
+        // Also when the last photos are left out: the next part begins.
+        progress(frames.count, frames.count)
         try requireEnough(frames)
         guard let size else { throw StarStackError.tooFewPhotos(usable: 0) }
         let width = size.width * 2, height = size.height * 2
