@@ -189,11 +189,10 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         })
     }
 
-    /// After this a new photo that opens by itself is on screen.
-    private func wouldHaveOpened(_ model: LibraryViewModel) async {
+    /// After this a new photo that opens by itself was asked for.
+    private func wouldHaveAsked(_ model: LibraryViewModel) async {
         await model.brightening?.value
         await model.newPhotoOpening?.value
-        try? await Task.sleep(for: .milliseconds(100))
     }
 
     private func hold(_ held: Held, _ name: String) async { await waitUntilAppCondition("\(name) is being written", timeout: 30) { await held.isHolding(name) } }
@@ -234,7 +233,8 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         await hold(held, "New.dng")
         await waitUntilAppCondition("the photo that was chosen") { await MainActor.run { model.editor.photo?.id == chosen } }
         await held.release("New.dng")
-        await wouldHaveOpened(model)
+        await wouldHaveAsked(model)
+        await model.applyingSelections?.value
         XCTAssertEqual(model.selectedPhotoID, chosen)
         XCTAssertEqual(model.editor.photo?.id, chosen)
         let value = try await exposure("New.dng", services)
@@ -252,10 +252,11 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         model.requestSelectLibrary(other)
         await hold(held, "A-stack.dng")
         await held.release("New.dng")
-        await wouldHaveOpened(model)
+        await wouldHaveAsked(model)
         XCTAssertNotEqual(model.selectedLibraryID, other, "The edits are not written yet")
         await held.release("A-stack.dng")
-        await waitUntilAppCondition("the other folder") { await MainActor.run { model.selectedLibraryID == other && model.editor.photo == nil } }
+        await model.applyingSelections?.value
+        XCTAssertEqual(model.selectedLibraryID, other)
         XCTAssertNil(model.selectedPhotoID)
         let values = [try await exposure("New.dng", services), try await exposure("A-stack.dng", services)]
         XCTAssertEqual(values, [1, 1])
@@ -269,8 +270,44 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         await model.removeLibrary(first)
         XCTAssertEqual(model.selectedLibraryID, other)
         await held.release("New.dng")
-        await wouldHaveOpened(model)
+        await wouldHaveAsked(model)
+        await model.applyingSelections?.value
         XCTAssertNil(model.selectedPhotoID)
+        XCTAssertNil(model.alert, "Nobody asks for it any more")
+    }
+
+    /// Its last edits are still being written.
+    func testTheNewPhotoDoesNotOpenWhileItsFolderIsBeingRemoved() async throws {
+        let held = Held("New.dng", "A-stack.dng"), (model, _, other, save) = try await saving(held, stackIsOpen: true), first = try XCTUnwrap(model.selectedLibraryID)
+        try save("New.dng", 1)
+        await hold(held, "New.dng")
+        model.editor.setAdjustment(.exposure, to: 1)
+        let removing = Task { await model.removeLibrary(first) }
+        await hold(held, "A-stack.dng")
+        await held.release("New.dng")
+        await wouldHaveAsked(model)
+        await held.release("A-stack.dng")
+        await removing.value
+        await model.applyingSelections?.value
+        XCTAssertEqual(model.selectedLibraryID, other)
+        XCTAssertNil(model.selectedPhotoID)
+        XCTAssertNil(model.alert)
+    }
+
+    /// The photos of the old folder can still be clicked until the edits are
+    /// written.
+    func testAPhotoOfTheOldFolderIsNotChosenInTheNewOne() async throws {
+        let held = Held("A-stack.dng"), (model, _, other, _) = try await saving(held, stackIsOpen: true), late = try id("DSC0.ARW", in: model)
+        model.endSkyColors()
+        model.editor.setAdjustment(.exposure, to: 1)
+        model.requestSelectLibrary(other)
+        await hold(held, "A-stack.dng")
+        model.requestSelectPhoto(late)
+        await held.release("A-stack.dng")
+        await model.applyingSelections?.value
+        XCTAssertEqual(model.selectedLibraryID, other)
+        XCTAssertNil(model.selectedPhotoID)
+        XCTAssertNil(model.alert)
     }
 
     func testEveryStepOfTheWindowHasAWayOut() async throws {

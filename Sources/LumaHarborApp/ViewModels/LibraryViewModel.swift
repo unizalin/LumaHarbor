@@ -381,6 +381,7 @@ public final class LibraryViewModel: ObservableObject {
     /// quickly should land on the third, not walk through all of them.
     private var pendingSelection: SelectionRequest?
     private var isApplyingSelection = false
+    private(set) var applyingSelections: Task<Void, Never>?
 
     /// Reading a sidecar is asynchronous, so a fast A→B can land B's selection
     /// while A's read is still out. The token is what lets a late read tell
@@ -389,7 +390,8 @@ public final class LibraryViewModel: ObservableObject {
     private var selectionGeneration: UInt64 = 0
 
     private enum SelectionRequest: Equatable {
-        case photo(PhotoID?)
+        /// With the folder it is in, because that may change before its turn.
+        case photo(PhotoID?, in: LibraryID?)
         case library(LibraryID?)
     }
 
@@ -530,7 +532,7 @@ public final class LibraryViewModel: ObservableObject {
         guard photoID != selectedPhotoID else { return }
         // Reject late brush callbacks while the current photo's edits flush.
         editor.cancelBrushMaskGesture()
-        enqueue(.photo(photoID))
+        enqueue(.photo(photoID, in: selectedLibraryID))
     }
 
     func requestSelectLibrary(_ libraryID: LibraryID?) {
@@ -1057,15 +1059,19 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func enqueue(_ request: SelectionRequest) {
-        // Something was chosen, so nothing opens by itself any more.
-        if awaitedStack?.opens == true { awaitedStack = nil }
-        newPhotoOpening?.cancel()
+        forgetNewPhoto()
         pendingSelection = request
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
-        Task { [weak self] in
+        applyingSelections = Task { [weak self] in
             await self?.applyPendingSelections()
         }
+    }
+
+    /// The user does something else, so nothing opens by itself any more.
+    private func forgetNewPhoto() {
+        if awaitedStack?.opens == true { awaitedStack = nil }
+        newPhotoOpening?.cancel()
     }
 
     /// Serialised on purpose: two overlapping transitions could each flush the
@@ -1082,12 +1088,13 @@ public final class LibraryViewModel: ObservableObject {
                 // exactly where we are — including dropping queued requests,
                 // since the user needs to deal with this before navigating.
                 pendingSelection = nil
+                forgetNewPhoto()
                 return
             }
 
             switch request {
-            case .photo(let photoID):
-                commitPhotoSelection(photoID)
+            case .photo(let photoID, let libraryID):
+                if photoID == nil || libraryID == selectedLibraryID { commitPhotoSelection(photoID) }
             case .library(let libraryID):
                 commitLibrarySelection(libraryID)
             }
@@ -1116,8 +1123,6 @@ public final class LibraryViewModel: ObservableObject {
 
     private func commitLibrarySelection(_ libraryID: LibraryID?) {
         guard libraryID != selectedLibraryID else { return }
-        // Its photo was in the folder before.
-        newPhotoOpening?.cancel()
         selectedLibraryID = libraryID
         selectedPhotoID = nil
         libraryQuery.setOpenedPhoto(nil)
@@ -1232,6 +1237,7 @@ public final class LibraryViewModel: ObservableObject {
 
     func removeLibrary(_ libraryID: LibraryID) async {
         guard let services else { return }
+        if selectedLibraryID == libraryID || awaitedStack?.libraryID == libraryID { forgetNewPhoto() }
 
         // Removing the folder the user is editing in takes the sidecar's
         // destination with it, so a pending edit has to land first. A failed
@@ -1245,6 +1251,7 @@ public final class LibraryViewModel: ObservableObject {
         do {
             try await services.libraryService.removeLibrary(id: libraryID)
             updater.remove(libraryID)
+            newSkies.removeAll { $0.libraryID == libraryID }
             libraries = await services.libraryService.knownLibraries()
             if selectedLibraryID == libraryID {
                 // Safe to drop history now — it is already on disk.
@@ -1437,7 +1444,8 @@ public final class LibraryViewModel: ObservableObject {
     private func starStackFinished(_ outcome: StarStackOutcome, in library: LibraryFolder, selection: Set<PhotoID>) {
         isShowingStarStack = false
         if let path = Self.path(of: outcome.url, in: library) {
-            awaitedStack = AwaitedStack(libraryID: library.id, path: path, selection: selection)
+            // A photo that is about to open stays the one that is shown.
+            if awaitedStack?.opens != true { awaitedStack = AwaitedStack(libraryID: library.id, path: path, selection: selection) }
             updater.check(library.id)
         } else if let place = starStackPlace {
             // The user chose a folder of another library.
@@ -1596,6 +1604,8 @@ public final class LibraryViewModel: ObservableObject {
             saveCounts.photoWasSaved(photo.id)
             if selectedLibraryID == photo.libraryID { await reloadPhotos(afterChanging: [photo.id]) }
         } catch {
+            // Nobody asks for a photo of a folder that was removed.
+            guard await services?.libraryService.knownLibraries().contains(where: { $0.id == photo.libraryID }) == true else { return }
             alert = UserAlert(title: L10n.t("The brightness and curve of the new photo could not be saved. The photo itself is there."), error: error)
         }
     }
