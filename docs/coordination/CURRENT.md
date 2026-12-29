@@ -9,10 +9,10 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-29 星空疊圖第 4 步：用實拍補測真的只疊 3、4、5 張，並修好找到的四個問題。撰寫者 Claude，分支 `claude/star-stacking-extra-checks`，基底 `27a44adf`，依 [D-078](DECISIONS.md)，[PR #204](https://github.com/unizalin/LumaHarbor/pull/204)，還沒安裝。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
+- 2026-12-29 星空疊圖第 4 步：用實拍補測真的只疊 3、4、5 張，並修好找到的四個問題。撰寫者 Claude，分支 `claude/star-stacking-extra-checks`，基底 `27a44adf`，依 [D-078](DECISIONS.md)，[PR #204](https://github.com/unizalin/LumaHarbor/pull/204)，已合併，還沒安裝。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
   - 修好：張數少時銀河太粗、極光裡有小黑點、最亮的星變胖超過 10%、照片邊緣的飛機光跡沒有去掉。前三個在清理，最後一個在疊圖。
   - `PASS`：兩組實拍的 3、4、5 張與整組、兩種白平衡，共 16 份成品，每項門檻都通過，沒有放寬。都在 `b2e052c7` 量。
-  - `PASS`：`b2e052c7` 分組測試 4,277 項、跳過 44 項、0 失敗（含天空模型）；依序測試還沒有結果，有結果才合併；兩端 Release 建置通過（iPad 未簽署）。
+  - `PASS`：`b2e052c7` 分組與依序測試都是 4,277 項、跳過 44 項、0 失敗（含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
   - `PASS`：Mac 測試版（`b2e052c7`）在圖庫選 3 張，取消一次，再疊好、打開、調整，舊檔前後相同。iPad 模擬器（`5f7531da`，之後只改疊圖平均的一行，iPad 還沒有畫面會用到）打開 3 張的疊圖與清理檔，調整後有存檔，照片前後相同。兩邊都沒有閃退。
   - Gemini 唯讀審查（只傳程式與測試）三次都是 `PASS`，前兩次的 5 個低項都已修正，最後一次（`b2e052c7`）沒有意見。
   - `NOT RUN`：第三組實拍（這台電腦上沒有）、亮的地面、實體 iPad、Lightroom、安裝。
@@ -38,7 +38,7 @@
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
-| `claude/star-stacking-extra-checks` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 4 步，[PR #204](https://github.com/unizalin/LumaHarbor/pull/204)。第 1 到 3 步已由 PR #202、#203 合併。之後等使用者開始：第三組照片補測、星空顏色與星圖（第 5 步）、iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
+| `claude/star-stacking-extra-checks` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 4 步已由 [PR #204](https://github.com/unizalin/LumaHarbor/pull/204) 合併。第 1 到 3 步已由 PR #202、#203 合併。之後等使用者開始：第三組照片補測、星空顏色與星圖（第 5 步）、iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
