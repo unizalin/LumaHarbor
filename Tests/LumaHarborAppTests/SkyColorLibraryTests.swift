@@ -1,3 +1,4 @@
+@testable import AdjustmentUI
 import EditorCore
 import Localization
 import XCTest
@@ -120,6 +121,94 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         XCTAssertEqual(model.selectedLibraryID, other.id, "The user stays where they are")
         XCTAssertNil(model.selectedPhotoID)
         XCTAssertNil(model.alert)
+    }
+
+    /// Starts on one folder and saves into another one, as after a stack.
+    func testTheNewPhotoOpensAlsoWhenAnotherFolderIsOnScreen() async throws {
+        let services = try services(), elsewhere = supportDirectory.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let other = try await services.libraryService.addLibrary(at: elsewhere, displayName: "Other")
+        let model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
+        model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        model.presentSkyColors()
+        let session = try XCTUnwrap(model.skyColor)
+        model.requestSelectLibrary(other.id)
+        await waitUntilAppCondition("the other folder") { await MainActor.run { model.selectedLibraryID == other.id } }
+        await session.open()
+        session.save()
+        let name = "A" + L10n.t("-sky") + ".dng"
+        await waitUntilAppCondition("the photo in the editor", timeout: 60) { await MainActor.run { model.editor.photo?.filename == name } }
+        XCTAssertEqual(model.selectedLibraryID, first)
+        XCTAssertGreaterThan(model.editor.adjustments.exposure, 0)
+        XCTAssertNil(model.alert)
+    }
+
+    /// The second one is there before the scan has found the first one.
+    func testTwoNewPhotosBothGetTheirBrightness() async throws {
+        let services = try services(), model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
+        model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        model.presentSkyColors()
+        let finish = try XCTUnwrap(model.skyColor).didFinish, names = ["One.dng", "Two.dng"]
+        var bright = PhotoAdjustments.neutral
+        for (i, name) in names.enumerated() {
+            let url = libraryRoot.appendingPathComponent(name)
+            try FileManager.default.copyItem(at: libraryRoot.appendingPathComponent("A-stack.dng"), to: url)
+            bright.exposure = Double(i + 1)
+            finish(url, bright)
+        }
+        await waitUntilAppCondition("the last one in the editor", timeout: 30) { await MainActor.run { model.editor.photo?.filename == "Two.dng" } }
+        XCTAssertEqual(model.editor.adjustments.exposure, 2)
+        await waitUntilAppCondition("the brightness of both", timeout: 30) {
+            let photos = (try? await services.libraryService.photos(inLibrary: first)) ?? []
+            return names.allSatisfy { name in photos.first { $0.filename == name }?.hasEdits == true }
+        }
+        let photos = try await services.libraryService.photos(inLibrary: first), one = try XCTUnwrap(photos.first { $0.filename == "One.dng" })
+        let edits = try await services.libraryService.readAdjustments(for: one)
+        XCTAssertEqual(edits.exposure, 1)
+        XCTAssertNil(model.alert)
+    }
+
+    func testEveryStepOfTheWindowHasAWayOut() async throws {
+        let model = try await model()
+        model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        model.presentSkyColors()
+        let session = try XCTUnwrap(model.skyColor)
+        var closed = 0
+        let window = SkyColorWindow(session: session) { closed += 1 }
+        XCTAssertNil(window.main, "Nothing to save while it reads")
+        XCTAssertEqual(window.leave.title, L10n.t("Cancel"))
+        window.leave.run()
+        XCTAssertEqual(closed, 1)
+        await session.open()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(window.main?.title, L10n.t("Save and Start Editing"))
+        XCTAssertEqual(window.main?.isEnabled, true)
+        window.main?.run()
+        XCTAssertEqual(session.phase, .saving)
+        XCTAssertEqual(window.main?.isEnabled, false)
+        window.leave.run()
+        XCTAssertEqual(session.phase, .ready, "Cancelling goes back to the choices")
+        XCTAssertEqual(closed, 1)
+        window.leave.run()
+        XCTAssertEqual(closed, 2)
+        await session.closeAndWait()
+
+        let nothing = SkyColorSession(url: libraryRoot.appendingPathComponent("DSC0.ARW"), renderer: Renderer())
+        await nothing.open()
+        let failed = SkyColorWindow(session: nothing) { closed += 1 }
+        XCTAssertEqual(failed.leave.title, L10n.t("Close"))
+        XCTAssertNil(failed.main)
+        failed.leave.run()
+        XCTAssertEqual(closed, 3)
+    }
+
+    func testTheMapStaysOnThePhotoWhenTheUserZooms() {
+        var viewport = CanvasViewportState(scale: 1, offset: .zero, mode: .fit)
+        let frame = CGRect(x: 20, y: 40, width: 600, height: 400), size = CGSize(width: 640, height: 480)
+        XCTAssertEqual(EditorView.zoomed(frame, viewport, in: size), frame)
+        (viewport.scale, viewport.offset) = (2, CGSize(width: 30, height: -10))
+        // As `scaleEffect` around the middle, then `offset`.
+        XCTAssertEqual(EditorView.zoomed(frame, viewport, in: size), CGRect(x: -250, y: -170, width: 1200, height: 800))
     }
 
     func testTheMapChangesNeitherTheEditsNorTheExport() async throws {

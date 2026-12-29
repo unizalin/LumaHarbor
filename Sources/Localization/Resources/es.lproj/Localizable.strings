@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "No se ha podido leer “%@”, así que no se ha creado ningún archivo.";
 "The folder “%@” is not available. Check the drive or choose another folder." = "La carpeta “%@” no está disponible. Comprueba la unidad o elige otra carpeta.";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "No se puede guardar en la carpeta “%@”. Elige otra carpeta.";
+"The folder “%@” is not available. Check the drive." = "La carpeta “%@” no está disponible. Comprueba la unidad.";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "No se puede guardar en la carpeta “%@”. Copia antes la pila a otra carpeta.";
 "Not enough free space. About %@ is needed." = "No hay espacio suficiente. Se necesitan unos %@.";
 "Too many files have this name. Choose another name." = "Demasiados archivos tienen este nombre. Elige otro nombre.";
 "The file could not be saved. Check the drive and try again." = "No se ha podido guardar el archivo. Comprueba la unidad e inténtalo de nuevo.";

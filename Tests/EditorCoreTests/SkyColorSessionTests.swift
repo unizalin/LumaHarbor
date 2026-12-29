@@ -192,6 +192,11 @@ final class SkyColorSessionTests: XCTestCase {
         // One that is gone is named, and not called something else.
         let gone = folder.appendingPathComponent("gone.dng"), missing = await opened(gone)
         XCTAssertEqual(missing.phase, .failed(.file(.unreadable(path: gone.path))))
+        // A stack that was only copied in part is a stack all the same.
+        let part = folder.appendingPathComponent("part.dng")
+        try Data(contentsOf: stack()).prefix(200_000).write(to: part)
+        let damaged = await opened(part)
+        XCTAssertEqual(damaged.phase, .failed(.file(.unreadable(path: part.path))))
     }
 
     // MARK: - Leaving
@@ -257,10 +262,28 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertEqual(try files(), [sky, "A-stack.dng"].sorted())
     }
 
-    func testClosingWhileItStillReadsLeavesNothingBehind() async throws {
-        let session = session(try stack()), opening = Task { await session.open() }
-        await Task.yield()
+    /// The window takes a moment to go away, and its buttons still work then.
+    func testNothingIsSavedAfterClosing() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        XCTAssertTrue(session.canSave)
+        session.didFinish = { _, _ in XCTFail("The user cancelled") }
+        session.close()
+        XCTAssertFalse(session.canSave)
+        session.save()
+        XCTAssertEqual(session.phase, .ready)
         await session.closeAndWait()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(try files(), ["A-stack.dng"])
+    }
+
+    func testClosingWhileItStillReadsLeavesNothingBehind() async throws {
+        // The table of stars is read in the middle of it.
+        let session = session(try stack()), opening = Task { await session.open() }
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(session.phase, .reading, "It should still be at work")
+        await session.closeAndWait()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
         await opening.value
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(session.phase, .reading)
@@ -289,11 +312,11 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertFalse(session.canSave)
         // The user puts it right somewhere else and comes back.
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
-        session.checkFolder()
+        session.checkFolderAgain()
+        XCTAssertNil(session.problem, "An old message beside a button that works")
         for _ in 0..<200 where session.folderProblem != nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(session.canSave)
         session.typedName = "Another"
-        XCTAssertNil(session.problem)
         session.save()
         await session.waitUntilIdle()
         XCTAssertEqual(try files(), ["A-stack.dng", "Another.dng"])

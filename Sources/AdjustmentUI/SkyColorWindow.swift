@@ -25,7 +25,7 @@ public struct SkyColorWindow: View {
         SheetHost { window }
             .interactiveDismissDisabled()
             .task { await session.open() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.checkFolder() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in session.checkFolderAgain() }
     }
 
     private var isWide: Bool {
@@ -149,7 +149,7 @@ public struct SkyColorWindow: View {
                 Text(verbatim: ".dng").foregroundStyle(.secondary)
             }
             if session.hasEdits { note(L10n.t("Your edits of the stack are not carried over to the new file.")) }
-            if let problem = session.folderProblem ?? session.problem { warning(StarStackText.problem(problem)) }
+            if let problem = session.folderProblem ?? session.problem { warning(SkyText.problem(problem)) }
         }
     }
 
@@ -265,7 +265,10 @@ public struct SkyColorWindow: View {
     @ViewBuilder
     private var colorRows: some View {
         SheetRow(L10n.t("Calibration"), showsControlLabel: true) {
-            Toggle(L10n.t("Use the real colors of the stars"), isOn: $session.calibrates).disabled(session.white == nil)
+            Toggle(L10n.t("Use the real colors of the stars"), isOn: Binding(
+                get: { session.white != nil && session.calibrates }, set: { session.calibrates = $0 }
+            ))
+            .disabled(session.white == nil)
             switch session.white?.source {
             case .knownStars(let count)?: note(String(format: L10n.t("A star like the Sun becomes white. Measured from %d known stars."), count))
             case .allStars?: note(L10n.t("Too few known stars, so the usual color of all stars is used. That is less exact."))
@@ -291,9 +294,18 @@ public struct SkyColorWindow: View {
 /// Shows something for as long as it is pressed, with the mouse or the space bar.
 private struct SkyHoldStyle: PrimitiveButtonStyle {
     @Binding var isHeld: Bool
+
+    func makeBody(configuration: Configuration) -> some View { SkyHoldButton(configuration: configuration, isHeld: $isHeld) }
+}
+
+private struct SkyHoldButton: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    @Binding var isHeld: Bool
+    @State private var isKeyDown = false
+    @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         configuration.label
             .padding(.horizontal, 12)
             .frame(minHeight: SheetRowMetrics.controlHeight)
@@ -301,12 +313,23 @@ private struct SkyHoldStyle: PrimitiveButtonStyle {
             .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Rectangle())
             .focusable(isEnabled, interactions: .activate)
+            .focused($isFocused)
             .onKeyPress(keys: [.space], phases: .all) { press in
-                isHeld = press.phase != .up
+                isKeyDown = press.phase != .up
+                isHeld = isKeyDown
                 return .handled
             }
+            // Somebody else hears of the end then. VoiceOver switches without
+            // the key, and that stays.
+            .onChange(of: isFocused) { if !isFocused { releaseKey() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in releaseKey() }
             .gesture(DragGesture(minimumDistance: 0).onChanged { _ in isHeld = true }.onEnded { _ in isHeld = false })
             .accessibilityAction { configuration.trigger() }
+    }
+
+    private func releaseKey() {
+        guard isKeyDown else { return }
+        (isKeyDown, isHeld) = (false, false)
     }
 }
 #endif

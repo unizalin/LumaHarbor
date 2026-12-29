@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "« %@ » est illisible, aucun fichier n’a été créé.";
 "The folder “%@” is not available. Check the drive or choose another folder." = "Le dossier « %@ » n’est pas disponible. Vérifiez le disque ou choisissez un autre dossier.";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "Impossible d’enregistrer dans le dossier « %@ ». Choisissez un autre dossier.";
+"The folder “%@” is not available. Check the drive." = "Le dossier « %@ » n’est pas disponible. Vérifiez le disque.";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "Impossible d’enregistrer dans le dossier « %@ ». Copiez d’abord la pile dans un autre dossier.";
 "Not enough free space. About %@ is needed." = "Espace libre insuffisant. Il faut environ %@.";
 "Too many files have this name. Choose another name." = "Trop de fichiers portent ce nom. Choisissez un autre nom.";
 "The file could not be saved. Check the drive and try again." = "Impossible d’enregistrer le fichier. Vérifiez le disque et réessayez.";

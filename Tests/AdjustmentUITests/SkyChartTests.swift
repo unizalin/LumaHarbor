@@ -47,6 +47,24 @@ final class SkyChartTests: XCTestCase {
         mirrored.flipHorizontal = true
         XCTAssertEqual(try XCTUnwrap(place("Vega", in: drawing(mirrored))).x, 40 + (1 - vega.x) * 600, accuracy: 0.01)
 
+        // Straightening turns the map and keeps its shape.
+        var straight = GeometryAdjustments.neutral
+        straight.straightenDegrees = 6
+        let plain = drawing(), askew = drawing(straight)
+        func line(_ a: String, _ b: String, in drawing: SkyChartLayout.Drawing) throws -> (length: Double, angle: Double) {
+            let from = try XCTUnwrap(place(a, in: drawing)), to = try XCTUnwrap(place(b, in: drawing)), x = to.x - from.x, y = to.y - from.y
+            return (Double(hypot(x, y)), Double(atan2(y, x)) * 180 / .pi)
+        }
+        let names = Set(plain.marks.map(\.name)).intersection(askew.marks.map(\.name)).sorted()
+        XCTAssertGreaterThan(names.count, 3)
+        var scales: [Double] = []
+        for other in names.dropFirst() {
+            let old = try line(names[0], other, in: plain), new = try line(names[0], other, in: askew)
+            scales.append(new.length / old.length)
+            XCTAssertEqual(abs(remainder(new.angle - old.angle, 360)), 6, accuracy: 0.05, other)
+        }
+        XCTAssertEqual(try XCTUnwrap(scales.min()), try XCTUnwrap(scales.max()), accuracy: 0.001)
+
         // Only one half of the photo: names of the other half are gone.
         var cropped = GeometryAdjustments.neutral
         cropped.crop = NormalizedCropRect(x: vega.x - 0.1, y: vega.y - 0.1, width: 0.2, height: 0.2)
@@ -104,6 +122,11 @@ final class SkyChartTests: XCTestCase {
         for center in [SkyColorSession.MilkyWayCenter.neverHere, .notNow, .up(degrees: 34)] { XCTAssertFalse(SkyColorWindow.text(center).isEmpty) }
         XCTAssertTrue(SkyColorWindow.text(.up(degrees: 34)).contains("34"))
         for problem in [SkyColorSession.Problem.trails, .alreadyClean, .notAStack] { XCTAssertFalse(SkyText.problem(problem).isEmpty) }
+        // The file goes beside the stack, so the window has no other folder to offer.
+        for problem in [StarStackError.folderUnavailable(path: "/a/Night"), .folderNotWritable(path: "/a/Night")] {
+            XCTAssertTrue(SkyText.problem(problem).contains("Night"))
+            XCTAssertNotEqual(SkyText.problem(problem), StarStackText.problem(problem))
+        }
     }
     #endif
 }

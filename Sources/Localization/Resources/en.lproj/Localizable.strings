@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "“%@” could not be read, so no file was made.";
 "The folder “%@” is not available. Check the drive or choose another folder." = "The folder “%@” is not available. Check the drive or choose another folder.";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "Nothing can be saved in the folder “%@”. Choose another folder.";
+"The folder “%@” is not available. Check the drive." = "The folder “%@” is not available. Check the drive.";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "Nothing can be saved in the folder “%@”. Copy the stack to another folder first.";
 "Not enough free space. About %@ is needed." = "Not enough free space. About %@ is needed.";
 "Too many files have this name. Choose another name." = "Too many files have this name. Choose another name.";
 "The file could not be saved. Check the drive and try again." = "The file could not be saved. Check the drive and try again.";

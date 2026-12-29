@@ -131,6 +131,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     private var working: Task<Void, Never>?
     private var saving: Task<Void, Never>?
     private var looking: Task<Void, Never>?
+    private var folderCheck: Task<Void, Never>?
     private var isClosed = false
 
     /// - Parameters:
@@ -178,13 +179,11 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         do {
             let reading = try await runOffActor(priority: .userInitiated) {
                 Self.removeOldWorkFolders()
-                guard let kind = StackKind(url) else {
-                    throw FileManager.default.isReadableFile(atPath: url.path) ? Problem.notAStack : .file(.unreadable(path: url.path))
-                }
-                switch kind {
+                switch StackKind(url) {
                 case .trails: throw Problem.trails
                 case .clean: throw Problem.alreadyClean
-                case .stars: break
+                // Reading it finds out whether it is a photo or damaged.
+                case .stars, nil: break
                 }
                 let stars = try NightSkyPhoto(url), notes = SkyNotes(url)
                 try Task.checkCancellation()
@@ -197,7 +196,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
             use(reading)
         } catch {
             guard !isClosed, !Task.isCancelled else { return }
-            phase = .failed(error as? Problem ?? .file(Self.known(error)))
+            phase = .failed(error is CleanSkyError ? .notAStack : error as? Problem ?? .file(Self.known(error)))
         }
     }
 
@@ -371,23 +370,34 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     public var fileName: String { StarStackSession.usableName(typedName ?? suggestedName) }
 
-    /// Again after the user was somewhere else, maybe to make room.
-    public func checkFolder() {
+    /// After the user was somewhere else, maybe to make room.
+    public func checkFolderAgain() {
         guard phase == .ready, !isClosed else { return }
+        switch problem {
+        // The check says it again when it is still so.
+        case .folderUnavailable, .folderNotWritable, .notEnoughSpace: if made?.choice == choice { problem = nil }
+        default: break
+        }
+        checkFolder()
+    }
+
+    private func checkFolder() {
         let folder = url.deletingLastPathComponent(), cleaner = cleaner, url = url
-        Task { [weak self] in
+        folderCheck?.cancel()
+        folderCheck = Task { [weak self] in
             // A drive that fell asleep must not hold up the window.
             let found: StarStackError? = await Task.detached {
                 do { try cleaner.check(folder, for: url); return nil } catch { return Self.known(error) }
             }.value
-            guard let self, !self.isClosed else { return }
+            // A late answer must not take the place of a newer one.
+            guard let self, !self.isClosed, !Task.isCancelled else { return }
             self.folderProblem = found
         }
     }
 
     /// After a problem with the new file the picture is still there, so the
     /// user can try again.
-    public var canSave: Bool { phase == .ready && folderProblem == nil && !fileName.isEmpty && (problem == nil || made?.choice == choice) }
+    public var canSave: Bool { phase == .ready && !isClosed && folderProblem == nil && !fileName.isEmpty && (problem == nil || made?.choice == choice) }
 
     /// Waits for the picture of the last choice, then puts it beside the stack.
     public func save() {
@@ -430,7 +440,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     /// Goes back to the choices. No file stays behind.
     public func stopSaving() {
-        guard phase == .saving else { return }
+        guard phase == .saving, !isClosed else { return }
         saving?.cancel()
         phase = .ready
         if made?.choice != choice { refresh() }
@@ -440,7 +450,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     public func close() {
         guard !isClosed else { return }
         isClosed = true
-        for task in [opening, looking, working, saving] { task?.cancel() }
+        for task in [opening, looking, working, saving, folderCheck] { task?.cancel() }
         stars = nil
         let opening = opening, working = working, saving = saving, folder = workFolder
         closing = Task {

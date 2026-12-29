@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "讀不到「%@」，沒有產生檔案。";
 "The folder “%@” is not available. Check the drive or choose another folder." = "找不到資料夾「%@」。請檢查硬碟，或選擇其他資料夾。";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "資料夾「%@」不能存檔。請選擇其他資料夾。";
+"The folder “%@” is not available. Check the drive." = "找不到資料夾「%@」。請檢查硬碟。";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "資料夾「%@」不能存檔。請先把疊圖複製到其他資料夾。";
 "Not enough free space. About %@ is needed." = "可用空間不夠，大約需要 %@。";
 "Too many files have this name. Choose another name." = "同名的檔案太多，請換一個檔名。";
 "The file could not be saved. Check the drive and try again." = "無法存檔。請檢查硬碟，然後再試一次。";

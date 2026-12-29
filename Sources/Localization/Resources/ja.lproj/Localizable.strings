@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "「%@」を読み込めなかったため、ファイルは作成されていません。";
 "The folder “%@” is not available. Check the drive or choose another folder." = "フォルダ「%@」が見つかりません。ドライブを確認するか、別のフォルダを選んでください。";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "フォルダ「%@」には保存できません。別のフォルダを選んでください。";
+"The folder “%@” is not available. Check the drive." = "フォルダ「%@」が見つかりません。ドライブを確認してください。";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "フォルダ「%@」には保存できません。先にスタックを別のフォルダへコピーしてください。";
 "Not enough free space. About %@ is needed." = "空き容量が足りません。約%@必要です。";
 "Too many files have this name. Choose another name." = "同じ名前のファイルが多すぎます。別の名前にしてください。";
 "The file could not be saved. Check the drive and try again." = "ファイルを保存できませんでした。ドライブを確認して、もう一度お試しください。";

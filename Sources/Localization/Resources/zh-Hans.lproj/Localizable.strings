@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "读不到“%@”，没有生成文件。";
 "The folder “%@” is not available. Check the drive or choose another folder." = "找不到文件夹“%@”。请检查硬盘，或选择其他文件夹。";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "文件夹“%@”不能存储文件。请选择其他文件夹。";
+"The folder “%@” is not available. Check the drive." = "找不到文件夹“%@”。请检查硬盘。";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "文件夹“%@”不能存储文件。请先把叠图复制到其他文件夹。";
 "Not enough free space. About %@ is needed." = "可用空间不够，大约需要 %@。";
 "Too many files have this name. Choose another name." = "同名的文件太多，请换一个文件名。";
 "The file could not be saved. Check the drive and try again." = "无法存储文件。请检查硬盘，然后重试。";

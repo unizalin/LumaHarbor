@@ -39,7 +39,19 @@ enum SkyText {
         case .trails: return L10n.t("Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way.")
         case .alreadyClean: return L10n.t("This photo already has a clean sky. To change it, choose the stack that it was made from.")
         case .notAStack: return L10n.t("This is not a stack of the night sky. Stack three or more photos first.")
-        case .file(let problem): return StarStackText.problem(problem)
+        case .file(let problem): return Self.problem(problem)
+        }
+    }
+
+    /// The new file always goes beside the stack, so there is no other folder
+    /// to choose.
+    static func problem(_ problem: StarStackError) -> String {
+        switch problem {
+        case .folderUnavailable(let path):
+            return String(format: L10n.t("The folder “%@” is not available. Check the drive."), (path as NSString).lastPathComponent)
+        case .folderNotWritable(let path):
+            return String(format: L10n.t("Nothing can be saved in the folder “%@”. Copy the stack to another folder first."), (path as NSString).lastPathComponent)
+        default: return StarStackText.problem(problem)
         }
     }
 }

@@ -1249,6 +1249,8 @@
 "“%@” could not be read, so no file was made." = "„%@“ konnte nicht gelesen werden, daher wurde keine Datei erstellt.";
 "The folder “%@” is not available. Check the drive or choose another folder." = "Der Ordner „%@“ ist nicht verfügbar. Prüfe das Laufwerk oder wähle einen anderen Ordner.";
 "Nothing can be saved in the folder “%@”. Choose another folder." = "Im Ordner „%@“ kann nichts gesichert werden. Wähle einen anderen Ordner.";
+"The folder “%@” is not available. Check the drive." = "Der Ordner „%@“ ist nicht verfügbar. Prüfe das Laufwerk.";
+"Nothing can be saved in the folder “%@”. Copy the stack to another folder first." = "Im Ordner „%@“ kann nichts gesichert werden. Kopiere den Stapel zuerst in einen anderen Ordner.";
 "Not enough free space. About %@ is needed." = "Nicht genug freier Speicher. Etwa %@ werden benötigt.";
 "Too many files have this name. Choose another name." = "Zu viele Dateien haben diesen Namen. Wähle einen anderen Namen.";
 "The file could not be saved. Check the drive and try again." = "Die Datei konnte nicht gesichert werden. Prüfe das Laufwerk und versuche es erneut.";
