@@ -23,7 +23,8 @@ extension CleanSkyPainter {
         let starsAllowed: CleanSkyPlane
         /// The brightness without fine details, red, green and blue.
         let base: [CleanSkyPlane]
-        /// Red and blue of the wide surroundings, as a part of the light.
+        /// Red and blue as a part of the light. Where there is little light they
+        /// are those of the wide surroundings.
         let red: CleanSkyPlane
         let blue: CleanSkyPlane
     }
@@ -73,7 +74,7 @@ extension CleanSkyPainter {
                 let color = far + (own.pixels[i] / level - far) * cleanSkyStep(level, 60, 240)
                 // Close to black it is nothing but the noise of the camera. The
                 // contrast of the finished photo makes the rest stronger again.
-                return 0.55 * color * cleanSkyStep(min(level, wide.pixels[i]), 40, 200)
+                return 0.55 * color * cleanSkyStep(level, 40, 200)
             }
             return around
         }

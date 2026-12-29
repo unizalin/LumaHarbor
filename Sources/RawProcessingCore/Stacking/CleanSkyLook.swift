@@ -222,15 +222,17 @@ extension CleanSkyPainter {
                 y -= 1
             }
         }
+        // A red roof under a lamp is as green as the sky, so for bright ground
+        // the colour that is strongest there counts.
+        let red = look.small[0], blue = look.small[2], usual = max(1, green.percentile(0.5))
+        func toGreen(_ color: CleanSkyPlane) -> Float { min(4, max(0.25, usual / max(1, color.percentile(0.5)))) }
+        let toRed = toGreen(red), toBlue = toGreen(blue)
+        capped.fill { min(1200, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
+        let strongest = capped.blurred(1.2)
         if let horizon {
             // Bright ground looks like sky, and only the model knows it. Its
             // border is rough, so dark ground is better off without it.
-            // A red roof under a lamp is as green as the sky, so the colour that
-            // is strongest there counts.
-            let red = look.small[0], blue = look.small[2], usual = green.percentile(0.5)
-            let toRed = usual / max(1, red.percentile(0.5)), toBlue = usual / max(1, blue.percentile(0.5))
-            capped.fill { min(1200, max(0, green.pixels[$0], red.pixels[$0] * toRed, blue.pixels[$0] * toBlue)) }
-            let strongest = capped.blurred(1.2), plane = StackPlane(width: w, height: h, pixels: (0..<w * h).map { strongest.pixels[$0] })
+            let plane = StackPlane(width: w, height: h, pixels: (0..<w * h).map { strongest.pixels[$0] })
             let border = StackSkyBorder.snapped(horizon, to: plane), joined = Self.joinedToTheLowerEdge(border)
             var all = 0, bright = 0, sky = 0
             for i in 0..<w * h {
@@ -243,9 +245,10 @@ extension CleanSkyPainter {
             // no sense, and what hangs in the sky is a cloud.
             if sky * 10 > w * h, bright * 5 > all {
                 found.fill { joined[$0] ? max(found.pixels[$0], 1 - border.pixels[$0]) : found.pixels[$0] }
-                addDarkPlaces(light, limit, to: found)
             }
         }
+        addDarkPlaces(light, to: found)
+        addLitPlaces(strongest, to: found)
         var count = 0
         for i in 0..<w * h where found.pixels[i] > 0 { count += 1 }
         guard Double(count) > 0.002 * Double(w * h) else { return nil }
@@ -255,8 +258,10 @@ extension CleanSkyPainter {
     }
 
     /// A dark hut behind bright grass does not reach the lower edge.
-    private func addDarkPlaces(_ light: CleanSkyPlane, _ limit: Float, to ground: CleanSkyPlane) {
+    private func addDarkPlaces(_ light: CleanSkyPlane, to ground: CleanSkyPlane) {
         let w = ground.width, h = ground.height
+        // Bright ground says nothing about how dark the sky can be.
+        let limit = 0.45 * light.percentile(0.5) { ground.pixels[$0] < 0.5 }
         var next = (0..<w * h).filter { ground.pixels[$0] >= 0.5 }
         while let i = next.popLast() {
             let x = i % w, y = i / w
@@ -270,6 +275,29 @@ extension CleanSkyPainter {
                     break
                 }
             }
+        }
+    }
+
+    /// A lit tent on dark ground is much brighter than the sky, also than an
+    /// aurora between branches. What reaches the upper edge is always sky.
+    private func addLitPlaces(_ light: CleanSkyPlane, to ground: CleanSkyPlane) {
+        let w = ground.width, h = ground.height, limit = 2 * light.percentile(0.5) { ground.pixels[$0] < 0.5 }
+        var seen = (0..<w * h).map { ground.pixels[$0] >= 0.5 }, islands: [[Int]] = []
+        for start in 0..<w * h where !seen[start] {
+            var island = [start], done = 0
+            seen[start] = true
+            while done < island.count {
+                let i = island[done], x = i % w
+                done += 1
+                for next in [x > 0 ? i - 1 : i, x < w - 1 ? i + 1 : i, max(i - w, i % w), i + w < w * h ? i + w : i] where !seen[next] {
+                    seen[next] = true
+                    island.append(next)
+                }
+            }
+            islands.append(island)
+        }
+        for island in islands where !island.contains(where: { $0 < w }) && stackMedian(island.map { light.pixels[$0] }) > limit {
+            for i in island { ground.pixels[i] = 1 }
         }
     }
 

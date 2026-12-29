@@ -321,9 +321,27 @@ final class StarStackerTests: XCTestCase {
                     }
                 }
             }
-            // The lamp is no ground either.
-            let sky = try [dark, lit].map { made in try XCTUnwrap(made.plan.sky) }.map { plane in plane.pixels.prefix(plane.width * 80).reduce(0, +) }
-            XCTAssertEqual(sky[1], sky[0], accuracy: 0.01 * sky[0], name)
+            // No small bright spots around the place of the lamp either, and
+            // it is no ground.
+            let sky = try [dark, lit].map { try XCTUnwrap($0.plan.sky) }
+            for i in 0..<120 * 100 {
+                let x = 270 + i % 120, y = 80 + i / 120
+                // With another reference the stars are in other places.
+                for (was, now) in zip(dark.pictures, lit.pictures) where lit.plan.referenceIndex == 2 {
+                    XCTAssertLessThan(now.value(x, y).y - was.value(x, y).y, 0.15, "\(name) at \(x), \(y)")
+                }
+                XCTAssertEqual(sky[1].pixels[y / 2 * 240 + x / 2], sky[0].pixels[y / 2 * 240 + x / 2], accuracy: 0.3, "\(name) at \(x), \(y)")
+            }
+        }
+    }
+
+    /// Only the photos next to the reference are looked at for a better one,
+    /// but a lamp can shine in any.
+    func testALampFarFromTheReferenceIsFound() async throws {
+        for (flaws, hasLamps) in [([:], false), ([8: .lamp], true)] as [([Int: Reader.Flaw], Bool)] {
+            let plan = try await StarStacker(reader: Reader(scene: scene(9), flaws: flaws)).plan(photos(9))
+            XCTAssertEqual(plan.hasLamps, hasLamps)
+            XCTAssertEqual(plan.referenceIndex, 4)
         }
     }
 

@@ -87,7 +87,7 @@ package final class StackGroundFinder: @unchecked Sendable {
     /// Takes the found ground out of the sky.
     /// - Parameter lamps: Here the light changes from photo to photo, which
     ///   tells nothing about the ground, so the sky stays as the model saw it.
-    package func refined(except lamps: [StackSkyLight.Lamps] = []) -> StackPlane {
+    package func refined(except lamps: StackSkyLight.Lamps? = nil) -> StackPlane {
         var difference = [Float](repeating: 0, count: width * height), total = difference
         let around = StackPlane(width: width, height: height, pixels: difference.indices.map { moved[$0].mean }).boxBlurred(radius: 24)
         for i in difference.indices where moved[i].count >= 4 {
@@ -115,7 +115,7 @@ package final class StackGroundFinder: @unchecked Sendable {
         for y in 0..<height {
             let row = StackPlaneRow(sky, y: y, height: height, width: width)
             for x in 0..<width {
-                let ground = lamps.contains { $0.contains(x, y) } ? 0 : min(1, soft.pixels[y * width + x] * 2)
+                let ground = lamps?.contains(x, y) == true ? 0 : min(1, soft.pixels[y * width + x] * 2)
                 result[y * width + x] = row[x] * (1 - ground)
             }
         }

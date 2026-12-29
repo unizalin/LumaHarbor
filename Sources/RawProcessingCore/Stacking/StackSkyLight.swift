@@ -15,7 +15,7 @@ package final class StackSkyLight: Sendable {
         /// The cells that cannot be matched: a lamp shines in only one of the two.
         package let unlike: Set<Int>
         /// Whether one of them is far brighter than the sky. A piece of the
-        /// ridge at a rough border never is.
+        /// ridge at a rough border is not.
         package let hasLamp: Bool
 
         /// One row of the grid, stretched smoothly over the picture.
@@ -143,7 +143,7 @@ package final class StackSkyLight: Sendable {
             if more.isEmpty {
                 return Difference(
                     cell: self.cell, columns: columns, rows: rows, values: Self.fading(smooth, unlike, columns), unlike: unlike,
-                    hasLamp: strongest > 3 * skyLight
+                    hasLamp: strongest > max(limit, 3 * skyLight)
                 )
             }
             for cell in more {

@@ -47,7 +47,8 @@ extension CleanSkyPainter {
         for _ in 0..<3 { green = green.smoothed() }
         // Close to the horizon there is a band of light, and below it the air
         // swallows some, blue first. No curved plane follows that. What is
-        // left where nothing but air can be is taken away as well.
+        // left beside the Milky Way is taken away as well. When nobody can tell
+        // where the Milky Way is, the band stays: it could be a part of it.
         let sky = skyCells(look, ground), spacing = Float(cell), isEmpty = Set(empty)
         return (0..<3).map { channel in
             func light(_ x: Float, _ y: Float) -> Float {
@@ -61,7 +62,14 @@ extension CleanSkyPainter {
             }
             var more = acrossRows(left.indices.map { isEmpty.contains($0) ? left[$0].map(clear) : nil }, columns, rows)
             // The air cannot add more light than there is.
-            for i in more.indices { if let left = left[i] { more[i] = min(more[i], left > 0 ? left : clear(left)) } }
+            for i in more.indices {
+                if let left = left[i] {
+                    more[i] = min(more[i], left > 0 ? left : clear(left))
+                } else if i >= columns {
+                    // The ground takes part when the cells are made smooth.
+                    more[i] = min(more[i], more[i - columns])
+                }
+            }
             let rest = CleanSkyGrid(columns: columns, rows: rows, start: spacing / 2, spacing: spacing, values: more).smoothed()
             // One more value on every side reaches over the edge of the picture.
             let values = (0..<(rows + 2) * (columns + 2)).map { i -> Float in
@@ -116,7 +124,7 @@ extension CleanSkyPainter {
                     if ground.pixels[y * smallWidth + x] == 0 { places.append(y * smallWidth + x) }
                 }
             }
-            if places.count == count { return look.cells[i] }
+            if count > 0, places.count == count { return look.cells[i] }
             guard places.count * 4 > count else { return nil }
             return SIMD3(stackMedian(places.map { look.small[0].pixels[$0] }), stackMedian(places.map { look.small[1].pixels[$0] }), stackMedian(places.map { look.small[2].pixels[$0] }))
         }
