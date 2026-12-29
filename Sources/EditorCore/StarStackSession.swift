@@ -84,6 +84,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private var running: (choice: Choice, task: Task<StarStackResult, any Error>)?
     /// Ends when the stacks that nobody wants any more have stopped.
     private var ending: Task<Void, Never>?
+    private var folderCheck: Task<Void, Never>?
     private var fullSingleURL: URL?
     private var isClosed = false
 
@@ -193,12 +194,14 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private func checkFolder() {
         guard let plan else { return }
         let folder = folder, stacker = stacker
-        Task { [weak self] in
+        folderCheck?.cancel()
+        folderCheck = Task { [weak self] in
             // A drive that fell asleep must not hold up the window.
             let found: StarStackError? = await Task.detached {
                 do { try stacker.check(folder, for: plan); return nil } catch { return Self.known(error) }
             }.value
-            guard let self, !self.isClosed, self.folder == folder else { return }
+            // A late answer must not take the place of a newer one.
+            guard let self, !self.isClosed, !Task.isCancelled else { return }
             folderProblem = found
         }
     }
@@ -385,5 +388,6 @@ public final class StarStackSession: ObservableObject, Identifiable {
         await looking?.value
         await stacking?.value
         await looking?.value
+        await folderCheck?.value
     }
 }

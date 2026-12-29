@@ -204,12 +204,12 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertEqual(session.problem, .folderNotWritable(path: folder.path))
         XCTAssertNil(session.progress)
         XCTAssertTrue(session.full.stacked === first)
+        XCTAssertNotNil(session.folderProblem)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
         let loads = log.loads
-        while session.folderProblem == nil { try await Task.sleep(for: .milliseconds(5)) }
         session.useFolder(folder)
-        while session.folderProblem != nil { try await Task.sleep(for: .milliseconds(5)) }
         await session.waitUntilIdle()
+        XCTAssertNil(session.folderProblem)
         XCTAssertTrue(session.full.stacked === first)
         XCTAssertEqual(log.loads, loads, "Nothing is stacked twice")
 
@@ -253,8 +253,11 @@ final class StarStackSessionTests: XCTestCase {
     func testCancelAtTheVeryEndLeavesNoButtonOff() async throws {
         let session = await session(4)
         session.start()
-        while try files().allSatisfy({ !$0.hasSuffix(".dng") }), session.phase == .stacking { await Task.yield() }
+        while session.progress?.step != .saving, session.phase == .stacking { await Task.yield() }
+        // The session cannot hear that the file is there while this waits.
+        for _ in 0..<60_000 where try files().allSatisfy({ !$0.hasSuffix(".dng") }) { usleep(500) }
         session.stop()
+        XCTAssertTrue(session.isStopping)
         await session.waitUntilIdle()
         XCTAssertFalse(session.isStopping)
         guard case .finished = session.phase else { return XCTFail("\(session.phase)") }
@@ -325,7 +328,7 @@ final class StarStackSessionTests: XCTestCase {
     func testAFolderThatIsReadOnlyIsNoticedBeforeTheWork() async throws {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
         let session = await session(4)
-        while session.folderProblem == nil { try await Task.sleep(for: .milliseconds(5)) }
+        await session.waitUntilIdle()
         XCTAssertEqual(session.folderProblem, .folderNotWritable(path: folder.path))
         XCTAssertFalse(session.canStart)
 
@@ -333,7 +336,8 @@ final class StarStackSessionTests: XCTestCase {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: other) }
         session.useFolder(other)
-        while session.folderProblem != nil { try await Task.sleep(for: .milliseconds(5)) }
+        await session.waitUntilIdle()
+        XCTAssertNil(session.folderProblem)
         XCTAssertFalse(session.isBesidePhotos)
         let name = session.fileName
         session.start()
