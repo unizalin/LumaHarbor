@@ -68,6 +68,16 @@ final class PhotoBurstGroupingTests: XCTestCase {
         XCTAssertTrue(grouping.isComplete)
     }
 
+    /// A stack has the capture time of one of its photos and looks like them.
+    func testAStackOfTheNightSkyStaysAlone() async {
+        var stack = photo("2-stack", at: 1)
+        stack.metadata.stackedPhotoCount = 9
+        let grouping = makeGrouping()
+        grouping.update(photos: [photo("1", at: 0), photo("2", at: 1), stack, photo("3", at: 2)])
+        await grouping.waitUntilCompared()
+        XCTAssertEqual(names(grouping), ["1+2+3", "2-stack"])
+    }
+
     func testTwoCamerasThatTakeTurnsEachKeepTheirBurst() async {
         let grouping = makeGrouping()
         grouping.update(photos: [

@@ -242,8 +242,9 @@ struct Gates {
     // MARK: - Helpers
 
     /// What is left of the lines: the highest of small means along each one.
+    /// Infinite when a line could not be measured, because that is no success.
     private func linesLeft(_ result: StackImage, _ unlined: StackImage, average: Bool = false) -> Double {
-        var worst = 0.0, crossings = 0
+        var worst = 0.0, crossings = 0, measured = 0
         for line in scene.lines where used.contains(line.frame) {
             var sums: [Double] = []
             let length = Int(simd_distance(line.from, line.to))
@@ -271,11 +272,15 @@ struct Gates {
                 if crosses { crossings += 1; continue }
                 if left.count == 40, between.count >= 20 { sums.append(abs(Double(between.reduce(0, +)) / Double(between.count))) }
             }
-            guard !sums.isEmpty else { continue }
+            guard !sums.isEmpty else {
+                print("nothing to measure on the line of frame", line.frame)
+                return .infinity
+            }
+            measured += sums.count
             worst = max(worst, average ? sums.reduce(0, +) / Double(sums.count) : sums.max()!)
         }
-        if crossings > 0, !average { print("left out where two lines cross", crossings) }
-        return worst
+        if !average { print("pieces of lines measured", measured, "left out where two lines cross", crossings) }
+        return measured > 0 ? worst : .infinity
     }
 
     /// Stands in for the sky mask of the app: soft over a few pixels.
