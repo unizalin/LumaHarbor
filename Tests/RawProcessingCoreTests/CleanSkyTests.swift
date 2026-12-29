@@ -447,8 +447,29 @@ final class CleanSkyTests: XCTestCase {
         let (picture, _) = try await cleaned(try stack(sky), horizon: horizon)
         // A quarter of its light, and not what is left after the light of the air is gone.
         for x in [100, 300, 500] { XCTAssertEqual(picture.middle(x, 372, 6).y, 105 + 20, accuracy: 35) }
+        // A cloud that the model takes for ground is still sky.
+        let island = StackPlane(width: w, height: h, pixels: (0..<w * h).map {
+            min(horizon.pixels[$0], min(1, max(0, (hypot(Float($0 % w) - 70, Float($0 / w) - 40) - 9) / 6)))
+        })
+        let (other, _) = try await cleaned(folder.appendingPathComponent("stack.dng"), horizon: island)
+        for y in stride(from: 90, to: 230, by: 4) {
+            for x in stride(from: 200, to: 360, by: 4) { XCTAssertEqual(other[x, y], picture[x, y], "\(x) \(y)") }
+        }
         // Without the model the photo still works.
         _ = try await cleaned(folder.appendingPathComponent("stack.dng"))
+    }
+
+    /// It can be wrong on a dark photo, and then the sky must not become ground.
+    func testAModelThatIsWrongAboutTheSkyChangesNothing() async throws {
+        let sky = Sky(), w = 144, h = 96, url = try stack(sky)
+        let (wanted, _) = try await cleaned(url)
+        let nothing = StackPlane(width: w, height: h, pixels: [Float](repeating: 0.2, count: w * h))
+        let little = StackPlane(width: w, height: h, pixels: (0..<w * h).map { $0 < 4 * w ? 1 : 0 })
+        let hole = StackPlane(width: w, height: h, pixels: (0..<w * h).map { hypot(Float($0 % w) - 70, Float($0 / w) - 40) < 12 ? 0 : 1 })
+        for (name, horizon) in [("no sky", nothing), ("hardly any sky", little), ("a hole in the sky", hole)] {
+            let (picture, _) = try await cleaned(url, horizon: horizon)
+            XCTAssertEqual(picture.values, wanted.values, name)
+        }
     }
 
     // MARK: - Other photos

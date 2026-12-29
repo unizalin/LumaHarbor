@@ -226,13 +226,19 @@ extension CleanSkyPainter {
             // Bright ground looks like sky, and only the model knows it. Its
             // border is rough, so dark ground is better off without it.
             let plane = StackPlane(width: w, height: h, pixels: (0..<w * h).map { light.pixels[$0] })
-            let border = StackSkyBorder.snapped(horizon, to: plane)
-            var all = 0, bright = 0
-            for i in 0..<w * h where border.pixels[i] < 0.5 {
+            let border = StackSkyBorder.snapped(horizon, to: plane), joined = Self.joinedToTheLowerEdge(border)
+            var all = 0, bright = 0, sky = 0
+            for i in 0..<w * h {
+                if border.pixels[i] >= 0.5 { sky += 1 }
+                guard joined[i] else { continue }
                 all += 1
                 if found.pixels[i] == 0 { bright += 1 }
             }
-            if bright * 5 > all { found.fill { max(found.pixels[$0], 1 - border.pixels[$0]) } }
+            // On a dark photo it can also be wrong. A stack without sky makes
+            // no sense, and what hangs in the sky is a cloud.
+            if sky * 10 > w * h, bright * 5 > all {
+                found.fill { joined[$0] ? max(found.pixels[$0], 1 - border.pixels[$0]) : found.pixels[$0] }
+            }
         }
         var count = 0
         for i in 0..<w * h where found.pixels[i] > 0 { count += 1 }
@@ -240,5 +246,20 @@ extension CleanSkyPainter {
         let result = found.blurred(1.2)
         result.fill { min(1, 4 * result.pixels[$0]) }
         return result
+    }
+
+    /// The ground of a border (0 is ground) without the islands in the sky.
+    private static func joinedToTheLowerEdge(_ border: StackPlane) -> [Bool] {
+        let w = border.width, h = border.height
+        var joined = [Bool](repeating: false, count: w * h), next = Array((h - 1) * w..<h * w)
+        while let i = next.popLast() {
+            guard !joined[i], border.pixels[i] < 0.5 else { continue }
+            joined[i] = true
+            if i % w > 0 { next.append(i - 1) }
+            if i % w < w - 1 { next.append(i + 1) }
+            if i >= w { next.append(i - w) }
+            if i < (h - 1) * w { next.append(i + w) }
+        }
+        return joined
     }
 }
