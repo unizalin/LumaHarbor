@@ -303,8 +303,6 @@ final class CleanSkyTests: XCTestCase {
         for k in 0..<3 { XCTAssertLessThan(abs(stackMedian(dark.map { $0[k] })), 0.08 * sky.band) }
     }
 
-    /// Without a Milky Way nothing may be invented, and the noise must not be
-    /// brightened as if the photos were too dark.
     /// The colour of a star is its own, not that of the light around it.
     func testAWhiteStarInAnAuroraStaysWhite() async throws {
         var sky = Sky()
@@ -321,14 +319,20 @@ final class CleanSkyTests: XCTestCase {
         }
     }
 
+    /// Without a Milky Way nothing may be invented, and the noise must not be
+    /// brightened as if the photos were too dark.
     func testASkyWithoutAMilkyWayStaysEven() async throws {
         var sky = Sky()
         (sky.band, sky.slope) = (0, .zero)
-        let (picture, adjustments) = try await cleaned(try stack(sky))
+        let (picture, _) = try await cleaned(try stack(sky))
         for y in stride(from: 12, to: sky.height, by: 24) {
             for x in stride(from: 12, to: sky.width, by: 24) { XCTAssertLessThan(abs(picture.middle(x, y).y - 110), 12) }
         }
-        XCTAssertLessThan(adjustments.exposure, 4.41)
+        var spread: Float = 0, count: Float = 0
+        for y in stride(from: 12, to: sky.height, by: 3) {
+            for x in stride(from: 12, to: sky.width, by: 3) { (spread, count) = (spread + abs(picture[x, y].y - 110), count + 1) }
+        }
+        XCTAssertLessThan(spread / count, 3)
     }
 
     // MARK: - Noise and stars
@@ -544,6 +548,7 @@ final class CleanSkyTests: XCTestCase {
         XCTAssertEqual(options, CleanSkyOptions(faintStars: 1, skyLight: 0, white: SIMD3(1, 1, 2)))
         (options.faintStars, options.skyLight, options.white) = (-3, .nan, SIMD3(-1, .infinity, 1))
         XCTAssertEqual(options.usable, CleanSkyOptions(faintStars: 0, skyLight: 0))
+        XCTAssertEqual(CleanSkyOptions(white: SIMD3(1e20, 1e-20, 0.5)), CleanSkyOptions(white: SIMD3(1, 1, 0.5)))
     }
 
     // MARK: - Files

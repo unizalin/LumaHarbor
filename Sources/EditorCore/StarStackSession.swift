@@ -299,17 +299,17 @@ public final class StarStackSession: ObservableObject, Identifiable {
     // MARK: - Stacking
 
     public func start() {
-        guard canStart, let plan else { return }
+        guard canStart, let needed = plan?.fileByteCount else { return }
         phase = .stacking
         problem = nil
         looking?.cancel()
         let choice = choice, folder = folder, name = fileName
         stacking = Task { [weak self, stacker] in
             do {
-                try await Task.detached { try stacker.check(folder, byteCount: plan.fileByteCount) }.value
+                try await Task.detached { try stacker.check(folder, byteCount: needed) }.value
                 // The drive may have needed a while, and the work has a task of its own.
                 try Task.checkCancellation()
-                guard let task = self?.fullSize(plan, choice) else { return }
+                guard let plan = self?.plan, let task = self?.fullSize(plan, choice) else { return }
                 let result = try await task.value
                 try Task.checkCancellation()
                 self?.showSaving(result.frameCount)

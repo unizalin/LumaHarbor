@@ -11,14 +11,22 @@ final class StackedFile: @unchecked Sendable {
     init(_ url: URL) throws {
         let file = open(url.path, O_RDONLY)
         guard file >= 0 else { throw StarStackError.unreadable(path: url.path) }
-        var beginning = Data(count: 65536)
-        let count = beginning.withUnsafeMutableBytes { pread(file, $0.baseAddress!, $0.count, 0) }
+        var beginning = Data(count: 65536), count = 0, isReadable = true
+        beginning.withUnsafeMutableBytes {
+            while isReadable, count < $0.count {
+                let more = pread(file, $0.baseAddress! + count, $0.count - count, off_t(count))
+                if more < 0, errno == EINTR { continue }
+                if more == 0 { break }
+                isReadable = more > 0
+                count += max(0, more)
+            }
+        }
         var status = stat()
-        let found = count > 0 ? LinearDNG.Layout(beginning.prefix(count)) : nil
+        let found = isReadable ? LinearDNG.Layout(beginning.prefix(count)) : nil
         guard let layout = found, fstat(file, &status) == 0, status.st_size >= off_t(layout.start + layout.width * layout.height * 6) else {
             close(file)
             // A photo is in order, but there is nothing in it to work on.
-            throw count > 0 && found == nil ? CleanSkyError.notAStackOfStars(path: url.path) : StarStackError.unreadable(path: url.path)
+            throw isReadable && count > 0 && found == nil ? CleanSkyError.notAStackOfStars(path: url.path) : StarStackError.unreadable(path: url.path)
         }
         self.layout = layout
         descriptor = file

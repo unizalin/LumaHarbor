@@ -251,19 +251,26 @@ final class StarStackSessionTests: XCTestCase {
 
     /// A drive that fell asleep answers late, and nobody waits for it any more.
     func testAClosedWindowKeepsNoPicturesForASlowDrive() async throws {
+        try await close(during: "the look at the folder") { $0.useFolder($1) }
+        try await close(during: "the start of the work") { session, _ in session.start() }
+    }
+
+    private func close(during step: String, _ begin: (StarStackSession, URL) -> Void) async throws {
         let slow = Log()
         let stacker = StarStacker(reader: reader(4)) { _ in slow.load(); return nil }
         let session = StarStackSession(photos: (0..<4).map { photo($0) }, stacker: stacker, previewBytes: 4_000_000)
         await session.analyse()
         await session.waitUntilIdle()
+        session.useFolder(folder)
+        await session.waitUntilIdle()
         weak var picture = session.small.single?.image
         XCTAssertNotNil(picture)
         slow.holdUp()
-        session.useFolder(folder)
+        begin(session, folder)
         while !slow.isHolding { try await Task.sleep(for: .milliseconds(5)) }
         session.close()
         for _ in 0..<4000 where picture != nil { try await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertNil(picture, "The analysis is still in memory")
+        XCTAssertNil(picture, "The analysis is still in memory after \(step)")
         slow.goOn()
         await session.waitUntilIdle()
     }

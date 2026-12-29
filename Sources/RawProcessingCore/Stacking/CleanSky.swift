@@ -13,7 +13,7 @@ public struct CleanSkyOptions: Equatable, Sendable {
     public init(faintStars: Double = 0.5, skyLight: Double = 1, white: SIMD3<Float> = SIMD3(1, 1, 1)) {
         self.faintStars = min(1, max(0, faintStars))
         self.skyLight = min(1, max(0, skyLight))
-        self.white = white.replacing(with: 1, where: .!(white .> 0) .| (white .== .infinity))
+        self.white = white.replacing(with: 1, where: .!(white .>= 0.001 .& white .<= 1000))
     }
 
     /// The same without values that make no sense.
