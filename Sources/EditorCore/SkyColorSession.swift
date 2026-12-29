@@ -222,7 +222,8 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         refresh()
     }
 
-    private static func degrees(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) }
+    /// With digits that `number` reads, in every language.
+    private static func degrees(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...4)).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))) }
 
     /// What the user typed, also with a comma. `nil` when it is no place on Earth.
     public var coordinates: SIMD2<Double>? {
@@ -374,8 +375,10 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     public func checkFolderAgain() {
         guard phase == .ready, !isClosed else { return }
         switch problem {
-        // The check says it again when it is still so.
-        case .folderUnavailable, .folderNotWritable, .notEnoughSpace: if made?.choice == choice { problem = nil }
+        case .folderUnavailable, .folderNotWritable, .notEnoughSpace:
+            // The check says it again when it is still so. A picture that could
+            // not be made gets another try.
+            if made?.choice == choice { problem = nil } else { refresh() }
         default: break
         }
         checkFolder()

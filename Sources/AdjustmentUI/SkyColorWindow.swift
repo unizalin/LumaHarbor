@@ -211,6 +211,8 @@ public struct SkyColorWindow: View {
         if let moment = session.moment, let city = session.clockCity, let zone = city.timeZone {
             SheetRow(L10n.t("Local time")) {
                 Text(SkyText.time(moment, in: zone))
+                    .accessibilityLabel(Text(L10n.t("Local time")))
+                    .accessibilityValue(Text(SkyText.time(moment, in: zone)))
                 if session.place == .coordinates { note(String(format: L10n.t("As the clocks in %@ show it."), SkyText.name(city))) }
                 if let center = session.milkyWayCenter { note(Self.text(center)) }
             }

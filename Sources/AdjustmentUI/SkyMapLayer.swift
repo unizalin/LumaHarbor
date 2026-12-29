@@ -61,7 +61,7 @@ public struct SkyMapLayer: View {
             switch map.status {
             case .shown(let chart):
                 SkyChartOverlay(
-                    chart: chart, parts: SkyChartParts(names: showsNames, figures: showsFigures, milkyWay: showsMilkyWay),
+                    chart: chart, parts: SkyChartParts(names: showsNames, figures: showsFigures, milkyWay: showsMilkyWay).orAll,
                     sourceSize: sourceSize, geometry: adjustments.geometry, lens: adjustments.lensCorrection,
                     imageFrame: imageFrame
                 )

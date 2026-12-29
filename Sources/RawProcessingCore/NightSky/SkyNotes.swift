@@ -58,7 +58,8 @@ public struct SkyNotes: Equatable, Sendable {
         focalLength = number(exif, kCGImagePropertyExifFocalLength, in: 1...5000)
         fullFrameFocalLength = number(exif, kCGImagePropertyExifFocalLenIn35mmFilm, in: 1...5000)
         // Not as a date, because the clocks here may have left out this hour.
-        time = ((exif?[kCGImagePropertyExifDateTimeOriginal] ?? tiff?[kCGImagePropertyTIFFDateTime]) as? String).flatMap(CameraTime.init)
+        time = (exif?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap(CameraTime.init)
+            ?? (tiff?[kCGImagePropertyTIFFDateTime] as? String).flatMap(CameraTime.init)
             ?? RawMetadata.from(imageProperties: properties).captureDate.map { CameraTime($0) }
         offset = (exif?[kCGImagePropertyExifOffsetTimeOriginal] as? String).flatMap(Self.seconds)
         if let latitude = (gps?[kCGImagePropertyGPSLatitude] as? NSNumber)?.doubleValue, let longitude = (gps?[kCGImagePropertyGPSLongitude] as? NSNumber)?.doubleValue,

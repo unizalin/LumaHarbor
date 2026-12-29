@@ -19,6 +19,10 @@ public struct SkyChartParts: Equatable, Sendable {
         self.figures = figures
         self.milkyWay = milkyWay
     }
+
+    /// The editor has only one switch, so a map that is on always shows
+    /// something there.
+    var orAll: SkyChartParts { names || figures || milkyWay ? self : SkyChartParts() }
 }
 
 /// Moves the map with everything that moves the photo below it.

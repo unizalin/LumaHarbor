@@ -61,7 +61,7 @@ final class SkyChartTests: XCTestCase {
         for other in names.dropFirst() {
             let old = try line(names[0], other, in: plain), new = try line(names[0], other, in: askew)
             scales.append(new.length / old.length)
-            XCTAssertEqual(abs(remainder(new.angle - old.angle, 360)), 6, accuracy: 0.05, other)
+            XCTAssertEqual(remainder(new.angle - old.angle, 360), 6, accuracy: 0.05, other)
         }
         XCTAssertEqual(try XCTUnwrap(scales.min()), try XCTUnwrap(scales.max()), accuracy: 0.001)
 
@@ -97,6 +97,9 @@ final class SkyChartTests: XCTestCase {
             SkyMapLayer.isAway(toolMode: tool, compareMode: mode, isShowingOriginal: original)
         }
         XCTAssertFalse(isAway())
+        // The editor cannot switch the parts on again.
+        XCTAssertEqual(SkyChartParts(names: false, figures: false, milkyWay: false).orAll, SkyChartParts())
+        XCTAssertEqual(SkyChartParts(names: false, figures: true, milkyWay: false).orAll, SkyChartParts(names: false, figures: true, milkyWay: false))
         XCTAssertFalse(isAway(.brush))
         XCTAssertTrue(isAway(.crop))
         XCTAssertTrue(isAway(.adjust, .sideBySide))
@@ -118,7 +121,7 @@ final class SkyChartTests: XCTestCase {
 
     #if os(macOS)
     @MainActor
-    func testEveryStepOfTheWindowHasAWayOut() {
+    func testTheMessagesOfTheWindow() {
         for center in [SkyColorSession.MilkyWayCenter.neverHere, .notNow, .up(degrees: 34)] { XCTAssertFalse(SkyColorWindow.text(center).isEmpty) }
         XCTAssertTrue(SkyColorWindow.text(.up(degrees: 34)).contains("34"))
         for problem in [SkyColorSession.Problem.trails, .alreadyClean, .notAStack] { XCTAssertFalse(SkyText.problem(problem).isEmpty) }

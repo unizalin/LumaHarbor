@@ -170,7 +170,13 @@ final class NightSkyTests: XCTestCase {
         let notes = SkyNotes([kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: written]])
         XCTAssertEqual(notes.time, CameraTime(written))
         XCTAssertEqual(notes.time?.text, written)
-        XCTAssertEqual(SkyNotes([kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: written]]).time, CameraTime(written))
+        for empty in ["", "0000:00:00 00:00:00"] {
+            let notes = SkyNotes([
+                kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFDateTime: written],
+                kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: empty]
+            ])
+            XCTAssertEqual(notes.time, CameraTime(written))
+        }
         for text in ["", "2026:13:08 02:30:00", "2026:02:30 02:30:00", "0000:00:00 00:00:00", "2026:03:08", "2026:03:08 25:00:00"] { XCTAssertNil(CameraTime(text), text) }
     }
 

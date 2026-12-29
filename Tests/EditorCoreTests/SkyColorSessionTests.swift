@@ -1,6 +1,7 @@
 import CoreGraphics
 import Localization
 import XCTest
+import os
 import simd
 @testable import EditorCore
 @testable import LumaHarborStackTrial
@@ -72,10 +73,10 @@ final class SkyColorSessionTests: XCTestCase {
     }
 
     private func session(
-        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
+        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, steps: [Double] = [1], freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
     ) -> SkyColorSession {
         var recognizer = SkyRecognizer()
-        recognizer.steps = [1]
+        recognizer.steps = steps
         return SkyColorSession(
             url: url, renderer: Renderer(), faintStars: faintStars, journey: journey,
             cleaner: CleanSky(reader: Reader(), freeBytes: freeBytes, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
@@ -278,9 +279,9 @@ final class SkyColorSessionTests: XCTestCase {
     }
 
     func testClosingWhileItStillReadsLeavesNothingBehind() async throws {
-        // The table of stars is read in the middle of it.
-        let session = session(try stack()), opening = Task { await session.open() }
-        try await Task.sleep(for: .milliseconds(60))
+        // With the wrong lens it tries everything and finds nothing.
+        let session = session(try stack(millimeters: 60), steps: SkyRecognizer().steps), opening = Task { await session.open() }
+        try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(session.phase, .reading, "It should still be at work")
         await session.closeAndWait()
         XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
@@ -289,7 +290,7 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertEqual(session.phase, .reading)
         XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
         // The window can go away and come back before it is closed.
-        let again = self.session(folder.appendingPathComponent("A-stack.dng")), stopped = Task { await again.open() }
+        let again = self.session(try stack("B-stack")), stopped = Task { await again.open() }
         stopped.cancel()
         await stopped.value
         XCTAssertEqual(again.phase, .reading)
@@ -320,6 +321,24 @@ final class SkyColorSessionTests: XCTestCase {
         session.save()
         await session.waitUntilIdle()
         XCTAssertEqual(try files(), ["A-stack.dng", "Another.dng"])
+    }
+
+    func testAPictureThatHadNoRoomIsMadeWhenThereIsRoom() async throws {
+        let room = OSAllocatedUnfairLock(initialState: Int64(1000)), session = session(try stack(), freeBytes: { _ in room.withLock { $0 } })
+        await session.open()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.problem)
+        XCTAssertNil(session.after)
+        session.checkFolderAgain()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.problem, "Nothing has changed")
+        room.withLock { $0 = 1 << 40 }
+        session.checkFolderAgain()
+        await session.waitUntilIdle()
+        for _ in 0..<200 where session.folderProblem != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(session.problem)
+        XCTAssertNotNil(session.after)
+        XCTAssertTrue(session.canSave)
     }
 
     func testAFullDriveOrALockedFolderIsNamed() async throws {

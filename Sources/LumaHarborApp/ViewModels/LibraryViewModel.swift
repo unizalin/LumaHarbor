@@ -1459,8 +1459,8 @@ public final class LibraryViewModel: ObservableObject {
             // The settings have to be there before the editor reads them.
             Task {
                 await brightening.value
-                // The user may have gone to another folder meanwhile.
-                if selectedLibraryID == photo.libraryID { requestSelectPhoto(photo.id) }
+                // The user may have chosen something else meanwhile.
+                if selectedLibraryID == photo.libraryID, pendingSelection == nil { requestSelectPhoto(photo.id) }
             }
             return
         }
