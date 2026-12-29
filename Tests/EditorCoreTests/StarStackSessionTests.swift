@@ -230,6 +230,8 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertNotEqual(session.fileName, night)
         session.typedName = " .Night/2026: one.DNG "
         XCTAssertEqual(session.fileName, "Night-2026- one")
+        session.typedName = ". .hidden"
+        XCTAssertEqual(session.fileName, "hidden")
         session.typedName = "  "
         XCTAssertFalse(session.canStart)
         session.typedName = nil
@@ -241,6 +243,17 @@ final class StarStackSessionTests: XCTestCase {
         let session = StarStackSession(photos: [original, photo(0, copyOf: original.photo.id), photo(1)], stacker: StarStacker(reader: reader(2)))
         XCTAssertEqual(session.items.map(\.id), [original.photo.id, session.items[1].id])
         XCTAssertEqual(session.items.count, 2)
+    }
+
+    /// A drive that wakes up answers late. Cancel must not wait for the whole work.
+    func testCancelBeforeTheWorkBeginsStartsNothing() async throws {
+        let session = await session(4)
+        session.start()
+        session.stop()
+        await session.waitUntilIdle()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(log.loads, 0)
+        XCTAssertEqual(try files(), [])
     }
 
     func testClosingStopsTheWork() async throws {
@@ -259,10 +272,21 @@ final class StarStackSessionTests: XCTestCase {
         reader.findsSky = false
         let session = await session(4, reader)
         XCTAssertFalse(session.findsGround)
-        let picture = session.small.stacked
+        func pixels() throws -> [Float] { try XCTUnwrap(session.small.stacked).image.light().pixels }
+        let separate = try pixels()
         session.keepsGround = false
         await session.waitUntilIdle()
-        XCTAssertNotNil(picture)
+        let together = try pixels()
+        XCTAssertTrue(separate == together, "There is nothing to keep apart")
         XCTAssertTrue(session.canStart)
+
+        // With a horizon the choice changes the ground and nothing else.
+        let other = await self.session(4)
+        XCTAssertTrue(other.findsGround)
+        let still = try XCTUnwrap(other.small.stacked).image.light().pixels
+        other.keepsGround = false
+        await other.waitUntilIdle()
+        let moving = try XCTUnwrap(other.small.stacked).image.light().pixels
+        XCTAssertFalse(still == moving)
     }
 }

@@ -1387,9 +1387,13 @@ public final class LibraryViewModel: ObservableObject {
 
     private func starStackFinished(_ outcome: StarStackOutcome, in library: LibraryFolder, selection: Set<PhotoID>) {
         isShowingStarStack = false
-        guard let path = Self.path(of: outcome.url, in: library) else { return }
-        awaitedStack = (library.id, path, selection, false)
-        updater.check(library.id)
+        if let path = Self.path(of: outcome.url, in: library) {
+            awaitedStack = (library.id, path, selection, false)
+            updater.check(library.id)
+        } else if let place = starStackPlace {
+            // The user chose a folder of another library.
+            updater.check(place.library.id)
+        }
     }
 
     /// `nil` when the file is not in this folder.

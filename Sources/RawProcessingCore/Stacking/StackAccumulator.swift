@@ -150,13 +150,15 @@ package final class StackAccumulator: @unchecked Sendable {
         return sum / count
     }
 
-    /// Whether something much brighter than the sky is at most six pixels away.
+    /// Whether something much brighter than the sky is at most six pixels away
+    /// in all frames. A satellite is only in one or two of them.
     private func isNearStar(_ index: Int, _ noise: StackNoise) -> Bool {
         let x = index % width, y = index / width, limit = noise.sky + 8 * noise[noise.sky]
         for row in stride(from: max(0, y - 6), through: min(height - 1, y + 6), by: 2) {
             for column in stride(from: max(0, x - 6), through: min(width - 1, x + 6), by: 2) {
-                let i = row * width + column, sum = sums.address[i]
-                if sum.x + sum.y + sum.z > 3 * limit * Float(counts.address[i] & Self.number) { return true }
+                let i = row * width + column, sum = sums.address[i], count = Float(counts.address[i] & Self.number)
+                let most = Float(brightest.address[2 * i].w) + Float(brightest.address[2 * i + 1].w)
+                if count >= 3, (sum.x + sum.y + sum.z) / 3 - most > limit * (count - 2) { return true }
             }
         }
         return false

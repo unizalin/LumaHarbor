@@ -96,7 +96,7 @@ struct StarStackSmallFrames: Sendable {
     ///   - width: Half the size of the photos.
     ///   - bytes: For all copies together.
     init(width: Int, height: Int, count: Int, bytes: Int) {
-        let pixels = max(40_000, Double(bytes) / Double(max(1, count) * MemoryLayout<SIMD4<Float16>>.stride))
+        let pixels = Double(bytes) / Double(max(1, count) * MemoryLayout<SIMD4<Float16>>.stride)
         let bySpace = (Double(width * height) / pixels).squareRoot()
         // More than a window can show would be a waste.
         let bySide = Double(max(width, height)) / 1_200
@@ -107,6 +107,7 @@ struct StarStackSmallFrames: Sendable {
 extension StackImage {
     /// The mean of every square of this many pixels.
     func shrunk(by factor: Int) -> StackImage {
+        let factor = min(factor, width, height)
         if factor <= 1 { return self }
         let result = StackImage(width: max(1, width / factor), height: max(1, height / factor))
         let share = 1 / Float(factor * factor)

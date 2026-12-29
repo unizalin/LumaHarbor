@@ -49,7 +49,7 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         let session = try XCTUnwrap(model.starStack)
         await session.analyse()
         XCTAssertEqual(session.phase, .ready)
-        await waitUntilAppCondition("the folder check") { await MainActor.run { session.canStart } }
+        XCTAssertTrue(session.canStart)
         session.start()
         return session
     }
@@ -100,6 +100,32 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         await waitUntilAppCondition("the stack to open") { await MainActor.run { model.selectedPhotoID == photo.id } }
     }
 
+    func testAStackInAnotherLibraryAppearsThere() async throws {
+        try seedPhotos((0..<4).map { "DSC\($0).ARW" })
+        let services = try makeServices(), library = try await addLibrary(services)
+        await runScan(services, libraryID: library.id)
+        let root = libraryRoot.deletingLastPathComponent().appendingPathComponent("Nights-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let nights = try await services.libraryService.addLibrary(at: root, displayName: "Nights")
+        let model = await makeModel(services: services, libraryID: library.id)
+        model.starStacker = StarStacker(reader: Reader())
+        await waitUntilAppCondition("the photos") { await MainActor.run { model.visiblePhotos.count == 4 } }
+        select(4, in: model)
+        model.presentStarStack()
+        let session = try XCTUnwrap(model.starStack)
+        await session.analyse()
+        session.useFolder(root)
+        session.start()
+        let outcome = try await finish(session)
+
+        XCTAssertEqual(outcome.url.deletingLastPathComponent().resolvingSymlinksInPath().path, root.resolvingSymlinksInPath().path)
+        XCTAssertTrue(model.isStarStackInLibrary)
+        await waitUntilAppCondition("the stack in the other library", timeout: 15) {
+            (try? await services.libraryService.photos(inLibrary: nights.id))?.count == 1
+        }
+    }
+
     /// Escape and Return run the action that a button had at first. Escape once
     /// closed the window during the work instead of going back to the choices.
     func testEscapeAndReturnFollowTheCurrentStep() async throws {
@@ -108,7 +134,7 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         model.presentStarStack()
         let session = try XCTUnwrap(model.starStack)
         await session.analyse()
-        await waitUntilAppCondition("the folder check") { await MainActor.run { session.canStart } }
+        XCTAssertTrue(session.canStart)
         var cancelled = 0, hidden = 0
         let window = StarStackWindow(
             session: session, loadThumbnail: { _ in nil }, chooseFolder: {}, hide: { hidden += 1 }, cancel: { cancelled += 1 }

@@ -26,6 +26,7 @@ final class StarStackerTests: XCTestCase {
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
         var findsSky = true
+        var hasGround = true
         var onLoad: @Sendable (Int) -> Void = { _ in }
 
         static func index(_ url: URL) -> Int { Int(url.deletingPathExtension().lastPathComponent.dropFirst(3))! }
@@ -77,7 +78,7 @@ final class StarStackerTests: XCTestCase {
         func sky(in url: URL) async throws -> StackPlane? {
             guard findsSky else { return nil }
             let w = scene.width / 2, h = scene.height / 2
-            return StackPlane(width: w, height: h, pixels: (0..<w * h).map { scene.isGround($0 % w * 2, $0 / w * 2) ? 0 : 1 })
+            return StackPlane(width: w, height: h, pixels: (0..<w * h).map { hasGround && scene.isGround($0 % w * 2, $0 / w * 2) ? 0 : 1 })
         }
     }
 
@@ -137,6 +138,18 @@ final class StarStackerTests: XCTestCase {
         XCTAssertEqual(plan.usableCount, 8, "\(plan.frames.map(\.skipReason))")
     }
 
+    /// All others are aligned to the photo in the middle, so it must be a good one.
+    func testABadPhotoInTheMiddleDoesNotBecomeTheReference() async throws {
+        let expected: [(Reader.Flaw, StarStackPlan.SkipReason)] = [
+            (.otherSky, .noMatch), (.pushed, .cameraMoved), (.shaken, .longStars), (.turned, .cameraMoved)
+        ]
+        for (flaw, reason) in expected {
+            let plan = try await StarStacker(reader: Reader(scene: scene(9), flaws: [4: flaw])).plan(photos(9))
+            XCTAssertEqual(plan.frames.map(\.skipReason), (0..<9).map { $0 == 4 ? reason : nil }, "\(flaw)")
+            XCTAssertNotEqual(plan.referenceIndex, 4, "\(flaw)")
+        }
+    }
+
     /// Whoever takes the camera away before the last photo ends turns it.
     func testAPhotoWithTwoViewsIsLeftOut() async throws {
         let plan = try await StarStacker(reader: Reader(scene: scene(8), flaws: [0: .turned, 7: .turned])).plan(photos(8))
@@ -162,6 +175,7 @@ final class StarStackerTests: XCTestCase {
             let done = try await stacker.stack(plan, options: StarStackOptions(product: product), in: folder, name: "DSC2") { steps.add($0, $1) }
             XCTAssertEqual(done.frameCount, 5)
             XCTAssertEqual(done.url.lastPathComponent, product == .milkyWay ? "DSC2.dng" : "DSC2-1.dng")
+            XCTAssertEqual(steps.all.map(\.done), Array(1...(product == .milkyWay ? 5 : 10)))
             XCTAssertTrue(steps.all.allSatisfy { $0.done < $0.count })
             results.append(try RawStackFrameReader().frame(at: done.url, halfSize: false))
         }
@@ -183,20 +197,32 @@ final class StarStackerTests: XCTestCase {
 
     /// Nobody sees a little more light until the stack is edited.
     func testTheSkyIsAsBrightAsInTheReference() async throws {
-        var results: [StackImage] = []
-        let scene = scene(6), plan = try await StarStacker(reader: Reader(scene: scene, flaws: [5: .litByACar])).plan(photos(6))
-        XCTAssertEqual(plan.usableCount, 6)
-        for flaws in [[:], [5: .litByACar]] as [[Int: Reader.Flaw]] {
-            let stacker = StarStacker(reader: Reader(scene: scene, flaws: flaws))
-            let done = try await stacker.stack(plan, options: StarStackOptions(), in: folder, name: "sky")
-            results.append(try RawStackFrameReader().frame(at: done.url, halfSize: false))
-        }
-        for y in stride(from: 0, to: 168, by: 24) {
-            for x in stride(from: 0, to: 480, by: 24) {
-                let light = results.map { image in stackMedian((0..<24 * 24).map { image.value(x + $0 % 24, y + $0 / 24).z }) }
-                XCTAssertEqual(light[1], light[0], accuracy: 0.0012, "at \(x), \(y)")
+        // Also when nobody could tell where the sky is.
+        for findsSky in [true, false] {
+            var results: [StackImage] = []
+            let reader = Reader(scene: scene(6), flaws: [5: .litByACar], findsSky: findsSky)
+            let plan = try await StarStacker(reader: reader).plan(photos(6))
+            XCTAssertEqual(plan.usableCount, 6)
+            XCTAssertEqual(plan.findsGround, findsSky)
+            for flaws in [[:], [5: .litByACar]] as [[Int: Reader.Flaw]] {
+                var reader = reader
+                reader.flaws = flaws
+                results.append(try await StarStacker(reader: reader).render(plan, options: StarStackOptions()).picture.image)
+            }
+            for y in stride(from: 0, to: 168, by: 24) {
+                for x in stride(from: 0, to: 480, by: 24) {
+                    let light = results.map { image in stackMedian((0..<24 * 24).map { image.value(x + $0 % 24, y + $0 / 24).z }) }
+                    XCTAssertEqual(light[1], light[0], accuracy: 0.0012, "at \(x), \(y), \(findsSky)")
+                }
             }
         }
+    }
+
+    /// Photos of nothing but sky have no ground that could stay still.
+    func testASkyWithoutGroundOffersNoGround() async throws {
+        let plan = try await StarStacker(reader: Reader(scene: scene(4), hasGround: false)).plan(photos(4))
+        XCTAssertEqual(plan.usableCount, 4)
+        XCTAssertFalse(plan.findsGround)
     }
 
     func testPhotosTakenOutByTheUserAreNotUsed() async throws {
@@ -252,6 +278,47 @@ final class StarStackerTests: XCTestCase {
         XCTAssertEqual(all.frameCount, 6)
         let good = try await stacker.stack(plan, options: StarStackOptions(), in: folder, name: "good")
         XCTAssertEqual(good.frameCount, 5)
+    }
+
+    func testASmallCopyOfAThinPictureStaysInsideIt() {
+        let image = StackImage(width: 40, height: 3)
+        for i in 0..<image.count { image.pixels[i] = SIMD4(1, 1, 1, 0) }
+        let small = image.shrunk(by: 5)
+        XCTAssertEqual([small.width, small.height], [13, 1])
+        for i in 0..<small.count { XCTAssertEqual(small.pixels[i].x, 1, accuracy: 0.001) }
+    }
+
+    func testThePreviewStaysSmallHoweverManyPhotosThereAre() {
+        for count in [3, 100, 3_000, 20_000] {
+            let frames = StarStackSmallFrames(width: 3504, height: 2336, count: count, bytes: 300_000_000)
+            let pixels = (3504 * 2 / frames.scale) * (2336 * 2 / frames.scale)
+            XCTAssertLessThanOrEqual(pixels * 8 * count, 300_000_000, "\(count) photos")
+        }
+    }
+
+    /// The decoder of a camera nobody tried may give values that are no number.
+    func testValuesThatAreNoNumberDoNotStopTheFile() throws {
+        let image = StackImage(width: 64, height: 48), url = folder.appendingPathComponent("odd.dng")
+        for i in 0..<image.count { image.pixels[i] = SIMD4(0.2, 0.2, 0.2, 0) }
+        image.pixels[100] = SIMD4(.nan, .infinity, -.infinity, .nan)
+        let metadata = RawMetadata(pixelWidth: 64, pixelHeight: 48)
+        try LinearDNG.write(image, origin: LinearDNG.Origin(metadata: metadata, white: SIMD2(0.38, 0.38), baselineExposure: 0), frameCount: 3, to: url)
+        let bytes = try Data(contentsOf: url), start = bytes.count - 64 * 48 * 6 + 100 * 6
+        let values = (0..<3).map { Int(bytes[start + 2 * $0]) + Int(bytes[start + 2 * $0 + 1]) << 8 }
+        XCTAssertEqual(values, [0, 65535, 0])
+    }
+
+    /// A photo with an odd number of rows or columns has no black line at its edge.
+    func testAnOddSizeHasNoBlackEdge() throws {
+        let image = StackImage(width: 301, height: 201), url = folder.appendingPathComponent("odd.dng")
+        for i in 0..<image.count { image.pixels[i] = SIMD4(0.2, 0.2, 0.2, 0) }
+        let metadata = RawMetadata(pixelWidth: 301, pixelHeight: 201)
+        try LinearDNG.write(image, origin: LinearDNG.Origin(metadata: metadata, white: SIMD2(0.38, 0.38), baselineExposure: 0), frameCount: 3, to: url)
+        let half = try RawStackFrameReader().frame(at: url, halfSize: true), full = try RawStackFrameReader().frame(at: url, halfSize: false)
+        XCTAssertEqual([half.width, half.height, full.width, full.height], [151, 101, 301, 201])
+        // The size of the plan is twice the half.
+        let whole = full.cropped(width: 302, height: 202)
+        for i in 0..<whole.count { XCTAssertGreaterThan(whole.pixels[i].y, 0.1) }
     }
 
     func testAPartOfAPictureStaysInsideIt() throws {

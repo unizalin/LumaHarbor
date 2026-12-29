@@ -121,7 +121,7 @@ public struct StarStacker: Sendable {
             let origin = try StarStackJob.read(frames[plan.middle(of: frames)].url) { try reader.origin(of: $0) }
             let job = StarStackJob(plan: plan, frames: frames, options: options, progress: progress) { url in
                 let image = try reader.frame(at: url, halfSize: false)
-                // An odd size loses its last row or column when it is halved.
+                // Twice the half of an odd size is one row or column more.
                 guard abs(image.width - plan.width) <= 1, abs(image.height - plan.height) <= 1 else {
                     throw StarStackError.unreadable(path: url.path)
                 }
@@ -226,7 +226,7 @@ private struct StarStackJob {
         for (done, index) in ([middle] + frames.indices.filter { $0 != middle }).enumerated() {
             let image = try load(index)
             if index == middle {
-                light = plan.sky.map { StackSkyLight(reference: image, sky: $0) }
+                light = StackSkyLight(reference: image, sky: plan.sky)
                 stack.add(image, grid: nil)
             } else {
                 let grid = grid(transforms[index].inverse)

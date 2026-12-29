@@ -38,22 +38,23 @@ package final class StackSkyLight: Sendable {
     private let height: Int
     private let cell: Int
     private let step: Int
-    private let openSky: StackPlane
+    private let openSky: StackPlane?
     /// The reference at every `step` pixels, not a number on the ground.
     private let samples: [SIMD4<Float>]
     private var sampleColumns: Int { (width + step - 1) / step }
 
-    /// - Parameter sky: The ground does not move with the stars and does not count.
-    package init(reference: StackImage, sky: StackPlane) {
+    /// - Parameter sky: The ground does not move with the stars and does not
+    ///   count. `nil` is all sky.
+    package init(reference: StackImage, sky: StackPlane?) {
         width = reference.width
         height = reference.height
-        openSky = sky.openSky(margin: 2)
+        openSky = sky?.openSky(margin: 2)
         cell = max(32, max(width, height) / 64)
         step = max(1, cell / 20)
         let step = step, width = width, height = height, open = openSky
         samples = stride(from: 0, to: height, by: step).flatMap { y in
             stride(from: 0, to: width, by: step).map { x in
-                let isSky = open.value(at: SIMD2(Double(x), Double(y)), width: width, height: height) > 0
+                let isSky = open.map { $0.value(at: SIMD2(Double(x), Double(y)), width: width, height: height) > 0 } ?? true
                 return isSky ? wide(reference.pixels[y * width + x]) : SIMD4(repeating: .nan)
             }
         }
@@ -72,7 +73,7 @@ package final class StackSkyLight: Sendable {
                         guard x % self.step == 0 else { return }
                         let here = self.samples[y / self.step * sampleColumns + x / self.step]
                         guard !here.x.isNaN,
-                              self.openSky.value(at: SIMD2<Double>(point), width: self.width, height: self.height) > 0,
+                              self.openSky.map({ $0.value(at: SIMD2<Double>(point), width: self.width, height: self.height) > 0 }) ?? true,
                               let there = frame.sample(point.x, point.y) else { return }
                         // The same stars are in both, so only the light of the sky is left.
                         let lack = here - there

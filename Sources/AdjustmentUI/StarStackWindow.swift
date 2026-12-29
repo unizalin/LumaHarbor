@@ -65,7 +65,8 @@ public struct StarStackWindow: View {
         return SheetAction(title) {
             switch session.phase {
             case .analysing, .ready, .failed: cancel()
-            case .stacking, .finished: session.stop()
+            case .stacking: session.stop()
+            case .finished: hide()
             }
         }
     }
@@ -173,6 +174,8 @@ public struct StarStackWindow: View {
                         : L10n.t("The ground follows the stars and gets blurred."))
                 } else {
                     Text(L10n.t("With the Sky"))
+                        .accessibilityLabel(Text(L10n.t("Ground")))
+                        .accessibilityValue(Text(L10n.t("With the Sky")))
                     note(L10n.t("No border between sky and ground was found. If there is ground, it may be blurred."))
                 }
             }

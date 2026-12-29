@@ -111,6 +111,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
         } catch is CancellationError {
             return
         } catch {
+            guard !isClosed else { return }
             phase = .failed(Self.known(error))
         }
     }
@@ -170,7 +171,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
             .joined(separator: "-").trimmingCharacters(in: .whitespaces)
         if name.lowercased().hasSuffix(".dng") { name = String(name.dropLast(4)) }
         // A name with a dot in front would hide the file.
-        while name.hasPrefix(".") { name.removeFirst() }
+        while let first = name.first, first == "." || first.isWhitespace { name.removeFirst() }
         return String(name.prefix(180)).trimmingCharacters(in: .whitespaces)
     }
 
@@ -295,6 +296,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
         stacking = Task { [weak self, stacker] in
             do {
                 try await Task.detached { try stacker.check(folder, for: plan) }.value
+                // The drive may have needed a while, and the work has a task of its own.
+                try Task.checkCancellation()
                 guard let task = self?.fullSize(plan, choice) else { return }
                 let result = try await task.value
                 try Task.checkCancellation()

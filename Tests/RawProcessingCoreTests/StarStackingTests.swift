@@ -136,6 +136,7 @@ final class StarStackingTests: XCTestCase {
     /// the reference has to stay as dark as it is.
     func testFewPhotosKeepStarsAndTreesAndLoseSatellites() {
         let width = 120, star = 60 * 120 + 60, beside = star + 2, tree = 30 * 120 + 60, line = 90 * 120 + 60
+        let crossing = 90 * 120 + 20
         let grid = StackWarpGrid(StackMatcher(width: width, height: width).identity, width: width, height: width)
         for count in [3, 4] {
             for reference in 0..<count {
@@ -146,6 +147,8 @@ final class StarStackingTests: XCTestCase {
                     image.pixels[beside] = SIMD4(repeating: [0.06, -0.02, 0.05, 0.05][i])
                     image.pixels[tree] = SIMD4(repeating: isReference ? 0.002 : 0.0102)
                     if i == (reference + 1) % count { image.pixels[line] = SIMD4(repeating: 0.2) }
+                    // Two satellites, one after the other over the same place.
+                    image.pixels[crossing] = SIMD4(repeating: i == reference || i == (reference + 1) % count ? 0.2 : 0.0105)
                     stack.add(image, grid: isReference ? nil : grid)
                 }
                 let result = stack.result(), name = "\(count) photos, reference \(reference)"
@@ -153,6 +156,7 @@ final class StarStackingTests: XCTestCase {
                 XCTAssertGreaterThan(result.pixels[beside].x, 0.005, name)
                 XCTAssertLessThan(result.pixels[tree].x, count == 3 ? 0.003 : 0.0065, name)
                 XCTAssertEqual(Float(result.pixels[line].x), 0.0102, accuracy: 0.0005, name)
+                XCTAssertEqual(Float(result.pixels[crossing].x), 0.0105, accuracy: 0.0005, name)
             }
         }
     }

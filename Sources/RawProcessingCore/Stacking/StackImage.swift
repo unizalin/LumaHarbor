@@ -175,8 +175,11 @@ extension StackImage {
 
     private func part(width: Int, height: Int) -> StackImage {
         let result = StackImage(width: width, height: height)
-        for y in 0..<min(height, self.height) {
-            result.pixels.advanced(by: y * width).update(from: pixels + y * self.width, count: min(width, self.width))
+        for y in 0..<height {
+            let row = result.pixels + y * width, source = pixels + min(y, self.height - 1) * self.width
+            row.update(from: source, count: min(width, self.width))
+            // Beyond the edge the last pixel goes on, which black would not.
+            for x in min(width, self.width)..<width { row[x] = source[self.width - 1] }
         }
         return result
     }

@@ -128,7 +128,7 @@ struct StarStackPlanner {
         let width = size.width * 2, height = size.height * 2
 
         let middle = usable(frames)[usable(frames).count / 2]
-        var sky = try await reader.sky(in: frames[middle].url).flatMap { $0.pixels.contains { $0 > 0.5 } ? $0 : nil }
+        var sky = try await horizon(in: frames[middle].url)
         // Lights and textures on the ground are no stars.
         if let sky {
             for index in stars.indices {
@@ -140,8 +140,10 @@ struct StarStackPlanner {
         skipCloudyOnes(&frames, stars)
         try requireEnough(frames)
 
-        let reference = align(&frames, stars, StackMatcher(width: width, height: height))
+        let reference = try align(&frames, stars, StackMatcher(width: width, height: height))
         try requireEnough(frames)
+        // Its sky was somewhere else.
+        if frames[middle].skipReason != nil { sky = try await horizon(in: frames[reference].url) }
         if let found = sky { sky = try refine(found, frames, reference, width: size.width, height: size.height) }
         // Nobody can look at a photo that does not fit.
         for frame in frames where !frame.canBeStacked { small?.images[frame.url] = nil }
@@ -149,6 +151,13 @@ struct StarStackPlanner {
     }
 
     // MARK: - Steps
+
+    /// The sky of a photo, `nil` when it does not show both sky and ground.
+    private func horizon(in url: URL) async throws -> StackPlane? {
+        try await reader.sky(in: url).flatMap { sky in
+            sky.pixels.contains { $0 > 0.5 } && sky.pixels.contains { $0 < 0.5 } ? sky : nil
+        }
+    }
 
     private func refine(_ sky: StackPlane, _ frames: [StarStackPlan.Frame], _ reference: Int, width: Int, height: Int) throws -> StackPlane {
         let indexes = usable(frames)
@@ -209,11 +218,27 @@ struct StarStackPlanner {
         }
     }
 
+    /// The photo in the middle has the shortest way to all others. When it is
+    /// the bad one itself, one next to it takes its place.
+    private func align(_ frames: inout [StarStackPlan.Frame], _ stars: [[StackStar]], _ rough: StackMatcher) throws -> Int {
+        let indexes = usable(frames), middle = indexes[indexes.count / 2]
+        var best: (frames: [StarStackPlan.Frame], reference: Int, count: Int)?
+        for reference in indexes.sorted(by: { (abs($0 - middle), $0) < (abs($1 - middle), $1) }).prefix(5) {
+            try Task.checkCancellation()
+            var attempt = frames
+            let isGood = align(&attempt, to: reference, stars, rough), count = usable(attempt).count
+            if isGood || count > best?.count ?? 0 { best = (attempt, reference, count) }
+            if isGood { break }
+        }
+        frames = best!.frames
+        return best!.reference
+    }
+
     /// Goes from the reference frame outwards, so that each frame starts from
     /// the way the sky moved until the frame before.
-    private func align(_ frames: inout [StarStackPlan.Frame], _ stars: [[StackStar]], _ rough: StackMatcher) -> Int {
+    /// - Returns: Whether the reference is like most of the others.
+    private func align(_ frames: inout [StarStackPlan.Frame], to reference: Int, _ stars: [[StackStar]], _ rough: StackMatcher) -> Bool {
         let indexes = usable(frames)
-        let reference = indexes[indexes.count / 2]
         let first = matches(indexes, reference, stars, rough)
         let matcher = rough.fittingLens(first.values.compactMap(\.match))
         let second = matcher.lens == rough.lens ? first : matches(indexes, reference, stars, matcher)
@@ -236,15 +261,17 @@ struct StarStackPlanner {
         frames[reference].skipReason = nil
         // A push while the photo was taken moves the stars and stretches them.
         // Both together need less proof than long stars alone.
-        skipOtherViews(&frames, reference, matcher) { (second[$0]?.length ?? 0) > typical * 1.25 }
-        return reference
+        let isInMainView = skipOtherViews(&frames, reference, matcher) { (second[$0]?.length ?? 0) > typical * 1.25 }
+        return isInMainView && second.count * 2 > indexes.count && !isLong(second[reference]?.length ?? 0)
+            && second[reference]?.strangers ?? 0 <= 0.25
     }
 
     /// The sky turns evenly. When it jumps, somebody moved the camera, and the
     /// ground and the lines of the stars no longer fit together.
+    /// - Returns: `false` when the reference is the one from another place.
     private func skipOtherViews(
         _ frames: inout [StarStackPlan.Frame], _ reference: Int, _ matcher: StackMatcher, isStretched: (Int) -> Bool
-    ) {
+    ) -> Bool {
         let indexes = usable(frames), w = matcher.identity.center.x * 2, h = matcher.identity.center.y * 2
         let places: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(w, 0), SIMD2(w / 2, h / 2), SIMD2(0, h), SIMD2(w, h)]
         func motion(_ a: Int, _ b: Int) -> (seconds: Double, ways: [SIMD2<Double>])? {
@@ -254,7 +281,7 @@ struct StarStackPlanner {
             return (end.timeIntervalSince(start), places.map { way($0) - $0 })
         }
         let steps = zip(indexes, indexes.dropFirst()).compactMap { motion($0, $1) }
-        guard steps.count == indexes.count - 1 else { return }
+        guard steps.count == indexes.count - 1 else { return true }
         let speeds = places.indices.map { place in
             let all = steps.map { $0.ways[place] / $0.seconds }
             return SIMD2(Double(stackMedian(all.map { Float($0.x) })), Double(stackMedian(all.map { Float($0.y) })))
@@ -282,8 +309,10 @@ struct StarStackPlanner {
         }
         // Without one view for most of the photos nobody can say which is right.
         guard let main = views.max(by: { $0.count < $1.count }), main.count * 2 > indexes.count,
-              main.count >= StarStackPlan.minimumCount, main.contains(reference) else { return }
+              main.count >= StarStackPlan.minimumCount else { return true }
+        guard main.contains(reference) else { return false }
         for index in indexes where !main.contains(index) { frames[index].skipReason = isStretched(index) ? .longStars : .cameraMoved }
+        return true
     }
 
     private struct Alignment {
@@ -336,6 +365,15 @@ struct StarStackPlanner {
             }
             result[index]?.strangers = shares.min()!
         }
+        // The reference is seen from its two neighbours, for the same reason.
+        let neighbors = [before, after].compactMap { side in side.first { result[$0] != nil } }
+        let seen = neighbors.compactMap { index in
+            matcher.match(stars[reference], stars[index], guesses: [result[index]!.transform.inverse]).map { (index, $0) }
+        }
+        result[reference]?.length = seen.map(\.1.elongation).min()
+        result[reference]?.strangers = seen.map { index, match in
+            matcher.strangers(stars[reference], in: stars[index], match.transform, longest: Self.longest(match.elongation))
+        }.min() ?? 0
         return result
     }
 }
