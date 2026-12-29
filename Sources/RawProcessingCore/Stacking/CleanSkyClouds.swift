@@ -168,7 +168,8 @@ extension CleanSkyPainter {
             result.fill { result.pixels[$0] + layer.pixels[$0] * max(0, 1 - usual / max(around.pixels[$0], 1e-9)) }
             rest = wider
         }
-        result.fill { result.pixels[$0] + rest.pixels[$0] }
+        let widest = rest
+        result.fill { result.pixels[$0] + widest.pixels[$0] }
         return result
     }
 
