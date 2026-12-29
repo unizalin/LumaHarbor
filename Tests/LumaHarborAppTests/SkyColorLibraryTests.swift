@@ -143,68 +143,134 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         XCTAssertNil(model.alert)
     }
 
-    /// The second one is there before the scan has found the first one.
-    func testTwoNewPhotosBothGetTheirBrightness() async throws {
-        let services = try services(), model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
-        model.toggleMultiSelect(try id("A-stack.dng", in: model))
-        model.presentSkyColors()
-        let finish = try XCTUnwrap(model.skyColor).didFinish, names = ["One.dng", "Two.dng"]
-        var bright = PhotoAdjustments.neutral
-        for (i, name) in names.enumerated() {
-            let url = libraryRoot.appendingPathComponent(name)
-            try FileManager.default.copyItem(at: libraryRoot.appendingPathComponent("A-stack.dng"), to: url)
-            bright.exposure = Double(i + 1)
-            finish(url, bright)
+    /// Holds back what is written for the photos with these names, so that
+    /// the order does not depend on the speed of the computer.
+    private actor Held {
+        private var names: Set<String>
+        private var waiting: [(name: String, goOn: CheckedContinuation<Void, Never>)] = []
+
+        init(_ names: String...) { self.names = Set(names) }
+
+        func pass(_ name: String) async {
+            guard names.contains(name) else { return }
+            await withCheckedContinuation { waiting.append((name, $0)) }
         }
+
+        func isHolding(_ name: String) -> Bool { waiting.contains { $0.name == name } }
+
+        func release(_ name: String) {
+            names.remove(name)
+            for one in waiting where one.name == name { one.goOn.resume() }
+            waiting.removeAll { $0.name == name }
+        }
+    }
+
+    /// A library with the stack, and what the window does when it has saved.
+    private func saving(_ held: Held, stackIsOpen: Bool = false) async throws -> (LibraryViewModel, AppServices, other: LibraryID, save: (String, Double) throws -> Void) {
+        let services = try makeServices(willSaveAdjustments: { await held.pass($0.filename) }, previewRenderer: Renderer(), decoder: CoreImageRawDecoder())
+        let elsewhere = supportDirectory.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let other = try await services.libraryService.addLibrary(at: elsewhere, displayName: "Other")
+        let model = try await model(services), stack = libraryRoot.appendingPathComponent("A-stack.dng")
+        if stackIsOpen {
+            model.requestSelectPhoto(try id("A-stack.dng", in: model))
+            await waitUntilAppCondition("the stack in the editor") { await MainActor.run { model.editor.photo?.filename == "A-stack.dng" } }
+        } else {
+            model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        }
+        model.presentSkyColors()
+        let finish = try XCTUnwrap(model.skyColor).didFinish
+        return (model, services, other.id, { name, exposure in
+            let url = stack.deletingLastPathComponent().appendingPathComponent(name)
+            try FileManager.default.copyItem(at: stack, to: url)
+            var bright = PhotoAdjustments.neutral
+            bright.exposure = exposure
+            finish(url, bright)
+        })
+    }
+
+    /// After this a new photo that opens by itself is on screen.
+    private func wouldHaveOpened(_ model: LibraryViewModel) async {
+        await model.brightening?.value
+        await model.newPhotoOpening?.value
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    private func hold(_ held: Held, _ name: String) async { await waitUntilAppCondition("\(name) is being written", timeout: 30) { await held.isHolding(name) } }
+
+    private func exposure(_ name: String, _ services: AppServices) async throws -> Double? {
+        for library in await services.libraryService.knownLibraries() {
+            if let photo = try await services.libraryService.photos(inLibrary: library.id).first(where: { $0.filename == name }) {
+                return try await services.libraryService.readAdjustments(for: photo).exposure
+            }
+        }
+        return nil
+    }
+
+    func testTwoNewPhotosBothGetTheirBrightness() async throws {
+        let held = Held("One.dng"), (model, services, _, save) = try await saving(held)
+        try save("One.dng", 1)
+        await hold(held, "One.dng")
+        let first = model.newPhotoOpening
+        try save("Two.dng", 2)
+        await waitUntilAppCondition("the second one was found", timeout: 30) { await MainActor.run { model.newPhotoOpening != first } }
+        await held.release("One.dng")
         await waitUntilAppCondition("the last one in the editor", timeout: 30) { await MainActor.run { model.editor.photo?.filename == "Two.dng" } }
         XCTAssertEqual(model.editor.adjustments.exposure, 2)
-        await waitUntilAppCondition("the brightness of both", timeout: 30) {
-            let photos = (try? await services.libraryService.photos(inLibrary: first)) ?? []
-            return names.allSatisfy { name in photos.first { $0.filename == name }?.hasEdits == true }
-        }
-        let photos = try await services.libraryService.photos(inLibrary: first), one = try XCTUnwrap(photos.first { $0.filename == "One.dng" })
-        let edits = try await services.libraryService.readAdjustments(for: one)
-        XCTAssertEqual(edits.exposure, 1)
+        let one = try await exposure("One.dng", services)
+        XCTAssertEqual(one, 1)
         XCTAssertNil(model.alert)
     }
 
-    /// The new photo is found, but its settings are still being written.
-    func testTheNewPhotoDoesNotReplaceWhatTheUserChoseMeanwhile() async throws {
-        let services = try services(), elsewhere = supportDirectory.appendingPathComponent("Other")
-        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
-        let other = try await services.libraryService.addLibrary(at: elsewhere, displayName: "Other")
-        let model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
-        model.requestSelectPhoto(try id("A-stack.dng", in: model))
-        await waitUntilAppCondition("the stack in the editor") { await MainActor.run { model.editor.photo?.filename == "A-stack.dng" } }
-        model.presentSkyColors()
-        let finish = try XCTUnwrap(model.skyColor).didFinish
-        var bright = PhotoAdjustments.neutral
-        bright.exposure = 2
-        for name in ["One.dng", "Two.dng"] {
-            try FileManager.default.copyItem(at: libraryRoot.appendingPathComponent("A-stack.dng"), to: libraryRoot.appendingPathComponent(name))
-            let last = model.brightening
-            finish(libraryRoot.appendingPathComponent(name), bright)
-            for _ in 0..<20_000 where model.brightening == last { try await Task.sleep(for: .microseconds(500)) }
-            XCTAssertNotEqual(model.brightening, last)
-            if name == "One.dng" {
-                let chosen = try id("DSC0.ARW", in: model)
-                model.requestSelectPhoto(chosen)
-                await model.brightening?.value
-                try await Task.sleep(for: .milliseconds(300))
-                XCTAssertEqual(model.selectedPhotoID, chosen)
-            } else {
-                // This has to be saved before the other folder is shown.
-                model.editor.setAdjustment(.exposure, to: 1)
-                model.requestSelectLibrary(other.id)
-                await model.brightening?.value
-                await waitUntilAppCondition("the other folder") { await MainActor.run { model.selectedLibraryID == other.id } }
-                try await Task.sleep(for: .milliseconds(300))
-                XCTAssertNil(model.selectedPhotoID)
-            }
-        }
-        let photos = try await services.libraryService.photos(inLibrary: first)
-        XCTAssertEqual(photos.filter { ["One.dng", "Two.dng"].contains($0.filename) && $0.hasEdits }.count, 2)
+    func testTheNewPhotoDoesNotReplaceThePhotoThatWasChosenBeforeItWasFound() async throws { try await chooseAPhoto(isFound: false) }
+
+    func testTheNewPhotoDoesNotReplaceThePhotoThatWasChosenWhileItWasWritten() async throws { try await chooseAPhoto(isFound: true) }
+
+    private func chooseAPhoto(isFound: Bool) async throws {
+        let held = Held("New.dng"), (model, services, _, save) = try await saving(held), chosen = try id("DSC0.ARW", in: model)
+        try save("New.dng", 1)
+        if isFound { await hold(held, "New.dng") }
+        model.requestSelectPhoto(chosen)
+        await hold(held, "New.dng")
+        await waitUntilAppCondition("the photo that was chosen") { await MainActor.run { model.editor.photo?.id == chosen } }
+        await held.release("New.dng")
+        await wouldHaveOpened(model)
+        XCTAssertEqual(model.selectedPhotoID, chosen)
+        XCTAssertEqual(model.editor.photo?.id, chosen)
+        let value = try await exposure("New.dng", services)
+        XCTAssertEqual(value, 1)
         XCTAssertNil(model.alert)
+    }
+
+    /// The edits of the open photo are still being written when the user has
+    /// already gone to another folder.
+    func testTheNewPhotoDoesNotOpenInAnotherFolder() async throws {
+        let held = Held("New.dng", "A-stack.dng"), (model, services, other, save) = try await saving(held, stackIsOpen: true)
+        try save("New.dng", 1)
+        await hold(held, "New.dng")
+        model.editor.setAdjustment(.exposure, to: 1)
+        model.requestSelectLibrary(other)
+        await hold(held, "A-stack.dng")
+        await held.release("New.dng")
+        await wouldHaveOpened(model)
+        XCTAssertNotEqual(model.selectedLibraryID, other, "The edits are not written yet")
+        await held.release("A-stack.dng")
+        await waitUntilAppCondition("the other folder") { await MainActor.run { model.selectedLibraryID == other && model.editor.photo == nil } }
+        XCTAssertNil(model.selectedPhotoID)
+        let values = [try await exposure("New.dng", services), try await exposure("A-stack.dng", services)]
+        XCTAssertEqual(values, [1, 1])
+        XCTAssertNil(model.alert)
+    }
+
+    func testTheNewPhotoDoesNotOpenWhenItsFolderWasRemoved() async throws {
+        let held = Held("New.dng"), (model, _, other, save) = try await saving(held), first = try XCTUnwrap(model.selectedLibraryID)
+        try save("New.dng", 1)
+        await hold(held, "New.dng")
+        await model.removeLibrary(first)
+        XCTAssertEqual(model.selectedLibraryID, other)
+        await held.release("New.dng")
+        await wouldHaveOpened(model)
+        XCTAssertNil(model.selectedPhotoID)
     }
 
     func testEveryStepOfTheWindowHasAWayOut() async throws {

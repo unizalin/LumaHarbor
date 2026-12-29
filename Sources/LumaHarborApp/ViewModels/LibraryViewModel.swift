@@ -277,6 +277,9 @@ public final class LibraryViewModel: ObservableObject {
     }
     /// The last one of them that was given its settings.
     private(set) var brightening: Task<Void, Never>?
+    /// Opens a new photo when it has its settings. There is only one, and
+    /// whatever the user chooses ends it.
+    private(set) var newPhotoOpening: Task<Void, Never>?
     /// The window for the colours of a stack and the map of the stars.
     @Published private(set) var skyColor: SkyColorSession?
     private var closingSkyColors: [SkyColorSession] = []
@@ -377,8 +380,6 @@ public final class LibraryViewModel: ObservableObject {
     /// Only ever holds the most recent request: clicking three thumbnails
     /// quickly should land on the third, not walk through all of them.
     private var pendingSelection: SelectionRequest?
-    /// Tells work that takes a moment whether the user chose something meanwhile.
-    private var selectionCount = 0
     private var isApplyingSelection = false
 
     /// Reading a sidecar is asynchronous, so a fast A→B can land B's selection
@@ -534,8 +535,6 @@ public final class LibraryViewModel: ObservableObject {
 
     func requestSelectLibrary(_ libraryID: LibraryID?) {
         guard libraryID != selectedLibraryID else { return }
-        // The user goes elsewhere, so nothing opens by itself later.
-        if let awaited = awaitedStack, awaited.opens, awaited.libraryID != libraryID { awaitedStack = nil }
         enqueue(.library(libraryID))
     }
 
@@ -1058,8 +1057,10 @@ public final class LibraryViewModel: ObservableObject {
     }
 
     private func enqueue(_ request: SelectionRequest) {
+        // Something was chosen, so nothing opens by itself any more.
+        if awaitedStack?.opens == true { awaitedStack = nil }
+        newPhotoOpening?.cancel()
         pendingSelection = request
-        selectionCount += 1
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
         Task { [weak self] in
@@ -1115,6 +1116,8 @@ public final class LibraryViewModel: ObservableObject {
 
     private func commitLibrarySelection(_ libraryID: LibraryID?) {
         guard libraryID != selectedLibraryID else { return }
+        // Its photo was in the folder before.
+        newPhotoOpening?.cancel()
         selectedLibraryID = libraryID
         selectedPhotoID = nil
         libraryQuery.setOpenedPhoto(nil)
@@ -1459,12 +1462,10 @@ public final class LibraryViewModel: ObservableObject {
         awaitedStack = nil
         if awaited.opens {
             guard let brightening else { return requestSelectPhoto(photo.id) }
-            // The settings have to be there before the editor reads them. The
-            // user may choose something else meanwhile, also what they had.
-            let before = selectionCount
-            Task {
+            newPhotoOpening = Task {
+                // The settings have to be there before the editor reads them.
                 await brightening.value
-                if selectionCount == before { requestSelectPhoto(photo.id) }
+                if !Task.isCancelled { requestSelectPhoto(photo.id) }
             }
             return
         }
@@ -1474,6 +1475,14 @@ public final class LibraryViewModel: ObservableObject {
         // The next click opens a photo again.
         libraryQuery.finishSelection()
         libraryQuery.returnToGrid(at: photo.id)
+    }
+
+    /// Opens a new photo as soon as its folder has it. The last one counts.
+    private func open(_ path: String, in libraryID: LibraryID) {
+        // This clears what waited before, so it comes first.
+        if selectedLibraryID != libraryID { requestSelectLibrary(libraryID) }
+        newPhotoOpening?.cancel()
+        awaitedStack = AwaitedStack(libraryID: libraryID, path: path, opens: true)
     }
 
     /// Whether the finished file is in a folder of the library.
@@ -1495,9 +1504,9 @@ public final class LibraryViewModel: ObservableObject {
     func openStarStack() {
         guard case .finished(let outcome) = starStack?.phase else { return }
         guard let place = starStackPlace else { return NSWorkspace.shared.activateFileViewerSelecting([outcome.url]) }
-        awaitedStack = AwaitedStack(libraryID: place.library.id, path: place.path, opens: true)
         starStack = nil
-        if selectedLibraryID == place.library.id { showAwaitedStack() } else { requestSelectLibrary(place.library.id) }
+        open(place.path, in: place.library.id)
+        if selectedLibraryID == place.library.id { showAwaitedStack() }
     }
 
     // MARK: - Sky colours
@@ -1556,9 +1565,8 @@ public final class LibraryViewModel: ObservableObject {
         endSkyColors()
         guard let path = Self.path(of: url, in: library) else { return }
         newSkies.append(NewSky(libraryID: library.id, path: path, adjustments: adjustments))
-        awaitedStack = AwaitedStack(libraryID: library.id, path: path, opens: true)
+        open(path, in: library.id)
         updater.check(library.id)
-        if selectedLibraryID != library.id { requestSelectLibrary(library.id) }
     }
 
     /// The new photos of a folder that is not on screen get their brightness
@@ -1583,7 +1591,7 @@ public final class LibraryViewModel: ObservableObject {
 
     private func brighten(_ photo: PhotoAsset, _ adjustments: PhotoAdjustments) async {
         do {
-            try await services?.libraryService.saveAdjustments(adjustments, for: photo)
+            try await services?.saveAdjustments(adjustments, photo)
             // The grid may already have a dark picture of it.
             saveCounts.photoWasSaved(photo.id)
             if selectedLibraryID == photo.libraryID { await reloadPhotos(afterChanging: [photo.id]) }
