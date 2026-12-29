@@ -183,6 +183,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
         self.folder = folder
         problem = nil
         checkFolder()
+        // The last problem may have stopped the picture at 100%.
+        refresh()
     }
 
     /// Whether the file goes beside the photos.
@@ -215,10 +217,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
         guard phase == .ready, let plan else { return }
         let choice = choice
         problem = nil
-        if let running, running.choice != choice {
-            full.stacked = nil
-            forgetRunning()
-        }
+        if let running, running.choice != choice { forgetRunning() }
         looking?.cancel()
         looking = Task { [weak self] in await self?.look(plan, choice) }
     }
@@ -273,6 +272,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
         return task
     }
 
+    /// The picture at 100% always belongs to the running choice.
     private func forgetRunning() {
         if let task = running?.task {
             task.cancel()
@@ -280,6 +280,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
             ending = Task { _ = await task.result }
         }
         running = nil
+        full.stacked = nil
         progress = nil
     }
 
@@ -321,6 +322,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private func finish(_ outcome: StarStackOutcome) {
         // The file is there, also when the user pressed Cancel just now.
         release()
+        isStopping = false
         phase = .finished(outcome)
         didFinish(outcome)
     }
@@ -328,13 +330,15 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private func stopped(by error: any Error) {
         guard !isClosed else { return }
         isStopping = false
+        progress = nil
         phase = .ready
         if error is CancellationError {
             // Otherwise the work would begin again for the picture.
             showsFullSize = false
             refresh()
         } else {
-            forgetRunning()
+            // A finished picture is still good when only the folder was not.
+            if full.stacked == nil { forgetRunning() }
             problem = Self.known(error)
             checkFolder()
         }
@@ -345,7 +349,10 @@ public final class StarStackSession: ObservableObject, Identifiable {
         guard phase == .stacking else { return }
         isStopping = true
         stacking?.cancel()
+        // The bar stays where it is until the photo in work has ended.
+        let shown = progress
         forgetRunning()
+        progress = shown
     }
 
     /// Ends everything and gives the memory back.

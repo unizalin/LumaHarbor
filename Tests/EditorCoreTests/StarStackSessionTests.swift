@@ -190,6 +190,76 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertNotNil(session.full.stacked)
     }
 
+    /// The full size once kept the picture of the choice before.
+    func testTheFullSizeForgetsThePictureOfAnotherChoice() async throws {
+        let session = await session(4)
+        session.showsFullSize = true
+        await session.waitUntilIdle()
+        let first = try XCTUnwrap(session.full.stacked)
+
+        // The picture is fine when only the folder is not.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        session.start()
+        await session.waitUntilIdle()
+        XCTAssertEqual(session.problem, .folderNotWritable(path: folder.path))
+        XCTAssertNil(session.progress)
+        XCTAssertTrue(session.full.stacked === first)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        let loads = log.loads
+        while session.folderProblem == nil { try await Task.sleep(for: .milliseconds(5)) }
+        session.useFolder(folder)
+        while session.folderProblem != nil { try await Task.sleep(for: .milliseconds(5)) }
+        await session.waitUntilIdle()
+        XCTAssertTrue(session.full.stacked === first)
+        XCTAssertEqual(log.loads, loads, "Nothing is stacked twice")
+
+        session.cleans = false
+        XCTAssertNil(session.full.stacked)
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.full.stacked)
+        for item in session.items { session.setChosen(false, item) }
+        await session.waitUntilIdle()
+        XCTAssertNil(session.full.stacked)
+
+        for item in session.items { session.setChosen(true, item) }
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.full.stacked)
+        session.start()
+        session.stop()
+        XCTAssertNil(session.full.stacked)
+        await session.waitUntilIdle()
+        XCTAssertFalse(session.showsFullSize)
+        XCTAssertNil(session.full.stacked)
+    }
+
+    /// The folder was wrong before the picture at 100% was ready.
+    func testAnotherFolderGoesOnWithTheFullSize() async throws {
+        let session = await session(4)
+        log.holdUp(after: 1)
+        session.showsFullSize = true
+        while !log.isHolding { try await Task.sleep(for: .milliseconds(5)) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        session.start()
+        while session.problem == nil { try await Task.sleep(for: .milliseconds(5)) }
+        log.goOn()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        session.useFolder(folder)
+        await session.waitUntilIdle()
+        XCTAssertNil(session.problem)
+        XCTAssertNotNil(session.full.stacked)
+    }
+
+    /// Cancel can come when the file is there already.
+    func testCancelAtTheVeryEndLeavesNoButtonOff() async throws {
+        let session = await session(4)
+        session.start()
+        while try files().allSatisfy({ !$0.hasSuffix(".dng") }), session.phase == .stacking { await Task.yield() }
+        session.stop()
+        await session.waitUntilIdle()
+        XCTAssertFalse(session.isStopping)
+        guard case .finished = session.phase else { return XCTFail("\(session.phase)") }
+    }
+
     func testLeftOutPhotosAndTooFewPhotos() async throws {
         var reader = reader(6)
         reader.cloudy = [1]
@@ -220,12 +290,14 @@ final class StarStackSessionTests: XCTestCase {
 
     func testStoppingLeavesNoFileAndGoesBackToTheChoices() async throws {
         let session = await session(4)
-        log.holdUp()
+        log.holdUp(after: 2)
         session.start()
         XCTAssertEqual(session.phase, .stacking)
-        while log.loads == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        while !log.isHolding || session.progress == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let progress = session.progress
         session.stop()
         XCTAssertTrue(session.isStopping)
+        XCTAssertEqual(session.progress, progress, "The bar does not jump back")
         log.goOn()
         await session.waitUntilIdle()
         XCTAssertFalse(session.isStopping)
