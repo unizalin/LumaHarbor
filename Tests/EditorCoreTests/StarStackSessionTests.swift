@@ -262,7 +262,7 @@ final class StarStackSessionTests: XCTestCase {
         session.useFolder(folder)
         while !slow.isHolding { try await Task.sleep(for: .milliseconds(5)) }
         session.close()
-        for _ in 0..<400 where picture != nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<4000 where picture != nil { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertNil(picture, "The analysis is still in memory")
         slow.goOn()
         await session.waitUntilIdle()

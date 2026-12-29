@@ -107,9 +107,16 @@ extension CleanSkyPainter {
         guard target >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(target) }
         @Sendable func put(_ bytes: UnsafeRawPointer, _ count: Int, at place: Int) throws {
-            guard pwrite(target, bytes, count, off_t(place)) == count else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            var done = 0
+            while done < count {
+                let written = pwrite(target, bytes + done, count - done, off_t(place + done))
+                if written < 0, errno == EINTR { continue }
+                // A full drive may take a part of it first.
+                guard written > 0 else { throw POSIXError(written < 0 ? POSIXErrorCode(rawValue: errno) ?? .EIO : .ENOSPC) }
+                done += written
+            }
         }
-        let header = file.layout.header(as: .clean), size = sizes.finish, margin = 40, side = size + 2 * margin
+        let header = file.layout.header(as: .clean), size = sizes.finish, margin = 48, side = size + 2 * margin
         try header.withUnsafeBytes { try put($0.baseAddress!, $0.count, at: 0) }
         let across = (width + size - 1) / size, down = (height + size - 1) / size, kernels = Kernels()
         let scale = 1 / finish.unit, black = Self.pedestal(1) + LinearDNG.black
@@ -164,6 +171,7 @@ extension CleanSkyPainter {
         enlarge(finish.quiet.light, x0: x0, y0: y0, into: light)
         enlarge(finish.quiet.red, x0: x0, y0: y0, into: work)
         enlarge(finish.quiet.blue, x0: x0, y0: y0, into: scratch)
+        for y in 0..<side { stretch(finish.grain, y: y0 + y, x: x0, count: side, scale: 4, into: noise + y * side) }
         if hasGround { ridgeShare(planes) }
         for i in 0..<count {
             let base = light.pixels[i] - work.pixels[i] / 4 - scratch.pixels[i] / 4
@@ -172,7 +180,6 @@ extension CleanSkyPainter {
             blue[i] -= base + scratch.pixels[i]
             light.pixels[i] = red[i] / 4 + green[i] / 2 + blue[i] / 4
         }
-        for y in 0..<side { stretch(finish.grain, y: y0 + y, x: x0, count: side, scale: 4, into: noise + y * side) }
 
         // How clearly every point stands out, and the clearest one around it.
         light.blur(kernels.star, scratch, into: clear)
@@ -357,7 +364,7 @@ extension CleanSkyPainter {
                 }
                 let to = result.pixels + y * result.width
                 for x in 0..<result.width {
-                    let u = x0 + x, i = (u >> 2) - (u & 3 < 2 ? 1 : 0) - first, k = Self.curve[u & 3]
+                    let u = min(max(0, x0 + x), width - 1), i = (u >> 2) - (u & 3 < 2 ? 1 : 0) - first, k = Self.curve[u & 3]
                     to[x] = line[i - 1] * k.x + line[i] * k.y + line[i + 1] * k.z + line[i + 2] * k.w
                 }
             }

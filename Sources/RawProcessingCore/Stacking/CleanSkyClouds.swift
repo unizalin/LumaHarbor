@@ -12,7 +12,7 @@ extension CleanSkyPainter {
 
     /// Lifts the stars off, at half the size: clouds have nothing finer.
     func clouds(_ look: Look, _ skyLight: [CleanSkyGrid], _ ground: CleanSkyPlane?, _ grain: CleanSkyPlane) throws -> Clouds {
-        let size = sizes.clouds, margin = 64, side = size + 2 * margin, count = side * side
+        let size = sizes.clouds, margin = 80, side = size + 2 * margin, count = side * side
         let across = (halfWidth + size - 1) / size, down = (halfHeight + size - 1) / size
         let result = Clouds(
             light: CleanSkyPlane(smallWidth, smallHeight), red: CleanSkyPlane(smallWidth, smallHeight), blue: CleanSkyPlane(smallWidth, smallHeight)
@@ -178,7 +178,7 @@ extension CleanSkyPainter {
     /// The finished clouds in red, green and blue, at a quarter of the size.
     func colors(_ quiet: Clouds, _ unit: Float) -> [CleanSkyPlane] {
         let w = smallWidth, h = smallHeight, pedestal = Self.pedestal(unit)
-        let light = quiet.light.copy(), red = quiet.red, blue = quiet.blue, wide = quiet.light.blurred(5)
+        let light = quiet.light.copy(), red = quiet.red.copy(), blue = quiet.blue.copy(), wide = quiet.light.blurred(5)
         // The dark sky between the clouds has no colour of its own.
         let weight = CleanSkyPlane(w, h)
         weight.fill { 1.1 * (0.35 + 0.65 * cleanSkyStep(wide.pixels[$0], 5 * unit, 42 * unit)) }

@@ -46,6 +46,10 @@ case "clean":
     let output = URL(fileURLWithPath: option("out") ?? ".")
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
     let white = option("white")?.split(separator: ",").compactMap { Float($0) } ?? [1, 1, 1]
+    guard arguments.count > 1, white.count == 3 else {
+        print("Name a stack, and three numbers for --white")
+        exit(2)
+    }
     try await Commands.clean(URL(fileURLWithPath: arguments[1]), output: output, options: CleanSkyOptions(
         faintStars: Double(number("faint", 50)) / 100, skyLight: Double(number("light", 100)) / 100, white: SIMD3(white[0], white[1], white[2])
     ))

@@ -305,6 +305,22 @@ final class CleanSkyTests: XCTestCase {
 
     /// Without a Milky Way nothing may be invented, and the noise must not be
     /// brightened as if the photos were too dark.
+    /// The colour of a star is its own, not that of the light around it.
+    func testAWhiteStarInAnAuroraStaysWhite() async throws {
+        var sky = Sky()
+        (sky.aurora, sky.band) = (700, 60)
+        let places: [SIMD2<Float>] = [SIMD2(440, 230), SIMD2(500, 200), SIMD2(470, 300), SIMD2(540, 150)]
+        sky.stars = places.map { Sky.Star(place: $0, light: 900) }
+        let (picture, _) = try await cleaned(try stack(sky))
+        for star in sky.stars {
+            let x = Int(star.place.x), y = Int(star.place.y), around = picture.middle(x + 12, y, 3) + picture.middle(x - 12, y, 3)
+            let own = picture.middle(x, y, 1) - around / 2
+            XCTAssertGreaterThan(own.y, 100)
+            XCTAssertEqual(own.x / own.y, 1, accuracy: 0.2)
+            XCTAssertEqual(own.z / own.y, 1, accuracy: 0.2)
+        }
+    }
+
     func testASkyWithoutAMilkyWayStaysEven() async throws {
         var sky = Sky()
         (sky.band, sky.slope) = (0, .zero)
@@ -453,9 +469,32 @@ final class CleanSkyTests: XCTestCase {
         var sky = Sky()
         (sky.ground, sky.aurora, sky.hotPoints) = (70, 500, 100)
         sky.stars = Sky.crowd(sky.width, sky.height)
+        try compareParts(sky)
+    }
+
+    /// The glow of the brightest stars reaches far into the parts beside theirs.
+    func testABrightStarNearTheEdgeOfAPartLeavesNoSeam() throws {
+        var sky = Sky()
+        for i in 0..<8 {
+            let place = SIMD2(Float(230 + 2 * i), Float(24 + 48 * i))
+            sky.stars.append(Sky.Star(place: place, light: 60000, glow: 0.016))
+        }
+        try compareParts(sky)
+    }
+
+    /// Ground that is not much darker than the sky, so the noise decides how
+    /// sure a pixel at the ridge is.
+    func testTheRidgeOfLightGroundLeavesNoSeam() throws {
+        var sky = Sky()
+        (sky.ground, sky.noise) = (125, 50)
+        try compareParts(sky)
+    }
+
+    private func compareParts(_ sky: Sky) throws {
         let url = try stack(sky)
         var pictures: [Picture] = []
-        for (i, sizes) in [CleanSkyPainter.PartSizes(), .init(look: 128, clouds: 96, finish: 192)].enumerated() {
+        // With the smallest ones every core works on several, with the same planes.
+        for (i, sizes) in [CleanSkyPainter.PartSizes(), .init(look: 128, clouds: 96, finish: 64)].enumerated() {
             let target = folder.appendingPathComponent("parts\(i).dng"), work = CleanSkyWork(progress: { _, _ in })
             _ = try CleanSkyPainter(StackedFile(url), sky: nil, options: CleanSkyOptions(), work: work, sizes: sizes).paint(to: target)
             pictures.append(try Picture(target))
@@ -466,13 +505,45 @@ final class CleanSkyTests: XCTestCase {
     }
 
     func testOddAndVerySmallSizesWork() async throws {
-        for (width, height) in [(1, 1), (3, 2), (9, 200), (333, 101)] {
+        for (width, height) in [(1, 1), (3, 2), (4, 300), (300, 4), (9, 200), (333, 101)] {
             var sky = Sky()
             (sky.width, sky.height, sky.ground) = (width, height, height > 90 ? 70 : nil)
             let (picture, adjustments) = try await cleaned(try stack(sky, "\(width)x\(height)"))
             XCTAssertEqual([picture.width, picture.height], [width, height])
             XCTAssertTrue(adjustments.exposure.isFinite)
         }
+    }
+
+    /// A picture of up to four pixels has one single small one beside it.
+    func testAColumnOfOnePixelIsStretchedWithoutItsNeighbours() throws {
+        var sky = Sky()
+        (sky.width, sky.height) = (4, 12)
+        let work = CleanSkyWork(progress: { _, _ in }), painter = CleanSkyPainter(try StackedFile(stack(sky)), sky: nil, options: CleanSkyOptions(), work: work)
+        let plane = CleanSkyPlane(1, 3)
+        (plane.pixels[0], plane.pixels[1], plane.pixels[2]) = (.infinity, 5, 5)
+        var row = [Float](repeating: 0, count: 4)
+        painter.stretch(plane, y: 8, x: 0, count: 4, scale: 4, into: &row)
+        XCTAssertEqual(row, [5, 5, 5, 5])
+    }
+
+    /// The stars are what is left above the quiet clouds, so these stay as they are.
+    func testTheFinishedColoursLeaveTheQuietCloudsAlone() throws {
+        var sky = Sky()
+        (sky.width, sky.height) = (64, 48)
+        let work = CleanSkyWork(progress: { _, _ in }), painter = CleanSkyPainter(try StackedFile(stack(sky)), sky: nil, options: CleanSkyOptions(), work: work)
+        let quiet = CleanSkyPainter.Clouds(light: CleanSkyPlane(16, 12), red: CleanSkyPlane(16, 12), blue: CleanSkyPlane(16, 12))
+        quiet.light.fill { Float($0) }
+        quiet.red.fill { _ in -30 }
+        quiet.blue.fill { _ in 20 }
+        _ = painter.colors(quiet, 1)
+        for i in 0..<16 * 12 { XCTAssertEqual([quiet.light.pixels[i], quiet.red.pixels[i], quiet.blue.pixels[i]], [Float(i), -30, 20]) }
+    }
+
+    func testValuesThatMakeNoSenseAreNotUsed() {
+        var options = CleanSkyOptions(faintStars: 7, skyLight: -.infinity, white: SIMD3(.nan, 0, 2))
+        XCTAssertEqual(options, CleanSkyOptions(faintStars: 1, skyLight: 0, white: SIMD3(1, 1, 2)))
+        (options.faintStars, options.skyLight, options.white) = (-3, .nan, SIMD3(-1, .infinity, 1))
+        XCTAssertEqual(options.usable, CleanSkyOptions(faintStars: 0, skyLight: 0))
     }
 
     // MARK: - Files
@@ -518,8 +589,7 @@ final class CleanSkyTests: XCTestCase {
         let old = folder.appendingPathComponent("old.dng")
         try data.write(to: old)
         XCTAssertTrue(CleanSky.canClean(old))
-        let refused = await problem(old)
-        XCTAssertNil(refused)
+        _ = try await clean().clean(old, in: folder, name: "new")
     }
 
     func testAProblemLeavesNoFileBehind() async throws {

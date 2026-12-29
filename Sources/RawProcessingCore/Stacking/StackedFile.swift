@@ -30,11 +30,19 @@ final class StackedFile: @unchecked Sendable {
     /// - Parameter pixels: Room for three values for every pixel of the part.
     /// - Returns: `false` when the drive is gone or the file is damaged.
     func read(x: Int, y: Int, width: Int, height: Int, into pixels: UnsafeMutablePointer<UInt16>) -> Bool {
+        precondition(x < layout.width && x + width > 0, "No pixel of the row is in the picture")
         let first = min(max(0, x), layout.width - 1), last = min(max(0, x + width - 1), layout.width - 1), wanted = (last - first + 1) * 6
         for row in 0..<height {
             let to = pixels + row * width * 3, inside = to + (first - x) * 3
             let line = min(max(0, y + row), layout.height - 1)
-            guard pread(descriptor, inside, wanted, off_t(layout.start + (line * layout.width + first) * 6)) == wanted else { return false }
+            var done = 0
+            while done < wanted {
+                let place = layout.start + (line * layout.width + first) * 6 + done
+                let count = pread(descriptor, UnsafeMutableRawPointer(inside) + done, wanted - done, off_t(place))
+                if count < 0, errno == EINTR { continue }
+                guard count > 0 else { return false }
+                done += count
+            }
             for i in stride(from: 0, to: (first - x) * 3, by: 3) { (to[i], to[i + 1], to[i + 2]) = (inside[0], inside[1], inside[2]) }
             let end = to + (last - x) * 3
             for i in stride(from: 3, through: (x + width - 1 - last) * 3, by: 3) { (end[i], end[i + 1], end[i + 2]) = (end[0], end[1], end[2]) }

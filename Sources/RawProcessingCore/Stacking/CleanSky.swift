@@ -13,8 +13,11 @@ public struct CleanSkyOptions: Equatable, Sendable {
     public init(faintStars: Double = 0.5, skyLight: Double = 1, white: SIMD3<Float> = SIMD3(1, 1, 1)) {
         self.faintStars = min(1, max(0, faintStars))
         self.skyLight = min(1, max(0, skyLight))
-        self.white = white
+        self.white = white.replacing(with: 1, where: .!(white .> 0) .| (white .== .infinity))
     }
+
+    /// The same without values that make no sense.
+    var usable: CleanSkyOptions { CleanSkyOptions(faintStars: faintStars, skyLight: skyLight, white: white) }
 }
 
 public struct CleanSkyOutcome: Equatable, Sendable {
@@ -159,7 +162,7 @@ final class CleanSkyPainter: @unchecked Sendable {
     init(_ file: StackedFile, sky: StackPlane?, options: CleanSkyOptions, work: CleanSkyWork, sizes: PartSizes = PartSizes()) {
         self.sizes = sizes
         self.file = file
-        self.options = options
+        self.options = options.usable
         self.work = work
         horizon = sky
         (width, height) = (file.layout.width, file.layout.height)
@@ -227,8 +230,8 @@ final class CleanSkyPainter: @unchecked Sendable {
         let v = min(Float(h - 1), max(0, (Float(y) + 0.5) * step - 0.5)), i = min(max(0, h - 2), Int(v)), t = v - Float(i)
         let top = plane.pixels + i * w, bottom = plane.pixels + min(h - 1, i + 1) * w
         for k in 0..<count {
-            let u = min(Float(w - 1), max(0, (Float(x + k) + 0.5) * step - 0.5)), j = min(w - 2, Int(u)), s = u - Float(j)
-            row[k] = (top[j] * (1 - s) + top[j + 1] * s) * (1 - t) + (bottom[j] * (1 - s) + bottom[j + 1] * s) * t
+            let u = min(Float(w - 1), max(0, (Float(x + k) + 0.5) * step - 0.5)), j = min(max(0, w - 2), Int(u)), next = min(w - 1, j + 1), s = u - Float(j)
+            row[k] = (top[j] * (1 - s) + top[next] * s) * (1 - t) + (bottom[j] * (1 - s) + bottom[next] * s) * t
         }
     }
 }
