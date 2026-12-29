@@ -78,7 +78,7 @@ public struct StarStackWindow: View {
         case .ready: title = String(format: L10n.t("Stack %d Photos"), session.chosen.count)
         case .stacking, .finished: title = L10n.t("Continue in Background")
         }
-        return SheetAction(title, isEnabled: session.phase != .ready || session.canStart) {
+        return SheetAction(title, isEnabled: session.phase == .ready ? session.canStart : !session.isStopping) {
             if session.phase == .ready { session.start() } else { hide() }
         }
     }

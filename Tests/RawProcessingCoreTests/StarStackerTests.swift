@@ -416,12 +416,14 @@ final class StarStackerTests: XCTestCase {
         for product in [StarStackOptions.Product.milkyWay, .trails] {
             let started = expectation(description: "second photo")
             started.assertForOverFulfill = false
-            let stacker = StarStacker(reader: Reader(scene: scene(4), onLoad: { if $0 == 1 { started.fulfill() } }))
+            let gate = DispatchSemaphore(value: 0)
+            let stacker = StarStacker(reader: Reader(scene: scene(4), onLoad: { if $0 == 1 { started.fulfill(); gate.wait() } }))
             let work = Task { [folder] in
                 try await stacker.stack(plan, options: StarStackOptions(product: product), in: folder!, name: "a")
             }
             await fulfillment(of: [started], timeout: 60)
             work.cancel()
+            gate.signal()
             do {
                 _ = try await work.value
                 XCTFail("The work was cancelled")

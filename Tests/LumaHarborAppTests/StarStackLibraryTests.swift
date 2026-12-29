@@ -100,6 +100,22 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         await waitUntilAppCondition("the stack to open") { await MainActor.run { model.selectedPhotoID == photo.id } }
     }
 
+    /// Quitting right after Cancel once could leave the hidden file behind.
+    func testQuittingWaitsForAStackThatWasCancelled() async throws {
+        let model = try await model()
+        select(4, in: model)
+        let session = try await stack(model)
+        XCTAssertTrue(model.isStackingStars)
+        model.endStarStack()
+        XCTAssertNil(model.starStack)
+        XCTAssertTrue(model.isStackingStars, "It has not ended yet")
+        await model.stopStarStacks()
+        XCTAssertNotEqual(session.phase, .ready)
+        await waitUntilAppCondition("the end") { await MainActor.run { !model.isStackingStars } }
+        let files = try FileManager.default.contentsOfDirectory(atPath: libraryRoot.path)
+        XCTAssertEqual(files.filter { $0.hasSuffix(".tmp") || $0.hasSuffix(".dng") }, [])
+    }
+
     func testAStackInAnotherLibraryAppearsThere() async throws {
         try seedPhotos((0..<4).map { "DSC\($0).ARW" })
         let services = try makeServices(), library = try await addLibrary(services)
@@ -147,6 +163,7 @@ final class StarStackLibraryTests: AppViewModelTestCase {
         XCTAssertEqual(hidden, 1)
         escape.run()
         XCTAssertEqual(cancelled, 0, "The window stays")
+        XCTAssertEqual(window.main?.isEnabled, false, "There is nothing left to continue")
         await waitUntilAppCondition("the choices") { await MainActor.run { session.phase == .ready } }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: libraryRoot.path).filter { $0.hasSuffix(".dng") }, [])
         escape.run()

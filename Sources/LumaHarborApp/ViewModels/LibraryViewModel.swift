@@ -257,6 +257,8 @@ public final class LibraryViewModel: ObservableObject {
     @Published var isShowingStarStack = false
     var starStacker = StarStacker()
     /// The finished stack until the scan has found its file.
+    /// Their windows are gone, but the last one may still take its file away.
+    private var closingStarStacks: [StarStackSession] = []
     private var awaitedStack: (libraryID: LibraryID, path: String, selection: Set<PhotoID>, opens: Bool)?
     @Published var isShowingExportSheet = false
     @Published var isShowingBatchExportSheet = false
@@ -1371,8 +1373,21 @@ public final class LibraryViewModel: ObservableObject {
 
     func endStarStack() {
         isShowingStarStack = false
-        starStack?.close()
+        guard let session = starStack else { return }
         starStack = nil
+        session.close()
+        closingStarStacks.append(session)
+        Task {
+            await session.closeAndWait()
+            closingStarStacks.removeAll { $0 === session }
+        }
+    }
+
+    /// Whether quitting now could leave a file behind half written.
+    var isStackingStars: Bool { starStack?.phase == .stacking || !closingStarStacks.isEmpty }
+
+    func stopStarStacks() async {
+        for session in closingStarStacks + [starStack].compactMap({ $0 }) { await session.closeAndWait() }
     }
 
     func chooseStarStackFolder() {

@@ -62,6 +62,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
     @Published public private(set) var full = Pictures()
     /// How far the full size is.
     @Published public private(set) var progress: Progress?
+    /// Cancel was pressed, and the photo in work has to end first.
+    @Published public private(set) var isStopping = false
     /// What went wrong at the last try. The user can change something and try again.
     @Published public private(set) var problem: StarStackError?
     /// Why the file cannot go into `folder`.
@@ -224,6 +226,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private func look(_ plan: StarStackPlan, _ choice: Choice) async {
         guard !Task.isCancelled else { return }
         small.single = stacker.smallReference(plan, photos: choice.photos)
+        let url = plan.reference(using: choice.photos)
+        if fullSingleURL != url { full.single = nil }
         guard choice.photos.count >= StarStackPlan.minimumCount else {
             small.stacked = nil
             return
@@ -233,9 +237,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
         }
         guard showsFullSize, !Task.isCancelled else { return }
         do {
-            let url = plan.reference(using: choice.photos)
-            if fullSingleURL != url || full.single == nil {
-                full.single = nil
+            if full.single == nil {
                 let single = try await stacker.reference(plan, photos: choice.photos)
                 try Task.checkCancellation()
                 full.single = single
@@ -325,6 +327,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
 
     private func stopped(by error: any Error) {
         guard !isClosed else { return }
+        isStopping = false
         phase = .ready
         if error is CancellationError {
             // Otherwise the work would begin again for the picture.
@@ -340,6 +343,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     /// Goes back to the choices. No file stays behind.
     public func stop() {
         guard phase == .stacking else { return }
+        isStopping = true
         stacking?.cancel()
         forgetRunning()
     }

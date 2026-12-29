@@ -97,7 +97,7 @@ struct StarStackComparison: View {
                     if let picture, let tone = session.tone {
                         StarStackPart(picture: picture, tone: tone, center: session.showsFullSize ? center : nil, size: place.size)
                             .gesture(drag(over: picture), including: session.showsFullSize ? .all : .none)
-                    } else if session.hasEnoughPhotos {
+                    } else if session.hasEnoughPhotos, session.problem == nil {
                         waiting(showsProgress)
                     }
                 }

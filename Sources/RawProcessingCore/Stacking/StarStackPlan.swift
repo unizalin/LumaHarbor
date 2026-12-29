@@ -191,7 +191,7 @@ struct StarStackPlanner {
         let indexes = usable(frames)
         // A few photos have little noise, and their stars are in other places.
         let near = indexes.sorted { abs($0 - reference) < abs($1 - reference) }.prefix(5)
-        var sum = [Float](repeating: 0, count: width * height), most = sum
+        var sum = [Float](repeating: 0, count: width * height), most = [Float](repeating: -.greatestFiniteMagnitude, count: width * height)
         for index in near {
             let light = try light(of: frames[index].url, width: width, height: height)
             for i in sum.indices {

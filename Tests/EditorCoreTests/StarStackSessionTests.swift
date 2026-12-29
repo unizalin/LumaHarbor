@@ -176,6 +176,20 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertEqual(try files().count, 2)
     }
 
+    func testTheFullSizeShowsNoPhotoThatWasTakenOut() async throws {
+        let session = await session(4)
+        session.showsFullSize = true
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.full.single)
+        for item in session.items { session.setChosen(false, item) }
+        await session.waitUntilIdle()
+        XCTAssertNil(session.full.single)
+        for item in session.items { session.setChosen(true, item) }
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.full.single)
+        XCTAssertNotNil(session.full.stacked)
+    }
+
     func testLeftOutPhotosAndTooFewPhotos() async throws {
         var reader = reader(6)
         reader.cloudy = [1]
@@ -211,8 +225,10 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertEqual(session.phase, .stacking)
         while log.loads == 0 { try await Task.sleep(for: .milliseconds(5)) }
         session.stop()
+        XCTAssertTrue(session.isStopping)
         log.goOn()
         await session.waitUntilIdle()
+        XCTAssertFalse(session.isStopping)
         XCTAssertEqual(session.phase, .ready)
         XCTAssertNil(session.problem)
         XCTAssertNil(session.progress)
