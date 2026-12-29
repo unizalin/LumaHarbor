@@ -58,7 +58,7 @@ package final class StackAccumulator: @unchecked Sendable {
                 let light = light?.row(y)
                 grid.forEach(row: y, width: self.width) { x, point in
                     let share = share[x]
-                    var value = SIMD4<Float>.zero
+                    var value = SIMD4<Float>.zero, isUsed = true
                     if share < 1 { value = wide(frame.pixels[start + x]) * (1 - share) }
                     if share > 0 {
                         // The frame does not reach this part of the sky, or
@@ -66,14 +66,39 @@ package final class StackAccumulator: @unchecked Sendable {
                         if let open = self.openSky,
                            open.value(at: SIMD2<Double>(point), width: self.width, height: self.height) == 0 { return }
                         let inside = min(point.x, right - point.x, point.y, bottom - point.y)
-                        if inside < fade, inside < fade * Self.chance(seed &+ UInt64(start + x)) { return }
+                        if inside < fade, inside < fade * Self.chance(seed &+ UInt64(start + x)) {
+                            // With another one it can still tell a satellite.
+                            guard self.cleans, self.counts.address[start + x] & Self.number == 1 else { return }
+                            isUsed = false
+                        }
                         guard let moved = frame.sample(point.x, point.y) else { return }
                         value += (light.map { moved + $0[x] } ?? moved) * share
                     }
-                    self.add(value, at: start + x, isMoved: share > 0)
+                    if isUsed { self.add(value, at: start + x, isMoved: share > 0) } else { self.compare(value, at: start + x) }
                 }
             }
         }
+    }
+
+    /// Keeps the darkest value that is not part of the sum beside the only one
+    /// that is. The next one that belongs to the sum takes its place.
+    @inline(__always)
+    private func compare(_ value: SIMD4<Float>, at index: Int) {
+        var value = value
+        value.w = (value.x + value.y + value.z) / 3
+        let second = brightest.address + 2 * index + 1, origin = counts.address[index]
+        guard origin & Self.second == 0 || value.w < Float(second.pointee.w) else { return }
+        second.pointee = narrow(value)
+        counts.address[index] = origin | Self.second
+    }
+
+    /// Two values of a place that has no more, the brighter one first. The
+    /// second one may only have been kept to compare.
+    @inline(__always)
+    private func pair(_ index: Int) -> (SIMD4<Float>, SIMD4<Float>)? {
+        let count = counts.address[index] & Self.number
+        guard count == 2 || count == 1 && counts.address[index] & Self.second != 0 else { return nil }
+        return (wide(brightest.address[2 * index]), wide(brightest.address[2 * index + 1]))
     }
 
     /// An even spread of numbers from 0 to 1, the same on every run.
@@ -124,7 +149,14 @@ package final class StackAccumulator: @unchecked Sendable {
         guard count > 0 else { return .zero }
         let squares = sum.w
         sum.w = 0
-        guard let noise, count >= 3 else { return sum / count }
+        guard let noise else { return sum / count }
+        if count < 3 {
+            // One or two cannot tell what is right. Only what is bright beside
+            // something as dark as the sky, far from any star, is no star.
+            guard let (bright, dark) = pair(index), bright.w > dark.w + 4 * noise[dark.w], abs(dark.w - noise.sky) < 5 * noise[noise.sky],
+                  !isNearStar(index, noise) else { return sum / count }
+            return SIMD4(dark.x, dark.y, dark.z, 0)
+        }
         var first = wide(brightest.address[2 * index]), second = wide(brightest.address[2 * index + 1])
         let a = first.w, b = second.w
         first.w = 0
@@ -159,6 +191,7 @@ package final class StackAccumulator: @unchecked Sendable {
                 let i = row * width + column, sum = sums.address[i], count = Float(counts.address[i] & Self.number)
                 let most = Float(brightest.address[2 * i].w) + Float(brightest.address[2 * i + 1].w)
                 if count >= 3, (sum.x + sum.y + sum.z) / 3 - most > limit * (count - 2) { return true }
+                if count < 3, let (a, b) = pair(i), min(a.w, b.w) > limit { return true }
             }
         }
         return false

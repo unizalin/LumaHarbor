@@ -161,6 +161,33 @@ final class StarStackingTests: XCTestCase {
         }
     }
 
+    /// Towards the edge a moved photo gives fewer and fewer pixels, so of three
+    /// photos often only one or two are left there. A plane once stayed.
+    func testFewPhotosLoseAPlaneAtTheEdgeAndKeepTheStars() {
+        let width = 120, grid = StackWarpGrid(StackMatcher(width: width, height: width).identity, width: width, height: width)
+        for count in [3, 5] {
+            for reference in [0, 1, count - 1] {
+                for plane in 0..<count {
+                    let stack = StackAccumulator(width: width, height: width, cleans: true)
+                    for i in [reference] + (0..<count).filter({ $0 != reference }) {
+                        let image = flatSky(width, 0.0100 + 0.0002 * Float(i % 3))
+                        for y in 1..<8 {
+                            image.pixels[y * width + 20 + y] = SIMD4(repeating: i == plane ? 0.2 : 0.0102)
+                            // Stars, and the dark points of a RAW file next to them.
+                            image.pixels[y * width + 60] = SIMD4(repeating: y == 4 ? [0.50, 0.40, 0.42, 0.46, 0.48][i] : 0.0102)
+                            image.pixels[y * width + 62] = SIMD4(repeating: y == 4 ? [0.06, -0.02, 0.05, 0.05, 0.06][i] : 0.0102)
+                        }
+                        stack.add(image, grid: i == reference ? nil : grid)
+                    }
+                    let result = stack.result(), name = "\(count) photos, reference \(reference), plane \(plane)"
+                    for y in 1..<8 { XCTAssertEqual(Float(result.pixels[y * width + 20 + y].x), 0.0102, accuracy: 0.0005, name) }
+                    XCTAssertGreaterThan(result.pixels[4 * width + 60].x, 0.39, name)
+                    if reference != 1 { XCTAssertGreaterThan(result.pixels[4 * width + 62].x, -0.001, name) }
+                }
+            }
+        }
+    }
+
     /// The curve between the pixels of a sharp star swings below the sky.
     func testAMovedPhotoHasNoDarkRingsAroundItsStars() {
         let image = flatSky(24, 0.01)
