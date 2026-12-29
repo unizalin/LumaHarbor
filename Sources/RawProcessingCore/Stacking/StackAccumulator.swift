@@ -154,7 +154,7 @@ package final class StackAccumulator: @unchecked Sendable {
             // One or two cannot tell what is right. Only what is bright beside
             // something as dark as the sky, far from any star, is no star. The
             // darkest of many values lies below the sky, so it is no measure.
-            guard let (bright, dark) = pair(index), bright.w > max(dark.w, noise.sky) + 4 * noise[dark.w],
+            guard let (bright, dark) = pair(index), case let calm = max(dark.w, noise.sky), bright.w > calm + 4 * noise[calm],
                   dark.w > noise.sky - 5 * noise[noise.sky], dark.w < noise.sky + 3 * noise[noise.sky],
                   !isNearStar(index, noise) else { return sum / count }
             return SIMD4(dark.x, dark.y, dark.z, 0)
