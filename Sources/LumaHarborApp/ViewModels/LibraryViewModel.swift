@@ -528,11 +528,12 @@ public final class LibraryViewModel: ObservableObject {
 
     /// Asks to open a photo. The change lands once the current photo's edits
     /// are safely on disk; if that write fails, the selection stays put.
-    func requestSelectPhoto(_ photoID: PhotoID?) {
+    /// - Parameter libraryID: The folder of the photo, by default the one on screen.
+    func requestSelectPhoto(_ photoID: PhotoID?, in libraryID: LibraryID? = nil) {
         guard photoID != selectedPhotoID else { return }
         // Reject late brush callbacks while the current photo's edits flush.
         editor.cancelBrushMaskGesture()
-        enqueue(.photo(photoID, in: selectedLibraryID))
+        enqueue(.photo(photoID, in: libraryID ?? selectedLibraryID))
     }
 
     func requestSelectLibrary(_ libraryID: LibraryID?) {
@@ -1123,6 +1124,8 @@ public final class LibraryViewModel: ObservableObject {
 
     private func commitLibrarySelection(_ libraryID: LibraryID?) {
         guard libraryID != selectedLibraryID else { return }
+        newPhotoOpening?.cancel()
+        if awaitedStack?.opens == true, awaitedStack?.libraryID != libraryID { awaitedStack = nil }
         selectedLibraryID = libraryID
         selectedPhotoID = nil
         libraryQuery.setOpenedPhoto(nil)
@@ -1237,7 +1240,8 @@ public final class LibraryViewModel: ObservableObject {
 
     func removeLibrary(_ libraryID: LibraryID) async {
         guard let services else { return }
-        if selectedLibraryID == libraryID || awaitedStack?.libraryID == libraryID { forgetNewPhoto() }
+        if selectedLibraryID == libraryID { newPhotoOpening?.cancel() }
+        if awaitedStack?.libraryID == libraryID { awaitedStack = nil }
 
         // Removing the folder the user is editing in takes the sidecar's
         // destination with it, so a pending edit has to land first. A failed
@@ -1473,7 +1477,7 @@ public final class LibraryViewModel: ObservableObject {
             newPhotoOpening = Task {
                 // The settings have to be there before the editor reads them.
                 await brightening.value
-                if !Task.isCancelled { requestSelectPhoto(photo.id) }
+                if !Task.isCancelled { requestSelectPhoto(photo.id, in: photo.libraryID) }
             }
             return
         }

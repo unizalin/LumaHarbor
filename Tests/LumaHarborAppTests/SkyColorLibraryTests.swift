@@ -148,10 +148,18 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
     private actor Held {
         private var names: Set<String>
         private var waiting: [(name: String, goOn: CheckedContinuation<Void, Never>)] = []
+        /// Cannot be written at all.
+        private var failing: Set<String>
 
-        init(_ names: String...) { self.names = Set(names) }
+        init(_ names: String..., failing: Set<String> = []) {
+            self.names = Set(names)
+            self.failing = failing
+        }
 
-        func pass(_ name: String) async {
+        func repair() { failing = [] }
+
+        func pass(_ name: String) async throws {
+            if failing.contains(name) { throw CocoaError(.fileWriteNoPermission) }
             guard names.contains(name) else { return }
             await withCheckedContinuation { waiting.append((name, $0)) }
         }
@@ -167,10 +175,12 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
 
     /// A library with the stack, and what the window does when it has saved.
     private func saving(_ held: Held, stackIsOpen: Bool = false) async throws -> (LibraryViewModel, AppServices, other: LibraryID, save: (String, Double) throws -> Void) {
-        let services = try makeServices(willSaveAdjustments: { await held.pass($0.filename) }, previewRenderer: Renderer(), decoder: CoreImageRawDecoder())
+        let services = try makeServices(willSaveAdjustments: { try await held.pass($0.filename) }, previewRenderer: Renderer(), decoder: CoreImageRawDecoder())
         let elsewhere = supportDirectory.appendingPathComponent("Other")
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data(repeating: 0x31, count: 256).write(to: elsewhere.appendingPathComponent("DSC9.ARW"))
         let other = try await services.libraryService.addLibrary(at: elsewhere, displayName: "Other")
+        await runScan(services, libraryID: other.id)
         let model = try await model(services), stack = libraryRoot.appendingPathComponent("A-stack.dng")
         if stackIsOpen {
             model.requestSelectPhoto(try id("A-stack.dng", in: model))
@@ -282,16 +292,82 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         try save("New.dng", 1)
         await hold(held, "New.dng")
         model.editor.setAdjustment(.exposure, to: 1)
-        let removing = Task { await model.removeLibrary(first) }
+        let asked = model.applyingSelections, removing = Task { await model.removeLibrary(first) }
         await hold(held, "A-stack.dng")
         await held.release("New.dng")
         await wouldHaveAsked(model)
+        XCTAssertEqual(model.applyingSelections, asked, "It does not even ask")
         await held.release("A-stack.dng")
         await removing.value
         await model.applyingSelections?.value
         XCTAssertEqual(model.selectedLibraryID, other)
         XCTAssertNil(model.selectedPhotoID)
         XCTAssertNil(model.alert)
+    }
+
+    /// It was saved while the app was already going to another folder.
+    func testANewPhotoOfTheOldFolderIsNotChosenInTheNewOne() async throws {
+        let held = Held("New.dng", "A-stack.dng"), (model, _, other, save) = try await saving(held, stackIsOpen: true)
+        model.editor.setAdjustment(.exposure, to: 1)
+        model.requestSelectLibrary(other)
+        await hold(held, "A-stack.dng")
+        try save("New.dng", 1)
+        await hold(held, "New.dng")
+        await held.release("A-stack.dng")
+        await model.applyingSelections?.value
+        XCTAssertEqual(model.selectedLibraryID, other)
+        await held.release("New.dng")
+        await wouldHaveAsked(model)
+        await model.applyingSelections?.value
+        XCTAssertNil(model.selectedPhotoID)
+        XCTAssertNil(model.alert)
+    }
+
+    /// The edits in the other folder cannot be written, so the user stays
+    /// there. Much later the new photo does not open by surprise.
+    func testTheNewPhotoIsForgottenWhenTheUserHasToStay() async throws {
+        let held = Held(failing: ["DSC9.ARW"]), (model, services, other, save) = try await saving(held), first = try XCTUnwrap(model.selectedLibraryID)
+        model.requestSelectLibrary(other)
+        await waitUntilAppCondition("the other folder") { await MainActor.run { model.photos.map(\.filename) == ["DSC9.ARW"] } }
+        model.requestSelectPhoto(try id("DSC9.ARW", in: model))
+        await waitUntilAppCondition("its photo") { await MainActor.run { model.editor.photo?.filename == "DSC9.ARW" } }
+        model.editor.setAdjustment(.exposure, to: 1)
+        try save("New.dng", 1)
+        await model.applyingSelections?.value
+        XCTAssertEqual(model.selectedLibraryID, other)
+        for _ in 0..<600 {
+            if try await exposure("New.dng", services) == 1 { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        await held.repair()
+        await model.removeLibrary(other)
+        XCTAssertEqual(model.selectedLibraryID, first)
+        await waitUntilAppCondition("the new photo in the grid", timeout: 30) { await MainActor.run { model.photos.contains { $0.filename == "New.dng" } } }
+        await wouldHaveAsked(model)
+        await model.applyingSelections?.value
+        XCTAssertNil(model.selectedPhotoID)
+    }
+
+    /// The stack works in the background while the window is open.
+    func testAStackThatFinishesDoesNotReplaceTheNewPhoto() async throws {
+        let held = Held(), services = try makeServices(willSaveAdjustments: { try await held.pass($0.filename) }, previewRenderer: Renderer(), decoder: CoreImageRawDecoder())
+        let model = try await model(services)
+        for name in ["DSC0.ARW", "DSC1.ARW", "A-stack.dng"] { model.toggleMultiSelect(try id(name, in: model)) }
+        model.presentStarStack()
+        let stackIsReady = try XCTUnwrap(model.starStack).didFinish
+        model.isShowingStarStack = false
+        model.clearSelection()
+        model.toggleMultiSelect(try id("A-stack.dng", in: model))
+        model.presentSkyColors()
+        let isSaved = try XCTUnwrap(model.skyColor).didFinish, stack = libraryRoot.appendingPathComponent("A-stack.dng")
+        let new = libraryRoot.appendingPathComponent("New.dng"), other = libraryRoot.appendingPathComponent("Other.dng")
+        for url in [new, other] { try FileManager.default.copyItem(at: stack, to: url) }
+        var bright = PhotoAdjustments.neutral
+        bright.exposure = 1
+        isSaved(new, bright)
+        stackIsReady(StarStackOutcome(url: other, frameCount: 3))
+        await waitUntilAppCondition("the new photo in the editor", timeout: 30) { await MainActor.run { model.editor.photo?.filename == "New.dng" } }
+        XCTAssertEqual(model.editor.adjustments.exposure, 1)
     }
 
     /// The photos of the old folder can still be clicked until the edits are
