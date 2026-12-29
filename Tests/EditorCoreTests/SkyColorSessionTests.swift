@@ -73,10 +73,12 @@ final class SkyColorSessionTests: XCTestCase {
     }
 
     private func session(
-        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, steps: [Double] = [1], freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
+        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, willRecognize: @escaping @Sendable () -> Void = {},
+        freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
     ) -> SkyColorSession {
         var recognizer = SkyRecognizer()
-        recognizer.steps = steps
+        recognizer.steps = [1]
+        recognizer.willBegin = willRecognize
         return SkyColorSession(
             url: url, renderer: Renderer(), faintStars: faintStars, journey: journey,
             cleaner: CleanSky(reader: Reader(), freeBytes: freeBytes, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
@@ -279,15 +281,17 @@ final class SkyColorSessionTests: XCTestCase {
     }
 
     func testClosingWhileItStillReadsLeavesNothingBehind() async throws {
-        // With the wrong lens it tries everything and finds nothing.
-        let session = session(try stack(millimeters: 60), steps: SkyRecognizer().steps), opening = Task { await session.open() }
-        try await Task.sleep(for: .milliseconds(150))
-        XCTAssertEqual(session.phase, .reading, "It should still be at work")
+        let gate = Gate(), session = session(try stack(), willRecognize: { gate.pass() })
+        gate.close()
+        let opening = Task { await session.open() }
+        for _ in 0..<2000 where gate.count == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(gate.count, 1)
+        session.close()
+        gate.open()
         await session.closeAndWait()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
         await opening.value
-        try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(session.phase, .reading)
+        XCTAssertNil(session.sky)
         XCTAssertFalse(FileManager.default.fileExists(atPath: session.workFolder.path))
         // The window can go away and come back before it is closed.
         let again = self.session(try stack("B-stack")), stopped = Task { await again.open() }
@@ -332,6 +336,9 @@ final class SkyColorSessionTests: XCTestCase {
         session.checkFolderAgain()
         await session.waitUntilIdle()
         XCTAssertNotNil(session.problem, "Nothing has changed")
+        for _ in 0..<200 where session.folderProblem == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(session.folderProblem)
+        XCTAssertFalse(session.canSave)
         room.withLock { $0 = 1 << 40 }
         session.checkFolderAgain()
         await session.waitUntilIdle()
@@ -339,6 +346,7 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertNil(session.problem)
         XCTAssertNotNil(session.after)
         XCTAssertTrue(session.canSave)
+        await session.closeAndWait()
     }
 
     func testAFullDriveOrALockedFolderIsNamed() async throws {

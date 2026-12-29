@@ -168,6 +168,45 @@ final class SkyColorLibraryTests: AppViewModelTestCase {
         XCTAssertNil(model.alert)
     }
 
+    /// The new photo is found, but its settings are still being written.
+    func testTheNewPhotoDoesNotReplaceWhatTheUserChoseMeanwhile() async throws {
+        let services = try services(), elsewhere = supportDirectory.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let other = try await services.libraryService.addLibrary(at: elsewhere, displayName: "Other")
+        let model = try await model(services), first = try XCTUnwrap(model.selectedLibraryID)
+        model.requestSelectPhoto(try id("A-stack.dng", in: model))
+        await waitUntilAppCondition("the stack in the editor") { await MainActor.run { model.editor.photo?.filename == "A-stack.dng" } }
+        model.presentSkyColors()
+        let finish = try XCTUnwrap(model.skyColor).didFinish
+        var bright = PhotoAdjustments.neutral
+        bright.exposure = 2
+        for name in ["One.dng", "Two.dng"] {
+            try FileManager.default.copyItem(at: libraryRoot.appendingPathComponent("A-stack.dng"), to: libraryRoot.appendingPathComponent(name))
+            let last = model.brightening
+            finish(libraryRoot.appendingPathComponent(name), bright)
+            for _ in 0..<20_000 where model.brightening == last { try await Task.sleep(for: .microseconds(500)) }
+            XCTAssertNotEqual(model.brightening, last)
+            if name == "One.dng" {
+                let chosen = try id("DSC0.ARW", in: model)
+                model.requestSelectPhoto(chosen)
+                await model.brightening?.value
+                try await Task.sleep(for: .milliseconds(300))
+                XCTAssertEqual(model.selectedPhotoID, chosen)
+            } else {
+                // This has to be saved before the other folder is shown.
+                model.editor.setAdjustment(.exposure, to: 1)
+                model.requestSelectLibrary(other.id)
+                await model.brightening?.value
+                await waitUntilAppCondition("the other folder") { await MainActor.run { model.selectedLibraryID == other.id } }
+                try await Task.sleep(for: .milliseconds(300))
+                XCTAssertNil(model.selectedPhotoID)
+            }
+        }
+        let photos = try await services.libraryService.photos(inLibrary: first)
+        XCTAssertEqual(photos.filter { ["One.dng", "Two.dng"].contains($0.filename) && $0.hasEdits }.count, 2)
+        XCTAssertNil(model.alert)
+    }
+
     func testEveryStepOfTheWindowHasAWayOut() async throws {
         let model = try await model()
         model.toggleMultiSelect(try id("A-stack.dng", in: model))

@@ -276,7 +276,7 @@ public final class LibraryViewModel: ObservableObject {
         var adjustments: PhotoAdjustments
     }
     /// The last one of them that was given its settings.
-    private var brightening: Task<Void, Never>?
+    private(set) var brightening: Task<Void, Never>?
     /// The window for the colours of a stack and the map of the stars.
     @Published private(set) var skyColor: SkyColorSession?
     private var closingSkyColors: [SkyColorSession] = []
@@ -377,6 +377,8 @@ public final class LibraryViewModel: ObservableObject {
     /// Only ever holds the most recent request: clicking three thumbnails
     /// quickly should land on the third, not walk through all of them.
     private var pendingSelection: SelectionRequest?
+    /// Tells work that takes a moment whether the user chose something meanwhile.
+    private var selectionCount = 0
     private var isApplyingSelection = false
 
     /// Reading a sidecar is asynchronous, so a fast A→B can land B's selection
@@ -1057,6 +1059,7 @@ public final class LibraryViewModel: ObservableObject {
 
     private func enqueue(_ request: SelectionRequest) {
         pendingSelection = request
+        selectionCount += 1
         guard !isApplyingSelection else { return }
         isApplyingSelection = true
         Task { [weak self] in
@@ -1456,11 +1459,12 @@ public final class LibraryViewModel: ObservableObject {
         awaitedStack = nil
         if awaited.opens {
             guard let brightening else { return requestSelectPhoto(photo.id) }
-            // The settings have to be there before the editor reads them.
+            // The settings have to be there before the editor reads them. The
+            // user may choose something else meanwhile, also what they had.
+            let before = selectionCount
             Task {
                 await brightening.value
-                // The user may have chosen something else meanwhile.
-                if selectedLibraryID == photo.libraryID, pendingSelection == nil { requestSelectPhoto(photo.id) }
+                if selectionCount == before { requestSelectPhoto(photo.id) }
             }
             return
         }

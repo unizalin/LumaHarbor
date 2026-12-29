@@ -54,13 +54,16 @@ public struct SkyRecognizer: Sendable {
     static let certain = -16.0
     /// How far the real focal length may be from the written one.
     var steps = [1, 1.02, 0.98, 1.04, 0.96, 1.06, 0.94]
+    /// Lets a test hold the work back.
+    var willBegin: @Sendable () -> Void = {}
 
     /// - Parameters:
     ///   - lights: Everything that could be a star.
     ///   - focals: What the focal length may be, in pixels, the most likely one first.
     ///   - zenith: Leaves out stars that were not up, when time and place are known.
     public func recognize(_ lights: [SkyLight], width: Int, height: Int, focals: [Double], zenith: SIMD3<Double>? = nil) -> RecognizedSky? {
-        withUnsafeCurrentTask { task in
+        willBegin()
+        return withUnsafeCurrentTask { task in
             // The threads of the work do not belong to the task, so they ask it.
             // It stays there until this returns.
             recognize(lights, width: width, height: height, focals: focals, zenith: zenith) { task?.isCancelled ?? false }
