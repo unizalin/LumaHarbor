@@ -57,9 +57,9 @@
 | 一列設定 | 名稱欄寬 106，控制項在右邊 | 名稱在左、控制項在右，高至少 52，列與列之間一條線 |
 | 主要按鈕 | 右下，Return 鍵也可以按（設定立刻生效，沒有按鈕） | 固定在底部，整條寬 |
 | 離開 | 左下，Escape 鍵也可以按（設定用系統視窗的關閉鈕） | 左上（設定只有「關閉」，在右上） |
-| 視窗寬與邊距 | 寬 440（匯出 460，搬入 Lightroom 修圖 620），邊距 20，列距 10 | 左右 24 |
+| 視窗寬與邊距 | 寬 440（匯出 460，搬入 Lightroom 修圖與星空疊圖 620），邊距 20，列距 10 | 左右 24 |
 | 選項放不下時 | 一排按鈕自動改成選單 | 相同 |
-| 哪些視窗照做 | 設定、篩選、關鍵字、匯出、預設集、同步與複製貼上、搬入 Lightroom 修圖、筆刷重新命名 | 設定、篩選、關鍵字、匯出、預設集、同步設定等所有視窗 |
+| 哪些視窗照做 | 設定、篩選、關鍵字、匯出、預設集、同步與複製貼上、搬入 Lightroom 修圖、星空疊圖、筆刷重新命名 | 設定、篩選、關鍵字、匯出、預設集、同步設定等所有視窗 |
 
 iPad 圖庫側欄分「圖庫」與「來源」兩組，組名用細項字級，每列高 52。
 
@@ -82,7 +82,7 @@ iPad 圖庫側欄分「圖庫」與「來源」兩組，組名用細項字級，
 | Mac 視窗與它的一列設定 | `SheetWindow.swift` |
 | Mac 面板寬度 | `Sources/LumaHarborApp/Models/WorkspaceLayoutState.swift` |
 
-新增一區設定時用 `Level2Section`（一直展開）或 `Level2DisclosureGroup`（可以收合）。新的 iPad 視窗用 `TouchWindow`，新的 Mac 視窗用 `SheetWindow`。
+新增一區設定時用 `Level2Section`（一直展開）或 `Level2DisclosureGroup`（可以收合）。新的 iPad 視窗用 `TouchWindow`，新的 Mac 視窗用 `SheetWindow`。內容會在視窗開著時整個換掉的話，外面再包一層 `SheetHost`；少了它，內容可能被壓扁，開著旁白時 App 會卡住。
 
 這些數字有測試把關，改數字時要一起改：`Tests/AdjustmentUITests/` 的 `InspectorHierarchyMetricsTests.swift`、`AdjustmentControlMetricsTests.swift`、`TouchWindowContractTests.swift`、`SheetWindowContractTests.swift`。`Tests/LumaHarborAppTests/InspectorLayoutTests.swift` 會檢查 Mac 面板在最窄時沒有東西超出邊界。
 
