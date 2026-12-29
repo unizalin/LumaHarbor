@@ -9,7 +9,7 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
-- 2026-12-30 星空疊圖第 5 步：星表、認星、依星星校準顏色與星圖（Mac）。撰寫者 Claude，分支 `claude/star-colors-map`，基底 `83dc8571`，依 [D-078](DECISIONS.md)，PR_LINK。**還沒合併**：顏色的門檻要由使用者決定怎麼看。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
+- 2026-12-30 星空疊圖第 5 步：星表、認星、依星星校準顏色與星圖（Mac）。撰寫者 Claude，分支 `claude/star-colors-map`，基底 `83dc8571`，依 [D-078](DECISIONS.md)，[PR #206](https://github.com/unizalin/LumaHarbor/pull/206)。**還沒合併**：顏色的門檻要由使用者決定怎麼看。全部數字與限制見[規格](../superpowers/specs/2026-12-28-star-stacking.md)。
   - 星表由使用者同意後從 Wikidata（CC0）下載，8,469 顆星，280 KB，放在 App 裡。App 不連網。
   - `PASS`：認星。14 到 85 mm 各 100 個方向全部認出，認錯 0；三組實拍都認出，誤差 1.0 到 1.1 像素。
   - `PASS`：三組實拍與 3、4、5 張共 9 份成品，每項清理門檻都通過，沒有放寬。
@@ -44,7 +44,7 @@
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
 | `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
-| `claude/star-colors-map` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 5 步，PR_LINK，等使用者決定顏色的門檻後才合併。第 1 到 4 步已由 PR #202 到 #205 合併。之後等使用者開始：iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
+| `claude/star-colors-map` | 看分支本身 | Claude Code | [星空疊圖](../superpowers/specs/2026-12-28-star-stacking.md)第 5 步，[PR #206](https://github.com/unizalin/LumaHarbor/pull/206)，等使用者決定顏色的門檻後才合併。第 1 到 4 步已由 PR #202 到 #205 合併。之後等使用者開始：iPad 視窗（第 6 步）、安裝（第 7 步，[D-078](DECISIONS.md)）。疊圖在實體 iPad 上 `NOT RUN` |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
