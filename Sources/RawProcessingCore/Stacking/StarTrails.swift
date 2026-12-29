@@ -19,6 +19,8 @@ package final class StarTrails: @unchecked Sendable {
     private var blockRows: Int { (height + Self.block - 1) / Self.block }
     /// The brightest star in and around every block of `stars`.
     private var peaks: [Float]
+    /// Every frame is needed three times, and its background is the same then.
+    private var backgrounds: [Background] = []
 
     /// - Parameter sky: Lines are only drawn here. `nil` is everywhere.
     package init(width: Int, height: Int, sky: StackPlane?) {
@@ -35,11 +37,16 @@ package final class StarTrails: @unchecked Sendable {
     /// - Parameters:
     ///   - neighbors: One or two other frames, and where the sky at each pixel
     ///     of `frame` lies in them.
+    ///   - lamps: Where a lamp shines in this frame only. It would become a
+    ///     bright line, because nothing here can tell it from the stars. `nil`
+    ///     when no photo has one.
     ///   - toFrame: Where the sky at each pixel of the next frame lies in this
     ///     one. The stars are drawn all the way to it. `nil` for the last frame.
-    package func add(_ frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)], next toFrame: StackTransform?) {
-        findLights(in: frame, neighbors: neighbors)
-        keepStars()
+    package func add(
+        _ frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)], lamps: StackSkyLight.Lamps? = nil, next toFrame: StackTransform?
+    ) {
+        findLights(in: frame, neighbors: neighbors, ownLight: lamps != nil)
+        keepStars(lamps)
         findPeaks()
         merge(nil)
         guard let toFrame else { return }
@@ -71,10 +78,30 @@ package final class StarTrails: @unchecked Sendable {
 
     // MARK: - Steps
 
-    /// Everything above the background, noise as well.
-    private func findLights(in frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)]) {
-        let width = self.width, columns = blockColumns, rowsOfBlocks = blockRows
-        // The colour and the noise around every block.
+    /// The colour and the noise around every block of a frame.
+    private struct Background: @unchecked Sendable {
+        /// Weak, so that no frame stays longer than it is needed.
+        weak var frame: StackImage?
+        let columns: Int
+        let rows: Int
+        let colors: [SIMD4<Float>]
+        let spreads: [Float]
+
+        /// The middle of a block, stretched smoothly over the picture.
+        @inline(__always)
+        func color(_ x: Float, _ y: Float) -> SIMD4<Float> {
+            let fy = min(Float(rows - 1), max(0, (y + 0.5) / Float(StarTrails.block) - 0.5))
+            let y0 = Int(fy), y1 = min(rows - 1, y0 + 1), ty = fy - Float(y0)
+            let fx = min(Float(columns - 1), max(0, (x + 0.5) / Float(StarTrails.block) - 0.5))
+            let x0 = Int(fx), x1 = min(columns - 1, x0 + 1), tx = fx - Float(x0)
+            let top = colors[y0 * columns + x0] * (1 - tx) + colors[y0 * columns + x1] * tx
+            let bottom = colors[y1 * columns + x0] * (1 - tx) + colors[y1 * columns + x1] * tx
+            return top * (1 - ty) + bottom * ty
+        }
+    }
+
+    private func background(of frame: StackImage) -> Background {
+        let columns = blockColumns, rowsOfBlocks = blockRows
         var background = [SIMD4<Float>](repeating: .zero, count: columns * rowsOfBlocks)
         var noise = [Float](repeating: 0, count: columns * rowsOfBlocks)
         background.withUnsafeMutableBufferPointer { background in
@@ -91,8 +118,17 @@ package final class StarTrails: @unchecked Sendable {
                 }
             }
         }
-        // The middle of a block, stretched smoothly over the picture.
-        let grid = Array(background), spreads = noise
+        return Background(frame: frame, columns: columns, rows: rowsOfBlocks, colors: background, spreads: noise)
+    }
+
+    /// Everything above the background, noise as well.
+    /// - Parameter ownLight: The light around a lamp is only in one frame, so
+    ///   every frame is compared with its own background.
+    private func findLights(in frame: StackImage, neighbors: [(image: StackImage, grid: StackWarpGrid)], ownLight: Bool) {
+        let width = self.width, columns = blockColumns
+        let known = backgrounds, needed = [frame] + (ownLight ? neighbors.map(\.image) : [])
+        backgrounds = needed.map { image in known.first { $0.frame === image } ?? self.background(of: image) }
+        let background = backgrounds[0], others = Array(backgrounds.dropFirst())
         // The mean of three frames has this part of the noise of one.
         let calmer = 1 / Float(neighbors.count + 1).squareRoot()
         stackRows(height) { rows in
@@ -107,17 +143,14 @@ package final class StarTrails: @unchecked Sendable {
                         let value = isOpen ? neighbor.image.sample(point.x, point.y) : nil
                         covered[index * width + x] = value != nil
                         values[index * width + x] = value ?? .zero
+                        if ownLight, value != nil {
+                            values[index * width + x] += background.color(Float(x), Float(y)) - others[index].color(point.x, point.y)
+                        }
                     }
                 }
-                let fy = min(Float(rowsOfBlocks - 1), max(0, (Float(y) + 0.5) / Float(Self.block) - 0.5))
-                let y0 = Int(fy), y1 = min(rowsOfBlocks - 1, y0 + 1), ty = fy - Float(y0)
                 for x in 0..<width {
-                    let fx = min(Float(columns - 1), max(0, (Float(x) + 0.5) / Float(Self.block) - 0.5))
-                    let x0 = Int(fx), x1 = min(columns - 1, x0 + 1), tx = fx - Float(x0)
-                    let top = grid[y0 * columns + x0] * (1 - tx) + grid[y0 * columns + x1] * tx
-                    let bottom = grid[y1 * columns + x0] * (1 - tx) + grid[y1 * columns + x1] * tx
-                    let under = top * (1 - ty) + bottom * ty
-                    let spread = spreads[y / Self.block * columns + x / Self.block]
+                    let under = background.color(Float(x), Float(y))
+                    let spread = background.spreads[y / Self.block * columns + x / Self.block]
 
                     var color = frame.value(x, y)
                     let light = Self.light(color)
@@ -141,7 +174,7 @@ package final class StarTrails: @unchecked Sendable {
     /// Takes the noise out of `stars`. A star covers some pixels next to each
     /// other and a peak of the noise only one, so the mean of nine tells more
     /// than each alone. Otherwise every peak would become a short line.
-    private func keepStars() {
+    private func keepStars(_ lamps: StackSkyLight.Lamps?) {
         let width = self.width, height = self.height, heights = StackMutablePointer(self.heights.address)
         @Sendable @inline(__always) func around(_ i: Int) -> Float {
             let heights = heights.address
@@ -164,7 +197,7 @@ package final class StarTrails: @unchecked Sendable {
                 // Lamps on the ground do not move with the stars.
                 let share = StackPlaneRow(self.sky, y: y, height: height, width: width)
                 for x in 0..<width {
-                    guard y > 0, y < height - 1, x > 0, x < width - 1, share[x] > 0 else { row[x] = .zero; continue }
+                    guard y > 0, y < height - 1, x > 0, x < width - 1, share[x] > 0, lamps?.contains(x, y) != true else { row[x] = .zero; continue }
                     // Noise fades out instead of ending at a hard edge.
                     let t = min(1, max(0, (around(y * width + x) * scale - 4) / 3))
                     row[x] = t > 0 ? narrow(wide(row[x]) * (t * t * (3 - 2 * t))) : .zero

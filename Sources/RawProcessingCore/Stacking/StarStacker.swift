@@ -197,7 +197,7 @@ private struct StarStackJob {
     }
 
     private func trails(_ transforms: [StackTransform]) throws -> StackImage {
-        let (result, hotPixels) = try still()
+        let (result, hotPixels) = try still(plan.middle(of: frames))
         let trails = StarTrails(width: plan.width, height: plan.height, sky: plan.sky)
         // From the sky of one frame to the same sky in another one.
         func way(_ from: Int, _ to: Int) -> StackTransform { transforms[from].followed(by: transforms[to].inverse) }
@@ -213,7 +213,15 @@ private struct StarStackJob {
                 window[other] = image
             }
             let next = index + 1 < frames.count ? way(index + 1, index) : nil
-            trails.add(window[index]!, neighbors: options.cleans ? near.map { (window[$0]!, grid(way(index, $0))) } : [], next: next)
+            let neighbors = options.cleans ? near.map { (image: window[$0]!, grid: grid(way(index, $0))) } : []
+            var lamps: StackSkyLight.Lamps?
+            if plan.hasLamps, !neighbors.isEmpty {
+                // What both of the others do not have is a lamp of this frame.
+                let light = StackSkyLight(reference: window[index]!, sky: plan.sky)
+                let unlike = neighbors.map { light.difference(to: $0.image, grid: $0.grid) }
+                lamps = StackSkyLight.Lamps(unlike.dropFirst().reduce(unlike[0].unlike) { $0.intersection($1.unlike) }, of: unlike[0])
+            }
+            trails.add(window[index]!, neighbors: neighbors, lamps: lamps, next: next)
             progress(frames.count + index + 1, steps)
         }
         trails.draw(on: result)
@@ -221,11 +229,17 @@ private struct StarStackJob {
     }
 
     /// The mean without moving anything, and the light of its hot pixels.
-    private func still() throws -> (StackImage, hotPixels: [Int: SIMD4<Float>]) {
-        let mean = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans)
-        for index in frames.indices {
-            mean.add(try load(index), grid: nil)
-            progress(index + 1, steps)
+    private func still(_ middle: Int) throws -> (StackImage, hotPixels: [Int: SIMD4<Float>]) {
+        // Lamps that come and go would leave spots in the sky.
+        let matches = plan.hasLamps && options.cleans
+        let mean = StackAccumulator(width: plan.width, height: plan.height, cleans: options.cleans, sky: matches ? plan.sky : nil)
+        let order = matches ? [middle] + frames.indices.filter { $0 != middle } : Array(frames.indices)
+        var light: StackSkyLight?
+        for (done, index) in order.enumerated() {
+            let image = try load(index)
+            mean.add(image, grid: nil, light: light?.difference(to: image, grid: grid(.identity(width: plan.width, height: plan.height))))
+            if matches, light == nil { light = StackSkyLight(reference: image, sky: plan.sky) }
+            progress(done + 1, steps)
         }
         let result = mean.result()
         return (result, options.cleans ? StackHotPixels.repair(result, exceptSky: nil) : [:])

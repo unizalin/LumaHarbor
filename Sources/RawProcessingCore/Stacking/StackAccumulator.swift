@@ -38,7 +38,8 @@ package final class StackAccumulator: @unchecked Sendable {
     /// - Parameter grid: Where each pixel of the result lies in this frame, for
     ///   the sky. `nil` takes the frame as it is. The reference has to come this
     ///   way: next to the ground it may be the only one that shows the sky.
-    /// - Parameter light: What the sky of this frame lacks against the reference.
+    /// - Parameter light: What the sky of this frame lacks against the reference,
+    ///   also for a frame that is taken as it is.
     package func add(_ frame: StackImage, grid: StackWarpGrid?, light: StackSkyLight.Difference? = nil) {
         precondition(frame.width == width && frame.height == height)
         added += 1
@@ -50,12 +51,20 @@ package final class StackAccumulator: @unchecked Sendable {
         stackRows(height) { rows in
             for y in rows {
                 let start = y * self.width
-                guard let grid else {
+                if grid == nil, light == nil {
                     for x in 0..<self.width { self.add(wide(frame.pixels[start + x]), at: start + x, isMoved: false) }
                     continue
                 }
                 let share = StackPlaneRow(self.sky, y: y, height: self.height, width: self.width)
                 let light = light?.row(y)
+                guard let grid else {
+                    for x in 0..<self.width {
+                        let lack = light![x], share = share[x]
+                        if share > 0, lack.w < 1, lack.w <= Self.chance(seed &+ UInt64(start + x)) { continue }
+                        self.add(wide(frame.pixels[start + x]) + lack * share, at: start + x, isMoved: false)
+                    }
+                    continue
+                }
                 grid.forEach(row: y, width: self.width) { x, point in
                     let share = share[x]
                     var value = SIMD4<Float>.zero, isUsed = true
@@ -72,7 +81,10 @@ package final class StackAccumulator: @unchecked Sendable {
                             isUsed = false
                         }
                         guard let moved = frame.sample(point.x, point.y) else { return }
-                        value += (light.map { moved + $0[x] } ?? moved) * share
+                        let lack = light?[x] ?? SIMD4(0, 0, 0, 1)
+                        // A lamp shines here in only one of the two photos.
+                        if lack.w < 1, lack.w <= Self.chance(seed &+ UInt64(start + x)) { return }
+                        value += (moved + lack) * share
                     }
                     if isUsed { self.add(value, at: start + x, isMoved: share > 0) } else { self.compare(value, at: start + x) }
                 }
