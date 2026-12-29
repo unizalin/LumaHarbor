@@ -249,6 +249,25 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertNotNil(session.full.stacked)
     }
 
+    /// A drive that fell asleep answers late, and nobody waits for it any more.
+    func testAClosedWindowKeepsNoPicturesForASlowDrive() async throws {
+        let slow = Log()
+        let stacker = StarStacker(reader: reader(4)) { _ in slow.load(); return nil }
+        let session = StarStackSession(photos: (0..<4).map { photo($0) }, stacker: stacker, previewBytes: 4_000_000)
+        await session.analyse()
+        await session.waitUntilIdle()
+        weak var picture = session.small.single?.image
+        XCTAssertNotNil(picture)
+        slow.holdUp()
+        session.useFolder(folder)
+        while !slow.isHolding { try await Task.sleep(for: .milliseconds(5)) }
+        session.close()
+        for _ in 0..<400 where picture != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(picture, "The analysis is still in memory")
+        slow.goOn()
+        await session.waitUntilIdle()
+    }
+
     /// Cancel can come when the file is there already.
     func testCancelAtTheVeryEndLeavesNoButtonOff() async throws {
         let session = await session(4)

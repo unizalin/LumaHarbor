@@ -108,7 +108,7 @@ public struct StarStacker: Sendable {
         in folder: URL, name: String, progress: @escaping Progress = { _, _ in }
     ) async throws -> StarStackOutcome {
         try enough(plan.frames(using: photos))
-        try check(folder, for: plan)
+        try check(folder, byteCount: plan.fileByteCount)
         return try await save(try await render(plan, options: options, photos: photos, progress: progress), in: folder, name: name)
     }
 
@@ -145,11 +145,7 @@ public struct StarStacker: Sendable {
     }
 
     /// Whether the file can be written there, before the work starts.
-    public func check(_ folder: URL, for plan: StarStackPlan) throws { try checkFolder(folder, needed: plan.fileByteCount) }
-
-    // MARK: - Files
-
-    private func checkFolder(_ folder: URL, needed: Int64) throws {
+    public func check(_ folder: URL, byteCount needed: Int64) throws {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
             throw StarStackError.folderUnavailable(path: folder.path)
@@ -159,6 +155,8 @@ public struct StarStacker: Sendable {
         let wanted = needed + 200_000_000
         if let free = freeBytes(folder), free < wanted { throw StarStackError.notEnoughSpace(neededBytes: wanted) }
     }
+
+    // MARK: - Files
 
     @Sendable package static func freeBytes(_ folder: URL) -> Int64? {
         let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])

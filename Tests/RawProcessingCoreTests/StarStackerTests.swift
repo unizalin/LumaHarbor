@@ -21,7 +21,7 @@ final class StarStackerTests: XCTestCase {
 
     /// Frames from the made-up sky, with one thing wrong for some of them.
     private struct Reader: StackFrameReading {
-        enum Flaw { case missing, stacked, otherLens, clouds, halfClouds, shaken, pushed, otherSky, turned, litByACar, breaksLater }
+        enum Flaw { case missing, stacked, otherLens, clouds, halfClouds, shaken, pushed, otherSky, turned, litByACar, breaksLater, breaksInTheAnalysis, otherSize }
 
         let scene: NightScene
         var flaws: [Int: Flaw] = [:]
@@ -56,6 +56,8 @@ final class StarStackerTests: XCTestCase {
                 onLoad(index)
                 if flaws[index] == .breaksLater { throw RawDecodingError.corruptedFile(path: url.path) }
             }
+            if flaws[index] == .breaksInTheAnalysis { throw RawDecodingError.corruptedFile(path: url.path) }
+            if flaws[index] == .otherSize { return StackImage(width: 100, height: 80) }
             var image = scene.render(index, stars: flaws[index] != .clouds)
             if flaws[index] == .otherSky { image = NightScene.mirrored(image) }
             if flaws[index] == .turned {
@@ -116,6 +118,16 @@ final class StarStackerTests: XCTestCase {
         XCTAssertNil(plan.frames[plan.referenceIndex].skipReason)
         XCTAssertTrue(plan.findsGround)
         XCTAssertEqual(steps.all.last?.done, steps.all.last?.count)
+    }
+
+    /// Otherwise the window goes on looking for stars while it looks for the ground.
+    func testTheProgressReachesTheEndWhenTheLastPhotosAreLeftOut() async throws {
+        for flaw in [Reader.Flaw.otherLens, .breaksInTheAnalysis, .otherSize] {
+            let steps = Steps()
+            _ = try await StarStacker(reader: Reader(scene: scene(5), flaws: [4: flaw])).plan(photos(5)) { done, all in steps.add(done, all) }
+            XCTAssertEqual(steps.all.last?.done, 5, "\(flaw)")
+            XCTAssertEqual(steps.all.map(\.done), steps.all.map(\.done).sorted(), "\(flaw)")
+        }
     }
 
     func testASatelliteDoesNotMakeAPhotoUseless() async throws {

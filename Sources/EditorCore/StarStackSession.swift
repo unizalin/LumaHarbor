@@ -193,12 +193,13 @@ public final class StarStackSession: ObservableObject, Identifiable {
 
     private func checkFolder() {
         guard let plan else { return }
-        let folder = folder, stacker = stacker
+        // Not the plan: its pictures must not wait for a slow drive.
+        let folder = folder, stacker = stacker, needed = plan.fileByteCount
         folderCheck?.cancel()
         folderCheck = Task { [weak self] in
             // A drive that fell asleep must not hold up the window.
             let found: StarStackError? = await Task.detached {
-                do { try stacker.check(folder, for: plan); return nil } catch { return Self.known(error) }
+                do { try stacker.check(folder, byteCount: needed); return nil } catch { return Self.known(error) }
             }.value
             // A late answer must not take the place of a newer one.
             guard let self, !self.isClosed, !Task.isCancelled else { return }
@@ -305,7 +306,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
         let choice = choice, folder = folder, name = fileName
         stacking = Task { [weak self, stacker] in
             do {
-                try await Task.detached { try stacker.check(folder, for: plan) }.value
+                try await Task.detached { try stacker.check(folder, byteCount: plan.fileByteCount) }.value
                 // The drive may have needed a while, and the work has a task of its own.
                 try Task.checkCancellation()
                 guard let task = self?.fullSize(plan, choice) else { return }
@@ -373,6 +374,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
 
     private func release() {
         looking?.cancel()
+        folderCheck?.cancel()
         forgetRunning()
         small = Pictures()
         full = Pictures()
