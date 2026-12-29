@@ -255,7 +255,10 @@ final class StarStackSessionTests: XCTestCase {
         session.start()
         while session.progress?.step != .saving, session.phase == .stacking { await Task.yield() }
         // The session cannot hear that the file is there while this waits.
-        for _ in 0..<60_000 where try files().allSatisfy({ !$0.hasSuffix(".dng") }) { usleep(500) }
+        for _ in 0..<60_000 {
+            guard try files().allSatisfy({ !$0.hasSuffix(".dng") }) else { break }
+            usleep(500)
+        }
         session.stop()
         XCTAssertTrue(session.isStopping)
         await session.waitUntilIdle()
