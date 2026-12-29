@@ -178,5 +178,6 @@ final class StackCollector<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [T] = []
     func append(_ new: [T]) { lock.withLock { items.append(contentsOf: new) } }
+    func takeOne() -> T? { lock.withLock { items.popLast() } }
     var all: [T] { lock.withLock { items } }
 }

@@ -31,11 +31,13 @@ public final class StarStackResult: Sendable {
     public let picture: StarStackPicture
     public let frameCount: Int
     let origin: LinearDNG.Origin
+    let kind: LinearDNG.Kind
 
-    init(_ image: StackImage, origin: LinearDNG.Origin, frameCount: Int) {
+    init(_ image: StackImage, origin: LinearDNG.Origin, frameCount: Int, kind: LinearDNG.Kind = .stars) {
         picture = StarStackPicture(image)
         self.origin = origin
         self.frameCount = frameCount
+        self.kind = kind
     }
 }
 
@@ -50,7 +52,7 @@ public struct StarStacker: Sendable {
 
     public init() { self.init(reader: RawStackFrameReader()) }
 
-    package init(reader: any StackFrameReading, freeBytes: @escaping @Sendable (URL) -> Int64? = Self.freeBytes) {
+    package init(reader: any StackFrameReading, freeBytes: @escaping @Sendable (URL) -> Int64? = StackFolder.freeBytes) {
         self.reader = reader
         self.freeBytes = freeBytes
     }
@@ -127,13 +129,17 @@ public struct StarStacker: Sendable {
                 }
                 return image.cropped(width: plan.width, height: plan.height)
             }
-            return StarStackResult(try job.run(), origin: origin, frameCount: frames.count)
+            return StarStackResult(try job.run(), origin: origin, frameCount: frames.count, kind: options.product == .trails ? .trails : .stars)
         }
     }
 
     public func save(_ result: StarStackResult, in folder: URL, name: String) async throws -> StarStackOutcome {
         try await runOffActor(priority: .userInitiated) {
-            let url = try save(result.picture.image, result.origin, result.frameCount, folder, name)
+            let image = result.picture.image
+            let byteCount = Int64(LinearDNG.byteCount(width: image.width, height: image.height))
+            let url = try StackFolder(url: folder, freeBytes: freeBytes).save(name: name, byteCount: byteCount) { hidden in
+                try LinearDNG.write(image, origin: result.origin, frameCount: result.frameCount, kind: result.kind, to: hidden) { Task.isCancelled }
+            }
             return StarStackOutcome(url: url, frameCount: result.frameCount)
         }
     }
@@ -145,54 +151,7 @@ public struct StarStacker: Sendable {
     }
 
     /// Whether the file can be written there, before the work starts.
-    public func check(_ folder: URL, byteCount needed: Int64) throws {
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
-            throw StarStackError.folderUnavailable(path: folder.path)
-        }
-        guard FileManager.default.isWritableFile(atPath: folder.path) else { throw StarStackError.folderNotWritable(path: folder.path) }
-        // Some room stays free for the rest of the computer.
-        let wanted = needed + 200_000_000
-        if let free = freeBytes(folder), free < wanted { throw StarStackError.notEnoughSpace(neededBytes: wanted) }
-    }
-
-    // MARK: - Files
-
-    @Sendable package static func freeBytes(_ folder: URL) -> Int64? {
-        let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-        if let free = values?.volumeAvailableCapacityForImportantUsage, free > 0 { return free }
-        // Network and memory cards only answer the simple question.
-        return values?.volumeAvailableCapacity.map(Int64.init)
-    }
-
-    /// Writes a hidden file and renames it at the end, so that nothing half
-    /// finished stays behind.
-    private func save(_ image: StackImage, _ origin: LinearDNG.Origin, _ count: Int, _ folder: URL, _ name: String) throws -> URL {
-        let files = FileManager.default
-        let hidden = folder.appendingPathComponent(".lumaharbor-stack-\(UUID().uuidString).tmp")
-        do {
-            try LinearDNG.write(image, origin: origin, frameCount: count, to: hidden) { Task.isCancelled }
-            var taken: Set<URL> = []
-            while let target = UniqueFilenameResolver.resolve(baseName: name, fileExtension: "dng", in: folder, exists: {
-                taken.contains($0) || files.fileExists(atPath: $0.path)
-            }) {
-                try Task.checkCancellation()
-                do {
-                    try files.moveItem(at: hidden, to: target)
-                    return target
-                } catch let error as CocoaError where error.code == .fileWriteFileExists {
-                    taken.insert(target)
-                }
-            }
-            throw StarStackError.noFreeName
-        } catch {
-            try? files.removeItem(at: hidden)
-            if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as NSError).code == Int(ENOSPC) {
-                throw StarStackError.notEnoughSpace(neededBytes: Int64(LinearDNG.byteCount(width: image.width, height: image.height)))
-            }
-            throw error
-        }
-    }
+    public func check(_ folder: URL, byteCount: Int64) throws { try StackFolder(url: folder, freeBytes: freeBytes).check(byteCount: byteCount) }
 }
 
 /// One run over the frames.

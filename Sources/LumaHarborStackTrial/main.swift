@@ -8,6 +8,8 @@ import RawProcessingCore
 // stack folder --out folder [milkyway | trails] [--whole] [--first n] [--measure]
 //   stacks the RAW files of a folder, which is only read, so the results need
 //   another one; --measure keeps no result
+// clean stack --out folder [--faint 0...100] [--light 0...100] [--white red,green,blue]
+//   makes the sky of a finished stack clean
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = Array(CommandLine.arguments.dropFirst())
 func option(_ name: String) -> String? { arguments.firstIndex(of: "--\(name)").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
@@ -40,7 +42,14 @@ case "stack":
         folder, output: output, products: products, keepsGround: !arguments.contains("--whole"),
         first: number("first", .max), measures: arguments.contains("--measure")
     )
+case "clean":
+    let output = URL(fileURLWithPath: option("out") ?? ".")
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let white = option("white")?.split(separator: ",").compactMap { Float($0) } ?? [1, 1, 1]
+    try await Commands.clean(URL(fileURLWithPath: arguments[1]), output: output, options: CleanSkyOptions(
+        faintStars: Double(number("faint", 50)) / 100, skyLight: Double(number("light", 100)) / 100, white: SIMD3(white[0], white[1], white[2])
+    ))
 default:
-    print("Usage: LumaHarborStackTrial gates | make | stack, see main.swift")
+    print("Usage: LumaHarborStackTrial gates | make | stack | clean, see main.swift")
     exit(2)
 }
