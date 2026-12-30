@@ -25,6 +25,11 @@ public struct CleanSkyOutcome: Equatable, Sendable {
     /// The new file is dark like every linear picture. With these settings it
     /// looks finished, and the user can change all of them.
     public let adjustments: PhotoAdjustments
+    /// The same for the stack that it was made from, to compare the two.
+    public let stackAdjustments: PhotoAdjustments
+    /// `false` when aurora, ground or clouds are nearly everywhere. Then only
+    /// a little of the light of the air could be told apart.
+    public let foundClearSky: Bool
 }
 
 public enum CleanSkyError: Error, Equatable, Sendable {
@@ -57,6 +62,24 @@ public struct CleanSky: Sendable {
     /// Whether this is a stack that can become clean.
     public static func canClean(_ url: URL) -> Bool { (try? StackedFile(url))?.layout.kind == .stars }
 
+    /// Whether a file made from this stack can be written there.
+    public func check(_ folder: URL, for stack: URL) throws {
+        let layout = try StackedFile(stack).layout
+        try StackFolder(url: folder, freeBytes: freeBytes).check(byteCount: Int64(LinearDNG.byteCount(width: layout.width, height: layout.height)))
+    }
+
+    /// Puts a file that `clean` made in another folder. It has everything that
+    /// the user saw, so nothing is worked out again.
+    /// - Parameter name: File name without extension. A number follows if it is taken.
+    public func copy(_ outcome: CleanSkyOutcome, to folder: URL, name: String) async throws -> URL {
+        let target = StackFolder(url: folder, freeBytes: freeBytes), source = outcome.url
+        return try await runOffActor(priority: .userInitiated) {
+            guard let size = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw StarStackError.unreadable(path: source.path) }
+            try target.check(byteCount: Int64(size))
+            return try target.save(name: name, byteCount: Int64(size)) { try FileManager.default.copyItem(at: source, to: $0) }
+        }
+    }
+
     /// - Parameter name: File name without extension. A number follows if it is taken.
     public func clean(
         _ stack: URL, options: CleanSkyOptions = CleanSkyOptions(), in folder: URL, name: String,
@@ -73,18 +96,20 @@ public struct CleanSky: Sendable {
             do { sky = try await reader.sky(in: stack) } catch is CancellationError { throw CancellationError() } catch { sky = nil }
             try Task.checkCancellation()
             let work = CleanSkyWork(progress: progress)
-            var adjustments = PhotoAdjustments()
+            var painted: CleanSkyPainter.Result!
             // The threads of the work do not know about the task.
             let url = try await withTaskCancellationHandler {
                 try target.save(name: name, byteCount: byteCount) { hidden in
                     do {
-                        adjustments = try CleanSkyPainter(file, sky: sky, options: options, work: work, sizes: sizes).paint(to: hidden)
+                        painted = try CleanSkyPainter(file, sky: sky, options: options, work: work, sizes: sizes).paint(to: hidden)
                     } catch CleanSkyWork.Problem.unreadable {
                         throw StarStackError.unreadable(path: stack.path)
                     }
                 }
             } onCancel: { work.stop() }
-            return CleanSkyOutcome(url: url, adjustments: adjustments)
+            return CleanSkyOutcome(
+                url: url, adjustments: painted.adjustments, stackAdjustments: painted.stackAdjustments, foundClearSky: painted.foundClearSky
+            )
         }
     }
 }
@@ -176,14 +201,20 @@ final class CleanSkyPainter: @unchecked Sendable {
     /// the file, so that nothing next to it turns into a black hole.
     static func pedestal(_ unit: Float) -> Float { 110 * unit }
 
-    func paint(to url: URL) throws -> PhotoAdjustments {
+    struct Result {
+        let adjustments: PhotoAdjustments
+        let stackAdjustments: PhotoAdjustments
+        let foundClearSky: Bool
+    }
+
+    func paint(to url: URL) throws -> Result {
         let halfParts = parts(halfWidth, halfHeight, sizes.look), cloudParts = parts(halfWidth, halfHeight, sizes.clouds)
         let fullParts = parts(width, height, sizes.finish)
         work.begin(steps: halfParts + 4 * cloudParts + 3 * fullParts)
 
         let look = try look()
         let found = findGround(look), ground = found?.share
-        let air = skyLight(look, ground), brightness = brightness(look, air, ground), unit = brightness.unit
+        let (air, clearShare) = skyLight(look, ground), brightness = brightness(look, air, ground), unit = brightness.unit
         let skyLight = air.map { $0.scaled(Float(options.skyLight)) }
         let grain = grain(look), noise = noise(look)
         try work.check()
@@ -198,7 +229,9 @@ final class CleanSkyPainter: @unchecked Sendable {
             skyLight: skyLight, grain: grain, noise: noise, quiet: quiet, colors: colors, ground: found.map { groundLight($0.share, $0.own, look) }, unit: unit
         )
         try write(finish, to: url)
-        return adjustments(brightness)
+        var stack = adjustments(brightness)
+        stack.exposure = max(0, brightness.exposure(1) - Double(log2(unit)))
+        return Result(adjustments: adjustments(brightness), stackAdjustments: stack, foundClearSky: clearShare >= Self.enoughClearSky)
     }
 
     func parts(_ width: Int, _ height: Int, _ size: Int) -> Int { ((width + size - 1) / size) * ((height + size - 1) / size) }

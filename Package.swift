@@ -43,6 +43,7 @@ let package = Package(
             name: "RawProcessingCore",
             dependencies: ["Localization"],
             exclude: ["Kernels"],
+            resources: [.process("Resources")],
             plugins: ["CompileMetalKernels"]
         ),
 

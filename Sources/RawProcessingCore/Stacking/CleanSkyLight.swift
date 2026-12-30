@@ -3,9 +3,13 @@ import simd
 
 /// The light that the air adds, found without knowing where the camera looked.
 extension CleanSkyPainter {
-    /// Red, green and blue of that light. It is a curved plane through the
-    /// places without ground, aurora and Milky Way.
-    func skyLight(_ look: Look, _ ground: CleanSkyPlane?) -> [CleanSkyGrid] {
+    /// The part of the picture that has to be sky without anything in front of it.
+    static let enoughClearSky = 0.1
+
+    /// Red, green and blue of that light, and the part of the picture that it
+    /// was measured in. It is a curved plane through the places without ground,
+    /// aurora and Milky Way.
+    func skyLight(_ look: Look, _ ground: CleanSkyPlane?) -> (light: [CleanSkyGrid], clearShare: Double) {
         let cells = look.cells, columns = look.columns, rows = look.rows, half = Double(max(width, height)) / 2
         func terms(_ x: Double, _ y: Double) -> SIMD4<Double> {
             let u = (x - Double(width) / 2) / half, v = (y - Double(height) / 2) / half
@@ -20,7 +24,7 @@ extension CleanSkyPainter {
             empty = withoutStrongAurora(open, look).filter { band.distance(centers[$0]) > 1.5 }
         }
         // From a small part of the picture nobody can tell how the light goes on.
-        let share = Double(used.count) / Double(cells.count), hold = 0.01 + max(0, 0.1 - share) / 0.1, near = 0.04 * Double(brightness)
+        let share = Double(used.count) / Double(cells.count), hold = 0.01 + max(0, Self.enoughClearSky - share) / Self.enoughClearSky, near = 0.04 * Double(brightness)
         let nearest = (0..<3).map { near / Double(scale[$0]) }
         let planes = (0..<3).map { channel -> SIMD4<Double> in
             var plane = SIMD4<Double>.zero, weights = [Double](repeating: 1, count: used.count)
@@ -50,7 +54,7 @@ extension CleanSkyPainter {
         // left beside the Milky Way is taken away as well. When nobody can tell
         // where the Milky Way is, the band stays: it could be a part of it.
         let sky = skyCells(look, ground), spacing = Float(cell), isEmpty = Set(empty)
-        return (0..<3).map { channel in
+        let grids = (0..<3).map { channel in
             func light(_ x: Float, _ y: Float) -> Float {
                 Float(simd_dot(terms(Double(x), Double(y)), planes[channel])) + (channel == 1 ? green.value(x, y) : 0)
             }
@@ -78,6 +82,7 @@ extension CleanSkyPainter {
             }
             return CleanSkyGrid(columns: columns + 2, rows: rows + 2, start: 0, spacing: spacing, values: values)
         }
+        return (grids, share)
     }
 
     /// The light of the air is the same at the same height above the horizon.

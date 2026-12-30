@@ -57,6 +57,10 @@ public enum L10n {
         return languageBundle
     }
 
+    /// The language of `bundle`, like "zh-hant", for names that are not in
+    /// `Localizable.strings`.
+    public static var languageCode: String { bundle.bundleURL.deletingPathExtension().lastPathComponent }
+
     /// Looks up `key` in `Localizable.strings`. Falls back to `key` itself
     /// (i.e. the English source text, since keys are the English strings) if
     /// nothing matches.

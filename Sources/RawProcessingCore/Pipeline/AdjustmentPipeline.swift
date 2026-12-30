@@ -473,7 +473,7 @@ public struct AdjustmentPipeline: Sendable {
     /// supports -- see the doc comment on `hslAdjust` in the .metal file for
     /// why the CIKL predecessor got away with this from a `CIColorKernel`
     /// property despite the same restriction.
-    private static let resourceBundle: Bundle? = {
+    static let resourceBundle: Bundle? = {
         #if LUMAHARBOR_APP_BUNDLE
         guard let resourceURL = Bundle.main.resourceURL?
             .appendingPathComponent("LumaHarbor_RawProcessingCore.bundle") else {

@@ -229,7 +229,8 @@ public struct CoreImageRawDecoder: RawDecoding {
             throw RawDecodingError.decodeFailed(path: url.path, reason: L10n.t("The system RAW decoder returned no image."))
         }
         let origin = LinearDNG.Origin(
-            metadata: metadata, white: SIMD2(white.x, white.y), baselineExposure: baselineExposure, shadowBias: shadowBias
+            metadata: metadata, white: SIMD2(white.x, white.y), baselineExposure: baselineExposure, shadowBias: shadowBias,
+            notes: SkyNotes(url)
         )
         return (image, origin)
     }

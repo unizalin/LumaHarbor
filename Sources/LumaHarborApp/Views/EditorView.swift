@@ -84,6 +84,10 @@ struct EditorView: View {
             }
         }
         .prewarmSkyMask(for: model.editor)
+        .onChange(of: model.editor.sourceURL, initial: true) { _, url in
+            model.skyMap.use(url, isStack: model.editor.photo?.metadata.stackedPhotoCount != nil)
+        }
+        .onDisappear { model.skyMap.use(nil, isStack: false) }
         .background(Color(nsColor: .underPageBackgroundColor))
         .navigationTitle(model.selectedPhoto?.filename ?? "LumaHarbor")
         .toolbar { toolbarContent }
@@ -242,6 +246,12 @@ struct EditorView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .scaleEffect(viewport.scale)
                     .offset(viewport.offset)
+                    .overlay {
+                        SkyMapLayer(
+                            map: model.skyMap, editor: model.editor, viewSize: geometry.size,
+                            imageFrame: Self.zoomed(imageFrame, viewport, in: geometry.size)
+                        )
+                    }
                     .contentShape(Rectangle())
                     .gesture(viewportMagnification(in: geometry.size))
                     .simultaneousGesture(viewportPan(in: geometry.size))
@@ -615,6 +625,8 @@ struct EditorView: View {
             .help(FocusPointOverlayPolicy.toggleHelp(focusLocation: model.editor.focusLocation))
         }
 
+        ToolbarItem(placement: .automatic) { SkyMapButton(map: model.skyMap) }
+
         ToolbarItem(placement: .automatic) {
             Button {
                 zoomToFocusPoint()
@@ -648,6 +660,15 @@ struct EditorView: View {
                 ? L10n.t("Export a full-resolution photo")
                 : L10n.t("Apply or cancel One-Tap Edit before you export."))
         }
+    }
+
+    /// Where the photo is after `scaleEffect` and `offset`.
+    static func zoomed(_ frame: CGRect, _ viewport: CanvasViewportState, in size: CGSize) -> CGRect {
+        CGRect(
+            x: size.width / 2 + (frame.minX - size.width / 2) * viewport.scale + viewport.offset.width,
+            y: size.height / 2 + (frame.minY - size.height / 2) * viewport.scale + viewport.offset.height,
+            width: frame.width * viewport.scale, height: frame.height * viewport.scale
+        )
     }
 
     private func resetViewportToFit() {

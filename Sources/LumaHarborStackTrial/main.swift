@@ -10,6 +10,10 @@ import RawProcessingCore
 //   another one; --measure keeps no result
 // clean stack --out folder [--faint 0...100] [--light 0...100] [--white red,green,blue]
 //   makes the sky of a finished stack clean
+// stars stack [--mm focal length] [--dump file.csv] [--radius n]
+//   names the stars of a finished stack; --dump writes the light of each
+// directions [--count n] [--mm focal length]
+//   recognises made-up photos of the whole sky
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = Array(CommandLine.arguments.dropFirst())
 func option(_ name: String) -> String? { arguments.firstIndex(of: "--\(name)").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil } }
@@ -53,7 +57,13 @@ case "clean":
     try await Commands.clean(URL(fileURLWithPath: arguments[1]), output: output, options: CleanSkyOptions(
         faintStars: Double(number("faint", 50)) / 100, skyLight: Double(number("light", 100)) / 100, white: SIMD3(white[0], white[1], white[2])
     ))
+case "stars":
+    guard arguments.count > 1 else { print("Name a stack"); exit(2) }
+    try StarCommands.recognize(URL(fileURLWithPath: arguments[1]), focalLength: option("mm").flatMap(Double.init), catalog: .shared,
+        dump: option("dump").map { URL(fileURLWithPath: $0) }, radius: number("radius", 7))
+case "directions":
+    exit(StarCommands.directions(number("count", 100), catalog: .shared, millimeters: Double(number("mm", 20))) ? 0 : 1)
 default:
-    print("Usage: LumaHarborStackTrial gates | make | stack | clean, see main.swift")
+    print("Usage: LumaHarborStackTrial gates | make | stack | clean | stars | directions, see main.swift")
     exit(2)
 }

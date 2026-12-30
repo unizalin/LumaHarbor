@@ -60,7 +60,7 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
             "TIFF", "Vignette", "sRGB",
         ],
         "fr": [
-            ", ", "%@ s", "%@ (%d photos)", "%d photos", "1 photo", "Actions", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Luminance", "Magenta",
+            ", ", "%@ s", "%@ (%d photos)", "%d photos", "1 photo", "Actions", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Latitude", "Longitude", "Luminance", "Magenta",
             "Mode", "OK", "Orange", "Orientation", "Original", "Perspective", "PNG", "Photo", "Portrait", "Portrait Orientation", "Saturation", "Sources",
             "Standard", "Texture", "TIFF", "Vectorscope", "Vertical", "Vibrance", "photos", "sRGB",
         ],
