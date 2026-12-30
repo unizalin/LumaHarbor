@@ -47,6 +47,27 @@ final class NightSkyPhotoOpeningTests: XCTestCase {
         XCTAssertEqual(state.adjustments, adjustments)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
 
+        // Another photo is being copied into the app. It waits, but not for ever.
+        try contents.write(to: url)
+        let lockFile = root.appendingPathComponent("Documents/.photo-document-import.lock")
+        let other = open(lockFile.path, O_RDWR)
+        XCTAssertEqual(flock(other, LOCK_EX | LOCK_NB), 0)
+        let release = Task.detached {
+            try? await Task.sleep(for: .milliseconds(300))
+            flock(other, LOCK_UN)
+        }
+        let second = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: nil, store: store, pause: .milliseconds(200))
+        await release.value
+        XCTAssertEqual(try Data(contentsOf: second.workingURL), contents)
+        try contents.write(to: url)
+        XCTAssertEqual(flock(other, LOCK_EX | LOCK_NB), 0)
+        do {
+            _ = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: nil, store: store, pause: .zero)
+            XCTFail("The other import never ends.")
+        } catch { XCTAssertTrue(error is NightSkyPhotoOpening.NotSaved, "\(error)") }
+        close(other)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
         // A folder that cannot be used in place of the store.
         let blocked = root.appendingPathComponent("Blocked")
         try Data([1]).write(to: blocked)

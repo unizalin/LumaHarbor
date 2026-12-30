@@ -54,6 +54,11 @@ final class PadNightSkyCoordinator: ObservableObject {
     private var pendingOpen: (asset: LibraryOpenAsset, position: Position, scope: ScopedFolderAccess?)?
     private var isActive = true
     private var wasBackgrounded = false
+    private var restoresAfterWriting = false
+    private var preparation: Task<Void, Never>?
+    /// The window covers the page, and an alert behind it would be lost.
+    private var coversPage = false
+    private var waitingAlert: EditorAlert?
 
     init(services: PadAppServices) { self.services = services }
 
@@ -94,8 +99,9 @@ final class PadNightSkyCoordinator: ObservableObject {
     private func prepareAppCopyStack(_ photos: [PhotoAsset], from position: Position) {
         services.nightSkyOwner = self
         isClosing = true
-        Task {
+        preparation = Task {
             defer {
+                preparation = nil
                 isClosing = false
                 if window == nil { services.nightSkyOwner = nil }
             }
@@ -107,7 +113,7 @@ final class PadNightSkyCoordinator: ObservableObject {
                 }
                 items.append((photo, url))
             }
-            guard self.position == position, isActive else { return }
+            guard !Task.isCancelled, self.position == position, isActive else { return }
             presentStack(items, destination: .appStorage, from: position)
         }
     }
@@ -120,7 +126,6 @@ final class PadNightSkyCoordinator: ObservableObject {
     func chooseOutputFolder(_ url: URL, for session: StarStackSession) {
         guard case .stack(let shown) = window, shown === session, session.phase == .ready else { return }
         outputScope = ScopedFolderAccess(url: url)
-        pickedFolder = outputScope
         destination = .external(scope: url)
         session.useFolder(url)
     }
@@ -138,8 +143,9 @@ final class PadNightSkyCoordinator: ObservableObject {
     }
 
     /// The new photo goes beside the stack, so the app needs the right to write there.
-    func canSaveBeside(_ url: URL) -> Bool {
-        guard let document = services.editor.document, document.workingURL == url else { return false }
+    func canSaveBeside(_ url: URL?) -> Bool {
+        if url.flatMap(pickedScope) == nil { pickedFolder = nil }
+        guard let url, let document = services.editor.document, document.workingURL == url else { return false }
         return document.storageMode == .appCopy || source(of: url) != nil || pickedScope(of: url) != nil
     }
 
@@ -191,11 +197,12 @@ final class PadNightSkyCoordinator: ObservableObject {
     private func present(_ window: Window, destination: Destination, from position: Position) {
         services.nightSkyOwner = self
         self.window = window
+        coversPage = true
         self.destination = destination
         capturedPosition = position
         notice = nil
         finishedStack = nil
-        previewsDiscarded = false
+        (previewsDiscarded, restoresAfterWriting) = (false, false)
         startReading()
     }
 
@@ -231,11 +238,13 @@ final class PadNightSkyCoordinator: ObservableObject {
                         finishedStack = FinishedStack(url: product.url, destination: destination,
                                                      scope: outputScope ?? sourceScope)
                     }
+                    if let outputScope { pickedFolder = outputScope }
                     openWhenActive(product.asset, from: capturedPosition)
                     close(keepingFinishedStack: true)
                 }
             } catch {
                 reportHandoffFailure(error, hasAdjustments: false)
+                if !isClosing { close() }
             }
         }
     }
@@ -275,6 +284,7 @@ final class PadNightSkyCoordinator: ObservableObject {
     func close() { close(keepingFinishedStack: false) }
 
     private func close(keepingFinishedStack: Bool) {
+        if window == nil { preparation?.cancel() }
         guard let window, !isClosing else { return }
         isClosing = true
         self.window = nil
@@ -345,7 +355,12 @@ final class PadNightSkyCoordinator: ObservableObject {
 
     func restorePreviews() {
         guard previewsDiscarded else { return }
-        previewsDiscarded = false
+        // Nothing is drawn while a file is being written.
+        guard !isWriting else {
+            restoresAfterWriting = true
+            return
+        }
+        (previewsDiscarded, restoresAfterWriting) = (false, false)
         switch window {
         case .stack(let session): session.restorePreviews()
         case .sky(let session): session.restorePreviews()
@@ -368,6 +383,7 @@ final class PadNightSkyCoordinator: ObservableObject {
         isWriting = false
         workTask = nil
         activity.finish()
+        if restoresAfterWriting { restorePreviews() }
     }
 
     private func openWhenActive(_ asset: LibraryOpenAsset, from captured: Position) {
@@ -393,16 +409,23 @@ final class PadNightSkyCoordinator: ObservableObject {
     private func reportHandoffFailure(_ error: Error, hasAdjustments: Bool) {
         guard !(error is NightSkyPhotoOpening.NotSaved) else {
             let title = L10n.t(hasAdjustments ? "Sky Colors and Star Map" : "Stack Night Sky")
-            let message = L10n.t("The file could not be saved. Check the drive and try again.")
-            notice = message
-            services.library.alert = EditorAlert(title: title, message: message)
+            show(EditorAlert(title: title, message: L10n.t("The file could not be saved. Check the drive and try again.")))
             return
         }
         let title = hasAdjustments
             ? L10n.t("The brightness and curve of the new photo could not be saved. The photo itself is there.")
             : L10n.t("Couldn't open this photo")
-        let alert = SafeErrorPresentation.alert(title: title, for: error)
-        notice = [alert.title, alert.message, alert.nextStep].compactMap { $0 }.joined(separator: "\n")
+        show(SafeErrorPresentation.alert(title: title, for: error))
+    }
+
+    private func show(_ alert: EditorAlert) {
+        if coversPage { waitingAlert = alert } else { services.library.alert = alert }
+    }
+
+    func windowDidClose() {
+        coversPage = window != nil
+        guard !coversPage, let alert = waitingAlert else { return }
+        waitingAlert = nil
         services.library.alert = alert
     }
 

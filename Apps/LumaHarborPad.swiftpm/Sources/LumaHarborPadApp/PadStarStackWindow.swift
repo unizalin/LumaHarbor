@@ -10,7 +10,7 @@ struct PadStarStackWindow: View {
     @State private var isChoosingFolder = false
 
     private var restoreAction: (() -> Void)? {
-        guard coordinator.previewsDiscarded else { return nil }
+        guard coordinator.previewsDiscarded, !coordinator.isWriting else { return nil }
         return { coordinator.restorePreviews() }
     }
 

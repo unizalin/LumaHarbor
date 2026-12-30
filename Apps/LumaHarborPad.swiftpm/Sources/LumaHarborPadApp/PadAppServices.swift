@@ -235,6 +235,9 @@ final class PadAppServices {
             }
             if let folder {
                 guard folder.isOnline else { throw LibraryError.offline(path: folder.lastKnownPath) }
+                // From here on with the path of the source, which the index knows.
+                let url = NightSkyPhotoOpening.relativePath(of: url, in: folder.rootURL)
+                    .map { folder.rootURL.appendingPathComponent($0) } ?? url
                 if try await libraryService.indexedAsset(at: url, boundTo: nil) == nil {
                     for await event in libraryService.scan(libraryID: folder.id) {
                         if case .failed(let error) = event { throw error }

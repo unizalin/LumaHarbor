@@ -138,7 +138,7 @@ struct PadRootView: View {
         }
         .fullScreenCover(isPresented: Binding(
             get: { nightSky.isPresented }, set: { if !$0 { nightSky.close() } }
-        )) {
+        ), onDismiss: nightSky.windowDidClose) {
             nightSkyWindow
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
@@ -366,7 +366,7 @@ struct PadRootView: View {
 
     private func skyWindow(for session: SkyColorSession) -> TouchSkyColorWindow {
         let restore: (() -> Void)?
-        if nightSky.previewsDiscarded {
+        if nightSky.previewsDiscarded, !nightSky.isWriting {
             restore = { nightSky.restorePreviews() }
         } else {
             restore = nil
