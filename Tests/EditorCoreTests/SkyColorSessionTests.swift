@@ -205,6 +205,13 @@ final class SkyColorSessionTests: XCTestCase {
         XCTAssertEqual(session.taste, taste)
         XCTAssertEqual(try JSONDecoder().decode(SkyColorSession.Taste.self, from: JSONEncoder().encode(taste)), taste)
         XCTAssertEqual(SkyColorSession.Taste(.ultimate, faintStars: 3, starLight: 0).starLight, 0.1)
+        let odd = SkyColorSession.Taste(.natural, faintStars: .nan, starLight: .infinity)
+        XCTAssertEqual([odd.faintStars, odd.starLight], [0.3, 1])
+        func stored(_ text: String) throws -> SkyColorSession.Taste { try JSONDecoder().decode(SkyColorSession.Taste.self, from: Data(text.utf8)) }
+        let damaged = try stored(#"{"version":"ultimate","faintStars":1e308,"starLight":0}"#)
+        XCTAssertEqual([damaged.faintStars, damaged.starLight], [1, 0.1])
+        XCTAssertEqual(try stored(#"{"version":"natural"}"#), SkyColorSession.Taste(.natural))
+        XCTAssertThrowsError(try stored(#"{"version":"unknown"}"#))
         await session.closeAndWait()
     }
 

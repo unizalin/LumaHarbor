@@ -154,7 +154,7 @@ extension CleanSkyPainter {
 
     /// Much more green than in the least green quarter of the sky is an aurora.
     private func withoutAurora(_ open: [Int], _ look: Look) -> [Int] {
-        guard let (green, limit) = greenLight(open, look) else { return [] }
+        guard let (green, limit) = greenLight(open, look, brightness(look)) else { return [] }
         let left = without(Set(open.filter { green[$0] > limit }), open, look)
         return left.count > look.cells.count / 20 ? left : open.filter { green[$0] <= limit }
     }
@@ -162,9 +162,10 @@ extension CleanSkyPainter {
     /// Close to the horizon the air swallows the blue light, and the rest looks
     /// green too, but only an aurora has much less red.
     private func withoutStrongAurora(_ open: [Int], _ look: Look) -> [Int] {
-        guard let (green, limit) = greenLight(open, look) else { return [] }
+        let brightness = brightness(look)
+        guard let (green, limit) = greenLight(open, look, brightness) else { return [] }
         let isGreen = Set(open.filter { green[$0] > limit })
-        var next = strongAurora(open, look, green, limit), aurora = Set(next)
+        var next = strongAurora(open, look, green, limit, brightness), aurora = Set(next)
         while let i = next.popLast() {
             for j in around(i, look.columns, look.rows) where isGreen.contains(j) && aurora.insert(j).inserted { next.append(j) }
         }
@@ -172,8 +173,8 @@ extension CleanSkyPainter {
     }
 
     /// The cells that nothing but an aurora can be.
-    private func strongAurora(_ open: [Int], _ look: Look, _ green: [Float], _ limit: Float) -> [Int] {
-        let toRed = neutral(open, look).x, brightness = max(1, stackMedian(look.cells.map(\.y)))
+    private func strongAurora(_ open: [Int], _ look: Look, _ green: [Float], _ limit: Float, _ brightness: Float) -> [Int] {
+        let toRed = neutral(open, look).x
         let lessRed = look.cells.map { $0.y - $0.x * toRed }, usual = open.map { lessRed[$0] }.sorted()[open.count / 4]
         return open.filter { green[$0] > limit && lessRed[$0] > usual + 0.15 * brightness }
     }
@@ -182,13 +183,19 @@ extension CleanSkyPainter {
     /// covers more than three quarters of it cannot be told from the sky.
     func hasAurora(_ look: Look, _ ground: CleanSkyPlane?) -> Bool {
         let open = openCells(look, ground)
-        guard let (green, limit) = greenLight(open, look) else { return false }
-        return strongAurora(open, look, green, limit).count * 50 >= open.count
+        guard !open.isEmpty else { return false }
+        // Only the sky counts. Dark ground would make every small change look strong.
+        let brightness = max(1, stackMedian(open.map { look.cells[$0].y }))
+        guard let (green, limit) = greenLight(open, look, brightness) else { return false }
+        // One or two strange places are no aurora, also in a small piece of sky.
+        return strongAurora(open, look, green, limit, brightness).count >= max(4, (open.count + 49) / 50)
     }
 
+    private func brightness(_ look: Look) -> Float { max(1, stackMedian(look.cells.map(\.y))) }
+
     /// How green every cell is, and from where on it is much.
-    private func greenLight(_ open: [Int], _ look: Look) -> (green: [Float], limit: Float)? {
-        let scale = neutral(open, look), brightness = max(1, stackMedian(look.cells.map(\.y)))
+    private func greenLight(_ open: [Int], _ look: Look, _ brightness: Float) -> (green: [Float], limit: Float)? {
+        let scale = neutral(open, look)
         let green = look.cells.map { $0.y - ($0.x * scale.x + $0.z * scale.z) / 2 }, sorted = open.map { green[$0] }.sorted()
         return sorted.isEmpty ? nil : (green, sorted[sorted.count / 4] + 0.08 * brightness)
     }

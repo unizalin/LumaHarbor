@@ -543,11 +543,12 @@ final class CleanSkyTests: XCTestCase {
     // MARK: - Versions
 
     func testAnAuroraIsToldFromOtherLight() throws {
-        func hasAurora(_ name: String, _ change: (inout Sky) -> Void) throws -> Bool {
+        func hasAurora(_ name: String, knowsSky: Bool = false, _ change: (inout Sky) -> Void) throws -> Bool {
             var sky = Sky()
             change(&sky)
             let work = CleanSkyWork(progress: { _, _ in })
-            let painter = CleanSkyPainter(try StackedFile(stack(sky, name)), sky: nil, options: CleanSkyOptions(), work: work), look = try painter.look()
+            let painter = CleanSkyPainter(try StackedFile(stack(sky, name)), sky: knowsSky ? model(sky) : nil, options: CleanSkyOptions(), work: work)
+            let look = try painter.look()
             return painter.hasAurora(look, painter.findGround(look)?.share)
         }
         for (i, tint) in [SIMD3<Float>(1, 1, 1), SIMD3(0.9, 1, 1.7), SIMD3(0.8, 1, 0.6)].enumerated() {
@@ -563,6 +564,13 @@ final class CleanSkyTests: XCTestCase {
         XCTAssertFalse(haze)
         let lamp = try hasAurora("lamp") { ($0.ground, $0.lamp) = (300, SIMD2(300, 350)) }
         XCTAssertFalse(lamp)
+        // Ground that is dark, or lit, over more than half of the photo.
+        for ground in [3, 1500] as [Float] {
+            let without = try hasAurora("much-ground-\(ground)", knowsSky: true) { ($0.ground, $0.horizon) = (ground, 0.4) }
+            XCTAssertFalse(without, "\(ground)")
+            let with = try hasAurora("much-ground-aurora-\(ground)", knowsSky: true) { ($0.ground, $0.horizon, $0.aurora) = (ground, 0.45, 900) }
+            XCTAssertTrue(with, "\(ground)")
+        }
         let empty = try hasAurora("empty") { ($0.band, $0.slope) = (0, .zero) }
         XCTAssertFalse(empty)
     }

@@ -67,14 +67,27 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     /// How the user likes the sky. The next stack starts with it.
     public struct Taste: Codable, Equatable, Sendable {
-        public var version: SkyVersion
-        public var faintStars: Double
-        public var starLight: Double
+        public let version: SkyVersion
+        public let faintStars: Double
+        public let starLight: Double
 
         public init(_ version: SkyVersion = .ultimate, faintStars: Double? = nil, starLight: Double? = nil) {
             self.version = version
-            self.faintStars = min(1, max(0, faintStars ?? version.faintStars))
-            self.starLight = min(1, max(SkyColorSession.dimmestStars, starLight ?? version.starLight))
+            func usable(_ value: Double?, _ usual: Double, _ least: Double) -> Double {
+                guard let value, value.isFinite else { return usual }
+                return min(1, max(least, value))
+            }
+            self.faintStars = usable(faintStars, version.faintStars, 0)
+            self.starLight = usable(starLight, version.starLight, SkyColorSession.dimmestStars)
+        }
+
+        /// What was stored may be older or damaged.
+        public init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                try values.decode(SkyVersion.self, forKey: .version), faintStars: try values.decodeIfPresent(Double.self, forKey: .faintStars),
+                starLight: try values.decodeIfPresent(Double.self, forKey: .starLight)
+            )
         }
     }
 
@@ -122,8 +135,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     @Published public var version: SkyVersion {
         didSet {
             guard version != oldValue else { return }
-            (skyLight, faintStars, starLight) = (version.skyLight, version.faintStars, version.starLight)
-            refresh()
+            together { (skyLight, faintStars, starLight) = (version.skyLight, version.faintStars, version.starLight) }
         }
     }
     @Published public var skyLight: Double { didSet { if skyLight != oldValue { refresh() } } }
@@ -161,6 +173,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     private var looking: Task<Void, Never>?
     private var folderCheck: Task<Void, Never>?
     private var isClosed = false
+    private var changesTogether = false
 
     /// - Parameters:
     ///   - taste: What the user liked last time.
@@ -186,7 +199,15 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     /// Every star with all of its light.
     public var showsAllStars: Bool { faintStars == 1 && starLight == 1 }
 
-    public func bringBackAllStars() { (faintStars, starLight) = (1, 1) }
+    public func bringBackAllStars() { together { (faintStars, starLight) = (1, 1) } }
+
+    /// Several changes that are one choice of the user.
+    private func together(_ change: () -> Void) {
+        changesTogether = true
+        change()
+        changesTogether = false
+        refresh()
+    }
 
     public var taste: Taste { Taste(version, faintStars: faintStars, starLight: starLight) }
 
@@ -354,7 +375,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     }
 
     private func refresh() {
-        guard phase == .ready, !isClosed else { return }
+        guard phase == .ready, !isClosed, !changesTogether else { return }
         working?.cancel()
         problem = nil
         guard made?.choice != choice else {

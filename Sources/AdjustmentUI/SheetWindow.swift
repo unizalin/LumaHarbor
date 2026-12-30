@@ -199,14 +199,15 @@ public struct SheetPercentSlider: View {
                 .frame(minWidth: 40, alignment: .trailing)
                 .accessibilityHidden(true)
             if let usual {
-                let name = String(format: L10n.t("Reset %@"), label)
+                // A slider hardly ever comes back to the very same number.
+                let name = String(format: L10n.t("Reset %@"), label), isUsual = abs(value - usual) < 0.005
                 Button { value = usual } label: { Image(systemName: "arrow.counterclockwise") }
                     .buttonStyle(.borderless)
-                    .help(name)
+                    .help(isUsual ? "" : name)
                     .accessibilityLabel(Text(name))
-                    .opacity(value == usual ? 0 : 1)
-                    .disabled(value == usual)
-                    .accessibilityHidden(value == usual)
+                    .opacity(isUsual ? 0 : 1)
+                    .disabled(isUsual)
+                    .accessibilityHidden(isUsual)
             }
         }
     }
