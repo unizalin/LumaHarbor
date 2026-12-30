@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#f3eee0"/>
+  <defs>
+    <linearGradient id="dawn-alt-rim" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset=".12" stop-color="#304956"/>
+      <stop offset=".52" stop-color="#365667"/>
+      <stop offset=".67" stop-color="#168c8d"/>
+      <stop offset=".85" stop-color="#6ed4ba"/>
+    </linearGradient>
+    <radialGradient id="dawn-alt-glass" cx="76%" cy="22%" r="77%">
+      <stop offset="0" stop-color="#427675"/>
+      <stop offset=".55" stop-color="#254653"/>
+      <stop offset="1" stop-color="#132a34"/>
+    </radialGradient>
+    <linearGradient id="dawn-alt-beam" gradientUnits="userSpaceOnUse" x1="130" y1="91" x2="173" y2="61">
+      <stop offset="0" stop-color="#5bc6a7"/>
+      <stop offset=".47" stop-color="#209a91"/>
+      <stop offset="1" stop-color="#127577"/>
+    </linearGradient>
+  </defs>
+  <circle cx="72" cy="109" r="49" fill="url(#dawn-alt-rim)"/>
+  <circle cx="69" cy="111" r="41" fill="url(#dawn-alt-glass)"/>
+  <circle cx="69" cy="111" r="23" fill="#162e38" stroke="#4b737a" stroke-width="4"/>
+  <path fill="url(#dawn-alt-beam)" d="M164 45 L178 77 L138 96 Q132 99 129 94 Q126 89 131 84 Z"/>
+</svg>

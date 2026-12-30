@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#f4edf8"/>
+  <defs>
+    <linearGradient id="strip-alt-exposure" gradientUnits="userSpaceOnUse" x1="46" y1="0" x2="154" y2="0">
+      <stop offset="0" stop-color="#3c295b"/>
+      <stop offset=".25" stop-color="#3c295b"/>
+      <stop offset=".25" stop-color="#553478"/>
+      <stop offset=".45" stop-color="#553478"/>
+      <stop offset=".45" stop-color="#754696"/>
+      <stop offset=".64" stop-color="#754696"/>
+      <stop offset=".64" stop-color="#9259a6"/>
+      <stop offset=".81" stop-color="#9259a6"/>
+      <stop offset=".81" stop-color="#ad6eb1"/>
+      <stop offset="1" stop-color="#ad6eb1"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#strip-alt-exposure)" fill-rule="evenodd" d="
+    M46 36 H104 C133 36 149 51 149 77 C149 97 139 110 120 116
+    L154 164 H122 L89 118 H73 V164 H46 Z
+    M73 60 V95 H103 C116 95 122 89 122 77 C122 66 116 60 103 60 Z"/>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#F3EDE2"/>
+  <defs>
+    <clipPath id="touch-alt-clip">
+      <circle cx="100" cy="100" r="69"/>
+    </clipPath>
+    <radialGradient id="touch-alt-chamber" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#EFE8DB"/>
+      <stop offset="100%" stop-color="#DFD4C2"/>
+    </radialGradient>
+    <radialGradient id="touch-alt-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFAF4A" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#E86F2C" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#E86F2C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="touch-alt-ring" gradientUnits="userSpaceOnUse" x1="34" y1="142" x2="168" y2="70">
+      <stop offset="0%" stop-color="#1D2538"/>
+      <stop offset="60%" stop-color="#5A4744"/>
+      <stop offset="100%" stop-color="#D45B24"/>
+    </linearGradient>
+    <linearGradient id="touch-alt-left" gradientUnits="userSpaceOnUse" x1="34" y1="136" x2="95" y2="99">
+      <stop offset="0%" stop-color="#1A2233"/>
+      <stop offset="50%" stop-color="#35415C"/>
+      <stop offset="82%" stop-color="#8C4C34"/>
+      <stop offset="100%" stop-color="#D96A26"/>
+    </linearGradient>
+    <linearGradient id="touch-alt-right" gradientUnits="userSpaceOnUse" x1="105" y1="95" x2="170" y2="92">
+      <stop offset="0%" stop-color="#F58220"/>
+      <stop offset="45%" stop-color="#E05A22"/>
+      <stop offset="100%" stop-color="#B53C1D"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="69" fill="url(#touch-alt-chamber)"/>
+  <circle cx="100" cy="98" r="54" fill="url(#touch-alt-glow)"/>
+  <g clip-path="url(#touch-alt-clip)">
+    <path d="M 24 126 C 38 114 50 94 63 93 C 74 92 84 94 91.5 96.8 C 96.2 98.4 96.2 103.8 91.2 104.8 C 85 106.0 79 105.5 73 105.8 C 80 108.0 84.5 112.0 82.2 117.2 C 79.8 122.4 73.5 124.5 65.5 124.8 C 57.5 125.2 51.5 129.0 43.0 140.5 L 33.0 156.0 L 20 156 L 20 126 Z" fill="url(#touch-alt-left)"/>
+    <path d="M 176 78 C 158 81.5 144 84.5 131 86.8 C 121 88.6 113.5 89.8 108.5 91.0 C 103.5 92.2 103.5 98.8 109.0 99.8 C 115.5 100.8 122.0 100.5 128.5 100.5 C 121.8 103.2 119.5 109.0 123.0 113.8 C 126.2 118.0 133.5 117.8 142.0 114.5 C 152.5 110.5 163.5 107.8 176.0 105.5 L 180 105.5 L 180 78 Z" fill="url(#touch-alt-right)"/>
+  </g>
+  <path d="M 169.2 119.8 A 72 72 0 1 1 164.7 68.4" fill="none" stroke="url(#touch-alt-ring)" stroke-width="6.5" stroke-linecap="round"/>
+</svg>

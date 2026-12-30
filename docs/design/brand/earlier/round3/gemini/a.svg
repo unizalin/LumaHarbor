@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#0E1118"/>
+  <defs>
+    <radialGradient id="a-chamber" cx="52%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#0B0E15"/>
+      <stop offset="100%" stop-color="#040508"/>
+    </radialGradient>
+    <radialGradient id="a-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD88A" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#E08B32" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#E08B32" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="a-ring" x1="15%" y1="80%" x2="95%" y2="20%">
+      <stop offset="0%" stop-color="#1E2433"/>
+      <stop offset="60%" stop-color="#3A4256"/>
+      <stop offset="100%" stop-color="#C99552"/>
+    </linearGradient>
+    <linearGradient id="a-adam" gradientUnits="userSpaceOnUse" x1="40" y1="130" x2="96" y2="99">
+      <stop offset="0%" stop-color="#06080D"/>
+      <stop offset="38%" stop-color="#1A1E28"/>
+      <stop offset="72%" stop-color="#BD712A"/>
+      <stop offset="100%" stop-color="#FFF0C8"/>
+    </linearGradient>
+    <linearGradient id="a-god" gradientUnits="userSpaceOnUse" x1="104" y1="93" x2="166" y2="93">
+      <stop offset="0%" stop-color="#FFF9EB"/>
+      <stop offset="42%" stop-color="#F7C66A"/>
+      <stop offset="100%" stop-color="#D4822A"/>
+    </linearGradient>
+  </defs>
+  <circle cx="100" cy="100" r="66" fill="url(#a-chamber)"/>
+  <circle cx="100" cy="98" r="56" fill="url(#a-glow)"/>
+  <path d="M 165.0 111.5 A 66 66 0 1 1 160.8 74.2" fill="none" stroke="url(#a-ring)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M 36.0 116.0 C 46.5 108.5 55.5 95.5 67.0 93.5 C 77.5 91.7 86.0 94.0 93.5 98.2 C 96.3 99.8 96.2 104.0 93.0 105.2 C 88.2 107.0 84.0 105.2 80.2 105.4 C 84.8 107.8 87.2 112.2 84.2 116.8 C 81.2 121.4 73.5 120.8 66.8 122.2 C 59.5 123.7 54.0 133.0 48.7 141.5 A 66 66 0 0 1 36.0 116.0 Z" fill="url(#a-adam)"/>
+  <path d="M 162.4 78.5 C 148.0 82.0 134.5 85.2 122.5 87.3 C 116.0 88.4 111.0 88.9 107.2 90.0 C 103.5 91.1 103.8 96.0 107.8 97.0 C 112.0 98.0 116.2 98.0 120.2 98.2 C 116.2 101.2 115.4 106.2 119.2 109.6 C 122.8 112.8 129.5 111.2 136.5 109.8 C 146.5 107.8 156.0 106.8 165.7 105.8 A 66 66 0 0 0 162.4 78.5 Z" fill="url(#a-god)"/>
+</svg>

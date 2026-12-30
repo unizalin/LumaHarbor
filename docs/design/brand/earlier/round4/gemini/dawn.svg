@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#0E1320"/>
+  <defs>
+    <radialGradient id="dawn-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD88A" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#D97E2B" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#D97E2B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dawn-orb" cx="82%" cy="32%" fx="92%" fy="28%" r="88%">
+      <stop offset="0%" stop-color="#4A2E1B"/>
+      <stop offset="34%" stop-color="#171E30"/>
+      <stop offset="75%" stop-color="#090D18"/>
+      <stop offset="100%" stop-color="#05070E"/>
+    </radialGradient>
+    <linearGradient id="dawn-rim" gradientUnits="userSpaceOnUse" x1="34" y1="142" x2="116" y2="86">
+      <stop offset="0%" stop-color="#4E5E82"/>
+      <stop offset="62%" stop-color="#69799E"/>
+      <stop offset="100%" stop-color="#FFE3A3"/>
+    </linearGradient>
+    <linearGradient id="dawn-inner" gradientUnits="userSpaceOnUse" x1="48" y1="128" x2="100" y2="90">
+      <stop offset="0%" stop-color="#2D3954"/>
+      <stop offset="68%" stop-color="#475575"/>
+      <stop offset="100%" stop-color="#DF9A4A"/>
+    </linearGradient>
+    <radialGradient id="dawn-crescent" gradientUnits="userSpaceOnUse" cx="115" cy="88" r="52">
+      <stop offset="0%" stop-color="#FFFDF2"/>
+      <stop offset="42%" stop-color="#F9C159"/>
+      <stop offset="82%" stop-color="#CC6B24"/>
+      <stop offset="100%" stop-color="#7D3B18"/>
+    </radialGradient>
+    <linearGradient id="dawn-beam" gradientUnits="userSpaceOnUse" x1="123" y1="84" x2="168" y2="62">
+      <stop offset="0%" stop-color="#FFF9E8" stop-opacity="1"/>
+      <stop offset="48%" stop-color="#F7BC54" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#C96924" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="dawn-core" gradientUnits="userSpaceOnUse" x1="124" y1="83" x2="162" y2="65">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="55%" stop-color="#FFE7AE" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#F7BC54" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <circle cx="119" cy="86" r="56" fill="url(#dawn-glow)"/>
+  <circle cx="74" cy="108" r="46" fill="url(#dawn-orb)" stroke="url(#dawn-rim)" stroke-width="3"/>
+  <circle cx="74" cy="108" r="30" fill="#070A13" stroke="url(#dawn-inner)" stroke-width="2.5"/>
+  <circle cx="74" cy="108" r="14" fill="#04060B" stroke="#26324D" stroke-width="1.8"/>
+  <path d="M 42.0 89.5 A 37 37 0 0 1 58.4 74.5" fill="none" stroke="#9DB0D9" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.28"/>
+  <path d="M 78.8 62.3 A 46 46 0 0 1 113.0 132.4 A 64.6 64.6 0 0 0 78.8 62.3 Z" fill="url(#dawn-crescent)"/>
+  <path d="M 160.5 48.0 L 124.6 78.5 A 4.5 4.5 0 0 0 128.4 86.3 L 174.5 76.8 Z" fill="url(#dawn-beam)"/>
+  <path d="M 157.5 60.1 L 125.5 80.4 A 2.3 2.3 0 0 0 127.5 84.4 L 163.1 71.7 Z" fill="url(#dawn-core)"/>
+</svg>

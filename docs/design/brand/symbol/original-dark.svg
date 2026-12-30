@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <rect width="200" height="200" rx="45" fill="#121622"/>
+  <defs>
+    <radialGradient id="b-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFD580" stop-opacity="0.34"/>
+      <stop offset="46%" stop-color="#D97E2B" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#D97E2B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b-orb" cx="86%" cy="34%" fx="94%" fy="32%" r="86%">
+      <stop offset="0%" stop-color="#6B3D1E"/>
+      <stop offset="32%" stop-color="#1E1822"/>
+      <stop offset="72%" stop-color="#07090F"/>
+      <stop offset="100%" stop-color="#04060A"/>
+    </radialGradient>
+    <radialGradient id="b-crescent" gradientUnits="userSpaceOnUse" cx="97" cy="97" r="44">
+      <stop offset="0%" stop-color="#FFF9E8"/>
+      <stop offset="45%" stop-color="#F7BA52"/>
+      <stop offset="85%" stop-color="#C76824"/>
+      <stop offset="100%" stop-color="#7A3818"/>
+    </radialGradient>
+    <linearGradient id="b-ray" gradientUnits="userSpaceOnUse" x1="107" y1="93" x2="172" y2="74">
+      <stop offset="0%" stop-color="#FFF9EA"/>
+      <stop offset="38%" stop-color="#F7C05A"/>
+      <stop offset="100%" stop-color="#C96924"/>
+    </linearGradient>
+  </defs>
+  <circle cx="102" cy="95" r="58" fill="url(#b-glow)"/>
+  <circle cx="64" cy="110" r="35" fill="url(#b-orb)"/>
+  <path d="M 61.6 75.1 A 35 35 0 0 1 86.5 136.8 A 43.1 43.1 0 0 0 61.6 75.1 Z" fill="url(#b-crescent)"/>
+  <path d="M 107.0 93.0 C 107.0 89.2 109.8 86.8 113.5 86.2 C 124.0 84.5 131.0 74.0 140.0 64.0 C 148.0 55.0 159.0 54.0 166.5 61.0 C 172.5 66.5 173.5 79.0 170.0 90.5 C 166.8 101.0 157.5 107.0 146.0 106.0 C 134.0 105.0 126.0 99.8 114.5 99.2 C 110.2 99.0 107.0 96.8 107.0 93.0 Z" fill="url(#b-ray)"/>
+</svg>
