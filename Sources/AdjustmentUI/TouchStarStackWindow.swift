@@ -86,7 +86,7 @@ public struct TouchStarStackWindow: View {
         if let restorePreviews {
             nightSkyButton(L10n.t("Reload Preview"), action: restorePreviews)
         } else {
-            StarStackComparison(session: session, maximumHeight: 310).frame(maxWidth: .infinity).touchWindowRow()
+            StarStackComparison(session: session, maximumHeight: 310).touchWindowRow()
         }
         TouchWindowPicker(
             L10n.t("Size of the pictures"),
