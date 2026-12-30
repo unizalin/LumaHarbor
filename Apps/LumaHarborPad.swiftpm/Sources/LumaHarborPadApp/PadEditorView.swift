@@ -636,11 +636,12 @@ struct PadEditorView: View {
 
     private func finishExport(_ exit: PadExportExit) {
         clearExportResult()
-        if exit == .editor { Task { await model.closeCurrentDocument() } }
+        guard exit == .editor else { return }
+        nightSky.navigationChanged()
+        Task { await model.closeCurrentDocument() }
     }
 
     private func closeEditor() {
-        nightSky.navigationChanged()
         leaveExport(.editor)
     }
 
