@@ -1,6 +1,6 @@
 # 修改地圖
 
-想改一個功能時，先在這裡找它在哪裡，以及會不會影響另一個平台。內容在 2026-12-27 對照程式 `54f44737`。字級與間距看[畫面規則表](ui-rules.md)。
+想改一個功能時，先在這裡找它在哪裡，以及會不會影響另一個平台。內容在 2026-12-30 對照程式 `b8dbba25`。字級與間距看[畫面規則表](ui-rules.md)。
 
 ## 程式分成幾層
 
@@ -30,9 +30,12 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 照片算出來的樣子 | `RawProcessingCore/Pipeline/AdjustmentPipeline.swift`；局部調整在 `RawProcessingCore/Pipeline/LocalAdjustmentRenderer.swift` |
 | 開照片與拖滑桿時的預覽、快取、先準備下一張 | `RawProcessingCore/Preview/`、`EditorCore/EditorSession+Preview.swift`。下一張是哪一張由 `LibraryViewModel.swift` 決定，iPad 還沒開啟 |
 | 一鍵初修 | 分析 `RawProcessingCore/FirstEdit/`、流程 `EditorCore/EditorSession+FirstEdit.swift`、畫面 `AdjustmentUI/FirstEditPanel.swift` |
-| 星空疊圖 | 算法 `RawProcessingCore/Stacking/`，入口是 `StarStacker.swift`；流程 `EditorCore/StarStackSession.swift`；視窗 `AdjustmentUI/StarStackWindow.swift`、`StarStackViews.swift`；Mac 圖庫入口與進度列在 `LibraryViewModel.swift`，iPad 圖庫入口在 `iPad/PadLibraryGrid.swift`、視窗在 `AdjustmentUI/TouchStarStackWindow.swift`。量測與試疊用 `LumaHarborStackTrial`，不進 App |
-| 星空顏色與星圖 | 算法 `RawProcessingCore/NightSky/`（認星 `SkyRecognizer.swift`、顏色 `StarColors.swift`、時間與地點 `SkyClock.swift`、要畫什麼 `SkyChart.swift`）；清理 `RawProcessingCore/Stacking/CleanSky.swift`；終極版與自然版的數值 `RawProcessingCore/Stacking/SkyVersion.swift`；流程 `EditorCore/SkyColorSession.swift`；Mac 視窗 `AdjustmentUI/SkyColorWindow.swift`、iPad 視窗 `AdjustmentUI/TouchSkyColorWindow.swift`；修圖畫面的星圖 `EditorCore/SkyMapState.swift`、`AdjustmentUI/SkyMapLayer.swift` |
+| 第一次掃描與重新掃描 | `PhotoLibraryCore/Scanning/`、`PhotoLibraryCore/Service/PhotoLibraryService.swift`。最多同時讀 6 張，數量是 `filesReadAtOnce` |
+| 批次匯出的順序與結果 | `RawProcessingCore/Export/BatchExportQueue.swift`。iPad 再經過 `AdjustmentUI/PadBatchExporter.swift`，會列出因修圖檔損壞而沒有匯出的照片 |
+| 星空疊圖 | 算法 `RawProcessingCore/Stacking/`，從 `StarStacker.swift` 開始看；流程 `EditorCore/StarStackSession.swift`；兩端共用的照片比較、照片列與文字 `AdjustmentUI/StarStackViews.swift`。量測與試疊用 `LumaHarborStackTrial`，不進 App |
+| 星空顏色與星圖 | 算法 `RawProcessingCore/NightSky/`（認星 `SkyRecognizer.swift`、顏色 `StarColors.swift`、時間與地點 `SkyClock.swift`、要畫什麼 `SkyChart.swift`）；清理 `RawProcessingCore/Stacking/CleanSky.swift`；終極版與自然版的數值 `RawProcessingCore/Stacking/SkyVersion.swift`；流程 `EditorCore/SkyColorSession.swift`；兩端共用的星圖 `AdjustmentUI/SkyChartOverlay.swift`、地點選單與說明文字 `AdjustmentUI/SkyPlacePicker.swift`；修圖畫面的星圖 `EditorCore/SkyMapState.swift`、`AdjustmentUI/SkyMapLayer.swift` |
 | 星星、星座連線、城市與星名的資料 | `RawProcessingCore/Resources/` 的四個 csv 檔。星星由 `Scripts/make-star-table.py` 從 Wikidata（CC0）產生，不要手改 |
+| 縮圖上的疊圖張數 | 標記 `StarStackMark` 在 `AdjustmentUI/StarStackViews.swift`；張數由 `RawProcessingCore/Decoding/RawMetadata.swift` 讀出，存進圖庫索引 |
 | 圖庫的篩選與排序 | `EditorCore/LibraryQueryEngine.swift`、`PhotoLibraryCore/Index/PhotoIndexStore.swift` |
 | 連拍分組與照片比較 | `EditorCore/PhotoBurstGrouping.swift`、`AdjustmentUI/PhotoBurstPickView.swift`、`AdjustmentUI/PhotoComparisonView.swift` |
 | 同步設定時會複製什麼 | `AdjustmentUI/AdjustmentSyncGroup.swift`、`PhotoLibraryCore/Batch/BatchAdjustmentSyncService.swift` |
@@ -64,8 +67,10 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 匯出畫面 | `LumaHarborApp/Views/ExportSheet.swift`、`LumaHarborApp/Views/BatchExportSheet.swift` | `iPad/PadEditorExportViews.swift` |
 | 開照片與存檔 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` → `PhotoLibraryCore/Service/PhotoLibraryService.swift` | `EditorCore/PhotoDocumentEditor.swift` → `PhotoLibraryCore/Documents/PhotoDocumentStore.swift` |
 | 圖庫的操作流程 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `EditorCore/LibraryBrowserSession.swift` |
-| 星空疊圖與星空顏色的視窗、存檔和自動開啟 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `iPad/PadRootView.swift`、`iPad/PadNightSkyCoordinator.swift`、`iPad/PadStarStackWindow.swift`、`iPad/PadAppServices.swift` |
-| 星空顏色的入口 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `iPad/PadLibraryGrid.swift`、`iPad/PadEditorToolbar.swift`、疊圖完成畫面 |
+| 星空疊圖與星空顏色的視窗內容 | `AdjustmentUI/StarStackWindow.swift`、`AdjustmentUI/SkyColorWindow.swift` | `AdjustmentUI/TouchStarStackWindow.swift`、`AdjustmentUI/TouchSkyColorWindow.swift` |
+| 兩個星空視窗的入口 | `LumaHarborApp/Views/LibraryGridView.swift`（工具列）、`LumaHarborApp/LumaHarborCommands.swift`（選單） | `iPad/PadLibraryGrid.swift`；星空顏色另外在 `iPad/PadEditorToolbar.swift` |
+| 疊圖的進度列與完成後的提示 | `LumaHarborApp/Views/RootView.swift`，外觀是 `AdjustmentUI/StarStackViews.swift` 的 `StarStackBar` | `iPad/PadRootView.swift`，外觀是 `iPad/PadStarStackWindow.swift` 的 `PadFinishedStackBar` |
+| 星空成品的存檔與自動開啟 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `iPad/PadNightSkyCoordinator.swift`、`iPad/PadAppServices.swift`、`EditorCore/NightSkyPhotoOpening.swift` |
 | 疊圖與星空存檔的背景時間 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `iPad/PadNightSkyActivity.swift`、`EditorCore/NightSkyBackgroundWork.swift` |
 | 同時修改多張 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `iPad/PadBatchAdjustmentCoordinator.swift` |
 
@@ -85,6 +90,8 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 ## 修改前要知道
 
 - 最常改的檔案是 `EditorCore/EditorSession.swift`、`LibraryViewModel.swift` 和 `PhotoLibraryService.swift`，後兩個也很大。兩件工作都會動到同一個時，不要同時進行。
+- 改圖庫索引的欄位時，`PhotoLibraryCore/Index/PhotoIndexStore.swift` 的 `schemaVersion` 要加 1，並寫好舊索引怎麼升級。安裝後第一次打開會升級索引，所以安裝指令會回報 `DIFFERENT`，要逐欄核對資料。
+- 完整測試、開隔離的測試版和安裝都有固定指令，寫在 [README](../../README.md#開發者驗證)。
 - 改 `TouchPanelControls.swift` 或 `Level2DisclosureGroup.swift` 會同時影響兩端的每一頁，兩端都要看過。
 - `AdjustmentUI` 有四個檔案直接使用 `PresetCore`，但 `Package.swift` 沒有寫這個關係。目前能建置，還沒修正。
 - 8 月的[跨平台設計](../superpowers/specs/2026-08-24-cross-platform-adjustments-design.md)寫 `AdjustmentUI` 只使用 `EditorCore`，現在已不是這樣，以這一頁為準。
