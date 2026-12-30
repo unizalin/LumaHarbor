@@ -44,6 +44,17 @@ enum SkyText {
         }
     }
 
+    static func milkyWay(_ center: SkyColorSession.MilkyWayCenter) -> String {
+        switch center {
+        case .neverHere:
+            return L10n.t("The bright center of the Milky Way never rises here, so it looks gray and has no golden core.")
+        case .notNow:
+            return L10n.t("The bright center of the Milky Way was below the horizon, so there is no golden core.")
+        case .up(let degrees):
+            return String(format: L10n.t("The bright center of the Milky Way was up, %d degrees above the horizon."), degrees)
+        }
+    }
+
     static func problem(_ problem: SkyColorSession.Problem) -> String {
         switch problem {
         case .trails: return L10n.t("Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way.")
@@ -85,12 +96,23 @@ struct SkyPlacePicker: View {
 
     var body: some View {
         Button { isOpen = true } label: {
+            #if os(iOS)
+            // Like the other menus of an iPad window.
+            HStack(spacing: 6) {
+                Text(value).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .foregroundStyle(Color.accentColor)
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+            #else
             HStack(spacing: 6) {
                 Text(value).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
             }
             .contentShape(Rectangle())
+            #endif
         }
         .accessibilityLabel(Text(label))
         .accessibilityValue(Text(value))
@@ -131,7 +153,11 @@ struct SkyPlacePicker: View {
             }
         }
         .padding(12)
+        #if os(iOS)
+        .frame(idealWidth: 300, idealHeight: 340)
+        #else
         .frame(width: 300, height: 340)
+        #endif
         .task { cities = await Task.detached { SkyText.cities }.value }
         .onDisappear { search = "" }
     }
@@ -145,6 +171,9 @@ struct SkyPlacePicker: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
                 .contentShape(Rectangle())
         }
         .buttonStyle(SkyPlaceRowStyle())

@@ -87,6 +87,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
     private var folderCheck: Task<Void, Never>?
     private var fullSingleURL: URL?
     private var isClosed = false
+    private var previewsAreSuspended = false
 
     /// - Parameters:
     ///   - photos: Photos of one folder and where their files are.
@@ -111,7 +112,7 @@ public final class StarStackSession: ObservableObject, Identifiable {
             let plan = try await stacker.plan(items.map(\.url), previewBytes: previewBytes) { [weak self] done, total in
                 Task { @MainActor in self?.showAnalysis(done, total) }
             }
-            guard !isClosed else { return }
+            guard !isClosed, !Task.isCancelled else { return }
             use(plan)
         } catch is CancellationError {
             return
@@ -220,12 +221,20 @@ public final class StarStackSession: ObservableObject, Identifiable {
     }
 
     private func refresh() {
-        guard phase == .ready, let plan else { return }
+        guard phase == .ready, !previewsAreSuspended, let plan else { return }
         let choice = choice
         problem = nil
         if let running, running.choice != choice { forgetRunning() }
         looking?.cancel()
+        #if os(iOS)
+        let previous = looking
+        looking = Task { [weak self] in
+            await previous?.value
+            await self?.look(plan, choice)
+        }
+        #else
         looking = Task { [weak self] in await self?.look(plan, choice) }
+        #endif
     }
 
     private func look(_ plan: StarStackPlan, _ choice: Choice) async {
@@ -290,6 +299,32 @@ public final class StarStackSession: ObservableObject, Identifiable {
         progress = nil
     }
 
+    /// Releases pictures that can be made again after a memory warning.
+    /// A stack being saved owns its render until it has finished or stopped.
+    public func discardPreviews() {
+        guard !isClosed else { return }
+        previewsAreSuspended = true
+        if phase == .ready {
+            looking?.cancel()
+            forgetRunning()
+        }
+        small = Pictures()
+        full = Pictures()
+        fullSingleURL = nil
+    }
+
+    /// Restores the current choice when the window can show pictures again.
+    public func restorePreviews() {
+        guard previewsAreSuspended, !isClosed else { return }
+        previewsAreSuspended = false
+        refresh()
+    }
+
+    public func checkFolderAgain() {
+        guard phase == .ready, !isClosed else { return }
+        checkFolder()
+    }
+
     private func showProgress(_ done: Int, _ total: Int, of choice: Choice) {
         guard running?.choice == choice, full.stacked == nil else { return }
         let count = choice.photos.count, fraction = Double(done) / Double(max(1, total))
@@ -306,11 +341,19 @@ public final class StarStackSession: ObservableObject, Identifiable {
         problem = nil
         looking?.cancel()
         let choice = choice, folder = folder, name = fileName
+        #if os(iOS)
+        let preview = looking
+        #endif
         stacking = Task { [weak self, stacker] in
             do {
                 try await Task.detached { try stacker.check(folder, byteCount: needed) }.value
                 // The drive may have needed a while, and the work has a task of its own.
                 try Task.checkCancellation()
+                #if os(iOS)
+                // Do not decode or render a second frame beside the preview.
+                await preview?.value
+                try Task.checkCancellation()
+                #endif
                 guard let plan = self?.plan, let task = self?.fullSize(plan, choice) else { return }
                 let result = try await task.value
                 try Task.checkCancellation()
@@ -361,6 +404,8 @@ public final class StarStackSession: ObservableObject, Identifiable {
         progress = shown
     }
 
+    public func waitForStacking() async { await stacking?.value }
+
     /// Ends everything and gives the memory back.
     public func close() {
         isClosed = true
@@ -372,6 +417,11 @@ public final class StarStackSession: ObservableObject, Identifiable {
     public func closeAndWait() async {
         close()
         await stacking?.value
+        #if os(iOS)
+        await looking?.value
+        await ending?.value
+        await folderCheck?.value
+        #endif
     }
 
     private func release() {

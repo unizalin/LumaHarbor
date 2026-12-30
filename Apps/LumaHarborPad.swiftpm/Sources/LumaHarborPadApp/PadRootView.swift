@@ -10,6 +10,7 @@ struct PadRootView: View {
     let services: PadAppServices
     @ObservedObject var editor: PadEditorModel
     @ObservedObject var library: PadLibraryModel
+    @StateObject private var nightSky: PadNightSkyCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @State private var isImporting = false
     @State private var filePickerPurpose = FilePickerPurpose.open
@@ -28,6 +29,13 @@ struct PadRootView: View {
 
     /// Keep copied adjustments when this window returns to the library.
     @State private var adjustmentClipboard: PadAdjustmentClipboard?
+
+    init(services: PadAppServices, editor: PadEditorModel, library: PadLibraryModel) {
+        self.services = services
+        self.editor = editor
+        self.library = library
+        _nightSky = StateObject(wrappedValue: PadNightSkyCoordinator(services: services))
+    }
 
     var body: some View {
         NavigationStack {
@@ -82,6 +90,7 @@ struct PadRootView: View {
                                 guard let url = urls.first else { return }
                                 switch filePickerPurpose {
                                 case .open:
+                                    nightSky.navigationChanged()
                                     editor.beginSelecting(url)
                                 case .relink:
                                     // Verifies the file against the existing
@@ -126,6 +135,24 @@ struct PadRootView: View {
                 } message: {
                     Text(L10n.t("The RAW original is never modified."))
                 }
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { nightSky.isPresented }, set: { if !$0 { nightSky.close() } }
+        )) {
+            nightSkyWindow
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            nightSky.discardPreviews()
+        }
+        .onChange(of: library.selection) { _, _ in nightSky.navigationChanged() }
+        .onChange(of: library.selectedPhotoIDs) { _, _ in nightSky.navigationChanged() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let finished = nightSky.finishedStack, !nightSky.isPresented {
+                PadFinishedStackBar(
+                    filename: finished.url.lastPathComponent, canAdjustSky: nightSky.canPresent && !editor.isPreparingDocument,
+                    adjustSky: nightSky.adjustFinishedStack, dismiss: nightSky.dismissFinishedStack
+                )
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsReadOnlySaveNotice {
@@ -175,7 +202,8 @@ struct PadRootView: View {
         .onChange(of: editor.document?.id) { _, _ in
             Task { await services.refreshAppStorageProjection() }
         }
-        .onChange(of: scenePhase) { previous, phase in
+        .onChange(of: scenePhase, initial: true) { previous, phase in
+            nightSky.sceneChanged(to: phase)
             if phase == .background { editor.editor.interruptFirstEditAnalysis() }
             Task { await library.setActive(phase == .active) }
             guard phase != .active else { return }
@@ -285,6 +313,7 @@ struct PadRootView: View {
                 presetLibrary: services.presetLibrary,
                 library: library,
                 services: services,
+                nightSky: nightSky,
                 sceneWorkspaceState: $workspaceState,
                 adjustmentClipboard: $adjustmentClipboard
             )
@@ -315,10 +344,35 @@ struct PadRootView: View {
                 library: library,
                 editor: editor,
                 services: services,
+                nightSky: nightSky,
                 onAddSource: { await addSource(at: $0) },
                 workspaceState: $workspaceState
             )
         }
+    }
+
+    @ViewBuilder
+    private var nightSkyWindow: some View {
+        switch nightSky.window {
+        case .stack(let session):
+            PadStarStackWindow(coordinator: nightSky, session: session, services: services).id(session.id)
+        case .sky(let session):
+            skyWindow(for: session).id(session.id)
+        case nil: EmptyView()
+        }
+    }
+
+    private func skyWindow(for session: SkyColorSession) -> TouchSkyColorWindow {
+        let restore: (() -> Void)?
+        if nightSky.previewsDiscarded {
+            restore = { nightSky.restorePreviews() }
+        } else {
+            restore = nil
+        }
+        return TouchSkyColorWindow(
+            session: session, save: { nightSky.saveSky(session) }, close: { nightSky.close() },
+            restorePreviews: restore, notice: nightSky.notice, isWriting: nightSky.isWriting
+        )
     }
 
     private func alertBody(_ alert: EditorAlert) -> String {

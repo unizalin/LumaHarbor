@@ -85,7 +85,13 @@ struct PadThumbnailCell: View {
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    if let closedBurst {
+                    if let count = photo.metadata.stackedPhotoCount {
+                        HStack(spacing: 4) {
+                            if let color = photo.colorLabel { PhotoColorLabelMark(color) }
+                            StarStackMark(count)
+                        }
+                        .padding(6)
+                    } else if let closedBurst {
                         PhotoBurstFlagCounts(closedBurst)
                             .padding(6)
                     } else {
@@ -272,6 +278,7 @@ struct PadThumbnailCell: View {
             if photo.rating > 0 { components.append("\(L10n.t("Rating")) \(photo.rating)") }
             if photo.flag != .none { components.append(PhotoFlagMark.title(photo.flag)) }
         }
+        if let count = photo.metadata.stackedPhotoCount { components.append(String(format: L10n.t("Stack of %d"), count)) }
         if let date = photo.metadata.captureDate {
             components.append(Self.dateFormatter.string(from: date))
         }

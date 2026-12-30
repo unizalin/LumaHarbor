@@ -285,7 +285,7 @@ public final class LibraryViewModel: ObservableObject {
     private var closingSkyColors: [SkyColorSession] = []
     /// The next stack is often from the same journey.
     private var skyJourney: SkyColorSession.Journey?
-    static let skyTasteKey = "skyTaste"
+    static let skyTasteKey = SkyColorSession.Taste.storageKey
     /// The map of the stars over the photo in the editor.
     let skyMap = SkyMapState()
     @Published var isShowingExportSheet = false

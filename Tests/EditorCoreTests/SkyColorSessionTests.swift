@@ -215,6 +215,38 @@ final class SkyColorSessionTests: XCTestCase {
         await session.closeAndWait()
     }
 
+    func testIPadRestoresTheVersionAndEverySliderFromTheSharedKey() async throws {
+        let first = session(try stack())
+        first.version = .natural
+        (first.skyLight, first.faintStars, first.starLight) = (0.61, 0.42, 0.73)
+        let encoded = try JSONEncoder().encode(first.tasteIncludingSkyLight)
+        let taste = try JSONDecoder().decode(SkyColorSession.Taste.self, from: encoded)
+        let reopened = session(try stack("B-stack"), taste: taste)
+        XCTAssertEqual(SkyColorSession.Taste.storageKey, "skyTaste")
+        XCTAssertEqual(reopened.version, .natural)
+        XCTAssertEqual([reopened.skyLight, reopened.faintStars, reopened.starLight], [0.61, 0.42, 0.73])
+        await first.closeAndWait()
+        await reopened.closeAndWait()
+    }
+
+    func testDisplayImagesCanBeReleasedAndRebuiltFromTheSamePreparedFile() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        let files = try FileManager.default.contentsOfDirectory(atPath: session.workFolder.path)
+        XCTAssertNotNil(session.before)
+        XCTAssertNotNil(session.after)
+        session.discardPreviews()
+        XCTAssertNil(session.before)
+        XCTAssertNil(session.after)
+        XCTAssertTrue(session.canSave)
+        session.restorePreviews()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.before)
+        XCTAssertNotNil(session.after)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: session.workFolder.path), files)
+        await session.closeAndWait()
+    }
+
     func testOnlyTheLastChoiceIsWorkedOutAndSaved() async throws {
         let session = await opened(try stack())
         await session.waitUntilIdle()

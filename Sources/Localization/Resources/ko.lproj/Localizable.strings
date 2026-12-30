@@ -1368,3 +1368,9 @@
 "No city with this name. Choose a big city nearby, that is close enough." = "이 이름의 도시가 없습니다. 가까운 큰 도시를 선택하면 충분합니다.";
 "-sky" = "-밤하늘";
 "The brightness and curve of the new photo could not be saved. The photo itself is there." = "새 사진의 밝기와 곡선을 저장하지 못했습니다. 사진 자체는 저장되었습니다.";
+
+/* iPad night sky */
+"Choose at least three photos from one source." = "같은 소스에서 사진을 세 장 이상 선택하세요.";
+"Keep LumaHarbor open until the work finishes." = "작업이 끝날 때까지 LumaHarbor를 열어 두세요.";
+"Background time ran out. Try again with LumaHarbor open." = "백그라운드 작업 시간이 끝났습니다. LumaHarbor를 열어 둔 상태에서 다시 시도하세요.";
+"Reload Preview" = "미리보기 다시 불러오기";

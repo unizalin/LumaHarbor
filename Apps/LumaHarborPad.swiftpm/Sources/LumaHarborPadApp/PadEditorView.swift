@@ -34,6 +34,7 @@ struct PadEditorView: View {
     @ObservedObject private var batchCoordinator: PadBatchAdjustmentCoordinator
     let exporter: PhotoExporter
     let services: PadAppServices
+    @ObservedObject private var nightSky: PadNightSkyCoordinator
     @ObservedObject private var presetLibrary: PadPresetLibrary
     @Binding private var sceneWorkspaceState: PadWorkspaceState
     @Binding private var adjustmentClipboard: PadAdjustmentClipboard?
@@ -76,6 +77,7 @@ struct PadEditorView: View {
     @State private var batchMessage: String?
     @State private var colorLabelNotice: String?
     @State private var focusZoomTrigger = 0
+    @State private var skyColorURL: URL?
     /// Drives the explicit "Save to Files" `fileExporter` flow (spec
     /// §5.5.1), alongside the existing ShareLink/Photos destinations --
     /// never a second export path, only a second *destination picker* over
@@ -88,6 +90,7 @@ struct PadEditorView: View {
         presetLibrary: PadPresetLibrary,
         library: PadLibraryModel,
         services: PadAppServices,
+        nightSky: PadNightSkyCoordinator,
         sceneWorkspaceState: Binding<PadWorkspaceState>,
         adjustmentClipboard: Binding<PadAdjustmentClipboard?>
     ) {
@@ -97,6 +100,7 @@ struct PadEditorView: View {
         self.presetLibrary = presetLibrary
         self.library = library
         self.services = services
+        self.nightSky = nightSky
         self._batchCoordinator = ObservedObject(wrappedValue: services.batchCoordinator)
         self._sceneWorkspaceState = sceneWorkspaceState
         self._adjustmentClipboard = adjustmentClipboard
@@ -169,6 +173,12 @@ struct PadEditorView: View {
                 .padding(8)
             }
         }
+        .task(id: editor.sourceURL) {
+            skyColorURL = nil
+            guard let url = editor.sourceURL, await services.canAdjustSky(editor.photo?.metadata.stackedPhotoCount, at: url),
+                  !Task.isCancelled, editor.sourceURL == url else { return }
+            skyColorURL = url
+        }
         .toolbar {
             PadEditorToolbar(
                 model: model,
@@ -190,7 +200,8 @@ struct PadEditorView: View {
                 onSaveToPhotos: saveToPhotos,
                 onBatchMessage: { batchMessage = $0 },
                 onColorLabelNotice: { colorLabelNotice = $0 },
-                onZoomToFocusPoint: { focusZoomTrigger &+= 1 }
+                onZoomToFocusPoint: { focusZoomTrigger &+= 1 },
+                onAdjustSkyColors: skyColorAction
             )
         }
         .alert(item: $editor.alert) { alert in
@@ -534,8 +545,14 @@ struct PadEditorView: View {
         library.loadNextPage()
     }
 
+    private var skyColorAction: (() -> Void)? {
+        guard let url = skyColorURL, url == editor.sourceURL, nightSky.canPresent, !batchCoordinator.isSyncing else { return nil }
+        return { nightSky.presentSkyForEditor(url) }
+    }
+
     private func openFilmstripPhoto(_ photo: PhotoAsset) {
         guard photo.id != batchCoordinator.sourcePhotoID, !batchCoordinator.isSyncing else { return }
+        nightSky.navigationChanged()
         Task {
             await batchCoordinator.waitForPendingAutomaticSync()
             guard let asset = await library.openAsset(for: photo) else { return }
@@ -622,6 +639,7 @@ struct PadEditorView: View {
     }
 
     private func closeEditor() {
+        nightSky.navigationChanged()
         leaveExport(.editor)
     }
 

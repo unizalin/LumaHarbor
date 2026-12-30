@@ -67,16 +67,19 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     /// How the user likes the sky. The next stack starts with it.
     public struct Taste: Codable, Equatable, Sendable {
+        public static let storageKey = "skyTaste"
         public let version: SkyVersion
+        public let skyLight: Double?
         public let faintStars: Double
         public let starLight: Double
 
-        public init(_ version: SkyVersion = .ultimate, faintStars: Double? = nil, starLight: Double? = nil) {
+        public init(_ version: SkyVersion = .ultimate, skyLight: Double? = nil, faintStars: Double? = nil, starLight: Double? = nil) {
             self.version = version
             func usable(_ value: Double?, _ usual: Double, _ least: Double) -> Double {
                 guard let value, value.isFinite else { return usual }
                 return min(1, max(least, value))
             }
+            self.skyLight = skyLight.map { usable($0, version.skyLight, 0) }
             self.faintStars = usable(faintStars, version.faintStars, 0)
             self.starLight = usable(starLight, version.starLight, SkyColorSession.dimmestStars)
         }
@@ -85,7 +88,8 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         public init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             self.init(
-                try values.decode(SkyVersion.self, forKey: .version), faintStars: try values.decodeIfPresent(Double.self, forKey: .faintStars),
+                try values.decode(SkyVersion.self, forKey: .version), skyLight: try values.decodeIfPresent(Double.self, forKey: .skyLight),
+                faintStars: try values.decodeIfPresent(Double.self, forKey: .faintStars),
                 starLight: try values.decodeIfPresent(Double.self, forKey: .starLight)
             )
         }
@@ -174,6 +178,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     private var folderCheck: Task<Void, Never>?
     private var isClosed = false
     private var changesTogether = false
+    private var previewsAreSuspended = false
 
     /// - Parameters:
     ///   - taste: What the user liked last time.
@@ -187,7 +192,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         self.cleaner = cleaner
         self.recognizer = recognizer
         self.pause = pause
-        (version, skyLight, faintStars, starLight) = (taste.version, taste.version.skyLight, taste.faintStars, taste.starLight)
+        (version, skyLight, faintStars, starLight) = (taste.version, taste.skyLight ?? taste.version.skyLight, taste.faintStars, taste.starLight)
         names = SkyNames(language: L10n.languageCode)
         workFolder = Self.workFolders.appendingPathComponent(UUID().uuidString)
         zone = journey?.zone ?? .zone(TimeZone.current.identifier)
@@ -210,6 +215,8 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     }
 
     public var taste: Taste { Taste(version, faintStars: faintStars, starLight: starLight) }
+
+    public var tasteIncludingSkyLight: Taste { Taste(version, skyLight: skyLight, faintStars: faintStars, starLight: starLight) }
 
     // MARK: - Reading
 
@@ -378,8 +385,10 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         guard phase == .ready, !isClosed, !changesTogether else { return }
         working?.cancel()
         problem = nil
+        guard !previewsAreSuspended else { return }
         guard made?.choice != choice else {
             isWorking = false
+            if before == nil || after == nil { restorePictures() }
             return
         }
         isWorking = true
@@ -398,12 +407,15 @@ public final class SkyColorSession: ObservableObject, Identifiable {
             let outcome = try await cleaner.clean(url, options: choice.options, in: workFolder, name: "sky")
             guard !isClosed, !Task.isCancelled else { return Self.remove(outcome.url) }
             do {
-                let picture = try await render(outcome.url, Self.adjustments(choice, outcome))
-                if before == nil { before = try await render(url, outcome.stackAdjustments) }
+                let picture = previewsAreSuspended ? nil : try await render(outcome.url, Self.adjustments(choice, outcome))
+                if before == nil, !previewsAreSuspended {
+                    let original = try await render(url, outcome.stackAdjustments)
+                    if !previewsAreSuspended, !Task.isCancelled { before = original }
+                }
                 try Task.checkCancellation()
                 let old = made?.outcome.url
                 made = (choice, outcome)
-                (after, foundClearSky, hasAurora, isWorking) = (picture, outcome.foundClearSky, outcome.hasAurora, false)
+                (after, foundClearSky, hasAurora, isWorking) = (previewsAreSuspended ? nil : picture, outcome.foundClearSky, outcome.hasAurora, false)
                 old.map(Self.remove)
             } catch {
                 Self.remove(outcome.url)
@@ -413,6 +425,43 @@ public final class SkyColorSession: ObservableObject, Identifiable {
             guard !isClosed, !Task.isCancelled, !(error is CancellationError) else { return }
             isWorking = false
             problem = Self.known(error)
+        }
+    }
+
+    /// The prepared DNG stays available for saving, even without display images.
+    public func discardPreviews() {
+        guard !isClosed else { return }
+        previewsAreSuspended = true
+        if phase == .ready { working?.cancel() }
+        (before, after) = (nil, nil)
+        isWorking = false
+    }
+
+    public func restorePreviews() {
+        guard previewsAreSuspended, !isClosed else { return }
+        previewsAreSuspended = false
+        refresh()
+    }
+
+    private func restorePictures() {
+        guard let made else { return }
+        let previous = working
+        isWorking = true
+        working = Task { [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let original = try await render(url, made.outcome.stackAdjustments)
+                try Task.checkCancellation()
+                let picture = try await render(made.outcome.url, Self.adjustments(made.choice, made.outcome))
+                guard !Task.isCancelled, !previewsAreSuspended, !isClosed else { return }
+                (before, after) = (original, picture)
+                isWorking = false
+            } catch {
+                guard !Task.isCancelled, !isClosed else { return }
+                isWorking = false
+                problem = Self.known(error)
+            }
         }
     }
 
@@ -463,7 +512,10 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     /// After a problem with the new file the picture is still there, so the
     /// user can try again.
-    public var canSave: Bool { phase == .ready && !isClosed && folderProblem == nil && !fileName.isEmpty && (problem == nil || made?.choice == choice) }
+    public var canSave: Bool {
+        phase == .ready && !isClosed && folderProblem == nil && !fileName.isEmpty
+            && (problem == nil || made?.choice == choice) && (!previewsAreSuspended || made?.choice == choice)
+    }
 
     /// Waits for the picture of the last choice, then puts it beside the stack.
     public func save() {
@@ -512,6 +564,8 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         if made?.choice != choice { refresh() }
     }
 
+    public func waitForSaving() async { await saving?.value }
+
     /// Ends everything and gives memory and disk back.
     public func close() {
         guard !isClosed else { return }
@@ -534,6 +588,10 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     public func closeAndWait() async {
         close()
         await closing?.value
+        #if os(iOS)
+        await looking?.value
+        await folderCheck?.value
+        #endif
     }
 
     // MARK: - Files in between

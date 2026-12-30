@@ -186,7 +186,9 @@ struct StarStackStrip: View {
                 }
                 .padding(.vertical, 3)
             }
+            #if os(macOS)
             .frame(height: 82)
+            #endif
             .onAppear { session.reference.map { proxy.scrollTo($0, anchor: .center) } }
         }
     }
@@ -211,8 +213,12 @@ struct StarStackStrip: View {
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #else
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    #endif
                     .frame(width: 84)
             }
             .contentShape(Rectangle())

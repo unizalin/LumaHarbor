@@ -135,6 +135,48 @@ final class StarStackSessionTests: XCTestCase {
         XCTAssertEqual(try files(), [])
     }
 
+    func testDiscardedPreviewsCanBeMadeAgainWithoutWritingAFile() async throws {
+        let session = await session(4)
+        session.showsFullSize = true
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.small.stacked)
+        XCTAssertNotNil(session.full.stacked)
+
+        session.discardPreviews()
+        XCTAssertNil(session.small.single)
+        XCTAssertNil(session.small.stacked)
+        XCTAssertNil(session.full.single)
+        XCTAssertNil(session.full.stacked)
+        XCTAssertEqual(session.phase, .ready)
+
+        session.restorePreviews()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.small.stacked)
+        XCTAssertNotNil(session.full.stacked)
+        XCTAssertEqual(try files(), [])
+    }
+
+    func testBackgroundExpirationCancelsTheStackAndAllowsASecondAttempt() async throws {
+        let session = await session(4)
+        let activity = NightSkyBackgroundWork(begin: { _ in nil }, keepAwake: { _ in })
+        XCTAssertTrue(activity.start(keepingAwake: true, onExpiration: session.stop))
+        session.start()
+        session.discardPreviews()
+        activity.didEnterBackground()
+        await session.waitForStacking()
+        activity.finish()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(try files(), [])
+        XCTAssertFalse(session.isStopping)
+        session.restorePreviews()
+        XCTAssertTrue(activity.start(keepingAwake: true, onExpiration: session.stop))
+        session.start()
+        await session.waitForStacking()
+        activity.finish()
+        guard case .finished = session.phase else { return XCTFail("\(session.phase)") }
+        XCTAssertEqual(try files().count, 1)
+    }
+
     func testTheFullSizePictureIsTheOneThatIsSaved() async throws {
         let session = await session(4)
         session.showsFullSize = true
