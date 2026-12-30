@@ -8,8 +8,10 @@ import RawProcessingCore
 // stack folder --out folder [milkyway | trails] [--whole] [--first n] [--measure]
 //   stacks the RAW files of a folder, which is only read, so the results need
 //   another one; --measure keeps no result
-// clean stack --out folder [--faint 0...100] [--light 0...100] [--white red,green,blue]
-//   makes the sky of a finished stack clean
+// clean stack --out folder [--faint 0...100] [--stars 0...100] [--light 0...100]
+//       [--version natural | ultimate] [--white red,green,blue]
+//   makes the sky of a finished stack clean; a version sets all other numbers
+//   that are not named
 // stars stack [--mm focal length] [--dump file.csv] [--radius n]
 //   names the stars of a finished stack; --dump writes the light of each
 // directions [--count n] [--mm focal length]
@@ -54,9 +56,12 @@ case "clean":
         print("Name a stack, and three numbers for --white")
         exit(2)
     }
+    let version = option("version").flatMap(SkyVersion.init)
+    func share(_ name: String, _ usual: Double?, _ fallback: Double) -> Double { option(name).flatMap(Double.init).map { $0 / 100 } ?? usual ?? fallback }
     try await Commands.clean(URL(fileURLWithPath: arguments[1]), output: output, options: CleanSkyOptions(
-        faintStars: Double(number("faint", 50)) / 100, skyLight: Double(number("light", 100)) / 100, white: SIMD3(white[0], white[1], white[2])
-    ))
+        faintStars: share("faint", version?.faintStars, 0.5), starLight: share("stars", version?.starLight, 1),
+        skyLight: share("light", version?.skyLight, 1), white: SIMD3(white[0], white[1], white[2])
+    ), version: version)
 case "stars":
     guard arguments.count > 1 else { print("Name a stack"); exit(2) }
     try StarCommands.recognize(URL(fileURLWithPath: arguments[1]), focalLength: option("mm").flatMap(Double.init), catalog: .shared,

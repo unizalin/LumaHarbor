@@ -65,19 +65,50 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         case up(degrees: Int)
     }
 
-    /// Everything that changes the pixels.
-    private struct Choice: Equatable {
-        var calibrates: Bool
-        var skyLight: Double
-        var faintStars: Double
-        var white: StarWhite?
+    /// How the user likes the sky. The next stack starts with it.
+    public struct Taste: Codable, Equatable, Sendable {
+        public let version: SkyVersion
+        public let faintStars: Double
+        public let starLight: Double
 
-        var options: CleanSkyOptions {
-            CleanSkyOptions(faintStars: faintStars, skyLight: skyLight, white: calibrates ? white?.factors ?? SIMD3(1, 1, 1) : SIMD3(1, 1, 1))
+        public init(_ version: SkyVersion = .ultimate, faintStars: Double? = nil, starLight: Double? = nil) {
+            self.version = version
+            func usable(_ value: Double?, _ usual: Double, _ least: Double) -> Double {
+                guard let value, value.isFinite else { return usual }
+                return min(1, max(least, value))
+            }
+            self.faintStars = usable(faintStars, version.faintStars, 0)
+            self.starLight = usable(starLight, version.starLight, SkyColorSession.dimmestStars)
+        }
+
+        /// What was stored may be older or damaged.
+        public init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                try values.decode(SkyVersion.self, forKey: .version), faintStars: try values.decodeIfPresent(Double.self, forKey: .faintStars),
+                starLight: try values.decodeIfPresent(Double.self, forKey: .starLight)
+            )
         }
     }
 
-    public nonisolated static let usualFaintStars = 0.5
+    /// Everything that changes the pixels or how they look.
+    private struct Choice: Equatable {
+        var version: SkyVersion
+        var calibrates: Bool
+        var skyLight: Double
+        var faintStars: Double
+        var starLight: Double
+        var white: StarWhite?
+
+        var options: CleanSkyOptions {
+            CleanSkyOptions(
+                faintStars: faintStars, starLight: starLight, skyLight: skyLight, white: calibrates ? white?.factors ?? SIMD3(1, 1, 1) : SIMD3(1, 1, 1)
+            )
+        }
+    }
+
+    /// Below this the stars would be gone.
+    public nonisolated static let dimmestStars = 0.1
 
     public nonisolated let id = UUID()
     public let url: URL
@@ -100,8 +131,16 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     // What the user says about the picture.
     @Published public var calibrates = true { didSet { if calibrates != oldValue { refresh() } } }
-    @Published public var skyLight = 1.0 { didSet { if skyLight != oldValue { refresh() } } }
+    /// Choosing one sets the three values below, and each can be changed after that.
+    @Published public var version: SkyVersion {
+        didSet {
+            guard version != oldValue else { return }
+            together { (skyLight, faintStars, starLight) = (version.skyLight, version.faintStars, version.starLight) }
+        }
+    }
+    @Published public var skyLight: Double { didSet { if skyLight != oldValue { refresh() } } }
     @Published public var faintStars: Double { didSet { if faintStars != oldValue { refresh() } } }
+    @Published public var starLight: Double { didSet { if starLight != oldValue { refresh() } } }
     @Published public var typedName: String? { didSet { if typedName != oldValue, made?.choice == choice { problem = nil } } }
 
     // The picture.
@@ -110,6 +149,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     /// Whether `after` does not show the choices yet.
     @Published public private(set) var isWorking = false
     @Published public private(set) var foundClearSky = true
+    @Published public private(set) var hasAurora = false
     @Published public private(set) var problem: StarStackError?
     @Published public private(set) var folderProblem: StarStackError?
     /// The settings that the new file starts with. Runs once, when it is there.
@@ -133,12 +173,13 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     private var looking: Task<Void, Never>?
     private var folderCheck: Task<Void, Never>?
     private var isClosed = false
+    private var changesTogether = false
 
     /// - Parameters:
-    ///   - faintStars: What the user liked last time.
+    ///   - taste: What the user liked last time.
     ///   - pause: How long to wait while a slider still moves.
     public init(
-        url: URL, renderer: any PreviewRendering, faintStars: Double = usualFaintStars, journey: Journey? = nil,
+        url: URL, renderer: any PreviewRendering, taste: Taste = Taste(), journey: Journey? = nil,
         cleaner: CleanSky = CleanSky(), recognizer: SkyRecognizer = SkyRecognizer(), pause: Duration = .milliseconds(300)
     ) {
         self.url = url
@@ -146,7 +187,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
         self.cleaner = cleaner
         self.recognizer = recognizer
         self.pause = pause
-        self.faintStars = min(1, max(0, faintStars))
+        (version, skyLight, faintStars, starLight) = (taste.version, taste.version.skyLight, taste.faintStars, taste.starLight)
         names = SkyNames(language: L10n.languageCode)
         workFolder = Self.workFolders.appendingPathComponent(UUID().uuidString)
         zone = journey?.zone ?? .zone(TimeZone.current.identifier)
@@ -154,6 +195,21 @@ public final class SkyColorSession: ObservableObject, Identifiable {
     }
 
     public var journey: Journey { Journey(zone: zone, place: place, latitude: latitude, longitude: longitude) }
+
+    /// Every star with all of its light.
+    public var showsAllStars: Bool { faintStars == 1 && starLight == 1 }
+
+    public func bringBackAllStars() { together { (faintStars, starLight) = (1, 1) } }
+
+    /// Several changes that are one choice of the user.
+    private func together(_ change: () -> Void) {
+        changesTogether = true
+        change()
+        changesTogether = false
+        refresh()
+    }
+
+    public var taste: Taste { Taste(version, faintStars: faintStars, starLight: starLight) }
 
     // MARK: - Reading
 
@@ -309,10 +365,17 @@ public final class SkyColorSession: ObservableObject, Identifiable {
 
     // MARK: - The picture
 
-    private var choice: Choice { Choice(calibrates: calibrates, skyLight: skyLight, faintStars: faintStars, white: white) }
+    private var choice: Choice {
+        Choice(version: version, calibrates: calibrates, skyLight: skyLight, faintStars: faintStars, starLight: starLight, white: white)
+    }
+
+    /// What the new file starts with.
+    private static func adjustments(_ choice: Choice, _ outcome: CleanSkyOutcome) -> PhotoAdjustments {
+        choice.version.adjustments(outcome.adjustments, hasAurora: outcome.hasAurora)
+    }
 
     private func refresh() {
-        guard phase == .ready, !isClosed else { return }
+        guard phase == .ready, !isClosed, !changesTogether else { return }
         working?.cancel()
         problem = nil
         guard made?.choice != choice else {
@@ -335,12 +398,12 @@ public final class SkyColorSession: ObservableObject, Identifiable {
             let outcome = try await cleaner.clean(url, options: choice.options, in: workFolder, name: "sky")
             guard !isClosed, !Task.isCancelled else { return Self.remove(outcome.url) }
             do {
-                let picture = try await render(outcome.url, outcome.adjustments)
+                let picture = try await render(outcome.url, Self.adjustments(choice, outcome))
                 if before == nil { before = try await render(url, outcome.stackAdjustments) }
                 try Task.checkCancellation()
                 let old = made?.outcome.url
                 made = (choice, outcome)
-                (after, foundClearSky, isWorking) = (picture, outcome.foundClearSky, false)
+                (after, foundClearSky, hasAurora, isWorking) = (picture, outcome.foundClearSky, outcome.hasAurora, false)
                 old.map(Self.remove)
             } catch {
                 Self.remove(outcome.url)
@@ -421,7 +484,7 @@ public final class SkyColorSession: ObservableObject, Identifiable {
                 let url = try await cleaner.copy(made.outcome, to: folder, name: name)
                 // Stopped in the last moment.
                 guard !Task.isCancelled else { return await Task.detached { Self.remove(url) }.value }
-                self.finish(url, made.outcome.adjustments)
+                self.finish(url, Self.adjustments(choice, made.outcome))
             } catch {
                 guard !Task.isCancelled else { return }
                 self.stopped(by: error)

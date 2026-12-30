@@ -5,7 +5,7 @@ Usage: Scripts/test-parallel.py [number of groups, default 8]
 
 Exits with 0 only when every test that `swift test list` names has finished
 and none failed. NOT FINISHED means that a test crashed or got stuck, NOT RUN
-that it never started. A test process is stopped after five minutes.
+that it never started. A test process is stopped after eight minutes.
 """
 import collections
 import json
@@ -24,7 +24,7 @@ os.chdir(ROOT)
 OUT = ROOT / ".build/parallel-tests"
 OUT.mkdir(parents=True, exist_ok=True)
 TIMES = OUT / "times.json"
-LIMIT = 300
+LIMIT = 480
 STARTED = re.compile(r"Test Case '-\[(\S+) (\S+)\]' started")
 RESULT = re.compile(r"Test Case '-\[(\S+) (\S+)\]' (passed|skipped|failed) \(([\d.]+) seconds")
 

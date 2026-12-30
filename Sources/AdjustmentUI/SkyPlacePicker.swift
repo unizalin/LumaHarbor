@@ -34,6 +34,16 @@ enum SkyText {
         return date.formatted(style)
     }
 
+    static func version(_ version: SkyVersion) -> String { version == .ultimate ? L10n.t("Ultimate look") : L10n.t("Natural look") }
+
+    static func note(_ version: SkyVersion, hasAurora: Bool) -> String {
+        switch version {
+        case .natural: return L10n.t("Closer to the stack, with more faint stars.")
+        case .ultimate where hasAurora: return L10n.t("More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger.")
+        case .ultimate: return L10n.t("More contrast, so that the Milky Way stands out.")
+        }
+    }
+
     static func problem(_ problem: SkyColorSession.Problem) -> String {
         switch problem {
         case .trails: return L10n.t("Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way.")

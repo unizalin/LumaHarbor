@@ -73,14 +73,14 @@ final class SkyColorSessionTests: XCTestCase {
     }
 
     private func session(
-        _ url: URL, faintStars: Double = 0.5, journey: SkyColorSession.Journey? = nil, willRecognize: @escaping @Sendable () -> Void = {},
+        _ url: URL, taste: SkyColorSession.Taste = .init(), journey: SkyColorSession.Journey? = nil, willRecognize: @escaping @Sendable () -> Void = {},
         freeBytes: @escaping @Sendable (URL) -> Int64? = { _ in 1 << 40 }
     ) -> SkyColorSession {
         var recognizer = SkyRecognizer()
         recognizer.steps = [1]
         recognizer.willBegin = willRecognize
         return SkyColorSession(
-            url: url, renderer: Renderer(), faintStars: faintStars, journey: journey,
+            url: url, renderer: Renderer(), taste: taste, journey: journey,
             cleaner: CleanSky(reader: Reader(), freeBytes: freeBytes, sizes: CleanSkyPainter.PartSizes(look: 128, clouds: 96, finish: 192)),
             recognizer: recognizer, pause: .milliseconds(1)
         )
@@ -148,6 +148,71 @@ final class SkyColorSessionTests: XCTestCase {
         again.save()
         await again.waitUntilIdle()
         XCTAssertEqual(try files().count, 3)
+    }
+
+    func testAVersionSetsTheSlidersAndEachCanBeChanged() async throws {
+        let session = await opened(try stack())
+        XCTAssertEqual(session.version, .ultimate)
+        XCTAssertEqual([session.skyLight, session.faintStars, session.starLight], [0.98, 0.05, 0.4])
+        await session.waitUntilIdle()
+        session.starLight = 0.7
+        XCTAssertEqual(session.version, .ultimate, "A changed slider leaves the version alone")
+        session.version = .natural
+        XCTAssertEqual([session.skyLight, session.faintStars, session.starLight], [0.92, 0.3, 1])
+        XCTAssertTrue(session.isWorking)
+        session.starLight = 0.6
+        XCTAssertFalse(session.showsAllStars)
+        session.bringBackAllStars()
+        XCTAssertTrue(session.showsAllStars)
+        XCTAssertEqual(session.skyLight, 0.92)
+        await session.closeAndWait()
+    }
+
+    func testTheNewFileStartsWithTheChosenVersion() async throws {
+        var results: [SkyVersion: PhotoAdjustments] = [:]
+        for version in SkyVersion.allCases {
+            let session = await opened(try stack("\(version.rawValue)-stack"))
+            session.version = version
+            session.didFinish = { results[version] = $1 }
+            session.save()
+            await session.waitUntilIdle()
+        }
+        let (natural, ultimate) = (try XCTUnwrap(results[.natural]), try XCTUnwrap(results[.ultimate]))
+        XCTAssertEqual([natural.contrast, natural.vibrance, natural.presence.texture], [0, 0, -10])
+        XCTAssertEqual([ultimate.contrast, ultimate.vibrance, ultimate.presence.texture], [6, 14, -35])
+    }
+
+    /// Both have the same pixels when the sliders are moved to the same places,
+    /// but not the same brightness, so the picture has to change.
+    func testAVersionWithTheSamePixelsIsAnotherPicture() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        session.version = .natural
+        (session.skyLight, session.faintStars, session.starLight) = (0.98, 0.05, 0.4)
+        XCTAssertTrue(session.isWorking)
+        await session.waitUntilIdle()
+        var saved: PhotoAdjustments?
+        session.didFinish = { saved = $1 }
+        session.save()
+        await session.waitUntilIdle()
+        XCTAssertEqual(saved?.presence.texture, -10)
+    }
+
+    func testTheTasteOfTheUserIsKept() async throws {
+        let taste = SkyColorSession.Taste(.natural, faintStars: 0.4, starLight: 0.6)
+        let session = session(try stack(), taste: taste)
+        XCTAssertEqual([session.skyLight, session.faintStars, session.starLight], [0.92, 0.4, 0.6])
+        XCTAssertEqual(session.taste, taste)
+        XCTAssertEqual(try JSONDecoder().decode(SkyColorSession.Taste.self, from: JSONEncoder().encode(taste)), taste)
+        XCTAssertEqual(SkyColorSession.Taste(.ultimate, faintStars: 3, starLight: 0).starLight, 0.1)
+        let odd = SkyColorSession.Taste(.natural, faintStars: .nan, starLight: .infinity)
+        XCTAssertEqual([odd.faintStars, odd.starLight], [0.3, 1])
+        func stored(_ text: String) throws -> SkyColorSession.Taste { try JSONDecoder().decode(SkyColorSession.Taste.self, from: Data(text.utf8)) }
+        let damaged = try stored(#"{"version":"ultimate","faintStars":1e308,"starLight":0}"#)
+        XCTAssertEqual([damaged.faintStars, damaged.starLight], [1, 0.1])
+        XCTAssertEqual(try stored(#"{"version":"natural"}"#), SkyColorSession.Taste(.natural))
+        XCTAssertThrowsError(try stored(#"{"version":"unknown"}"#))
+        await session.closeAndWait()
     }
 
     func testOnlyTheLastChoiceIsWorkedOutAndSaved() async throws {

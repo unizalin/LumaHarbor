@@ -477,6 +477,126 @@ final class CleanSkyTests: XCTestCase {
         }
     }
 
+    // MARK: - Brightness of the stars
+
+    /// Only the stars change: at 1 not a single byte, and below that neither
+    /// the clouds nor the sky nor an aurora, and no star gets a dark ring.
+    func testTheBrightnessOfTheStarsChangesNothingElse() async throws {
+        var sky = Sky()
+        sky.aurora = 900
+        sky.stars = Sky.crowd(sky.width, sky.height)
+        let url = try stack(sky), cleaner = clean()
+        let plain = try await cleaner.clean(url, options: CleanSkyOptions(faintStars: 0.3), in: folder, name: "plain")
+        let all = try await cleaner.clean(url, options: CleanSkyOptions(faintStars: 0.3, starLight: 1), in: folder, name: "all")
+        let some = try await cleaner.clean(url, options: CleanSkyOptions(faintStars: 0.3, starLight: 0.4), in: folder, name: "some")
+        XCTAssertEqual(try Data(contentsOf: plain.url), try Data(contentsOf: all.url))
+        XCTAssertEqual(all.adjustments, some.adjustments)
+        XCTAssertTrue(all.hasAurora)
+        let before = try Picture(all.url), after = try Picture(some.url)
+
+        let bright = sky.stars.filter { $0.light >= 500 && $0.place.x > 30 && $0.place.y > 30 && $0.place.x < 546 && $0.place.y < 354 }
+        XCTAssertGreaterThan(bright.count, 20)
+        for star in bright {
+            // The noise beside a star, which stays, counts as well.
+            XCTAssertEqual(after.star(star) / before.star(star), 0.4, accuracy: 0.1)
+            // In the light of a small one the noise beside it counts as well.
+            if star.light > 1000 { XCTAssertEqual(after.size(star) / before.size(star), 1, accuracy: 0.1) }
+        }
+        let light = (before: bright.map(before.star).reduce(0, +), after: bright.map(after.star).reduce(0, +))
+        XCTAssertEqual(light.after / light.before, 0.4, accuracy: 0.02)
+        // Nothing gets brighter. Away from the stars only a few specks of noise
+        // that look like faint stars get darker.
+        var free = 0, changed = 0
+        for y in 0..<sky.height {
+            for x in 0..<sky.width {
+                let change = after[x, y] - before[x, y]
+                XCTAssertLessThanOrEqual(change.max(), 1)
+                guard !sky.stars.contains(where: { simd_distance($0.place, SIMD2(Float(x), Float(y))) < 12 }) else { continue }
+                free += 1
+                if change.min() < -2 { changed += 1 }
+                XCTAssertGreaterThan(change.min(), -14, "\(x), \(y)")
+            }
+        }
+        XCTAssertLessThan(changed * 20, free)
+        XCTAssertGreaterThan(free, 5000)
+    }
+
+    func testNoDarkRingAroundADimmedStar() async throws {
+        var sky = Sky()
+        sky.stars = [Sky.Star(place: SIMD2(150, 150), light: 60000, glow: 0.016), Sky.Star(place: SIMD2(400, 210), light: 30000, glow: 0.01)]
+        let url = try stack(sky)
+        for light in [0.1, 0.4] {
+            let (picture, _) = try await cleaned(url, CleanSkyOptions(faintStars: 0.05, starLight: light))
+            for star in sky.stars {
+                func ring(_ radius: Float) -> Float {
+                    stackMedian((0..<72).map { i in
+                        let angle = Float(i) / 72 * 2 * .pi
+                        return picture.light(Int((star.place.x + radius * cos(angle)).rounded()), Int((star.place.y + radius * sin(angle)).rounded()))
+                    })
+                }
+                let far = ring(45)
+                for radius in 5...40 { XCTAssertGreaterThan(ring(Float(radius)), far - 14, "\(radius) pixels from the star at \(light)") }
+            }
+        }
+    }
+
+    // MARK: - Versions
+
+    func testAnAuroraIsToldFromOtherLight() throws {
+        func hasAurora(_ name: String, knowsSky: Bool = false, _ change: (inout Sky) -> Void) throws -> Bool {
+            var sky = Sky()
+            change(&sky)
+            let work = CleanSkyWork(progress: { _, _ in })
+            let painter = CleanSkyPainter(try StackedFile(stack(sky, name)), sky: knowsSky ? model(sky) : nil, options: CleanSkyOptions(), work: work)
+            let look = try painter.look()
+            return painter.hasAurora(look, painter.findGround(look)?.share)
+        }
+        for (i, tint) in [SIMD3<Float>(1, 1, 1), SIMD3(0.9, 1, 1.7), SIMD3(0.8, 1, 0.6)].enumerated() {
+            for light in [200, 900] as [Float] {
+                let found = try hasAurora("aurora\(i)-\(light)") { ($0.aurora, $0.tint) = (light, tint) }
+                XCTAssertTrue(found, "\(light), \(tint)")
+            }
+            let clear = try hasAurora("clear\(i)") { $0.tint = tint }
+            XCTAssertFalse(clear, "\(tint)")
+        }
+        // The yellow band above the horizon has too little blue, and is no aurora.
+        let haze = try hasAurora("haze") { ($0.haze, $0.ground) = (150, 20) }
+        XCTAssertFalse(haze)
+        let lamp = try hasAurora("lamp") { ($0.ground, $0.lamp) = (300, SIMD2(300, 350)) }
+        XCTAssertFalse(lamp)
+        // Ground that is dark, or lit, over more than half of the photo.
+        for ground in [3, 1500] as [Float] {
+            let without = try hasAurora("much-ground-\(ground)", knowsSky: true) { ($0.ground, $0.horizon) = (ground, 0.4) }
+            XCTAssertFalse(without, "\(ground)")
+            let with = try hasAurora("much-ground-aurora-\(ground)", knowsSky: true) { ($0.ground, $0.horizon, $0.aurora) = (ground, 0.45, 900) }
+            XCTAssertTrue(with, "\(ground)")
+        }
+        let empty = try hasAurora("empty") { ($0.band, $0.slope) = (0, .zero) }
+        XCTAssertFalse(empty)
+    }
+
+    func testTheVersionsOfTheLook() {
+        var automatic = PhotoAdjustments()
+        (automatic.exposure, automatic.highlights, automatic.saturation) = (4.2, -30, 8)
+        automatic.advancedToneCurve.points = [ToneCurvePoint(x: 0, y: 0), ToneCurvePoint(x: 0.3, y: 0.25), ToneCurvePoint(x: 1, y: 1)]
+
+        var natural = automatic
+        natural.presence.texture = -10
+        XCTAssertEqual(SkyVersion.natural.adjustments(automatic, hasAurora: false), natural)
+        XCTAssertEqual(SkyVersion.natural.adjustments(automatic, hasAurora: true), natural)
+        XCTAssertEqual([SkyVersion.natural.skyLight, SkyVersion.natural.faintStars, SkyVersion.natural.starLight], [0.92, 0.3, 1])
+
+        var ultimate = automatic
+        (ultimate.exposure, ultimate.highlights, ultimate.contrast, ultimate.vibrance) = (4.7, -40, 6, 14)
+        ultimate.presence = PresenceAdjustments(texture: -35, clarity: 7, dehaze: 3)
+        XCTAssertEqual(SkyVersion.ultimate.adjustments(automatic, hasAurora: false), ultimate)
+        (ultimate.highlights, ultimate.vibrance, ultimate.saturation) = (-30, 4, 0)
+        XCTAssertEqual(SkyVersion.ultimate.adjustments(automatic, hasAurora: true), ultimate)
+        XCTAssertEqual([SkyVersion.ultimate.skyLight, SkyVersion.ultimate.faintStars, SkyVersion.ultimate.starLight], [0.98, 0.05, 0.4])
+        automatic.exposure = 4.8
+        XCTAssertEqual(SkyVersion.ultimate.adjustments(automatic, hasAurora: false).exposure, 5)
+    }
+
     // MARK: - Ground
 
     func testTheGroundIsCalmAndTheRidgeHasNoEdge() async throws {

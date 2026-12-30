@@ -61,13 +61,14 @@ enum Commands {
     }
 
     /// Makes the sky of a finished stack clean and prints what it needed.
-    static func clean(_ stack: URL, output: URL, options: CleanSkyOptions) async throws {
+    static func clean(_ stack: URL, output: URL, options: CleanSkyOptions, version: SkyVersion?) async throws {
         let before = try hash(stack), clean = CleanSky(reader: RawStackFrameReader(skyMasks: .installed(cacheDirectory: nil)))
         let name = stack.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "-stack", with: "") + "-clean"
         var done: CleanSkyOutcome!
         let time = try await ContinuousClock().measure { done = try await clean.clean(stack, options: options, in: output, name: name) }
         print("made", done.url.lastPathComponent, time, "memory", peakMemory(), "exposure", String(format: "%.2f", done.adjustments.exposure))
-        try JSONEncoder().encode(done.adjustments).write(to: done.url.deletingPathExtension().appendingPathExtension("json"))
+        print("aurora", done.hasAurora)
+        try JSONEncoder().encode(version?.adjustments(done.adjustments, hasAurora: done.hasAurora) ?? done.adjustments).write(to: done.url.deletingPathExtension().appendingPathExtension("json"))
         print("stack unchanged", try hash(stack) == before)
     }
 

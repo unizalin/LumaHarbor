@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "暗い星を残す";
 "Bring Back All Stars" = "すべての星を戻す";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "暗い星を抑えるほど、天の川の濃淡が際立ちます。星を消したり描き足したりはしません。";
+"Version of the look" = "仕上がり";
+"Ultimate look" = "究極";
+"Natural look" = "自然";
+"Closer to the stack, with more faint stars." = "重ね合わせた元の写真に近く、暗い星も多めに残ります。";
+"More contrast, so that the Milky Way stands out." = "コントラストを強め、天の川を際立たせます。";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "コントラストを強め、天の川を際立たせます。オーロラが写っているため、色は少しだけ強めます。";
+"Star brightness" = "星の明るさ";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "すべての星を同じ割合で暗くします。天の川、空、オーロラは変わりません。";
+"Reset %@" = "%@をリセット";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "星の名前、星座線、天の川の中心線を表示または非表示にします。書き出されません。";
 "From the photo, %@" = "写真の記録 %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "星の軌跡では星が線になっているため、色を測れません。天の川のスタックを選んでください。";

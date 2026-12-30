@@ -266,6 +266,13 @@ public struct SkyColorWindow: View {
 
     @ViewBuilder
     private var colorRows: some View {
+        SheetRow(L10n.t("Version of the look")) {
+            Picker(L10n.t("Version of the look"), selection: $session.version) {
+                ForEach(SkyVersion.allCases, id: \.self) { Text(SkyText.version($0)).tag($0) }
+            }
+            .sheetChoices()
+            note(SkyText.note(session.version, hasAurora: session.hasAurora))
+        }
         SheetRow(L10n.t("Calibration"), showsControlLabel: true) {
             Toggle(L10n.t("Use the real colors of the stars"), isOn: Binding(
                 get: { session.white != nil && session.calibrates }, set: { session.calibrates = $0 }
@@ -278,17 +285,19 @@ public struct SkyColorWindow: View {
             }
         }
         SheetRow(L10n.t("Remove sky light")) {
-            SheetPercentSlider(label: L10n.t("Remove sky light"), value: $session.skyLight, range: 0...1)
+            SheetPercentSlider(label: L10n.t("Remove sky light"), value: $session.skyLight, range: 0...1, usual: session.version.skyLight)
             if !session.foundClearSky { warning(L10n.t("No clear sky was found, so only a little sky light is removed. Move the slider yourself.")) }
         }
         SheetRow(L10n.t("Keep faint stars")) {
-            SheetPercentSlider(label: L10n.t("Keep faint stars"), value: $session.faintStars, range: 0...1)
-            HStack(spacing: 8) {
-                Button(L10n.t("Bring Back All Stars")) { session.faintStars = 1 }.disabled(session.faintStars == 1)
-                Button(L10n.t("Reset")) { session.faintStars = SkyColorSession.usualFaintStars }
-                    .disabled(session.faintStars == SkyColorSession.usualFaintStars)
-            }
+            SheetPercentSlider(label: L10n.t("Keep faint stars"), value: $session.faintStars, range: 0...1, usual: session.version.faintStars)
             note(L10n.t("Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented."))
+        }
+        SheetRow(L10n.t("Star brightness")) {
+            SheetPercentSlider(
+                label: L10n.t("Star brightness"), value: $session.starLight, range: SkyColorSession.dimmestStars...1, usual: session.version.starLight
+            )
+            note(L10n.t("Dims all stars alike. The Milky Way, the sky and an aurora stay as they are."))
+            Button(L10n.t("Bring Back All Stars")) { session.bringBackAllStars() }.disabled(session.showsAllStars)
         }
     }
 }

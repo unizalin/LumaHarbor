@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "희미한 별 유지";
 "Bring Back All Stars" = "모든 별 되돌리기";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "희미한 별을 줄일수록 은하수의 구름이 더 잘 보입니다. 별을 지우거나 만들어 넣지 않습니다.";
+"Version of the look" = "버전";
+"Ultimate look" = "얼티밋";
+"Natural look" = "자연스럽게";
+"Closer to the stack, with more faint stars." = "원래 스택에 더 가깝고 희미한 별이 더 많이 남습니다.";
+"More contrast, so that the Milky Way stands out." = "대비가 강해 은하수가 더 돋보입니다.";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "대비가 강해 은하수가 더 돋보입니다. 오로라가 있어 색은 조금만 강하게 합니다.";
+"Star brightness" = "별 밝기";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "모든 별을 똑같이 어둡게 합니다. 은하수, 하늘, 오로라는 그대로입니다.";
+"Reset %@" = "%@ 재설정";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "별 이름, 별자리 선, 은하수 중심선을 표시하거나 숨깁니다. 내보내지 않습니다.";
 "From the photo, %@" = "사진 기록 %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "별 궤적은 별이 선이 되어 색을 측정할 수 없습니다. 은하수 스택을 선택하세요.";

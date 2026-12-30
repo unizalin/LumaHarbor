@@ -3,21 +3,25 @@ import Foundation
 
 public struct CleanSkyOptions: Equatable, Sendable {
     /// How much of the faint stars stays, from 0 to 1. Without them the clouds
-    /// of the Milky Way are calm. At 1 every real star has all of its light.
+    /// of the Milky Way are calm. At 1 no star is quieter than the others.
     public var faintStars: Double
+    /// How much of their light all stars keep, from 0 to 1. The clouds, the sky
+    /// and an aurora stay as they are.
+    public var starLight: Double
     /// How much of the light that the air adds is taken away, from 0 to 1.
     public var skyLight: Double
     /// What a white star needs to become white.
     public var white: SIMD3<Float>
 
-    public init(faintStars: Double = 0.5, skyLight: Double = 1, white: SIMD3<Float> = SIMD3(1, 1, 1)) {
+    public init(faintStars: Double = 0.5, starLight: Double = 1, skyLight: Double = 1, white: SIMD3<Float> = SIMD3(1, 1, 1)) {
         self.faintStars = min(1, max(0, faintStars))
+        self.starLight = min(1, max(0, starLight))
         self.skyLight = min(1, max(0, skyLight))
         self.white = white.replacing(with: 1, where: .!(white .>= 0.001 .& white .<= 1000))
     }
 
     /// The same without values that make no sense.
-    var usable: CleanSkyOptions { CleanSkyOptions(faintStars: faintStars, skyLight: skyLight, white: white) }
+    var usable: CleanSkyOptions { CleanSkyOptions(faintStars: faintStars, starLight: starLight, skyLight: skyLight, white: white) }
 }
 
 public struct CleanSkyOutcome: Equatable, Sendable {
@@ -30,6 +34,9 @@ public struct CleanSkyOutcome: Equatable, Sendable {
     /// `false` when aurora, ground or clouds are nearly everywhere. Then only
     /// a little of the light of the air could be told apart.
     public let foundClearSky: Bool
+    /// Strong colours would turn an aurora into a neon light, so a version of
+    /// the look goes easy on them.
+    public let hasAurora: Bool
 }
 
 public enum CleanSkyError: Error, Equatable, Sendable {
@@ -108,7 +115,8 @@ public struct CleanSky: Sendable {
                 }
             } onCancel: { work.stop() }
             return CleanSkyOutcome(
-                url: url, adjustments: painted.adjustments, stackAdjustments: painted.stackAdjustments, foundClearSky: painted.foundClearSky
+                url: url, adjustments: painted.adjustments, stackAdjustments: painted.stackAdjustments, foundClearSky: painted.foundClearSky,
+                hasAurora: painted.hasAurora
             )
         }
     }
@@ -205,6 +213,7 @@ final class CleanSkyPainter: @unchecked Sendable {
         let adjustments: PhotoAdjustments
         let stackAdjustments: PhotoAdjustments
         let foundClearSky: Bool
+        let hasAurora: Bool
     }
 
     func paint(to url: URL) throws -> Result {
@@ -231,7 +240,9 @@ final class CleanSkyPainter: @unchecked Sendable {
         try write(finish, to: url)
         var stack = adjustments(brightness)
         stack.exposure = max(0, brightness.exposure(1) - Double(log2(unit)))
-        return Result(adjustments: adjustments(brightness), stackAdjustments: stack, foundClearSky: clearShare >= Self.enoughClearSky)
+        return Result(
+            adjustments: adjustments(brightness), stackAdjustments: stack, foundClearSky: clearShare >= Self.enoughClearSky, hasAurora: hasAurora(look, ground)
+        )
     }
 
     func parts(_ width: Int, _ height: Int, _ size: Int) -> Int { ((width + size - 1) / size) * ((height + size - 1) / size) }
