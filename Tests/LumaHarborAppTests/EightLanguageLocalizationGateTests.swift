@@ -23,6 +23,27 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     /// The roadmap's own list, in the order it names them.
     static let requiredLanguageCodes = ["zh-Hant", "en", "ja", "ko", "zh-Hans", "de", "fr", "es"]
 
+    func testNightSkyWindowMessagesAndStackTerminology() throws {
+        let messages = [
+            "Choose at least three photos from one source.",
+            "Keep LumaHarbor open until the work finishes.",
+            "Background time ran out. Try again with LumaHarbor open.",
+            "Reload Preview"
+        ]
+        for code in Self.requiredLanguageCodes {
+            let bundle = try XCTUnwrap(Self.exactBundle(for: code))
+            for key in messages {
+                let text = bundle.localizedString(forKey: key, value: "", table: nil)
+                XCTAssertFalse(text.isEmpty, "\(code): \(key)")
+                if code != "en" { XCTAssertNotEqual(text, key, code) }
+            }
+        }
+        for (code, term) in [("zh-Hant", "疊圖"), ("zh-Hans", "叠图"), ("ko", "스택")] {
+            let bundle = try XCTUnwrap(Self.exactBundle(for: code))
+            XCTAssertTrue(bundle.localizedString(forKey: "Stack Night Sky", value: nil, table: nil).contains(term))
+        }
+    }
+
     /// Keys that are deliberately identical to English in a *specific*
     /// language -- real technical terms/format names/units with no
     /// standard translated form in professional photo-editing software (a

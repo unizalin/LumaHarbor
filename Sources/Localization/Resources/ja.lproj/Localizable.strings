@@ -1368,3 +1368,9 @@
 "No city with this name. Choose a big city nearby, that is close enough." = "この名前の都市はありません。近くの大きな都市で十分です。";
 "-sky" = "-星空";
 "The brightness and curve of the new photo could not be saved. The photo itself is there." = "新しい写真の明るさとカーブを保存できませんでした。写真自体は保存されています。";
+
+/* iPad night sky */
+"Choose at least three photos from one source." = "同じソースから写真を3枚以上選択してください。";
+"Keep LumaHarbor open until the work finishes." = "処理が終わるまでLumaHarborを開いたままにしてください。";
+"Background time ran out. Try again with LumaHarbor open." = "バックグラウンドでの処理時間が切れました。LumaHarborを開いたまま、もう一度お試しください。";
+"Reload Preview" = "プレビューを再読み込み";

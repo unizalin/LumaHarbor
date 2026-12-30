@@ -18,6 +18,7 @@ struct PadLibraryView: View {
     @ObservedObject var library: PadLibraryModel
     @ObservedObject var editor: PadEditorModel
     let services: PadAppServices
+    let nightSky: PadNightSkyCoordinator
     let onAddSource: (URL) async -> Void
     /// Scene-scoped, owned by `PadRootView` -- see that type's own comment
     /// on why this lives above the library/editor route switch instead of
@@ -112,6 +113,7 @@ struct PadLibraryView: View {
                     onAddSource: presentAddSourcePicker,
                     onBringOverLightroomEdits: presentLightroomImport,
                     showsOperationOverlay: false,
+                    onSelectLocation: nightSky.navigationChanged,
                     performAfterClosing: { $0() }
                 )
                 .frame(width: sidebarWidth(for: layout.profile))
@@ -164,6 +166,7 @@ struct PadLibraryView: View {
                 onAddSource: presentAddSourcePicker,
                 onBringOverLightroomEdits: presentLightroomImport,
                 showsOperationOverlay: true,
+                onSelectLocation: nightSky.navigationChanged,
                 performAfterClosing: { action in
                     // Without a sheet to close, `onDismiss` never fires.
                     guard isSidebarPresented else { return action() }
@@ -192,7 +195,7 @@ struct PadLibraryView: View {
     private var content: some View {
         PadLibraryGrid(
             library: library, editor: editor, services: services, onAddSource: presentAddSourcePicker,
-            batchCoordinator: services.batchCoordinator
+            batchCoordinator: services.batchCoordinator, nightSky: nightSky
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let model = finishedLightroomImport {

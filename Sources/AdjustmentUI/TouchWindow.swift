@@ -21,6 +21,7 @@ private enum TouchWindowMetrics {
     /// Text fields and sliders of one window start at the same line.
     static let fieldWidth: CGFloat = 360
     static let numberFieldWidth: CGFloat = 150
+    static let scrollingPictureHeight: CGFloat = 420
 }
 
 /// The one layout of the iPad windows: a small title in the middle, flat rows
@@ -39,16 +40,18 @@ public struct TouchWindow<Content: View>: View {
     private let main: TouchWindowAction?
     private let mainNote: String?
     private let fitsContent: Bool
+    private let picture: AnyView?
     private let content: Content
 
     /// - Parameters:
     ///   - leading: Closes the window without a change, for example "Cancel".
     ///   - mainNote: What nobody may miss before the main action. It does not scroll away.
     ///   - fitsContent: Makes the window only as tall as its rows.
+    ///   - picture: Stays in view while the rows scroll, so that a slider shows what it does.
     public init(
         _ title: String, leading: TouchWindowAction? = nil, trailing: TouchWindowAction? = nil,
         main: TouchWindowAction? = nil, mainNote: String? = nil, fitsContent: Bool = false,
-        @ViewBuilder content: () -> Content
+        picture: AnyView? = nil, @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.leading = leading
@@ -56,6 +59,7 @@ public struct TouchWindow<Content: View>: View {
         self.main = main
         self.mainNote = mainNote
         self.fitsContent = fitsContent
+        self.picture = picture
         self.content = content()
     }
 
@@ -71,28 +75,13 @@ public struct TouchWindow<Content: View>: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if drawsOwnBar {
-                        Text(title)
-                            .panelTitle(.page)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.bottom, 8)
-                    }
-                    content
+            Group {
+                if let picture, !dynamicTypeSize.isAccessibilitySize {
+                    PictureAndRows(picture: picture, rows: rows)
+                } else {
+                    rows
                 }
-                .panelSettingFont()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlayPreferenceValue(TouchWindowRowBounds.self) { rows in RowLines(rows: rows) }
-                .padding(.horizontal, TouchWindowMetrics.inset)
-                .padding(.top, 8)
-                .padding(.bottom, main == nil ? 20 : 8)
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
             }
-            .scrollIndicatorsFlash(onAppear: true)
-            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { barHeight = $0 }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { visibleHeight = $0 }
             .safeAreaInset(edge: .bottom, spacing: 0) { mainButton }
             .safeAreaInset(edge: .top, spacing: 0) { if drawsOwnBar, leading != nil || trailing != nil { ownBar } }
             .navigationTitle(title)
@@ -110,6 +99,33 @@ public struct TouchWindow<Content: View>: View {
         .modifier(FittedWindow(height: fitsContent ? barHeight + contentHeight + (hasMainArea ? mainActionHeight : 0) : nil))
         // The system makes its windows see-through, which leaves gray text on gray.
         .presentationBackground(Color(uiColor: .systemBackground))
+    }
+
+    private var rows: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if drawsOwnBar {
+                    Text(title)
+                        .panelTitle(.page)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 8)
+                    // The largest text needs the whole window for itself.
+                    if let picture { picture.frame(height: TouchWindowMetrics.scrollingPictureHeight) }
+                }
+                content
+            }
+            .panelSettingFont()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlayPreferenceValue(TouchWindowRowBounds.self) { rows in RowLines(rows: rows) }
+            .padding(.horizontal, TouchWindowMetrics.inset)
+            .padding(.top, 8)
+            .padding(.bottom, main == nil ? 20 : 8)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
+        }
+        .scrollIndicatorsFlash(onAppear: true)
+        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { barHeight = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { visibleHeight = $0 }
     }
 
     private func barButton(_ action: TouchWindowAction) -> some View {
@@ -175,6 +191,30 @@ public struct TouchWindow<Content: View>: View {
             // A last row that ends at the button would hide that more rows follow.
             .overlay(alignment: .top) { if hasMoreRows { Divider() } }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { mainActionHeight = $0 }
+        }
+    }
+}
+
+/// The picture is above the rows, or beside them in a wide window.
+private struct PictureAndRows<Rows: View>: View {
+    let picture: AnyView
+    let rows: Rows
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            // A keyboard takes height away and must not move everything around.
+            let isWide = size.width > size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+            let layout = isWide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                picture
+                    .panelSettingFont()
+                    .padding(.leading, TouchWindowMetrics.inset)
+                    .padding(.trailing, isWide ? 0 : TouchWindowMetrics.inset)
+                    .padding(.vertical, 8)
+                    .frame(width: isWide ? size.width / 2 : nil, height: isWide ? nil : size.height * 0.45)
+                rows
+            }
         }
     }
 }
@@ -256,13 +296,13 @@ public struct TouchWindowRow<Control: View>: View {
 
     public var body: some View {
         Group {
-            if note == nil {
+            if dynamicTypeSize.isAccessibilitySize {
+                below.padding(.vertical, 6)
+            } else if note == nil {
                 ViewThatFits(in: .horizontal) {
                     beside
                     below
                 }
-            } else if dynamicTypeSize.isAccessibilitySize {
-                below.padding(.vertical, 6)
             } else {
                 // The note wraps, so the row always fits.
                 beside.padding(.vertical, 6)

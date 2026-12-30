@@ -211,7 +211,64 @@ final class SkyColorSessionTests: XCTestCase {
         let damaged = try stored(#"{"version":"ultimate","faintStars":1e308,"starLight":0}"#)
         XCTAssertEqual([damaged.faintStars, damaged.starLight], [1, 0.1])
         XCTAssertEqual(try stored(#"{"version":"natural"}"#), SkyColorSession.Taste(.natural))
+        // What the Mac keeps has no sky light, and a damaged one is put right.
+        XCTAssertNil(try stored(#"{"version":"natural"}"#).skyLight)
+        XCTAssertEqual(try stored(#"{"version":"natural","skyLight":7}"#).skyLight, 1)
+        XCTAssertEqual(SkyColorSession.Taste(.natural, skyLight: .nan).skyLight, 0.92)
         XCTAssertThrowsError(try stored(#"{"version":"unknown"}"#))
+        await session.closeAndWait()
+    }
+
+    func testIPadRestoresTheVersionAndEverySliderFromTheSharedKey() async throws {
+        let first = session(try stack())
+        first.version = .natural
+        (first.skyLight, first.faintStars, first.starLight) = (0.61, 0.42, 0.73)
+        let encoded = try JSONEncoder().encode(first.tasteIncludingSkyLight)
+        let taste = try JSONDecoder().decode(SkyColorSession.Taste.self, from: encoded)
+        let reopened = session(try stack("B-stack"), taste: taste)
+        XCTAssertEqual(SkyColorSession.Taste.storageKey, "skyTaste")
+        XCTAssertEqual(reopened.version, .natural)
+        XCTAssertEqual([reopened.skyLight, reopened.faintStars, reopened.starLight], [0.61, 0.42, 0.73])
+        await first.closeAndWait()
+        await reopened.closeAndWait()
+    }
+
+    func testDisplayImagesCanBeReleasedAndRebuiltFromTheSamePreparedFile() async throws {
+        let session = await opened(try stack())
+        await session.waitUntilIdle()
+        let files = try FileManager.default.contentsOfDirectory(atPath: session.workFolder.path)
+        XCTAssertNotNil(session.before)
+        XCTAssertNotNil(session.after)
+        session.discardPreviews()
+        XCTAssertNil(session.before)
+        XCTAssertNil(session.after)
+        XCTAssertTrue(session.canSave)
+        session.restorePreviews()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.before)
+        XCTAssertNotNil(session.after)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: session.workFolder.path), files)
+        await session.closeAndWait()
+    }
+
+    /// Like on an iPad that puts the app to sleep in the middle of saving.
+    func testSavingWithoutPicturesCanBeStoppedAndTriedAgain() async throws {
+        let stack = try stack()
+        let session = await opened(stack)
+        await session.waitUntilIdle()
+        session.discardPreviews()
+        session.save()
+        session.stopSaving()
+        await session.waitForSaving()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: stack.deletingLastPathComponent().path).filter { $0.hasSuffix("dng") }.count, 1)
+        session.restorePreviews()
+        await session.waitUntilIdle()
+        XCTAssertNotNil(session.after)
+        session.save()
+        await session.waitForSaving()
+        guard case .finished(let url) = session.phase else { return XCTFail("\(session.phase)") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
         await session.closeAndWait()
     }
 

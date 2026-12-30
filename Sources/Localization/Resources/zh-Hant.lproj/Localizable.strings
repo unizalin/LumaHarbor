@@ -1368,3 +1368,9 @@
 "No city with this name. Choose a big city nearby, that is close enough." = "沒有這個城市。選附近的大城市就夠準。";
 "-sky" = "-星空";
 "The brightness and curve of the new photo could not be saved. The photo itself is there." = "新照片的亮度和曲線沒有存成功。照片本身已經存好。";
+
+/* iPad night sky */
+"Choose at least three photos from one source." = "請從同一個來源選至少三張照片。";
+"Keep LumaHarbor open until the work finishes." = "請讓 LumaHarbor 保持開啟，直到作業完成。";
+"Background time ran out. Try again with LumaHarbor open." = "背景作業時間已用完。請保持 LumaHarbor 開啟並重試。";
+"Reload Preview" = "重新載入預覽";

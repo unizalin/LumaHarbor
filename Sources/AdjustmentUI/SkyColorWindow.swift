@@ -254,14 +254,7 @@ public struct SkyColorWindow: View {
     }
 
     static func text(_ center: SkyColorSession.MilkyWayCenter) -> String {
-        switch center {
-        case .neverHere:
-            return L10n.t("The bright center of the Milky Way never rises here, so it looks gray and has no golden core.")
-        case .notNow:
-            return L10n.t("The bright center of the Milky Way was below the horizon, so there is no golden core.")
-        case .up(let degrees):
-            return String(format: L10n.t("The bright center of the Milky Way was up, %d degrees above the horizon."), degrees)
-        }
+        SkyText.milkyWay(center)
     }
 
     @ViewBuilder

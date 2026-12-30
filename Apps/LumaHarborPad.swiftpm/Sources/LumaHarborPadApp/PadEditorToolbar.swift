@@ -15,6 +15,7 @@ struct PadPhotoNeighbors {
 struct PadEditorToolbar: ToolbarContent {
     @ObservedObject var model: PadEditorModel
     @ObservedObject var editor: EditorSession
+    @ObservedObject var skyMap: SkyMapState
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
     let exportedURL: URL?
     let selectedPhotoCount: Int
@@ -34,6 +35,7 @@ struct PadEditorToolbar: ToolbarContent {
     let onBatchMessage: (String) -> Void
     let onColorLabelNotice: (String?) -> Void
     let onZoomToFocusPoint: () -> Void
+    let onAdjustSkyColors: (() -> Void)?
 
     @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
 
@@ -66,6 +68,7 @@ struct PadEditorToolbar: ToolbarContent {
             .accessibilityHint(Text(L10n.t("Show Inspector")))
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            SkyMapButton(map: skyMap)
             Button {
                 isPresentingExportOptions = true
             } label: {
@@ -229,6 +232,11 @@ struct PadEditorToolbar: ToolbarContent {
 
     private var adjustmentClipboardMenu: some View {
         Menu {
+            if let onAdjustSkyColors {
+                Button(action: onAdjustSkyColors) {
+                    Label(L10n.t("Adjust Sky Colors…"), systemImage: "sparkles")
+                }
+            }
             Button {
                 onAdjustmentAction(.copy)
             } label: {

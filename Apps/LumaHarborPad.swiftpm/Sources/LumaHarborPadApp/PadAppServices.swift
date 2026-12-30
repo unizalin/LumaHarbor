@@ -31,6 +31,8 @@ final class PadAppServices {
     let library: PadLibraryModel
     let editor: PadEditorModel
     let batchCoordinator: PadBatchAdjustmentCoordinator
+    weak var nightSkyOwner: PadNightSkyCoordinator?
+    let nightSkyOpening = NightSkyPhotoOpening()
     /// Lives here so that groups are still known when the editor closes. Off
     /// until the grid applies the user's setting.
     private(set) lazy var burstGrouping = PhotoBurstGrouping(isEnabled: false) { [weak self] photo in
@@ -205,6 +207,72 @@ final class PadAppServices {
                 library?.markPhotoHasEdits(photo.id, hasEdits: !adjustments.isNeutral)
             }
         ))
+    }
+
+    func canAdjustSky(_ count: Int?, at url: URL) async -> Bool {
+        guard count != nil else { return false }
+        let kind = await Task.detached(priority: .utility) { StackKind(url) }.value
+        return NightSkyPhotoOpening.canAdjustSky(stackedPhotoCount: count, kind: kind)
+    }
+
+    /// The registered source that has a file. A sleeping drive may take its time.
+    func source(of url: URL) async -> LibraryFolder? {
+        let folders = await libraryService.knownLibraries()
+        return await Task.detached {
+            folders.first { $0.id != .appStorage && NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil }
+        }.value
+    }
+
+    func makeSkyColorSession(url: URL, taste: SkyColorSession.Taste, journey: SkyColorSession.Journey?) -> SkyColorSession {
+        SkyColorSession(url: url, renderer: previewRenderer, taste: taste, journey: journey)
+    }
+
+    /// Makes the new file available through the normal document handoff.
+    /// Initial adjustments are committed before the coordinator can open it.
+    func prepareNightSkyPhoto(
+        _ url: URL, destination: PadNightSkyCoordinator.Destination, adjustments: PhotoAdjustments? = nil
+    ) async throws -> (asset: LibraryOpenAsset, url: URL) {
+        switch destination {
+        case .appStorage:
+            let document = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: adjustments, store: documentStore)
+            await refreshAppStorageProjection()
+            return (.appCopy(documentID: document.id), document.workingURL)
+        case .external(let scope):
+            if let folder = await source(of: url) {
+                guard folder.isOnline else { throw LibraryError.offline(path: folder.lastKnownPath) }
+                // From here on with the path of the source, which the index knows.
+                let url = await Task.detached {
+                    NightSkyPhotoOpening.relativePath(of: url, in: folder.rootURL)
+                        .map { folder.rootURL.appendingPathComponent($0) } ?? url
+                }.value
+                if try await libraryService.indexedAsset(at: url, boundTo: nil) == nil {
+                    for await event in libraryService.scan(libraryID: folder.id) {
+                        if case .failed(let error) = event { throw error }
+                    }
+                }
+                if case .external(_, _, _, let photo?) = try await libraryService.indexedAsset(at: url, boundTo: nil) {
+                    if let adjustments {
+                        guard !photo.hasEdits, try await libraryService.snapshots(for: photo).isEmpty else {
+                            throw CocoaError(.fileWriteFileExists)
+                        }
+                        try await libraryService.saveAdjustments(adjustments, for: photo)
+                        library.markPhotoHasEdits(photo.id, hasEdits: !adjustments.isNeutral)
+                    }
+                    library.editsDidChange()
+                    return (.external(url: url, scopeURL: folder.rootURL, sourceKind: folder.sourceKind, photo: photo), url)
+                }
+                throw LibraryBrowserResolutionError.photoNotFound
+            }
+
+            // A folder picked in Files need not be a registered source. Keep
+            // the DNG there and use the existing in-place document sidecar.
+            if let adjustments {
+                let bookmark = await Task.detached { try? SecurityScopedBookmark.makeBookmarkData(for: url) }.value
+                let creation = try await documentStore.openInPlace(url, bookmarkData: bookmark)
+                try await NightSkyPhotoOpening.keep(creation, adjustments: adjustments, in: documentStore)
+            }
+            return (.external(url: url, scopeURL: scope, sourceKind: .externalFolder), url)
+        }
     }
 
     func loadComparisonPreview(for photo: PhotoAsset, targetPixelDimension: Int) async throws -> PhotoComparisonPreview {

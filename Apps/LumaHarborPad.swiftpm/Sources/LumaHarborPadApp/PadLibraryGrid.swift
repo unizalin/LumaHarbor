@@ -50,6 +50,7 @@ struct PadLibraryGrid: View {
     let services: PadAppServices
     let onAddSource: () -> Void
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
+    @ObservedObject var nightSky: PadNightSkyCoordinator
 
     @AppStorage("PadLibraryGridDensity") private var densityRawValue = PadLibraryGridDensity.medium.rawValue
     @State private var openingPhotoID: PhotoID?
@@ -62,6 +63,7 @@ struct PadLibraryGrid: View {
     @State private var burstPicker: PhotoBurstPicker?
     @AppStorage("GroupBursts") private var groupsBursts = true
     @AppStorage(EditedThumbnails.settingKey) private var showsEditedThumbnails = true
+    @State private var skyColorCandidate: (PhotoID, URL)?
     @State private var offWindowColorLabelPhotos: [PhotoID: PhotoAsset] = [:]
     @State private var batchKeywordsText = ""
     @State private var replacesBatchKeywords = false
@@ -161,6 +163,14 @@ struct PadLibraryGrid: View {
             // Not earlier, so that a photo is still there when its flag is undone.
             .onChange(of: burstPicker == nil) { _, isClosed in
                 if isClosed { library.removePhotosHiddenByFlagFilter() }
+            }
+            .task(id: selectedStackCheck) {
+                skyColorCandidate = nil
+                guard let photo = singleSelectedStack, cellContext(for: photo).isOnline,
+                      let url = await services.thumbnailSourceURL(for: photo),
+                      await services.canAdjustSky(photo.metadata.stackedPhotoCount, at: url),
+                      !Task.isCancelled, library.selectedPhotoIDs == [photo.id] else { return }
+                skyColorCandidate = (photo.id, url)
             }
             .onChange(of: groupsBursts, initial: true) { _, isOn in services.burstGrouping.isEnabled = isOn }
             .sheet(isPresented: $isShowingFilters) {
@@ -476,6 +486,7 @@ struct PadLibraryGrid: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if isSelectMode {
+                nightSky.navigationChanged()
                 library.togglePhotoSelection(photo.id)
             } else if let burst {
                 pickFromBurst(burst, startingAt: photo.id)
@@ -499,6 +510,7 @@ struct PadLibraryGrid: View {
     /// route switch to `PadEditorView`.
     private func open(_ photo: PhotoAsset) async {
         guard !batchCoordinator.isSyncing else { return }
+        nightSky.navigationChanged()
         openingPhotoID = photo.id
         await batchCoordinator.waitForPendingAutomaticSync()
         async let minimumVisibleDelay: Void = sleepForMinimumOpeningProgressDuration()
@@ -770,12 +782,57 @@ struct PadLibraryGrid: View {
         return photos.allSatisfy { $0.colorLabel == first.colorLabel } ? .uniform(first.colorLabel) : .mixed
     }
 
+    private var singleSelectedStack: PhotoAsset? {
+        guard library.selectedPhotoIDs.count == 1, let id = library.selectedPhotoIDs.first,
+              let photo = library.photos.first(where: { $0.id == id }) ?? offWindowColorLabelPhotos[id],
+              photo.metadata.stackedPhotoCount != nil else { return nil }
+        return photo
+    }
+
+    private var selectedStackCheck: StackCheck? {
+        singleSelectedStack.map { StackCheck(id: $0.id, isOnline: cellContext(for: $0).isOnline) }
+    }
+
+    private struct StackCheck: Equatable {
+        let id: PhotoID
+        let isOnline: Bool
+    }
+
+    private func presentStarStack() async {
+        let position = nightSky.position
+        do {
+            let photos = try await resolveSelection(position.selection)
+            guard !Task.isCancelled else { return }
+            nightSky.presentStack(photos, from: position)
+        } catch {
+            if position == nightSky.position { nightSky.showUnavailableSource() }
+        }
+    }
+
     private var batchActionsMenu: some View {
         Menu {
             Button(action: presentBatchExport) {
                 Label(L10n.t("Export…"), systemImage: "square.and.arrow.up")
             }
             .disabled(library.selectedPhotoIDs.isEmpty)
+
+            Button {
+                Task { await presentStarStack() }
+            } label: {
+                Label(L10n.t("Stack Night Sky…"), systemImage: "square.stack")
+            }
+            .disabled(!NightSkyPhotoOpening.canStack(selectionCount: library.selectedPhotoIDs.count)
+                      || !nightSky.canPresent || batchCoordinator.isSyncing)
+
+            if let photo = singleSelectedStack {
+                Button {
+                    guard let (id, url) = skyColorCandidate, id == photo.id else { return }
+                    nightSky.presentSky(for: photo, url: url, from: nightSky.position)
+                } label: {
+                    Label(L10n.t("Adjust Sky Colors…"), systemImage: "sparkles")
+                }
+                .disabled(skyColorCandidate?.0 != photo.id || !nightSky.canPresent || batchCoordinator.isSyncing)
+            }
 
             if library.selectedPhotoIDs.count > 1 {
                 Button(action: editSelected) {

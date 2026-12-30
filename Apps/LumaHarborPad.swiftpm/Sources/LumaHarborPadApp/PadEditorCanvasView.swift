@@ -14,6 +14,7 @@ struct PadEditorCanvasView: View {
     #endif
 
     @ObservedObject var editor: EditorSession
+    @ObservedObject var skyMap: SkyMapState
     @ObservedObject var library: PadLibraryModel
     let services: PadAppServices
     @Binding var canvasViewport: PadCanvasViewport
@@ -107,6 +108,18 @@ struct PadEditorCanvasView: View {
                 .frame(width: viewportSize.width, height: viewportSize.height, alignment: .topLeading)
                 .scaleEffect(visibleViewport.scale)
                 .offset(visibleViewport.offset)
+        }
+        .overlay {
+            if let imageFrame, editor.compareMode == .single {
+                let scale = visibleViewport.scale
+                let frame = CGRect(
+                    x: viewportSize.width / 2 + (imageFrame.minX - viewportSize.width / 2) * scale + visibleViewport.offset.width,
+                    y: viewportSize.height / 2 + (imageFrame.minY - viewportSize.height / 2) * scale + visibleViewport.offset.height,
+                    width: imageFrame.width * scale, height: imageFrame.height * scale
+                )
+                SkyMapLayer(map: skyMap, editor: editor, viewSize: viewportSize, imageFrame: frame)
+                    .allowsHitTesting(false)
+            }
         }
         .onChange(of: focusZoomTrigger) { _, _ in
             var enabled = showFocusPoint

@@ -76,11 +76,13 @@ struct StarStackComparison: View {
     @State private var dragStart: CGPoint?
 
     private var pictures: StarStackSession.Pictures { session.showsFullSize ? session.full : session.small }
+    #if os(macOS)
     private var ratio: CGFloat {
         guard let single = session.small.single else { return 1.5 }
         // An upright photo gets more height, but not all of it.
         return max(1.1, CGFloat(single.width) / CGFloat(max(1, single.height)))
     }
+    #endif
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -102,8 +104,13 @@ struct StarStackComparison: View {
                     }
                 }
             }
+            #if os(iOS)
+            // The rows of the window go over its whole width, so the two pictures do as well.
+            .frame(height: maximumHeight)
+            #else
             .aspectRatio(ratio, contentMode: .fit)
             .frame(maxHeight: maximumHeight)
+            #endif
             .clipShape(RoundedRectangle(cornerRadius: 6))
             Text(title).starStackNote()
         }
@@ -186,7 +193,9 @@ struct StarStackStrip: View {
                 }
                 .padding(.vertical, 3)
             }
+            #if os(macOS)
             .frame(height: 82)
+            #endif
             .onAppear { session.reference.map { proxy.scrollTo($0, anchor: .center) } }
         }
     }
@@ -211,8 +220,12 @@ struct StarStackStrip: View {
                 Text(caption)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    #if os(iOS)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #else
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    #endif
                     .frame(width: 84)
             }
             .contentShape(Rectangle())

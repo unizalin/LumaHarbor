@@ -38,6 +38,7 @@ struct PadLibrarySidebar: View {
     let showsOperationOverlay: Bool
     /// Runs work whose result may need the root view's alert. A sheet hides
     /// that alert, so the sheet presentation closes itself first.
+    var onSelectLocation: () -> Void = {}
     let performAfterClosing: (@escaping @MainActor () -> Void) -> Void
     /// Closes the window around the sidebar. Nil for the fixed column.
     var closeWindow: (() -> Void)?
@@ -263,6 +264,7 @@ struct PadLibrarySidebar: View {
 
     /// Shows the photos of a place. The window is in their way, so it closes.
     private func show(_ selection: LibrarySelection) {
+        onSelectLocation()
         library.select(selection)
         closeWindow?()
     }

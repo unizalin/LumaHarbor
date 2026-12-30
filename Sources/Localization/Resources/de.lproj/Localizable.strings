@@ -1368,3 +1368,9 @@
 "No city with this name. Choose a big city nearby, that is close enough." = "Keine Stadt mit diesem Namen. Eine große Stadt in der Nähe reicht.";
 "-sky" = "-Himmel";
 "The brightness and curve of the new photo could not be saved. The photo itself is there." = "Helligkeit und Kurve des neuen Fotos konnten nicht gesichert werden. Das Foto selbst ist da.";
+
+/* iPad night sky */
+"Choose at least three photos from one source." = "Wähle mindestens drei Fotos aus derselben Quelle.";
+"Keep LumaHarbor open until the work finishes." = "Lass LumaHarbor geöffnet, bis der Vorgang abgeschlossen ist.";
+"Background time ran out. Try again with LumaHarbor open." = "Die Zeit für die Hintergrundarbeit ist abgelaufen. Versuche es erneut und lass LumaHarbor geöffnet.";
+"Reload Preview" = "Vorschau neu laden";

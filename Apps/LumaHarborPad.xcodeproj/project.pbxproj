@@ -40,6 +40,9 @@
 		12000000000000000000001B /* PadEditorInfoViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12100000000000000000001B /* PadEditorInfoViews.swift */; };
 		12000000000000000000001C /* PadCropOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12100000000000000000001C /* PadCropOverlayView.swift */; };
 		120000000000000000000105 /* PresetCore in Frameworks */ = {isa = PBXBuildFile; productRef = 12A000000000000000000005 /* PresetCore */; };
+		12000000000000000000001D /* PadNightSkyActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12100000000000000000001D /* PadNightSkyActivity.swift */; };
+		12000000000000000000001E /* PadNightSkyCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12100000000000000000001E /* PadNightSkyCoordinator.swift */; };
+		12000000000000000000001F /* PadStarStackWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12100000000000000000001F /* PadStarStackWindow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -72,6 +75,9 @@
 		12100000000000000000001B /* PadEditorInfoViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditorInfoViews.swift; sourceTree = "<group>"; };
 		12100000000000000000001C /* PadCropOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadCropOverlayView.swift; sourceTree = "<group>"; };
 		121000000000000000000100 /* LumaHarborPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LumaHarborPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		12100000000000000000001D /* PadNightSkyActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadNightSkyActivity.swift; sourceTree = "<group>"; };
+		12100000000000000000001E /* PadNightSkyCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadNightSkyCoordinator.swift; sourceTree = "<group>"; };
+		12100000000000000000001F /* PadStarStackWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadStarStackWindow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -128,6 +134,9 @@
 				12100000000000000000001A /* PadEditorPresetViews.swift */,
 				12100000000000000000001B /* PadEditorInfoViews.swift */,
 				12100000000000000000001C /* PadCropOverlayView.swift */,
+				12100000000000000000001F /* PadStarStackWindow.swift */,
+				12100000000000000000001E /* PadNightSkyCoordinator.swift */,
+				12100000000000000000001D /* PadNightSkyActivity.swift */,
 				12100000000000000000000E /* Assets.xcassets */,
 			);
 			path = LumaHarborPad.swiftpm/Sources/LumaHarborPadApp;
@@ -276,6 +285,9 @@
 				12000000000000000000001A /* PadEditorPresetViews.swift in Sources */,
 				12000000000000000000001B /* PadEditorInfoViews.swift in Sources */,
 				12000000000000000000001C /* PadCropOverlayView.swift in Sources */,
+				12000000000000000000001F /* PadStarStackWindow.swift in Sources */,
+				12000000000000000000001E /* PadNightSkyCoordinator.swift in Sources */,
+				12000000000000000000001D /* PadNightSkyActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

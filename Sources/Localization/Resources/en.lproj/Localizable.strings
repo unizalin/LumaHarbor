@@ -1368,3 +1368,9 @@
 "No city with this name. Choose a big city nearby, that is close enough." = "No city with this name. Choose a big city nearby, that is close enough.";
 "-sky" = "-sky";
 "The brightness and curve of the new photo could not be saved. The photo itself is there." = "The brightness and curve of the new photo could not be saved. The photo itself is there.";
+
+/* iPad night sky */
+"Choose at least three photos from one source." = "Choose at least three photos from one source.";
+"Keep LumaHarbor open until the work finishes." = "Keep LumaHarbor open until the work finishes.";
+"Background time ran out. Try again with LumaHarbor open." = "Background time ran out. Try again with LumaHarbor open.";
+"Reload Preview" = "Reload Preview";
