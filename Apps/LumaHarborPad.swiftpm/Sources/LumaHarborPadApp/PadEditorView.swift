@@ -175,8 +175,8 @@ struct PadEditorView: View {
         }
         .task(id: editor.sourceURL) {
             skyColorURL = nil
-            // Looks at the disk, so once for each photo and not for each redraw.
-            guard nightSky.canSaveBeside(editor.sourceURL), let url = editor.sourceURL, await services.canAdjustSky(editor.photo?.metadata.stackedPhotoCount, at: url),
+            let url = editor.sourceURL
+            guard await nightSky.canAdjustSky(editor.photo?.metadata.stackedPhotoCount, at: url),
                   !Task.isCancelled, editor.sourceURL == url else { return }
             skyColorURL = url
         }

@@ -215,6 +215,14 @@ final class PadAppServices {
         return NightSkyPhotoOpening.canAdjustSky(stackedPhotoCount: count, kind: kind)
     }
 
+    /// The registered source that has a file. A sleeping drive may take its time.
+    func source(of url: URL) async -> LibraryFolder? {
+        let folders = await libraryService.knownLibraries()
+        return await Task.detached {
+            folders.first { $0.id != .appStorage && NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil }
+        }.value
+    }
+
     func makeSkyColorSession(url: URL, taste: SkyColorSession.Taste, journey: SkyColorSession.Journey?) -> SkyColorSession {
         SkyColorSession(url: url, renderer: previewRenderer, taste: taste, journey: journey)
     }
@@ -230,14 +238,13 @@ final class PadAppServices {
             await refreshAppStorageProjection()
             return (.appCopy(documentID: document.id), document.workingURL)
         case .external(let scope):
-            let folder = (await libraryService.knownLibraries()).first {
-                $0.id != .appStorage && NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil
-            }
-            if let folder {
+            if let folder = await source(of: url) {
                 guard folder.isOnline else { throw LibraryError.offline(path: folder.lastKnownPath) }
                 // From here on with the path of the source, which the index knows.
-                let url = NightSkyPhotoOpening.relativePath(of: url, in: folder.rootURL)
-                    .map { folder.rootURL.appendingPathComponent($0) } ?? url
+                let url = await Task.detached {
+                    NightSkyPhotoOpening.relativePath(of: url, in: folder.rootURL)
+                        .map { folder.rootURL.appendingPathComponent($0) } ?? url
+                }.value
                 if try await libraryService.indexedAsset(at: url, boundTo: nil) == nil {
                     for await event in libraryService.scan(libraryID: folder.id) {
                         if case .failed(let error) = event { throw error }

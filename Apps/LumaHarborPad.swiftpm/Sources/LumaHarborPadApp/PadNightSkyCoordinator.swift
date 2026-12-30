@@ -54,6 +54,7 @@ final class PadNightSkyCoordinator: ObservableObject {
     private var pendingOpen: (asset: LibraryOpenAsset, position: Position, scope: ScopedFolderAccess?)?
     private var isActive = true
     private var wasBackgrounded = false
+    private var editorStack: EditorStack?
     private var restoresAfterWriting = false
     private var preparation: Task<Void, Never>?
     /// The window covers the page, and an alert behind it would be lost.
@@ -142,19 +143,38 @@ final class PadNightSkyCoordinator: ObservableObject {
         }
     }
 
-    /// The new photo goes beside the stack, so the app needs the right to write there.
-    func canSaveBeside(_ url: URL?) -> Bool {
-        if url.flatMap(pickedScope) == nil { pickedFolder = nil }
-        guard let url, let document = services.editor.document, document.workingURL == url else { return false }
-        return document.storageMode == .appCopy || source(of: url) != nil || pickedScope(of: url) != nil
+    /// The stack in the editor, and the folder that lets the app write beside it.
+    private struct EditorStack {
+        let url: URL
+        let root: URL
+        let source: LibraryID?
     }
 
-    private func source(of url: URL) -> LibraryFolder? {
-        services.library.sources.first { NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil }
+    /// The new photo goes beside the stack, so the app needs the right to
+    /// write there. Looks at the disk, so ask once for each photo.
+    func canAdjustSky(_ count: Int?, at url: URL?) async -> Bool {
+        editorStack = nil
+        let isStack = if let url { await services.canAdjustSky(count, at: url) } else { false }
+        guard !Task.isCancelled else { return false }
+        guard isStack, let url, let document = services.editor.document, document.workingURL == url else {
+            pickedFolder = nil
+            return false
+        }
+        if document.storageMode == .appCopy { return true }
+        if let folder = await services.source(of: url) {
+            guard !Task.isCancelled else { return false }
+            editorStack = EditorStack(url: url, root: folder.rootURL, source: folder.id)
+        } else if let root = pickedFolder?.url {
+            let isInside = await Task.detached { NightSkyPhotoOpening.relativePath(of: url, in: root) != nil }.value
+            guard !Task.isCancelled else { return false }
+            if isInside { editorStack = EditorStack(url: url, root: root, source: nil) }
+        }
+        if editorStack?.source != nil || editorStack == nil { pickedFolder = nil }
+        return editorStack != nil
     }
 
-    private func pickedScope(of url: URL) -> ScopedFolderAccess? {
-        pickedFolder.flatMap { NightSkyPhotoOpening.relativePath(of: url, in: $0.url) == nil ? nil : $0 }
+    func documentChanged(isOpen: Bool) {
+        if !isOpen { (pickedFolder, editorStack) = (nil, nil) }
     }
 
     func presentSkyForEditor(_ url: URL) {
@@ -164,14 +184,14 @@ final class PadNightSkyCoordinator: ObservableObject {
         if document.storageMode == .appCopy {
             presentSky(url, destination: .appStorage, hasEdits: hasEdits, from: position)
         } else {
-            let folder = source(of: url)
-            guard folder?.isOnline != false, let scope = folder.map({ ScopedFolderAccess(url: $0.rootURL) }) ?? pickedScope(of: url) else {
+            guard let stack = editorStack, stack.url == url,
+                  stack.source.flatMap({ services.library.folder(for: $0)?.isOnline }) != false,
+                  let scope = stack.source == nil ? pickedFolder : ScopedFolderAccess(url: stack.root) else {
                 showUnavailableSource()
                 return
             }
-            let root = scope.url
             sourceScope = scope
-            presentSky(url, destination: .external(scope: root), hasEdits: hasEdits, from: position)
+            presentSky(url, destination: .external(scope: stack.root), hasEdits: hasEdits, from: position)
         }
     }
 
@@ -237,8 +257,9 @@ final class PadNightSkyCoordinator: ObservableObject {
                     if session.product == .milkyWay {
                         finishedStack = FinishedStack(url: product.url, destination: destination,
                                                      scope: outputScope ?? sourceScope)
+                        // For the command in the editor, while the stack is open there.
+                        if position == capturedPosition { pickedFolder = outputScope }
                     }
-                    if let outputScope { pickedFolder = outputScope }
                     openWhenActive(product.asset, from: capturedPosition)
                     close(keepingFinishedStack: true)
                 }

@@ -201,7 +201,8 @@ struct PadRootView: View {
             editor.performStartupSequence()
             await services.refreshAppStorageProjection()
         }
-        .onChange(of: editor.document?.id) { _, _ in
+        .onChange(of: editor.document?.id) { _, id in
+            nightSky.documentChanged(isOpen: id != nil)
             Task { await services.refreshAppStorageProjection() }
         }
         .onChange(of: scenePhase, initial: true) { previous, phase in
