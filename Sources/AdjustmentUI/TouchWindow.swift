@@ -129,10 +129,7 @@ public struct TouchWindow<Content: View>: View {
     }
 
     private func barButton(_ action: TouchWindowAction) -> some View {
-        Button(action: action.run) {
-            Text(action.title).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-        }
-        .disabled(!action.isEnabled)
+        Button(action.title, action: action.run).disabled(!action.isEnabled)
     }
 
     private var ownBar: some View {
@@ -176,7 +173,7 @@ public struct TouchWindow<Content: View>: View {
                             .fontWeight(.semibold)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.accentFill)

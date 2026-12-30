@@ -46,6 +46,8 @@ final class PadNightSkyCoordinator: ObservableObject {
     private var workTask: Task<Void, Never>?
     private var sourceScope: ScopedFolderAccess?
     private var outputScope: ScopedFolderAccess?
+    /// A folder that is no source. Only the one who picked it may write there.
+    private var pickedFolder: ScopedFolderAccess?
     private var destination: Destination?
     private var journey: SkyColorSession.Journey?
     private var capturedPosition: Position?
@@ -118,6 +120,7 @@ final class PadNightSkyCoordinator: ObservableObject {
     func chooseOutputFolder(_ url: URL, for session: StarStackSession) {
         guard case .stack(let shown) = window, shown === session, session.phase == .ready else { return }
         outputScope = ScopedFolderAccess(url: url)
+        pickedFolder = outputScope
         destination = .external(scope: url)
         session.useFolder(url)
     }
@@ -134,6 +137,20 @@ final class PadNightSkyCoordinator: ObservableObject {
         }
     }
 
+    /// The new photo goes beside the stack, so the app needs the right to write there.
+    func canSaveBeside(_ url: URL) -> Bool {
+        guard let document = services.editor.document, document.workingURL == url else { return false }
+        return document.storageMode == .appCopy || source(of: url) != nil || pickedScope(of: url) != nil
+    }
+
+    private func source(of url: URL) -> LibraryFolder? {
+        services.library.sources.first { NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil }
+    }
+
+    private func pickedScope(of url: URL) -> ScopedFolderAccess? {
+        pickedFolder.flatMap { NightSkyPhotoOpening.relativePath(of: url, in: $0.url) == nil ? nil : $0 }
+    }
+
     func presentSkyForEditor(_ url: URL) {
         guard canPresent, !services.editor.isPreparingDocument, let document = services.editor.document,
               url == document.workingURL else { return }
@@ -141,13 +158,13 @@ final class PadNightSkyCoordinator: ObservableObject {
         if document.storageMode == .appCopy {
             presentSky(url, destination: .appStorage, hasEdits: hasEdits, from: position)
         } else {
-            let folder = services.library.sources.first { Self.relativePath(of: url, in: $0.rootURL) != nil }
-            if let folder, !folder.isOnline {
+            let folder = source(of: url)
+            guard folder?.isOnline != false, let scope = folder.map({ ScopedFolderAccess(url: $0.rootURL) }) ?? pickedScope(of: url) else {
                 showUnavailableSource()
                 return
             }
-            let root = folder?.rootURL ?? url.deletingLastPathComponent()
-            sourceScope = ScopedFolderAccess(url: root)
+            let root = scope.url
+            sourceScope = scope
             presentSky(url, destination: .external(scope: root), hasEdits: hasEdits, from: position)
         }
     }
@@ -374,6 +391,13 @@ final class PadNightSkyCoordinator: ObservableObject {
     }
 
     private func reportHandoffFailure(_ error: Error, hasAdjustments: Bool) {
+        guard !(error is NightSkyPhotoOpening.NotSaved) else {
+            let title = L10n.t(hasAdjustments ? "Sky Colors and Star Map" : "Stack Night Sky")
+            let message = L10n.t("The file could not be saved. Check the drive and try again.")
+            notice = message
+            services.library.alert = EditorAlert(title: title, message: message)
+            return
+        }
         let title = hasAdjustments
             ? L10n.t("The brightness and curve of the new photo could not be saved. The photo itself is there.")
             : L10n.t("Couldn't open this photo")
@@ -382,9 +406,4 @@ final class PadNightSkyCoordinator: ObservableObject {
         services.library.alert = alert
     }
 
-    nonisolated static func relativePath(of url: URL, in root: URL) -> String? {
-        let file = url.standardizedFileURL.pathComponents, folder = root.standardizedFileURL.pathComponents
-        guard file.count > folder.count, file.starts(with: folder) else { return nil }
-        return file.dropFirst(folder.count).joined(separator: "/")
-    }
 }

@@ -37,6 +37,42 @@ public final class NightSkyPhotoOpening {
         }
     }
 
+    /// The new photo is nowhere: it could not become a photo of the app.
+    public struct NotSaved: Error {}
+
+    /// Makes a new file, written beside an app copy, a photo of its own. The
+    /// file never stays behind: nobody would see it in the folder of the other photo.
+    public static func moveIntoApp(
+        _ url: URL, adjustments: PhotoAdjustments?, store: PhotoDocumentStore, pause: Duration = .seconds(1)
+    ) async throws -> PhotoDocument {
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            var tries = 10
+            while true {
+                do {
+                    let creation = try await store.importCopy(of: url, bookmarkData: nil)
+                    try await keep(creation, adjustments: adjustments, in: store)
+                    return creation.document
+                } catch PhotoDocumentError.importInProgress where tries > 1 {
+                    // Another photo is being copied. Minutes of work are worth the wait.
+                    tries -= 1
+                    try await Task.sleep(for: pause)
+                }
+            }
+        } catch {
+            throw NotSaved()
+        }
+    }
+
+    /// Where a file is inside a folder. The same folder can have two paths on
+    /// an iPad, one of them through a link.
+    public nonisolated static func relativePath(of url: URL, in root: URL) -> String? {
+        let file = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let folder = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        guard file.count > folder.count, file.starts(with: folder) else { return nil }
+        return file.dropFirst(folder.count).joined(separator: "/")
+    }
+
     public nonisolated static func canStack(selectionCount: Int) -> Bool {
         selectionCount >= StarStackPlan.minimumCount
     }

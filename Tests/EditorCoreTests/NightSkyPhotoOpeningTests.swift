@@ -17,6 +17,47 @@ final class NightSkyPhotoOpeningTests: XCTestCase {
         XCTAssertTrue(NightSkyPhotoOpening.canAdjustSky(stackedPhotoCount: 3, kind: .stars))
     }
 
+    func testAFileInsideAFolderIsFoundThroughBothPathsOfTheFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("Photos"), link = root.appendingPathComponent("Link")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Night"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        let file = folder.appendingPathComponent("Night/A.dng")
+        try Data([1]).write(to: file)
+        XCTAssertEqual(NightSkyPhotoOpening.relativePath(of: file, in: folder), "Night/A.dng")
+        XCTAssertEqual(NightSkyPhotoOpening.relativePath(of: file, in: link), "Night/A.dng")
+        XCTAssertEqual(NightSkyPhotoOpening.relativePath(of: link.appendingPathComponent("Night/A.dng"), in: folder), "Night/A.dng")
+        XCTAssertNil(NightSkyPhotoOpening.relativePath(of: folder, in: folder))
+        XCTAssertNil(NightSkyPhotoOpening.relativePath(of: root.appendingPathComponent("Photos2/A.dng"), in: folder))
+    }
+
+    func testANewFileBesideAnAppCopyBecomesAPhotoAndNeverStaysBehind() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PhotoDocumentStore(rootURL: root.appendingPathComponent("Documents")), url = root.appendingPathComponent("A.dng")
+        let contents = Data(repeating: 7, count: 4096)
+        try contents.write(to: url)
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.exposure = 1.5
+        let document = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: adjustments, store: store)
+        XCTAssertEqual(try Data(contentsOf: document.workingURL), contents)
+        let state = try await store.loadEditState(documentID: document.id)
+        XCTAssertEqual(state.adjustments, adjustments)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+        // A folder that cannot be used in place of the store.
+        let blocked = root.appendingPathComponent("Blocked")
+        try Data([1]).write(to: blocked)
+        try contents.write(to: url)
+        do {
+            _ = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: nil, store: PhotoDocumentStore(rootURL: blocked), pause: .zero)
+            XCTFail("The photo cannot be there.")
+        } catch { XCTAssertTrue(error is NightSkyPhotoOpening.NotSaved, "\(error)") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testSuccessiveNewPhotosKeepTheirOwnEditsWhenOpeningIsSuperseded() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

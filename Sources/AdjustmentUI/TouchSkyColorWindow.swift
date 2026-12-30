@@ -7,6 +7,7 @@ import SwiftUI
 public struct TouchSkyColorWindow: View {
     @ObservedObject private var session: SkyColorSession
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @AppStorage(SkyChartParts.namesKey) private var showsNames = true
     @AppStorage(SkyChartParts.figuresKey) private var showsFigures = true
     @AppStorage(SkyChartParts.milkyWayKey) private var showsMilkyWay = true
@@ -53,6 +54,7 @@ public struct TouchSkyColorWindow: View {
         .onChange(of: session.before == nil) { _, missing in
             if missing { (isHoldingBefore, switchesToBefore) = (false, false) }
         }
+        .onChange(of: cannotHold) { _, _ in switchesToBefore = false }
     }
 
     private var leaveTitle: String {
@@ -74,18 +76,26 @@ public struct TouchSkyColorWindow: View {
         }
     }
 
+    /// VoiceOver and Switch Control activate a button without holding it down.
+    private var cannotHold: Bool { voiceOver || switchControl }
+
     private var showsBefore: Bool { isHoldingBefore || switchesToBefore }
 
     private var photo: some View {
         VStack(spacing: 8) {
             if let restorePreviews {
-                nightSkyButton(L10n.t("Reload Preview"), action: restorePreviews)
+                Button(action: restorePreviews) {
+                    Text(L10n.t("Reload Preview")).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .frame(maxHeight: .infinity)
             } else {
                 GeometryReader { proxy in
                     ZStack {
                         Color.black
                         if let image = showsBefore ? session.before : session.after {
-                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                            Image(image, scale: 1, label: Text(L10n.t(showsBefore ? "Before" : "Sky Colors and Star Map")))
+                                .resizable().scaledToFit()
+                                .accessibilityHidden(session.chart != nil && !showsBefore)
                             if let chart = session.chart, !showsBefore {
                                 let size = CGSize(width: image.width, height: image.height)
                                 SkyChartOverlay(
@@ -102,16 +112,14 @@ public struct TouchSkyColorWindow: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 6))
-                .accessibilityLabel(L10n.t(showsBefore ? "Before" : "Sky Colors and Star Map"))
                 Button {
-                    // VoiceOver activates a button without holding it down.
-                    if voiceOver { switchesToBefore.toggle() }
+                    if cannotHold { switchesToBefore.toggle() }
                 } label: {
                     Text(L10n.t("Before"))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(SkyBeforeButtonStyle(isHolding: $isHoldingBefore))
+                .buttonStyle(SkyBeforeButtonStyle(isHolding: $isHoldingBefore, isOff: cannotHold))
                 .disabled(session.before == nil)
                 .accessibilityAddTraits(showsBefore ? .isSelected : [])
                 .accessibilityHint(L10n.t("Hold the button to see the stack as it was."))
@@ -285,14 +293,14 @@ public struct TouchSkyColorWindow: View {
 
 private struct SkyBeforeButtonStyle: ButtonStyle {
     @Binding var isHolding: Bool
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let isOff: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(Color.accentColor)
             .opacity(configuration.isPressed ? 0.65 : 1)
             .onChange(of: configuration.isPressed) { _, pressed in
-                if !voiceOver { isHolding = pressed }
+                if !isOff { isHolding = pressed }
             }
             .onDisappear { isHolding = false }
     }

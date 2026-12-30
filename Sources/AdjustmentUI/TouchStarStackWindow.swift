@@ -117,6 +117,7 @@ public struct TouchStarStackWindow: View {
             } else {
                 TouchWindowRow(L10n.t("Ground"), note: L10n.t("No border between sky and ground was found. If there is ground, it may be blurred.")) {
                     Text(L10n.t("With the Sky")).accessibilityLabel(L10n.t("Ground")).accessibilityValue(L10n.t("With the Sky"))
+                        .accessibilityHint(L10n.t("No border between sky and ground was found. If there is ground, it may be blurred."))
                 }
             }
         }

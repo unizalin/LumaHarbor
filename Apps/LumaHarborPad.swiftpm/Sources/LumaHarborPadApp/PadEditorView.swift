@@ -546,7 +546,8 @@ struct PadEditorView: View {
     }
 
     private var skyColorAction: (() -> Void)? {
-        guard let url = skyColorURL, url == editor.sourceURL, nightSky.canPresent, !batchCoordinator.isSyncing else { return nil }
+        guard let url = skyColorURL, url == editor.sourceURL, nightSky.canPresent, nightSky.canSaveBeside(url),
+              !batchCoordinator.isSyncing else { return nil }
         return { nightSky.presentSkyForEditor(url) }
     }
 

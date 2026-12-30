@@ -226,15 +226,12 @@ final class PadAppServices {
     ) async throws -> (asset: LibraryOpenAsset, url: URL) {
         switch destination {
         case .appStorage:
-            let creation = try await documentStore.importCopy(of: url, bookmarkData: nil)
-            try await NightSkyPhotoOpening.keep(creation, adjustments: adjustments, in: documentStore)
-            // The session's output is now in the committed App copy.
-            try? FileManager.default.removeItem(at: url)
+            let document = try await NightSkyPhotoOpening.moveIntoApp(url, adjustments: adjustments, store: documentStore)
             await refreshAppStorageProjection()
-            return (.appCopy(documentID: creation.document.id), creation.document.workingURL)
+            return (.appCopy(documentID: document.id), document.workingURL)
         case .external(let scope):
             let folder = (await libraryService.knownLibraries()).first {
-                $0.id != .appStorage && PadNightSkyCoordinator.relativePath(of: url, in: $0.rootURL) != nil
+                $0.id != .appStorage && NightSkyPhotoOpening.relativePath(of: url, in: $0.rootURL) != nil
             }
             if let folder {
                 guard folder.isOnline else { throw LibraryError.offline(path: folder.lastKnownPath) }
@@ -260,7 +257,7 @@ final class PadAppServices {
             // A folder picked in Files need not be a registered source. Keep
             // the DNG there and use the existing in-place document sidecar.
             if let adjustments {
-                let bookmark = try? SecurityScopedBookmark.makeBookmarkData(for: url)
+                let bookmark = await Task.detached { try? SecurityScopedBookmark.makeBookmarkData(for: url) }.value
                 let creation = try await documentStore.openInPlace(url, bookmarkData: bookmark)
                 try await NightSkyPhotoOpening.keep(creation, adjustments: adjustments, in: documentStore)
             }

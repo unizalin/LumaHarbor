@@ -144,6 +144,8 @@ struct PadRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
             nightSky.discardPreviews()
         }
+        // One of several windows of the app may be closed in the middle of the work.
+        .onDisappear { nightSky.close() }
         .onChange(of: library.selection) { _, _ in nightSky.navigationChanged() }
         .onChange(of: library.selectedPhotoIDs) { _, _ in nightSky.navigationChanged() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
