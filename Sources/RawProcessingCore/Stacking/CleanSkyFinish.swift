@@ -224,6 +224,7 @@ extension CleanSkyPainter {
             near.blur(kernels.glow, scratch, into: near)
         }
         let quietest = faint < 0.5 ? 2.5 - 3.5 * faint : 1.5 * (1 - faint), knee = Self.starKnee * finish.unit, strength = 0.65 + 0.35 * more
+        let starLight = Float(options.starLight)
         for y in 0..<side {
             let row = y * side, real = work.pixels, allowed = scratch.pixels
             stretch(finish.noise, y: y0 + y, x: x0, count: side, scale: 4, into: real)
@@ -247,8 +248,11 @@ extension CleanSkyPainter {
                 let own = max(0, light.pixels[i]) * part * strength, peak = max(own, 0.6 * tallest * noise[i] * strength)
                 let tamed = own > 0 ? pow(Self.tamed(peak / knee), 0.9 * (1 - more)) * pow(Self.tamed(own / knee), 0.1 * (1 - more)) : 0
                 let left = 0.4 * min(1, Self.usualNoise * finish.unit / still)
-                light.pixels[i] = own * tamed + light.pixels[i] * (1 - star) * left
-                clear.pixels[i] = own * tamed
+                // Every part of a star loses the same share, so it gets no wider
+                // and leaves no dark ring. What is no star stays as it is.
+                let shown = own * tamed * starLight
+                light.pixels[i] = shown + light.pixels[i] * (1 - star) * left
+                clear.pixels[i] = shown
             }
         }
         for plane in colors {

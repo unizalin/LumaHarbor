@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "Schwache Sterne behalten";
 "Bring Back All Stars" = "Alle Sterne zurückholen";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "Mit weniger schwachen Sternen treten die Wolken der Milchstraße hervor. Kein Stern wird gelöscht oder erfunden.";
+"Version of the look" = "Version";
+"Ultimate look" = "Ultimativ";
+"Natural look" = "Natürlich";
+"Closer to the stack, with more faint stars." = "Näher am Stapel, mit mehr schwachen Sternen.";
+"More contrast, so that the Milky Way stands out." = "Mehr Kontrast, damit die Milchstraße hervortritt.";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "Mehr Kontrast, damit die Milchstraße hervortritt. Das Foto zeigt ein Polarlicht, daher werden die Farben nur wenig verstärkt.";
+"Star brightness" = "Helligkeit der Sterne";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "Dunkelt alle Sterne gleich stark ab. Milchstraße, Himmel und Polarlicht bleiben, wie sie sind.";
+"Reset %@" = "%@ zurücksetzen";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "Sternnamen, Sternbildlinien und Mitte der Milchstraße ein- oder ausblenden. Sie werden nie exportiert.";
 "From the photo, %@" = "Aus dem Foto, %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "In Strichspuren gibt es keine einzelnen Sterne mehr, ihre Farben lassen sich nicht messen. Wähle einen Stapel der Milchstraße.";

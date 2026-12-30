@@ -285,7 +285,7 @@ public final class LibraryViewModel: ObservableObject {
     private var closingSkyColors: [SkyColorSession] = []
     /// The next stack is often from the same journey.
     private var skyJourney: SkyColorSession.Journey?
-    static let faintStarsKey = "skyFaintStars"
+    static let skyTasteKey = "skyTaste"
     /// The map of the stars over the photo in the editor.
     let skyMap = SkyMapState()
     @Published var isShowingExportSheet = false
@@ -1551,11 +1551,11 @@ public final class LibraryViewModel: ObservableObject {
 
     private func presentSkyColors(_ url: URL, in library: LibraryFolder, hasEdits: Bool = false) {
         guard let services else { return }
-        let faintStars = UserDefaults.standard.object(forKey: Self.faintStarsKey) as? Double ?? SkyColorSession.usualFaintStars
-        let session = SkyColorSession(url: url, renderer: services.previewRenderer, faintStars: faintStars, journey: skyJourney)
+        let taste = UserDefaults.standard.data(forKey: Self.skyTasteKey).flatMap { try? JSONDecoder().decode(SkyColorSession.Taste.self, from: $0) }
+        let session = SkyColorSession(url: url, renderer: services.previewRenderer, taste: taste ?? .init(), journey: skyJourney)
         session.hasEdits = hasEdits
         session.didFinish = { [weak self, weak session] in
-            if let session { UserDefaults.standard.set(session.faintStars, forKey: Self.faintStarsKey) }
+            if let session { UserDefaults.standard.set(try? JSONEncoder().encode(session.taste), forKey: Self.skyTasteKey) }
             self?.skyColorsFinished($0, $1, in: library)
         }
         skyColor = session

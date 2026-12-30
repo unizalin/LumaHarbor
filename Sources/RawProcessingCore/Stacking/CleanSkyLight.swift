@@ -163,14 +163,27 @@ extension CleanSkyPainter {
     /// green too, but only an aurora has much less red.
     private func withoutStrongAurora(_ open: [Int], _ look: Look) -> [Int] {
         guard let (green, limit) = greenLight(open, look) else { return [] }
-        let toRed = neutral(open, look).x, brightness = max(1, stackMedian(look.cells.map(\.y)))
-        let lessRed = look.cells.map { $0.y - $0.x * toRed }, usual = open.map { lessRed[$0] }.sorted()[open.count / 4]
         let isGreen = Set(open.filter { green[$0] > limit })
-        var next = isGreen.filter { lessRed[$0] > usual + 0.15 * brightness }.sorted(), aurora = Set(next)
+        var next = strongAurora(open, look, green, limit), aurora = Set(next)
         while let i = next.popLast() {
             for j in around(i, look.columns, look.rows) where isGreen.contains(j) && aurora.insert(j).inserted { next.append(j) }
         }
         return without(aurora, open, look)
+    }
+
+    /// The cells that nothing but an aurora can be.
+    private func strongAurora(_ open: [Int], _ look: Look, _ green: [Float], _ limit: Float) -> [Int] {
+        let toRed = neutral(open, look).x, brightness = max(1, stackMedian(look.cells.map(\.y)))
+        let lessRed = look.cells.map { $0.y - $0.x * toRed }, usual = open.map { lessRed[$0] }.sorted()[open.count / 4]
+        return open.filter { green[$0] > limit && lessRed[$0] > usual + 0.15 * brightness }
+    }
+
+    /// Whether there is an aurora in at least a fiftieth of the sky. One that
+    /// covers more than three quarters of it cannot be told from the sky.
+    func hasAurora(_ look: Look, _ ground: CleanSkyPlane?) -> Bool {
+        let open = openCells(look, ground)
+        guard let (green, limit) = greenLight(open, look) else { return false }
+        return strongAurora(open, look, green, limit).count * 50 >= open.count
     }
 
     /// How green every cell is, and from where on it is much.

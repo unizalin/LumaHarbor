@@ -1,4 +1,5 @@
 #if os(macOS)
+import Localization
 import SwiftUI
 
 /// A button of a Mac window that is not a row.
@@ -176,11 +177,15 @@ public struct SheetPercentSlider: View {
     private let label: String
     @Binding private var value: Double
     private let range: ClosedRange<Double>
+    private let usual: Double?
 
-    public init(label: String, value: Binding<Double>, range: ClosedRange<Double>) {
+    /// - Parameter usual: Where the button that resets the slider brings it. It
+    ///   is only there after a change, and its place stays free.
+    public init(label: String, value: Binding<Double>, range: ClosedRange<Double>, usual: Double? = nil) {
         self.label = label
         _value = value
         self.range = range
+        self.usual = usual
     }
 
     public var body: some View {
@@ -193,6 +198,16 @@ public struct SheetPercentSlider: View {
                 .fixedSize()
                 .frame(minWidth: 40, alignment: .trailing)
                 .accessibilityHidden(true)
+            if let usual {
+                let name = String(format: L10n.t("Reset %@"), label)
+                Button { value = usual } label: { Image(systemName: "arrow.counterclockwise") }
+                    .buttonStyle(.borderless)
+                    .help(name)
+                    .accessibilityLabel(Text(name))
+                    .opacity(value == usual ? 0 : 1)
+                    .disabled(value == usual)
+                    .accessibilityHidden(value == usual)
+            }
         }
     }
 }

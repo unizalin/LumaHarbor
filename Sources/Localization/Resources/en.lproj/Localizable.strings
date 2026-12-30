@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "Keep faint stars";
 "Bring Back All Stars" = "Bring Back All Stars";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented.";
+"Version of the look" = "Version";
+"Ultimate look" = "Ultimate";
+"Natural look" = "Natural";
+"Closer to the stack, with more faint stars." = "Closer to the stack, with more faint stars.";
+"More contrast, so that the Milky Way stands out." = "More contrast, so that the Milky Way stands out.";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger.";
+"Star brightness" = "Star brightness";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "Dims all stars alike. The Milky Way, the sky and an aurora stay as they are.";
+"Reset %@" = "Reset %@";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported.";
 "From the photo, %@" = "From the photo, %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way.";

@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "Conservar estrellas débiles";
 "Bring Back All Stars" = "Recuperar todas las estrellas";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "Con menos estrellas débiles destacan las nubes de la Vía Láctea. No se borra ni se inventa ninguna.";
+"Version of the look" = "Versión";
+"Ultimate look" = "Definitiva";
+"Natural look" = "Natural";
+"Closer to the stack, with more faint stars." = "Más parecida al apilado, con más estrellas débiles.";
+"More contrast, so that the Milky Way stands out." = "Más contraste para que destaque la Vía Láctea.";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "Más contraste para que destaque la Vía Láctea. Hay una aurora, así que los colores solo se refuerzan un poco.";
+"Star brightness" = "Brillo de las estrellas";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "Oscurece todas las estrellas por igual. La Vía Láctea, el cielo y una aurora no cambian.";
+"Reset %@" = "Restablecer: %@";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "Muestra u oculta nombres de estrellas, líneas de constelaciones y el centro de la Vía Láctea. Nunca se exportan.";
 "From the photo, %@" = "De la foto, %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "Los rastros ya no tienen estrellas sueltas y no se puede medir su color. Elige una pila de la Vía Láctea.";

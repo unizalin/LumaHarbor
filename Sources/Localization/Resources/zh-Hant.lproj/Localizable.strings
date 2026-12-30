@@ -1350,6 +1350,15 @@
 "Keep faint stars" = "暗星保留程度";
 "Bring Back All Stars" = "還原全部真星";
 "Fewer faint stars let the clouds of the Milky Way stand out. No star is removed or invented." = "暗星壓得越淡，銀河的雲氣越明顯。不會刪掉或多畫任何星星。";
+"Version of the look" = "版本";
+"Ultimate look" = "終極版";
+"Natural look" = "自然版";
+"Closer to the stack, with more faint stars." = "比較接近疊圖原本的樣子，暗星留得比較多。";
+"More contrast, so that the Milky Way stands out." = "對比較強，銀河更明顯。";
+"More contrast, so that the Milky Way stands out. There is an aurora, so its colors are only made a little stronger." = "對比較強，銀河更明顯。照片裡有極光，所以顏色只加強一點。";
+"Star brightness" = "星星亮度";
+"Dims all stars alike. The Milky Way, the sky and an aurora stay as they are." = "所有星星一起調暗。銀河、天空和極光不變。";
+"Reset %@" = "重設%@";
 "Show or hide star names, constellation lines and the middle of the Milky Way. They are never exported." = "顯示或隱藏星名、星座連線和銀河中線。不會匯出。";
 "From the photo, %@" = "照片裡記錄的 %@";
 "Star trails have no single stars any more, so their colors cannot be measured. Choose a stack of the Milky Way." = "星軌的星星已經拉成線，量不出顏色，也對不了星圖。請選銀河的疊圖。";
