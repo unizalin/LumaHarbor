@@ -491,6 +491,7 @@ final class CleanSkyTests: XCTestCase {
         let some = try await cleaner.clean(url, options: CleanSkyOptions(faintStars: 0.3, starLight: 0.4), in: folder, name: "some")
         XCTAssertEqual(try Data(contentsOf: plain.url), try Data(contentsOf: all.url))
         XCTAssertEqual(all.adjustments, some.adjustments)
+        XCTAssertTrue(all.hasAurora)
         let before = try Picture(all.url), after = try Picture(some.url)
 
         let bright = sky.stars.filter { $0.light >= 500 && $0.place.x > 30 && $0.place.y > 30 && $0.place.x < 546 && $0.place.y < 354 }
@@ -541,26 +542,28 @@ final class CleanSkyTests: XCTestCase {
 
     // MARK: - Versions
 
-    func testAnAuroraIsToldFromOtherLight() async throws {
-        func hasAurora(_ name: String, _ change: (inout Sky) -> Void) async throws -> Bool {
+    func testAnAuroraIsToldFromOtherLight() throws {
+        func hasAurora(_ name: String, _ change: (inout Sky) -> Void) throws -> Bool {
             var sky = Sky()
             change(&sky)
-            return try await clean().clean(try stack(sky, name), in: folder, name: "clean").hasAurora
+            let work = CleanSkyWork(progress: { _, _ in })
+            let painter = CleanSkyPainter(try StackedFile(stack(sky, name)), sky: nil, options: CleanSkyOptions(), work: work), look = try painter.look()
+            return painter.hasAurora(look, painter.findGround(look)?.share)
         }
         for (i, tint) in [SIMD3<Float>(1, 1, 1), SIMD3(0.9, 1, 1.7), SIMD3(0.8, 1, 0.6)].enumerated() {
             for light in [200, 900] as [Float] {
-                let found = try await hasAurora("aurora\(i)-\(light)") { ($0.aurora, $0.tint) = (light, tint) }
+                let found = try hasAurora("aurora\(i)-\(light)") { ($0.aurora, $0.tint) = (light, tint) }
                 XCTAssertTrue(found, "\(light), \(tint)")
             }
-            let clear = try await hasAurora("clear\(i)") { $0.tint = tint }
+            let clear = try hasAurora("clear\(i)") { $0.tint = tint }
             XCTAssertFalse(clear, "\(tint)")
         }
         // The yellow band above the horizon has too little blue, and is no aurora.
-        let haze = try await hasAurora("haze") { ($0.haze, $0.ground) = (150, 20) }
+        let haze = try hasAurora("haze") { ($0.haze, $0.ground) = (150, 20) }
         XCTAssertFalse(haze)
-        let lamp = try await hasAurora("lamp") { ($0.ground, $0.lamp) = (300, SIMD2(300, 350)) }
+        let lamp = try hasAurora("lamp") { ($0.ground, $0.lamp) = (300, SIMD2(300, 350)) }
         XCTAssertFalse(lamp)
-        let empty = try await hasAurora("empty") { ($0.band, $0.slope) = (0, .zero) }
+        let empty = try hasAurora("empty") { ($0.band, $0.slope) = (0, .zero) }
         XCTAssertFalse(empty)
     }
 
