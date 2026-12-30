@@ -92,6 +92,7 @@ This file is append-only. When a decision is replaced, retain the original entry
 - Decision: Existing `LocalAdjustmentKind.brush` / `LocalAdjustmentGeometry.brushStrokes` remain unchanged. New ordered `PhotoAdjustments.brushMasks` use their own model, coordinate mapping, render stage, preview/export wiring, and persistence; both may be present and render once each.
 - Reason: The two brush systems have different data contracts and compatibility histories. Reinterpreting or automatically converting the legacy local brush would risk data loss and alter established rendering semantics.
 - Impact: Integration tests must cover side-by-side persistence, rendering, undo/snapshot behavior, and removal of one system without mutating the other. No automatic legacy conversion or XMP mapping is introduced.
+- Update 2026-12-31: D-081 changes how saved `brushStrokes` with gaps between their points are drawn. The data contract stays the same.
 
 ## D-014 — PR #2 may enter main as a bounded Alpha exception
 
@@ -560,3 +561,19 @@ D-041 至 D-046 中不提交、不推送、不合併、不安裝與 iPad 凍結�
 - 新增的門檻：只調星星亮度時，銀河、天空和極光不變，星星旁沒有黑圈；終極版的顆粒最多是自然版的 1.5 倍；兩版的極光色相最多差 3 度；iPad 不能閃退，並回報實測的時間和記憶體。D-078 與 D-079 的門檻全部保留，量法如下。
 - 舊門檻用原預設值量（扣天空底光 100%、暗星保留 50%、星星亮度 100%），證明清理沒有退步。使用者看過數字與對照圖後同意：兩個版本的預設值可以低於舊門檻，想要更多星星就拉滑桿。原因是「暗星保留 5%」本身就會壓掉中等亮度的星（終極版留 19% 到 43%，自然版 80% 到 99.8%），最亮的星兩版都留 100%。兩個版本照樣要通過上面新增的門檻與 0.8% 的上限。
 - 安裝前先備份，並等使用者說 LumaHarbor 已經關閉。
+
+## D-081　遮罩筆刷畫成連續的一筆，舊照片也一起修
+
+- 日期：2026-12-31
+- 問題：「遮罩」裡的筆刷只在記錄到的點上各畫一個圓。拖得快、筆刷又小的時候，點距比筆刷還寬，預覽和匯出會斷成一顆一顆的點，畫面上的外框卻是連續的。「調整筆刷」沒有這個問題。
+- 決定：使用者看過修正前後的對照圖後，選擇「舊照片也一起修」。
+- 做法：兩點相距超過半徑的四分之一時，用同樣大小的圓補滿，和「調整筆刷」的間隔相同。`blendVersion` 維持 5，沒有新增欄位，也不改寫舊紀錄。
+- 舊照片的變化：
+  - 點距在半徑四分之一以內的筆畫，修正前後逐像素相同。
+  - 點距較寬但沒斷的柔邊筆畫，效果會稍微變強。一組星空實拍的亮度最多差約 5%。
+  - 斷成點的筆畫變成連續的一筆。
+- 和先前的做法不同：D-018 第 6 項、D-057、D-059 與 D-062 都讓舊照片維持原樣，這次是例外，不適用到其他修正。D-013 的「舊筆刷維持原樣」只剩資料格式仍然適用。
+- 理由：斷點不是使用者要的效果。若舊圖層保留原畫法，在上面補畫也還是會斷，要刪掉重畫。檢查時連得上的 Mac 照片資料夾都沒有用過這種筆刷，iPad 備份裡只有一張測試照片用過，修正前後相同。離線的來源沒有檢查。
+- 代價：長筆畫比較慢。150 個點時，預覽大小從約 0.05 秒變成 0.1 秒，全尺寸從約 0.75 秒變成 1.4 秒。10 到 40 個點的預覽差不到 3 毫秒。
+- 相容：沒有這項修正的 App 仍會畫出斷點。Mac 和 iPad 要一起更新，兩端看起來才會相同。
+- 範圍：只核准修正、測試與本機提交。推送、合併與安裝另外詢問。
