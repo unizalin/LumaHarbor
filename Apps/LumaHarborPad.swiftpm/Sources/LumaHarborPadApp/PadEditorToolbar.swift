@@ -15,6 +15,7 @@ struct PadPhotoNeighbors {
 struct PadEditorToolbar: ToolbarContent {
     @ObservedObject var model: PadEditorModel
     @ObservedObject var editor: EditorSession
+    @ObservedObject var skyMap: SkyMapState
     @ObservedObject var batchCoordinator: PadBatchAdjustmentCoordinator
     let exportedURL: URL?
     let selectedPhotoCount: Int
@@ -66,6 +67,7 @@ struct PadEditorToolbar: ToolbarContent {
             .accessibilityHint(Text(L10n.t("Show Inspector")))
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            SkyMapButton(map: skyMap)
             Button {
                 isPresentingExportOptions = true
             } label: {

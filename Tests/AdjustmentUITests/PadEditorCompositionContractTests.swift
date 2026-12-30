@@ -33,6 +33,21 @@ final class PadEditorCompositionContractTests: XCTestCase {
         )
     }
 
+    func testStarMapFollowsTheOpenPhotoAndBothCanvasLayouts() throws {
+        let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
+        let toolbar = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorToolbar.swift")
+        let canvas = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorCanvasView.swift")
+        XCTAssertTrue(root.contains(".onChange(of: editor.sourceURL, initial: true)"))
+        XCTAssertTrue(root.contains("skyMap.use(url, isStack: editor.photo?.metadata.stackedPhotoCount != nil)"))
+        XCTAssertTrue(root.contains(".onDisappear { skyMap.use(nil, isStack: false) }"))
+        XCTAssertEqual(root.components(separatedBy: "skyMap: skyMap").count - 1, 3)
+        XCTAssertTrue(toolbar.contains("SkyMapButton(map: skyMap)"))
+        XCTAssertTrue(canvas.contains("SkyMapLayer(map: skyMap, editor: editor, viewSize: viewportSize, imageFrame: frame)"))
+        XCTAssertTrue(canvas.contains("imageFrame.width * scale"))
+        XCTAssertTrue(canvas.contains("visibleViewport.offset.width"))
+        XCTAssertTrue(canvas.contains(".allowsHitTesting(false)"))
+    }
+
     func testRootDoesNotDeclareExtractedFeatureViews() throws {
         let root = try source("Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/PadEditorView.swift")
 

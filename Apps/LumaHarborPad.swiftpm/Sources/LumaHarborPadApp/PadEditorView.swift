@@ -46,6 +46,7 @@ struct PadEditorView: View {
     /// which is stable for the duration of one open-document session.
     /// Never holds a second copy of `PhotoAdjustments` or touches undo/redo.
     @StateObject private var inspector = PadInspectorCoordinator()
+    @StateObject private var skyMap = SkyMapState()
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
 
     /// P2 (`2026-09-10-shared-professional-inspector-catalog.md`): the same
@@ -146,6 +147,10 @@ struct PadEditorView: View {
             }
         }
         .prewarmSkyMask(for: editor)
+        .onChange(of: editor.sourceURL, initial: true) { _, url in
+            skyMap.use(url, isStack: editor.photo?.metadata.stackedPhotoCount != nil)
+        }
+        .onDisappear { skyMap.use(nil, isStack: false) }
         .overlay(alignment: .top) {
             if let colorLabelNotice {
                 HStack {
@@ -168,6 +173,7 @@ struct PadEditorView: View {
             PadEditorToolbar(
                 model: model,
                 editor: editor,
+                skyMap: skyMap,
                 batchCoordinator: batchCoordinator,
                 exportedURL: exportedURL,
                 selectedPhotoCount: library.selectedPhotoIDs.count,
@@ -369,6 +375,7 @@ struct PadEditorView: View {
                     Divider()
                     PadEditorCanvasView(
                         editor: editor,
+                        skyMap: skyMap,
                         library: library,
                         services: services,
                         canvasViewport: $workspaceState.canvasViewport,
@@ -395,6 +402,7 @@ struct PadEditorView: View {
                 VStack(spacing: 0) {
                     PadEditorCanvasView(
                         editor: editor,
+                        skyMap: skyMap,
                         library: library,
                         services: services,
                         canvasViewport: $workspaceState.canvasViewport,
