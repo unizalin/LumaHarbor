@@ -181,6 +181,36 @@ final class InspectorLayoutTests: AppViewModelTestCase {
         model.editor.close()
     }
 
+    /// A brightness range of 0.02 to 0.08 looked like 0.0 to 0.1.
+    func testMaskPositionAndBrightnessRangeShowTwoDecimals() async throws {
+        let model = try await makeModelWithOpenPhoto()
+        var geometry = LocalAdjustmentGeometry.neutral
+        (geometry.x, geometry.y) = (0.36, 0.45)
+        (geometry.luminanceMin, geometry.luminanceMax) = (0.02, 0.08)
+        let position = ["Horizontal": "0.36", "Vertical": "0.45"]
+        let brightness = ["Minimum": "0.02", "Maximum": "0.08"]
+        let shown: [(LocalAdjustmentKind, [String: String])] = [
+            (.linearGradient, position), (.radialGradient, position), (.brush, position), (.luminanceRange, brightness)
+        ]
+
+        for (kind, expected) in shown {
+            let mask = LocalAdjustment(kind: kind, geometry: geometry)
+            model.editor.updateAdjustments { $0.localAdjustments = [mask] }
+            model.editor.selectedLocalAdjustmentID = mask.id
+            let window = host(InspectorView(width: 300, initialTab: .local), width: 300, height: 2400, model: model)
+            defer { window.close() }
+            try await settle(window)
+
+            let fields = textFields(in: try XCTUnwrap(window.contentView)).filter(\.isEditable)
+            // The feather goes to 100 and keeps its one decimal.
+            for (name, text) in expected.merging(["Feather": "50.0"], uniquingKeysWith: { $1 }) {
+                let field = try XCTUnwrap(fields.first { $0.accessibilityLabel() == L10n.t(name) }, "\(name) of \(kind)")
+                XCTAssertEqual(field.stringValue, text, "\(name) of \(kind)")
+            }
+        }
+        model.editor.close()
+    }
+
     private func makeModelWithOpenPhoto() async throws -> LibraryViewModel {
         try seedPhotos(["DSC0001.ARW"])
         let services = try makeServices()

@@ -938,7 +938,7 @@ public struct LocalAdjustmentsPanel: View {
                 value: mask.geometry.luminanceMin ?? 0,
                 range: 0...1,
                 neutral: 0,
-                fractionDigits: 1,
+                fractionDigits: 2,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { geometry in
                         let maximum = geometry.luminanceMax ?? 1
@@ -962,7 +962,7 @@ public struct LocalAdjustmentsPanel: View {
                 value: mask.geometry.luminanceMax ?? 1,
                 range: 0...1,
                 neutral: 1,
-                fractionDigits: 1,
+                fractionDigits: 2,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { geometry in
                         let minimum = geometry.luminanceMin ?? 0
@@ -1063,7 +1063,7 @@ public struct LocalAdjustmentsPanel: View {
                 value: mask.geometry.x,
                 range: 0...1,
                 neutral: LocalAdjustmentGeometry.neutral.x,
-                fractionDigits: 1,
+                fractionDigits: 2,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.x = newValue }
                 },
@@ -1081,7 +1081,7 @@ public struct LocalAdjustmentsPanel: View {
                 value: mask.geometry.y,
                 range: 0...1,
                 neutral: LocalAdjustmentGeometry.neutral.y,
-                fractionDigits: 1,
+                fractionDigits: 2,
                 onChange: { newValue in
                     updateMaskGeometry(mask) { $0.y = newValue }
                 },
