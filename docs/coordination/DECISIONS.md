@@ -578,3 +578,12 @@ D-041 至 D-046 中不提交、不推送、不合併、不安裝與 iPad 凍結�
 - App 名稱與執行檔名稱分開：Mac 的檔案是 `Rinascura.app`，裡面的執行檔仍是 `LumaHarbor`。安裝腳本會先備份，再把 `/Applications` 裡識別碼相同的舊 `LumaHarbor.app` 移到垃圾桶，所以不會留下兩份。識別碼不同的 App 不會被動到。
 - 圖示只有一份來源 `Resources/AppIcon.icon`，由系統加圓角並產生深色與單色版本。同時放舊式的小圖示時，Xcode 27.2 不會採用，所以 16、24、32 px 的微調版是另外的資產，不在 App 圖示裡。
 - 不註冊商標或網域，不發布 App Store。合併與正式安裝要等使用者看過驗收結果。
+
+## D-083　GitHub 倉庫改名為 Rinascura，專案資料夾只加捷徑
+
+- 日期：2026-12-31
+- 決定：使用者要求 GitHub 倉庫與專案資料夾也改名。倉庫從 `unizalin/LumaHarbor` 改為 `unizalin/Rinascura`，已完成。
+- GitHub 會把舊網址、舊的 PR 連結與舊的 `git` 位址轉到新的。不要再用 `LumaHarbor` 建立新倉庫，否則轉址會失效。歷史文件裡的舊連結保留不改。
+- 專案資料夾仍是 `LumaHarbor`。使用者選擇只在旁邊加一個捷徑（symlink）`Rinascura`，指到原資料夾。原因：正式圖庫的照片來源 `Sony-ARW` 在 `Fixtures/Private/Sony-ARW`，改資料夾名稱會改變照片的路徑，也會影響既有的 worktree。
+- 新的 worktree、腳本與設定繼續使用原資料夾的路徑。刪除捷徑不會影響原資料夾。以後要真的改資料夾名稱，先用複本試做，再備份並取得使用者同意。
+- D-082 列出的內部識別仍然不改：識別碼、執行檔、module、target 與資料路徑。

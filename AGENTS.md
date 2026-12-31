@@ -1,6 +1,6 @@
 # LumaHarbor Agent Rules
 
-The product name is Rinascura since D-082. The repository, modules, targets, bundle identifiers and data folders keep the name LumaHarbor.
+The product name is Rinascura since D-082. The GitHub repository is `unizalin/Rinascura` since D-083. Modules, targets, bundle identifiers and data folders keep the name LumaHarbor.
 
 ## Language
 
