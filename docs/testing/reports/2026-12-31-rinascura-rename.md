@@ -1,6 +1,6 @@
 # 改名 Rinascura 與新圖示的驗收結果（2026-12-31）
 
-依 [D-082](../../coordination/DECISIONS.md) 開發。撰寫者 Claude，分支 `claude/rinascura-rebrand`，基底 `1dac3498`，產品程式碼 `0d3fad27`。版本仍是 0.3.2（8）。還沒合併，也沒有安裝到正式的 Mac 或 iPad。
+依 [D-082](../../coordination/DECISIONS.md) 開發。撰寫者 Claude，分支 `claude/rinascura-rebrand`，基底 `1dac3498`，產品程式碼 `0d3fad27`。版本仍是 0.3.2（8）。以 [PR #213](https://github.com/unizalin/LumaHarbor/pull/213) 合併。安裝結果記在 [CURRENT.md](../../coordination/CURRENT.md)。
 
 測試只用複製出來的 6 張 RAW 與新建的測試圖庫。沒有開啟、修改或移動正式圖庫。環境是 macOS 26.7.5、Xcode 27.2、iPad Pro 11 吋模擬器（iPadOS 26.5）。
 
