@@ -382,7 +382,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             guard !report.failures.isEmpty || report.activePointerWasUnreadable else { return }
             alert = EditorAlert(
                 title: L10n.t("Startup cleanup incomplete"),
-                message: L10n.t("LumaHarbor couldn't finish cleaning up an earlier interrupted import."),
+                message: L10n.t("Rinascura couldn't finish cleaning up an earlier interrupted import."),
                 nextStep: nil
             )
         } catch PhotoDocumentError.importInProgress {
@@ -391,7 +391,7 @@ public final class PhotoDocumentEditor: ObservableObject {
         } catch {
             alert = EditorAlert(
                 title: L10n.t("Startup cleanup incomplete"),
-                message: L10n.t("LumaHarbor couldn't check for interrupted imports on launch."),
+                message: L10n.t("Rinascura couldn't check for interrupted imports on launch."),
                 nextStep: nil
             )
         }
@@ -511,27 +511,27 @@ public final class PhotoDocumentEditor: ObservableObject {
         // the other (a fresh bookmark recorded against a stale URL, or
         // vice versa, would silently break the *next* restore).
         guard let bookmark = try? dependencies.makeBookmark(resolvedURL) else {
-            cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember access to this photo for next time.")
+            cleanupDiagnostic = L10n.t("Rinascura couldn't remember access to this photo for next time.")
             return relocated(document, to: resolvedURL, bookmarkData: document.sourceBookmarkData)
         }
         do {
             try await dependencies.store.updateInPlaceLocation(newURL: resolvedURL, bookmarkData: bookmark, documentID: document.id)
             return try await dependencies.store.loadDocument(id: document.id)
         } catch {
-            cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember access to this photo for next time.")
+            cleanupDiagnostic = L10n.t("Rinascura couldn't remember access to this photo for next time.")
             return relocated(document, to: resolvedURL, bookmarkData: bookmark)
         }
     }
 
     private func refreshBookmark(for url: URL, documentID: UUID) async {
         guard let refreshed = try? dependencies.makeBookmark(url) else {
-            cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember access to this photo for next time.")
+            cleanupDiagnostic = L10n.t("Rinascura couldn't remember access to this photo for next time.")
             return
         }
         do {
             try await dependencies.store.updateSourceBookmark(refreshed, documentID: documentID)
         } catch {
-            cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember access to this photo for next time.")
+            cleanupDiagnostic = L10n.t("Rinascura couldn't remember access to this photo for next time.")
         }
     }
 
@@ -583,19 +583,19 @@ public final class PhotoDocumentEditor: ObservableObject {
         case PhotoDocumentError.documentNotFound:
             return EditorAlert(
                 title: title,
-                message: L10n.t("LumaHarbor couldn't find this photo's saved document."),
+                message: L10n.t("Rinascura couldn't find this photo's saved document."),
                 nextStep: L10n.t("Choose the file again from Files.")
             )
         case RestoreError.missingBookmark:
             return EditorAlert(
                 title: title,
-                message: L10n.t("LumaHarbor no longer has access to this file."),
+                message: L10n.t("Rinascura no longer has access to this file."),
                 nextStep: L10n.t("Choose the file again from Files.")
             )
         case RestoreError.accessDenied:
             return EditorAlert(
                 title: title,
-                message: L10n.t("LumaHarbor no longer has access to this file."),
+                message: L10n.t("Rinascura no longer has access to this file."),
                 nextStep: L10n.t("Reconnect the drive, then try again.")
             )
         default:
@@ -616,7 +616,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             scope.stop()
             alert = EditorAlert(
                 title: L10n.t("Couldn't open this photo"),
-                message: L10n.t("LumaHarbor couldn't get permission to read this file."),
+                message: L10n.t("Rinascura couldn't get permission to read this file."),
                 nextStep: L10n.t("Choose the file again from Files.")
             )
             return
@@ -663,7 +663,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             scope.stop()
             alert = EditorAlert(
                 title: L10n.t("Couldn't open this photo"),
-                message: L10n.t("LumaHarbor couldn't get permission to read this file."),
+                message: L10n.t("Rinascura couldn't get permission to read this file."),
                 nextStep: L10n.t("Choose the file again from Files.")
             )
             return
@@ -720,7 +720,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                 // document is untouched and the user can try picking again.
                 self.alert = EditorAlert(
                     title: L10n.t("That's not the same photo"),
-                    message: L10n.t("This file doesn't match the photo LumaHarbor is trying to reconnect."),
+                    message: L10n.t("This file doesn't match the photo Rinascura is trying to reconnect."),
                     nextStep: L10n.t("Choose the file again from Files.")
                 )
             } catch RelinkError.sourceModifiedDuringRelink {
@@ -732,7 +732,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                 // touched and the user can simply try again.
                 self.alert = EditorAlert(
                     title: L10n.t("That's not the same photo"),
-                    message: L10n.t("This file changed while LumaHarbor was checking it."),
+                    message: L10n.t("This file changed while Rinascura was checking it."),
                     nextStep: L10n.t("Choose the file again from Files.")
                 )
             } catch RelinkError.legacyFullDigestUnavailable {
@@ -744,7 +744,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                 // have nothing else to try if not this same prompt again.
                 self.alert = EditorAlert(
                     title: L10n.t("Can't verify this photo"),
-                    message: L10n.t("This file is too large for LumaHarbor to safely confirm it's the same photo."),
+                    message: L10n.t("This file is too large for Rinascura to safely confirm it's the same photo."),
                     nextStep: nil
                 )
             } catch {
@@ -893,7 +893,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't finish saving the photo you had open."),
+                        message: L10n.t("Rinascura couldn't finish saving the photo you had open."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -918,7 +918,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't remember this photo for next time."),
+                        message: L10n.t("Rinascura couldn't remember this photo for next time."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -1023,7 +1023,7 @@ public final class PhotoDocumentEditor: ObservableObject {
     private func offlineSourceAlert() -> EditorAlert {
         EditorAlert(
             title: L10n.t("Couldn't open this photo"),
-            message: L10n.t("LumaHarbor no longer has access to this file."),
+            message: L10n.t("Rinascura no longer has access to this file."),
             nextStep: L10n.t("Reconnect the source, then try again.")
         )
     }
@@ -1122,7 +1122,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                         self.isPreparingDocument = false
                         self.alert = EditorAlert(
                             title: L10n.t("Couldn't switch photos"),
-                            message: L10n.t("LumaHarbor couldn't finish saving the photo you had open."),
+                            message: L10n.t("Rinascura couldn't finish saving the photo you had open."),
                             nextStep: L10n.t("Try again.")
                         )
                         return
@@ -1140,7 +1140,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                         self.isPreparingDocument = false
                         self.alert = EditorAlert(
                             title: L10n.t("Couldn't switch photos"),
-                            message: L10n.t("LumaHarbor couldn't remember this photo for next time."),
+                            message: L10n.t("Rinascura couldn't remember this photo for next time."),
                             nextStep: L10n.t("Try again.")
                         )
                         return
@@ -1154,7 +1154,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                         do {
                             try await self.dependencies.store.updateSourceBookmark(bookmarkData, documentID: existingDocument.id)
                         } catch {
-                            self.cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember access to this photo for next time.")
+                            self.cleanupDiagnostic = L10n.t("Rinascura couldn't remember access to this photo for next time.")
                         }
                     }
 
@@ -1214,7 +1214,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't finish saving the photo you had open."),
+                        message: L10n.t("Rinascura couldn't finish saving the photo you had open."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -1232,7 +1232,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't remember this photo for next time."),
+                        message: L10n.t("Rinascura couldn't remember this photo for next time."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -1333,7 +1333,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't finish saving the photo you had open."),
+                        message: L10n.t("Rinascura couldn't finish saving the photo you had open."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -1347,7 +1347,7 @@ public final class PhotoDocumentEditor: ObservableObject {
                     self.isPreparingDocument = false
                     self.alert = EditorAlert(
                         title: L10n.t("Couldn't switch photos"),
-                        message: L10n.t("LumaHarbor couldn't remember this photo for next time."),
+                        message: L10n.t("Rinascura couldn't remember this photo for next time."),
                         nextStep: L10n.t("Try again.")
                     )
                     return
@@ -1396,7 +1396,7 @@ public final class PhotoDocumentEditor: ObservableObject {
 
     private func recordIfIncomplete(_ report: PhotoDocumentRollbackReport) {
         guard !report.isFullyCleaned else { return }
-        cleanupDiagnostic = L10n.t("LumaHarbor couldn't finish cleaning up after a photo that failed to open.")
+        cleanupDiagnostic = L10n.t("Rinascura couldn't finish cleaning up after a photo that failed to open.")
     }
 
     /// Retries durably finalizing `unfinalizedCreation`, if there is one.
@@ -1520,7 +1520,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             try await dependencies.store.saveActiveDocumentID(document.id)
         } catch {
             guard isCurrent(token), !Task.isCancelled else { return }
-            cleanupDiagnostic = L10n.t("LumaHarbor couldn't remember this photo for next time.")
+            cleanupDiagnostic = L10n.t("Rinascura couldn't remember this photo for next time.")
         }
         guard isCurrent(token), !Task.isCancelled else { return }
         isPreparingDocument = false
@@ -1576,7 +1576,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             isPreparingDocument = false
             alert = EditorAlert(
                 title: L10n.t("Couldn't close this photo"),
-                message: L10n.t("LumaHarbor couldn't finish saving this photo."),
+                message: L10n.t("Rinascura couldn't finish saving this photo."),
                 nextStep: L10n.t("Try again.")
             )
             return false
@@ -1595,7 +1595,7 @@ public final class PhotoDocumentEditor: ObservableObject {
             isPreparingDocument = false
             alert = EditorAlert(
                 title: L10n.t("Couldn't close this photo"),
-                message: L10n.t("LumaHarbor couldn't remember that this photo was closed."),
+                message: L10n.t("Rinascura couldn't remember that this photo was closed."),
                 nextStep: L10n.t("Try again.")
             )
             return false

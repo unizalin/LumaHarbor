@@ -84,7 +84,7 @@ struct PadLibrarySidebar: View {
                                 Button(role: .destructive) {
                                     pendingRemoval = source
                                 } label: {
-                                    Label(L10n.t("Remove from LumaHarbor"), systemImage: "trash")
+                                    Label(L10n.t("Remove from Rinascura"), systemImage: "trash")
                                 }
                             }
                             .contextMenu {
@@ -171,7 +171,7 @@ struct PadLibrarySidebar: View {
             titleVisibility: .visible,
             presenting: pendingRemoval
         ) { source in
-            Button(L10n.t("Remove from LumaHarbor"), role: .destructive) {
+            Button(L10n.t("Remove from Rinascura"), role: .destructive) {
                 pendingRemoval = nil
                 Task {
                     await library.removeSource(source.id)
@@ -199,7 +199,7 @@ struct PadLibrarySidebar: View {
         case .addingSource:
             return (
                 L10n.t("Adding source…"),
-                L10n.t("LumaHarbor is registering this folder without moving or changing your RAW files.")
+                L10n.t("Rinascura is registering this folder without moving or changing your RAW files.")
             )
         case .scanningSource:
             return (
@@ -246,7 +246,7 @@ struct PadLibrarySidebar: View {
         Button(role: .destructive) {
             pendingRemoval = source
         } label: {
-            Label(L10n.t("Remove from LumaHarbor"), systemImage: "trash")
+            Label(L10n.t("Remove from Rinascura"), systemImage: "trash")
         }
     }
 

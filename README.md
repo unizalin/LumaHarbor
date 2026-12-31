@@ -1,8 +1,24 @@
-# LumaHarbor
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Resources/Brand/A-display/symbol-dark-transparent.svg">
+    <img src="Resources/Brand/A-display/symbol-light-transparent.svg" width="200" alt="">
+  </picture>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Resources/Brand/A-display/wordmark-dark-transparent.svg">
+    <img src="Resources/Brand/A-display/wordmark-light-transparent.svg" width="420" alt="RINASCURA">
+  </picture>
+</p>
 
-LumaHarbor 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RAW 相片編輯器。專案以 SwiftUI、Core Image、CryptoKit 與 SQLite 獨立實作，屬於參考 AwayPhotoRawEditor 功能方向的二次開發專案。
+<p align="center">讓影像在暗處重生<br>Bring images to light.</p>
 
-> **目前狀態：**發布前 Alpha，產品版本 0.3.0（build 6）。LumaHarbor 的目標是取代日常的 Lightroom Classic 修圖流程。0.3.0 已完成漸變濾鏡與遮罩組合、局部色票與參數擴充、局部雙色漸層與分離色調、選擇性批次同步，以及外接來源的可攜 sidecar，Mac 與實體 iPad 均已安裝。下一個版本 0.3.x 是 AI 天空遮罩，之後是 0.4.0 的 AI 降噪。實體鍵盤、Apple Pencil、VoiceOver、外接 SD 卡來源、Lightroom 對等與灰卡色彩仍待驗證。最新結果見 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。測試時請使用相片副本或已有完整備份的圖庫。
+# Rinascura
+
+Rinascura 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RAW 相片編輯器。專案以 SwiftUI、Core Image、CryptoKit 與 SQLite 獨立實作，屬於參考 AwayPhotoRawEditor 功能方向的二次開發專案。
+
+> **名稱：**這個 App 原本叫 LumaHarbor，2026 年底改名為 Rinascura。它是同一個 App：圖庫、修圖紀錄與設定都沿用，資料夾 `.lumaharbor`、程式識別碼與原始碼裡的內部名稱也維持不變（[D-082](docs/coordination/DECISIONS.md)）。
+
+> **目前狀態：**發布前 Alpha，產品版本 0.3.0（build 6）。Rinascura 的目標是取代日常的 Lightroom Classic 修圖流程。0.3.0 已完成漸變濾鏡與遮罩組合、局部色票與參數擴充、局部雙色漸層與分離色調、選擇性批次同步，以及外接來源的可攜 sidecar，Mac 與實體 iPad 均已安裝。下一個版本 0.3.x 是 AI 天空遮罩，之後是 0.4.0 的 AI 降噪。實體鍵盤、Apple Pencil、VoiceOver、外接 SD 卡來源、Lightroom 對等與灰卡色彩仍待驗證。最新結果見 [`docs/coordination/CURRENT.md`](docs/coordination/CURRENT.md)。測試時請使用相片副本或已有完整備份的圖庫。
 
 ## 功能重點
 
@@ -26,7 +42,7 @@ LumaHarbor 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RA
 ## 系統需求
 
 - macOS 14 以上
-- 與 Xcode 版本相符的 Command Line Tools
+- Xcode 26 以上（App 圖示採用 `.icon` 格式）與版本相符的 Command Line Tools
 - Xcode Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`）
 - iPad 版需要 iOS／iPadOS 17 以上
 
@@ -42,7 +58,7 @@ swift run LumaHarbor
 
 ```sh
 Scripts/build-app-bundle.sh release
-open build/LumaHarbor.app
+open build/Rinascura.app
 ```
 
 這個指令會建立 ad-hoc 簽章的開發版本，適合本機測試，不是已受 Apple 信任的公開發行版本。分享前請先閱讀[小規模 Alpha 散布指南](docs/testing/beta/SMALL_GROUP_ALPHA.md)。
@@ -73,14 +89,14 @@ Scripts/package-mac-release.sh release
 2. 開啟前驗證 ZIP：
 
    ```sh
-   shasum -a 256 LumaHarbor-<version>.zip
+   shasum -a 256 Rinascura-<version>.zip
    ```
 
 3. 將終端機算出的結果與 `.sha256` 檔內容比對；相同才繼續。
-4. 解壓縮 ZIP，將 `LumaHarbor.app` 移到「應用程式」後開啟。
+4. 解壓縮 ZIP，將 `Rinascura.app` 移到「應用程式」後開啟。
 5. ad-hoc Alpha 版本第一次啟動時，請在 Finder 對 App 按右鍵並選「打開」。若仍被阻擋，確認來源及 checksum 後，到「系統設定 > 隱私權與安全性」選「仍要打開」。
 
-SHA-256 只用來核對檔案是否完整，使用者不需要把它輸入 LumaHarbor。請勿要求使用者停用整台 Mac 的 Gatekeeper；完成 Developer ID 簽章與 notarization 的版本不需要上述 Alpha 例外操作。
+SHA-256 只用來核對檔案是否完整，使用者不需要把它輸入 Rinascura。請勿要求使用者停用整台 Mac 的 Gatekeeper；完成 Developer ID 簽章與 notarization 的版本不需要上述 Alpha 例外操作。
 
 ## 在 iPad 執行
 
@@ -98,7 +114,7 @@ SHA-256 只用來核對檔案是否完整，使用者不需要把它輸入 LumaH
 ### macOS
 
 1. 準備相片副本或已有完整備份的資料夾。Alpha 測試請勿使用唯一一份圖庫。
-2. 啟動 LumaHarbor，選擇 **Add Photo Folder…**。
+2. 啟動 Rinascura，選擇 **Add Photo Folder…**。
 3. 等待索引完成，再從圖庫開啟 RAW 相片。
 4. 調整曝光、四通道曲線、色彩分離、鏡頭校正、局部遮罩（含離線 AI 主體分割）或幾何透視，也可隨時切換原圖／編輯後比較模式。
 5. 在右側檢視器切換至 **Snapshots** 分頁，隨時記錄不同調光版本的快照，並可進行單鍵還原（支援單筆 Compound Undo 撤銷還原）或與當前編輯狀態進行 A/B 比較；亦可開啟高光裁切（紅）、陰影死黑（藍）、色域警告（黃）與軟體打樣。
@@ -110,7 +126,7 @@ SHA-256 只用來核對檔案是否完整，使用者不需要把它輸入 LumaH
 
 ### iPadOS
 
-1. 在圖庫點「來源」→「加入來源」，選擇 APFS、exFAT 或「檔案」提供者中的 RAW 資料夾（原位使用）；或點「開啟 RAW…」把單張檔案複製成 App 副本。目前不支援在「檔案」App 以「打開方式」直接交給 LumaHarbor。
+1. 在圖庫點「來源」→「加入來源」，選擇 APFS、exFAT 或「檔案」提供者中的 RAW 資料夾（原位使用）；或點「開啟 RAW…」把單張檔案複製成 App 副本。目前不支援在「檔案」App 以「打開方式」直接交給 Rinascura。
 2. 使用側邊欄切換來源、App 副本或最近編輯，並以搜尋、排序、評分、旗標及關鍵字縮小結果。
 3. 點選相片進入編輯器。工具列可切換 Adjust、Geometry、Local、Preset 與 Info；視窗寬度改變時會自動調整為側邊 inspector 或底部面板。
 4. Adjust 可輸入精確數值；需要套用到其他相片時，可複製／貼上調整或對多選相片執行批次同步，再使用複合復原撤銷整批操作。
@@ -131,10 +147,10 @@ Scripts/package-mac-release.sh release
 
 產物會放在 `dist/`：
 
-- `LumaHarbor-<version>.zip`
+- `Rinascura-<version>.zip`
 - 同名的 `.zip.sha256`
 
-將 ZIP、checksum、產品版本、內部 build 與對應的測試 commit 一起提供。對方只需要驗證 checksum、解壓縮並開啟 `LumaHarbor.app`；ad-hoc Alpha 第一次啟動可能要在 Finder 按右鍵選「打開」，或到「系統設定 > 隱私權與安全性」選「仍要打開」。不需要提供或匯出你的 Apple 開發憑證，也不要要求對方關閉 Gatekeeper。
+將 ZIP、checksum、產品版本、內部 build 與對應的測試 commit 一起提供。對方只需要驗證 checksum、解壓縮並開啟 `Rinascura.app`；ad-hoc Alpha 第一次啟動可能要在 Finder 按右鍵選「打開」，或到「系統設定 > 隱私權與安全性」選「仍要打開」。不需要提供或匯出你的 Apple 開發憑證，也不要要求對方關閉 Gatekeeper。
 
 每個 semantic version 只保留一份 ZIP 與同名 checksum；若要重新發布相同版本的產品，請先增加 patch version，再分享新的壓縮檔。不要沿用較舊的 Alpha 壓縮檔。
 
@@ -148,11 +164,11 @@ swift test
 Scripts/test-parallel.py   # 同一套測試分組同時跑，漏跑或當掉也算失敗
 swift run LumaHarborDiagnosticsCLI
 swift run LumaHarborDiagnosticsCLI --json
-Scripts/verify-release-privacy.sh build/LumaHarbor.app
+Scripts/verify-release-privacy.sh build/Rinascura.app
 Scripts/tests/test-install-scripts.sh   # 用假的 App 與圖庫測試下面兩個指令
 ```
 
-要操作畫面時，開隔離的測試版，不要直接開 `build/LumaHarbor.app`。測試版有自己的圖庫，碰不到正式圖庫；沒有隔離好就不會啟動：
+要操作畫面時，開隔離的測試版，不要直接開 `build/Rinascura.app`。測試版有自己的圖庫，碰不到正式圖庫；沒有隔離好就不會啟動：
 
 ```sh
 Scripts/run-isolated-mac.sh <測試資料夾>
@@ -162,9 +178,9 @@ Scripts/run-isolated-mac.sh <測試資料夾>
 
 ### 產品版本推送後的本機同步
 
-正式產品版本經授權推送到 `origin/main` 後，開發機上的 `/Applications/LumaHarbor.app` 應以同一個 `main` SHA 重新建置及更新，並核對產品版本、內部 build、簽章與啟動狀態。若已配對的實體 iPad 可透過 USB 或 Wi-Fi 連線，也應安裝同一個 SHA 的 signed Release、核對裝置產品版本與內部 build，並執行啟動 smoke test。
+正式產品版本經授權推送到 `origin/main` 後，開發機上的 `/Applications/Rinascura.app` 應以同一個 `main` SHA 重新建置及更新，並核對產品版本、內部 build、簽章與啟動狀態。若已配對的實體 iPad 可透過 USB 或 Wi-Fi 連線，也應安裝同一個 SHA 的 signed Release、核對裝置產品版本與內部 build，並執行啟動 smoke test。
 
-兩台裝置各用一個指令完成。它會先檢查、建置並備份，裝完再比對資料；LumaHarbor 開著時不會安裝，也不會替你關閉。加上 `--check` 只檢查，不安裝：
+兩台裝置各用一個指令完成。它會先檢查、建置並備份，裝完再比對資料；Rinascura 開著時不會安裝，也不會替你關閉。加上 `--check` 只檢查，不安裝：
 
 ```sh
 Scripts/install-release.sh mac
@@ -183,7 +199,7 @@ Scripts/install-release.sh ipad
 - iPad 真機需要使用者自己的 Development Team 簽章；外部測試者需使用自己的 Xcode 簽章，或由付費開發者透過 TestFlight／Ad Hoc 散布。
 - 日文、韓文、簡體中文、德文、法文與西班牙文含機器輔助翻譯，正式發布前仍需母語使用者複核。
 - 實體鍵盤、Apple Pencil、VoiceOver、Stage Manager 與外接 SD 卡來源的 iPad 實機驗收仍待執行。
-- iPad 不支援從「檔案」App 以「打開方式」直接交給 LumaHarbor；請在 App 內使用「加入來源」或「開啟 RAW…」（[D-016](docs/coordination/DECISIONS.md)）。
+- iPad 不支援從「檔案」App 以「打開方式」直接交給 Rinascura；請在 App 內使用「加入來源」或「開啟 RAW…」（[D-016](docs/coordination/DECISIONS.md)）。
 - Lightroom 色彩對等（Gate 2）尚未通過，Adobe 相容 renderer 預設關閉。
 
 ## 路線圖
@@ -194,7 +210,7 @@ Scripts/install-release.sh ipad
 
 ## 資料與隱私
 
-LumaHarbor 只讀取使用者明確選擇的資料夾。依使用流程不同，App 可能在來源相片旁儲存 `.lumaharbor` sidecar，並在使用者的 Application Support 容器保存索引、bookmark、縮圖、預設集與 App 副本。這些本機資料可能包含檔名與中繼資料，LumaHarbor 不會再額外加密。
+Rinascura 只讀取使用者明確選擇的資料夾。依使用流程不同，App 可能在來源相片旁儲存 `.lumaharbor` sidecar，並在使用者的 Application Support 容器保存索引、bookmark、縮圖、預設集與 App 副本。這些本機資料可能包含檔名與中繼資料，Rinascura 不會再額外加密。
 
 來源 RAW 應保持不變。若發現涉及安全或隱私的問題，請依 [`SECURITY.md`](SECURITY.md) 的方式回報，不要直接公開在 Issue。
 
@@ -206,14 +222,14 @@ Mac MVP 設計位於 [`docs/superpowers/specs/2026-08-13-mac-first-mvp-design.md
 
 ## 授權
 
-LumaHarbor 以 [MIT License](LICENSE) 授權。
+Rinascura 以 [MIT License](LICENSE) 授權。
 
 ## 原始專案標示與二次開發
 
-LumaHarbor 是參考 [AwayPhotoRawEditor](https://github.com/awaysu/AwayPhotoRawEditor) 功能方向，為 macOS／iPadOS 重新獨立實作的二次開發專案。
+Rinascura 是參考 [AwayPhotoRawEditor](https://github.com/awaysu/AwayPhotoRawEditor) 功能方向，為 macOS／iPadOS 重新獨立實作的二次開發專案。
 
 - **原始專案：**[AwayPhotoRawEditor](https://github.com/awaysu/AwayPhotoRawEditor)
 - **原作者：**[Awaysu](https://github.com/awaysu)
 - **原始專案授權：**原始儲存庫標示為 BSD 3-Clause
 
-重新散布 LumaHarbor 時請保留上述標示。LumaHarbor 與 AwayPhotoRawEditor 或其作者沒有隸屬或背書關係；本儲存庫不重新散布 AwayPhotoRawEditor 的原始碼、圖稿、圖示或介面素材。LumaHarbor 自行實作的程式碼仍依 [MIT License](LICENSE) 提供。
+重新散布 Rinascura 時請保留上述標示。Rinascura 與 AwayPhotoRawEditor 或其作者沒有隸屬或背書關係；本儲存庫不重新散布 AwayPhotoRawEditor 的原始碼、圖稿、圖示或介面素材。Rinascura 自行實作的程式碼仍依 [MIT License](LICENSE) 提供。

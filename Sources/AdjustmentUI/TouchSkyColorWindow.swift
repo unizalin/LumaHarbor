@@ -47,7 +47,7 @@ public struct TouchSkyColorWindow: View {
                 ready
             case .saving, .finished:
                 ProgressView(L10n.t("Saving…")).touchWindowRow()
-                nightSkyNote(L10n.t("Keep LumaHarbor open until the work finishes."))
+                nightSkyNote(L10n.t("Keep Rinascura open until the work finishes."))
             }
         }
         .interactiveDismissDisabled()

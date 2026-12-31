@@ -50,7 +50,7 @@ final class PadNightSkyContractTests: XCTestCase {
             XCTAssertTrue(view.contains("TouchWindowPicker("))
             XCTAssertTrue(view.contains("TouchWindowField("))
             XCTAssertTrue(view.contains(".interactiveDismissDisabled()"))
-            XCTAssertTrue(view.contains("Keep LumaHarbor open until the work finishes."))
+            XCTAssertTrue(view.contains("Keep Rinascura open until the work finishes."))
             XCTAssertFalse(view.contains("Form {"))
         }
         XCTAssertTrue(stack.contains("StarStackComparison(session: session"))

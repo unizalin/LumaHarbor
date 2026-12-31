@@ -52,10 +52,10 @@ final class ReleaseVersionContractTests: XCTestCase {
 
     func testPublicDocumentationUsesVersionOnlyArtifactNames() throws {
         let readme = try text("README.md")
-        let legacyArchiveName = "LumaHarbor-<version>" + "-<build>.zip"
+        let legacyArchiveName = "Rinascura-<version>" + "-<build>.zip"
         let legacyProductName = "0.1.0 " + "(3)"
 
-        XCTAssertTrue(readme.contains("LumaHarbor-<version>.zip"))
+        XCTAssertTrue(readme.contains("Rinascura-<version>.zip"))
         XCTAssertFalse(readme.contains(legacyArchiveName))
         XCTAssertFalse(readme.contains(legacyProductName))
     }

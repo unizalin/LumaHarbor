@@ -200,10 +200,13 @@ final class PadLibraryAccessibilityContractTests: XCTestCase {
             source.contains("let onAddSource: () -> Void"),
             "PadLibraryGrid must receive an add-source action from the parent view"
         )
+        let firstRun = try XCTUnwrap(source.components(separatedBy: "private var firstRun: some View {").last?
+            .components(separatedBy: "\n    }\n").first)
         XCTAssertTrue(
-            source.contains("Button(L10n.t(\"Add Source\"), action: onAddSource)"),
+            firstRun.contains("Button(action: onAddSource) {\n                Text(L10n.t(\"Add Source\"))"),
             "the empty library state must include a visible Add Source button"
         )
+        XCTAssertTrue(source.contains("if isFirstRun {"), "the library without a source must show that state")
     }
 
     /// Real-device V2.1 regression, round 2: routing the main empty-state

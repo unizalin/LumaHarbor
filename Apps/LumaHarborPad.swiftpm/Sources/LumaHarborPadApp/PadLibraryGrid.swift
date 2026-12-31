@@ -227,7 +227,7 @@ struct PadLibraryGrid: View {
             if !library.photos.isEmpty {
                 gridScrollView
             } else if isShowingEmptyState {
-                emptyState
+                if isFirstRun { firstRun } else { emptyState }
             } else {
                 // The flag filter hid every loaded photo; more are on their way.
                 ProgressView(L10n.t("Loading more photos…"))
@@ -243,16 +243,15 @@ struct PadLibraryGrid: View {
     /// `.smart` (`.all`/`.recentlyEdited`/`.appStorage`) never resolves to a
     /// source here, so an aggregate scope spanning sources in different
     /// states never gets misattributed to just one of them; it falls
-    /// through to the generic "no sources"/"no supported RAW" copy instead.
-    private var emptyStateContent: (title: String, description: String, systemImage: String, showsAddSource: Bool) {
+    /// through to the generic "no supported RAW" copy instead.
+    private var emptyStateContent: (title: String, description: String, systemImage: String) {
         if !library.searchText.isEmpty {
             return (
                 L10n.t("No photos match this search"),
                 library.currentQuery.hasFilters
                     ? L10n.t("Try a different filename, or clear the search or the filters.")
                     : L10n.t("Try a different filename, or clear the search to see all photos."),
-                "magnifyingglass",
-                false
+                "magnifyingglass"
             )
         }
         if library.currentQuery.hasFilters {
@@ -262,8 +261,7 @@ struct PadLibraryGrid: View {
                     format: L10n.t("Current filters: %@"),
                     library.activeFilters.map(\.title).joined(separator: L10n.t(", "))
                 ),
-                "line.3.horizontal.decrease.circle",
-                false
+                "line.3.horizontal.decrease.circle"
             )
         }
         if let folder = selectedFolder {
@@ -272,38 +270,26 @@ struct PadLibraryGrid: View {
                 return (
                     L10n.t("This source is offline"),
                     L10n.t("Connect the drive again, or make the Files location available, then reconnect the source."),
-                    "externaldrive.badge.xmark",
-                    false
+                    "externaldrive.badge.xmark"
                 )
             case .needsAuthorization:
                 return (
                     L10n.t("This source needs access"),
-                    L10n.t("Choose the original folder again so LumaHarbor can verify it is the same source."),
-                    "lock",
-                    false
+                    L10n.t("Choose the original folder again so Rinascura can verify it is the same source."),
+                    "lock"
                 )
             case .ready, .readOnly:
                 return (
                     L10n.t("No supported RAW files found"),
-                    L10n.t("This source doesn't contain any RAW files LumaHarbor can open yet."),
-                    "photo.on.rectangle.angled",
-                    false
+                    L10n.t("This source doesn't contain any RAW files Rinascura can open yet."),
+                    "photo.on.rectangle.angled"
                 )
             }
         }
-        if library.sources.isEmpty {
-            return (
-                L10n.t("Add a folder to start browsing RAW files"),
-                L10n.t("LumaHarbor only reads RAW files in that folder — it never moves, overwrites, or deletes them."),
-                "photo.on.rectangle.angled",
-                true
-            )
-        }
         return (
             L10n.t("No supported RAW files found"),
-            L10n.t("None of your sources currently contain RAW files LumaHarbor can open."),
-            "photo.on.rectangle.angled",
-            false
+            L10n.t("None of your sources currently contain RAW files Rinascura can open."),
+            "photo.on.rectangle.angled"
         )
     }
 
@@ -318,6 +304,24 @@ struct PadLibraryGrid: View {
         }
     }
 
+    /// No source was added yet, and nothing else explains the empty grid.
+    private var isFirstRun: Bool {
+        library.sources.isEmpty && library.searchText.isEmpty && !library.currentQuery.hasFilters
+    }
+
+    private var firstRun: some View {
+        BrandFirstRun(message: [
+            L10n.t("Add a folder to start browsing RAW files"),
+            L10n.t("Rinascura only reads RAW files in that folder — it never moves, overwrites, or deletes them."),
+        ].joined(separator: "\n")) {
+            Button(action: onAddSource) {
+                Text(L10n.t("Add Source")).frame(minWidth: 120, minHeight: 30)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+        }
+    }
+
     private var emptyState: some View {
         let content = emptyStateContent
         return ContentUnavailableView {
@@ -329,10 +333,6 @@ struct PadLibraryGrid: View {
                 Button(L10n.t("Clear Filters")) { library.clearCatalogFilters() }
                     .buttonStyle(PanelButtonStyle())
                     .frame(maxWidth: 200)
-            }
-            if content.showsAddSource {
-                Button(L10n.t("Add Source"), action: onAddSource)
-                    .frame(minWidth: 44, minHeight: 44)
             }
         }
     }

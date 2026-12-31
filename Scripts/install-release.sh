@@ -36,9 +36,18 @@ mkdir -p "${BACKUPS}"
 [[ "$(df -g "${BACKUPS}" | awk 'NR == 2 { print $4 }')" -ge 10 ]] || stop "less than 10 GB free"
 
 if [[ "${TARGET}" == mac ]]; then
-    # Any open LumaHarbor counts, also one that was not started from Applications.
-    if app_is_open; then stop "LumaHarbor is open. Close it yourself, this script never does"; fi
-    INSTALLED="${LUMAHARBOR_APPLICATIONS_DIR:-/Applications}/LumaHarbor.app"
+    # Any open copy counts, also one that was not started from Applications. The
+    # program inside has the same name in LumaHarbor.app and in Rinascura.app.
+    if app_is_open; then stop "Rinascura or LumaHarbor is open. Close it yourself, this script never does"; fi
+    APPLICATIONS="${LUMAHARBOR_APPLICATIONS_DIR:-/Applications}"
+    INSTALLED="${APPLICATIONS}/Rinascura.app"
+    # LumaHarbor.app is the same app under its first name. Two of them would share one library.
+    for name in LumaHarbor Rinascura; do
+        [[ ! -L "${APPLICATIONS}/${name}.app" ]] || stop "${name}.app is a link, so it will not be replaced"
+        [[ -e "${APPLICATIONS}/${name}.app" ]] || continue
+        [[ "$(plutil -extract CFBundleIdentifier raw "${APPLICATIONS}/${name}.app/Contents/Info.plist" 2>/dev/null)" == org.lumaharbor.LumaHarbor ]] \
+            || stop "${name}.app is a different app, so it will not be replaced"
+    done
     DATA="${LUMAHARBOR_DATA_DIR:-${HOME}/Library/Application Support/LumaHarbor}"
 else
     [[ -n "${DEVELOPMENT_TEAM:-}" ]] || stop "DEVELOPMENT_TEAM is not set"
@@ -46,7 +55,7 @@ else
     ipad_has_to_be_closed() {
         local state
         state="$(Scripts/ipad-app.py state "${DEVICE}")" || stop "the state of the iPad app is not known"
-        [[ "${state}" == closed* ]] || stop "LumaHarbor is open on the iPad. Close it in the app switcher"
+        [[ "${state}" == closed* ]] || stop "Rinascura is open on the iPad. Close it in the app switcher"
     }
     ipad_has_to_be_closed
 fi
@@ -55,7 +64,7 @@ echo "ready to install ${VERSION} from ${SHA} on ${TARGET}"
 
 if [[ "${TARGET}" == mac ]]; then
     Scripts/build-app-bundle.sh release
-    BUILT="build/LumaHarbor.app"
+    BUILT="build/Rinascura.app"
     PLIST="${BUILT}/Contents/Info.plist"
 else
     PAD=.build/ipad-release
@@ -76,20 +85,30 @@ codesign --verify --deep --strict "${BUILT}" || stop "the signature is not valid
 mkdir -p "${BACKUP}"
 
 if [[ "${TARGET}" == mac ]]; then
-    if app_is_open; then stop "LumaHarbor was opened during the build"; fi
+    if app_is_open; then stop "the app was opened during the build"; fi
     [[ -f "${DATA}/library.sqlite" ]] || stop "there is no app data to protect at the expected place"
     ditto "${DATA}" "${BACKUP}/data"
     app_data compare "${DATA}" "${BACKUP}/data" --strict || stop "the backup is not identical"
     app_data sources "${DATA}" >"${BACKUP}/sources.txt"
-    if [[ -e "${INSTALLED}" ]]; then
-        ditto "${INSTALLED}" "${BACKUP}/LumaHarbor.app"
-        diff -r "${INSTALLED}" "${BACKUP}/LumaHarbor.app" || stop "the backup of the old app is not identical"
-    fi
-    if app_is_open; then stop "LumaHarbor was opened during the backup"; fi
-    [[ ! -e "${INSTALLED}" ]] || trash "${INSTALLED}"
-    ditto "${BUILT}" "${INSTALLED}"
-    diff -r "${BUILT}" "${INSTALLED}" || stop "the installed app differs from the build"
-    codesign --verify --deep --strict "${INSTALLED}" || stop "the signature of the installed app is not valid"
+    for name in LumaHarbor Rinascura; do
+        [[ -e "${APPLICATIONS}/${name}.app" ]] || continue
+        ditto "${APPLICATIONS}/${name}.app" "${BACKUP}/${name}.app"
+        diff -r "${APPLICATIONS}/${name}.app" "${BACKUP}/${name}.app" || stop "the backup of the old app is not identical"
+    done
+    # The new app is complete before the old one goes, so a failed copy leaves the old one in place.
+    STAGED="${APPLICATIONS}/.Rinascura-new.app"
+    clear_staged() { [[ ! -e "${STAGED}" && ! -L "${STAGED}" ]] || trash "${STAGED}"; }
+    clear_staged
+    trap clear_staged EXIT
+    ditto "${BUILT}" "${STAGED}" || stop "the new app could not be copied. The old one is still installed"
+    diff -r "${BUILT}" "${STAGED}" || stop "the copy differs from the build. The old app is still installed"
+    codesign --verify --deep --strict "${STAGED}" || stop "the signature of the copy is not valid. The old app is still installed"
+    if app_is_open; then stop "the app was opened during the backup"; fi
+    for name in LumaHarbor Rinascura; do
+        [[ ! -e "${APPLICATIONS}/${name}.app" ]] || trash "${APPLICATIONS}/${name}.app" \
+            || stop "${name}.app could not be moved to the Trash. The backup is in ${BACKUP}"
+    done
+    mv "${STAGED}" "${INSTALLED}" || stop "the new app could not be put in place. The old one is in ${BACKUP}"
     open -g "${INSTALLED}"
     sleep "${LUMAHARBOR_LAUNCH_WAIT:-12}"
     # Not grep -q: it closes the pipe early, which counts as a failure here.

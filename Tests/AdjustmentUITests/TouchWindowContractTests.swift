@@ -17,7 +17,7 @@ final class TouchWindowContractTests: XCTestCase {
         for (path, count) in [
             (Self.pad + "PadEditorExportViews.swift", 2), (Self.pad + "PadEditorPresetViews.swift", 2),
             (Self.pad + "PadLibraryFilterSheet.swift", 1), (Self.pad + "PadLibraryGrid.swift", 1),
-            (Self.pad + "PadLibrarySettingsView.swift", 1), (Self.shared + "AdjustmentSettingsSheet.swift", 1),
+            (Self.pad + "PadLibrarySettingsView.swift", 2), (Self.shared + "AdjustmentSettingsSheet.swift", 1),
             (Self.shared + "LightroomImportView.swift", 1), (Self.shared + "LocalAdjustmentsPanel.swift", 1)
         ] {
             let source = try Self.source(path)

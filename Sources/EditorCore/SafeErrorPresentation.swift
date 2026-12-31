@@ -123,11 +123,11 @@ public enum SafeErrorPresentation {
     private static func message(for error: BookmarkError) -> String {
         switch error {
         case .couldNotCreate:
-            return L10n.t("LumaHarbor couldn't remember access to that folder.")
+            return L10n.t("Rinascura couldn't remember access to that folder.")
         case .couldNotResolve:
-            return L10n.t("LumaHarbor no longer has access to this photo folder.")
+            return L10n.t("Rinascura no longer has access to this photo folder.")
         case .accessDenied:
-            return L10n.t("LumaHarbor no longer has access to this file.")
+            return L10n.t("Rinascura no longer has access to this file.")
         }
     }
 
@@ -151,7 +151,7 @@ public enum SafeErrorPresentation {
     private static func message(for error: SidecarError) -> String {
         switch error {
         case .unsupportedSchemaVersion:
-            return L10n.t("These edits were saved by a newer version of LumaHarbor")
+            return L10n.t("These edits were saved by a newer version of Rinascura")
         case .corruptSidecar:
             return L10n.t("The saved edits for this photo are damaged.")
         case .corruptManifest:
@@ -188,7 +188,7 @@ public enum SafeErrorPresentation {
         case .overlappingSource:
             return L10n.t("This folder overlaps a photo library you already added.")
         case .ambiguousSource:
-            return L10n.t("LumaHarbor can't confirm whether this is a source you already added.")
+            return L10n.t("Rinascura can't confirm whether this is a source you already added.")
         case .manifestConflict:
             return L10n.t("This folder's saved identity doesn't match a library you already added.")
         case .relinkTargetMismatch:
@@ -196,7 +196,7 @@ public enum SafeErrorPresentation {
         case .removeLibraryRollbackFailed:
             return L10n.t("The photo folder couldn't be removed cleanly.")
         case .registryRecoveryRequired:
-            return L10n.t("LumaHarbor couldn't safely recover a pending library change.")
+            return L10n.t("Rinascura couldn't safely recover a pending library change.")
         case .notAVirtualCopy:
             return L10n.t("This photo isn't a virtual copy.")
         }
@@ -209,11 +209,11 @@ public enum SafeErrorPresentation {
         case .copyVerificationFailed:
             return L10n.t("The copy didn't match the original file, so nothing was saved.")
         case .sourceModifiedDuringImport:
-            return L10n.t("The original file changed while LumaHarbor was copying it, so nothing was saved.")
+            return L10n.t("The original file changed while Rinascura was copying it, so nothing was saved.")
         case .importInProgress:
-            return L10n.t("LumaHarbor is already importing or cleaning up another photo.")
+            return L10n.t("Rinascura is already importing or cleaning up another photo.")
         case .documentNotFound:
-            return L10n.t("LumaHarbor couldn't find this photo's saved document.")
+            return L10n.t("Rinascura couldn't find this photo's saved document.")
         }
     }
 

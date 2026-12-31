@@ -19,6 +19,7 @@ final class MacReleasePackagingContractTests: XCTestCase {
     func testBundleBuilderCopiesEveryRequiredSwiftPMResourceBundle() throws {
         let script = try text("Scripts/build-app-bundle.sh")
 
+        XCTAssertTrue(script.contains("LumaHarbor_AdjustmentUI.bundle"))
         XCTAssertTrue(script.contains("LumaHarbor_Localization.bundle"))
         XCTAssertTrue(script.contains("LumaHarbor_RawProcessingCore.bundle"))
         XCTAssertTrue(
@@ -30,9 +31,10 @@ final class MacReleasePackagingContractTests: XCTestCase {
         let buildScript = try text("Scripts/build-app-bundle.sh")
         let localization = try text("Sources/Localization/L10n.swift")
         let adjustmentPipeline = try text("Sources/RawProcessingCore/Pipeline/AdjustmentPipeline.swift")
+        let brandArtwork = try text("Sources/AdjustmentUI/BrandViews.swift")
 
         XCTAssertTrue(buildScript.contains("-DLUMAHARBOR_APP_BUNDLE"))
-        for source in [localization, adjustmentPipeline] {
+        for source in [localization, adjustmentPipeline, brandArtwork] {
             XCTAssertTrue(source.contains("#if LUMAHARBOR_APP_BUNDLE"))
             XCTAssertTrue(source.contains("Bundle.main.resourceURL"))
         }

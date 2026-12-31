@@ -34,7 +34,7 @@ struct ImportPresetSheet: View {
                     .accessibilityLabel(L10n.t("Choose develop preset files to import"))
                     .disabled(presetLibrary.importState == .saving)
                 if presetLibrary.importState == .idle {
-                    Text(L10n.t("Choose one or more .xmp or .lhpreset files to see what LumaHarbor can import."))
+                    Text(L10n.t("Choose one or more .xmp or .lhpreset files to see what Rinascura can import."))
                         .editorSupportingText()
                 }
             }
@@ -133,7 +133,7 @@ private struct ImportItemSummaryRow: View {
             PresetImportSummaryRow(summary: item.summary(for: item.preview.proposedPreset))
 
             if !item.preview.hasApplicableAdjustments {
-                Text(L10n.t("This preset has no adjustments LumaHarbor can apply yet."))
+                Text(L10n.t("This preset has no adjustments Rinascura can apply yet."))
                     .panelNoteFont()
                     .foregroundStyle(.secondary)
             }

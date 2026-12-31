@@ -47,7 +47,7 @@ struct LibrarySidebarView: View {
         }
         .disabled(!library.isWritable)
         Divider()
-        Button(L10n.t("Remove from LumaHarbor"), role: .destructive) {
+        Button(L10n.t("Remove from Rinascura"), role: .destructive) {
             Task { await model.removeLibrary(library.id) }
         }
     }

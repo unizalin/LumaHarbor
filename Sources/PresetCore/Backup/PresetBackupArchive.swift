@@ -42,7 +42,7 @@ extension PresetBackupError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsupportedSchemaVersion(let found, let supported):
-            return "\(L10n.t("This backup was saved by a newer version of LumaHarbor")) (format \(found); this version reads up to \(supported))."
+            return "\(L10n.t("This backup was saved by a newer version of Rinascura")) (format \(found); this version reads up to \(supported))."
         case .malformedJSON:
             return L10n.t("This backup file couldn't be read; its JSON is malformed.")
         }
@@ -51,7 +51,7 @@ extension PresetBackupError: LocalizedError {
     public var recoverySuggestion: String? {
         switch self {
         case .unsupportedSchemaVersion:
-            return L10n.t("Update LumaHarbor, or restore this backup on the device that made it.")
+            return L10n.t("Update Rinascura, or restore this backup on the device that made it.")
         case .malformedJSON:
             return L10n.t("Nothing was restored. Choose a different file, then try again.")
         }

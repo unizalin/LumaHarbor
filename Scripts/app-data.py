@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare LumaHarbor app data before and after an installation. Read-only.
+"""Compare Rinascura app data before and after an installation. Read-only.
 
 Usage:
   app-data.py compare <before> <after> [--strict]

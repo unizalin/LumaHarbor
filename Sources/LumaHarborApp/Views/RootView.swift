@@ -236,7 +236,8 @@ struct RootView: View {
     @ViewBuilder
     private var centerPane: some View {
         if model.libraries.isEmpty {
-            WelcomeView()
+            // Someone who has a library must not see the first-run screen flash at every launch.
+            if model.hasRestoredLibraries || model.startupFailure != nil { WelcomeView() } else { Color.clear }
         } else {
             Group {
                 if model.selectedPhotoID == nil {
@@ -342,37 +343,21 @@ struct WelcomeView: View {
     @EnvironmentObject private var model: LibraryViewModel
 
     var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "externaldrive.badge.plus")
-                .font(.system(size: 52, weight: .light))
-                .foregroundStyle(.secondary)
-
-            Text(L10n.t("Add a photo folder"))
-                .font(.title2.weight(.semibold))
-
-            Text(L10n.t(
-                "Choose a folder on your drive. LumaHarbor reads your RAW files where they are and never moves or changes them."
-            ))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-
+        BrandFirstRun(message: L10n.t(
+            "Choose a folder on your drive. Rinascura reads your RAW files where they are and never moves or changes them."
+        )) {
             Button(L10n.t("Add Photo Folder…")) {
                 model.presentAddFolderPanel()
             }
             .keyboardShortcut("o", modifiers: .command)
+            .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .padding(.top, 4)
 
             if let failure = model.startupFailure {
                 Text(failure)
                     .font(.footnote)
                     .foregroundStyle(.red)
-                    .padding(.top, 8)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .underPageBackgroundColor))
     }
 }

@@ -13,9 +13,9 @@ extension BookmarkError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .couldNotCreate:
-            return L10n.t("LumaHarbor couldn't remember access to that folder.")
+            return L10n.t("Rinascura couldn't remember access to that folder.")
         case .couldNotResolve:
-            return L10n.t("LumaHarbor no longer has access to this photo folder.")
+            return L10n.t("Rinascura no longer has access to this photo folder.")
         case .accessDenied(let path):
             return "\(L10n.t("The system denied access to")) \(path)."
         }

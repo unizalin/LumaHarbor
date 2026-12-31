@@ -396,7 +396,7 @@ final class PadNightSkyCoordinator: ObservableObject {
         case .sky(let session) where session.phase == .saving: session.stopSaving()
         default: return
         }
-        notice = L10n.t("Background time ran out. Try again with LumaHarbor open.")
+        notice = L10n.t("Background time ran out. Try again with Rinascura open.")
     }
 
     private func finishWork() {

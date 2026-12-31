@@ -143,7 +143,7 @@ extension LibraryError: LocalizedError {
         case .overlappingSource:
             return L10n.t("This folder overlaps a photo library you already added.")
         case .ambiguousSource:
-            return L10n.t("LumaHarbor can't confirm whether this is a source you already added.")
+            return L10n.t("Rinascura can't confirm whether this is a source you already added.")
         case .manifestConflict:
             return L10n.t("This folder's saved identity doesn't match a library you already added.")
         case .relinkTargetMismatch:
@@ -151,7 +151,7 @@ extension LibraryError: LocalizedError {
         case .removeLibraryRollbackFailed:
             return L10n.t("The photo folder couldn't be removed cleanly.")
         case .registryRecoveryRequired:
-            return L10n.t("LumaHarbor couldn't safely recover a pending library change.")
+            return L10n.t("Rinascura couldn't safely recover a pending library change.")
         case .notAVirtualCopy:
             return L10n.t("This photo isn't a virtual copy.")
         }
@@ -163,10 +163,10 @@ extension LibraryError: LocalizedError {
         case .sidecar(let error): return error.recoverySuggestion
         case .offline: return L10n.t("Reconnect the drive, then try again.")
         case .notFound: return L10n.t("Add the folder again.")
-        case .indexUnavailable: return L10n.t("Quit and reopen LumaHarbor to rebuild the index.")
+        case .indexUnavailable: return L10n.t("Quit and reopen Rinascura to rebuild the index.")
         case .resetRefusedWhileScanning:
             return L10n.t("Wait for the current scan to finish, then try again.")
-        case .resetFailed: return L10n.t("Quit and reopen LumaHarbor, then try again.")
+        case .resetFailed: return L10n.t("Quit and reopen Rinascura, then try again.")
         case .overlappingSource:
             return L10n.t("Choose a folder that doesn't contain, or sit inside, an existing library.")
         case .ambiguousSource:
@@ -176,9 +176,9 @@ extension LibraryError: LocalizedError {
         case .relinkTargetMismatch:
             return L10n.t("Choose the folder that holds this exact library, then try again.")
         case .removeLibraryRollbackFailed:
-            return L10n.t("Quit and reopen LumaHarbor, then check whether the folder still appears before trying again.")
+            return L10n.t("Quit and reopen Rinascura, then check whether the folder still appears before trying again.")
         case .registryRecoveryRequired:
-            return L10n.t("Quit and reopen LumaHarbor, then try again.")
+            return L10n.t("Quit and reopen Rinascura, then try again.")
         case .notAVirtualCopy:
             return nil
         }
@@ -2456,7 +2456,7 @@ public actor PhotoLibraryService {
     /// answered. Never mentions the file itself -- `.photoFailed(relativePath:reason:)`
     /// already carries that separately.
     private static var providerTimeoutMessage: String {
-        L10n.t("LumaHarbor gave up waiting for this file to respond.")
+        L10n.t("Rinascura gave up waiting for this file to respond.")
     }
 
     /// Bridges three independent signals -- the inspection finishing, the

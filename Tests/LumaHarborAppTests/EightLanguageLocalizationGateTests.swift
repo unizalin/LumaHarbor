@@ -26,8 +26,8 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
     func testNightSkyWindowMessagesAndStackTerminology() throws {
         let messages = [
             "Choose at least three photos from one source.",
-            "Keep LumaHarbor open until the work finishes.",
-            "Background time ran out. Try again with LumaHarbor open.",
+            "Keep Rinascura open until the work finishes.",
+            "Background time ran out. Try again with Rinascura open.",
             "Reload Preview"
         ]
         for code in Self.requiredLanguageCodes {
@@ -78,12 +78,12 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
         "de": [
             ", ", "%@ s", "%@: %@", "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Display P3", "DPI", "Detail", "EXIF", "Format", "HEIC", "Horizontal", "ISO", "JPEG",
             "Magenta", "Name", "OK", "Offline", "Optional", "Orange", "Original", "PNG", "Radius", "RGB", "Standard", "System",
-            "TIFF", "Version of the look", "Vignette", "sRGB",
+            "TIFF", "Version %@", "Version of the look", "Vignette", "sRGB",
         ],
         "fr": [
             ", ", "%@ s", "%@ (%d photos)", "%d photos", "1 photo", "Actions", "Adobe RGB", "Display P3", "DPI", "Dimensions", "EXIF", "Format", "Grain", "HEIC", "Horizontal", "ISO", "JPEG", "Latitude", "Longitude", "Luminance", "Magenta",
             "Mode", "OK", "Orange", "Orientation", "Original", "Perspective", "PNG", "Photo", "Portrait", "Portrait Orientation", "Saturation", "Sources",
-            "Standard", "Texture", "TIFF", "Vectorscope", "Version of the look", "Vertical", "Vibrance", "photos", "sRGB",
+            "Standard", "Texture", "TIFF", "Vectorscope", "Version %@", "Version of the look", "Vertical", "Vibrance", "photos", "sRGB",
         ],
         "es": [", ", "%@ s", "%@: %@", "1 GB", "10 GB", "2 GB", "5 GB", "512 MB", "Adobe RGB", "Color", "Display P3", "EXIF", "HEIC", "Horizontal", "ISO", "JPEG", "Magenta", "Manual", "Natural look", "Original", "PNG", "RGB", "TIFF", "Vertical", "sRGB"],
     ]
@@ -134,7 +134,7 @@ final class EightLanguageLocalizationGateTests: XCTestCase {
             "Compare Photos", "Couldn't load comparison photo", "Reset Zoom", "Photo preview unavailable",
             "Mixed Color Labels", "Color Label Unavailable", "Couldn't load selected photos",
             "Photo rating and flag", "Color Label: %@",
-            "Color label saved in LumaHarbor. The XMP file couldn't be written."
+            "Color label saved in Rinascura. The XMP file couldn't be written."
         ]
         for language in Self.requiredLanguageCodes {
             let strings = try Self.stringsDictionary(for: language)

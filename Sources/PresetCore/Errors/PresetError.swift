@@ -42,10 +42,10 @@ extension PresetError: LocalizedError {
         case .invalidGroupPath:
             return L10n.t("This group path isn't valid: each level needs a name and there's a limit of 8 levels.")
         case .unsupportedSchemaVersion(let found, let supported):
-            return "\(L10n.t("This preset was saved by a newer version of LumaHarbor")) "
+            return "\(L10n.t("This preset was saved by a newer version of Rinascura")) "
                 + "(format \(found); this version reads up to \(supported))."
         case .unsupportedDocumentKind(let kind):
-            return "\(L10n.t("LumaHarbor doesn't recognise this file as a develop preset or camera raw settings document.")) (\(kind))"
+            return "\(L10n.t("Rinascura doesn't recognise this file as a develop preset or camera raw settings document.")) (\(kind))"
         case .malformedXML:
             return L10n.t("This XMP file couldn't be read; its XML is malformed.")
         case .malformedJSON:
@@ -53,19 +53,19 @@ extension PresetError: LocalizedError {
         case .unsafeXMLConstruct(let construct):
             return "\(L10n.t("This XMP file was rejected because it contains a disallowed construct.")) (\(construct))"
         case .documentTooLarge(let limit):
-            return "\(L10n.t("This file is larger than LumaHarbor allows for a preset, XMP, or backup document.")) (\(limit) bytes)"
+            return "\(L10n.t("This file is larger than Rinascura allows for a preset, XMP, or backup document.")) (\(limit) bytes)"
         case .documentTooDeep(let limit):
-            return "\(L10n.t("This XMP file is nested deeper than LumaHarbor allows.")) (\(limit))"
+            return "\(L10n.t("This XMP file is nested deeper than Rinascura allows.")) (\(limit))"
         case .tooManyProperties(let limit):
-            return "\(L10n.t("This XMP file has more properties than LumaHarbor allows.")) (\(limit))"
+            return "\(L10n.t("This XMP file has more properties than Rinascura allows.")) (\(limit))"
         case .valueTooLarge(let limit):
-            return "\(L10n.t("A value in this XMP file is larger than LumaHarbor allows.")) (\(limit) bytes)"
+            return "\(L10n.t("A value in this XMP file is larger than Rinascura allows.")) (\(limit) bytes)"
         case .unknownProcessVersion(let version):
-            return "\(L10n.t("LumaHarbor doesn't recognise this Camera Raw process version.")) (\(version))"
+            return "\(L10n.t("Rinascura doesn't recognise this Camera Raw process version.")) (\(version))"
         case .noApplicableAdjustments:
-            return L10n.t("This preset has no adjustments LumaHarbor can apply yet.")
+            return L10n.t("This preset has no adjustments Rinascura can apply yet.")
         case .readOnlyDestination:
-            return L10n.t("This drive is read-only, so LumaHarbor can't save the preset there.")
+            return L10n.t("This drive is read-only, so Rinascura can't save the preset there.")
         case .destinationUnavailable:
             return L10n.t("The destination for this preset isn't available right now.")
         case .builtInPresetIsReadOnly:
@@ -84,7 +84,7 @@ extension PresetError: LocalizedError {
         case .invalidName, .invalidGroupPath:
             return L10n.t("Choose a shorter name or path, then try again.")
         case .unsupportedSchemaVersion:
-            return L10n.t("Update LumaHarbor, or edit this preset on the device that wrote it.")
+            return L10n.t("Update Rinascura, or edit this preset on the device that wrote it.")
         case .unsupportedDocumentKind, .malformedXML, .malformedJSON, .unsafeXMLConstruct,
              .documentTooLarge, .documentTooDeep, .tooManyProperties, .valueTooLarge:
             return L10n.t("Nothing was imported. Choose a different file, or fix and re-export it, then try again.")

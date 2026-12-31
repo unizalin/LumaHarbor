@@ -560,3 +560,21 @@ D-041 至 D-046 中不提交、不推送、不合併、不安裝與 iPad 凍結�
 - 新增的門檻：只調星星亮度時，銀河、天空和極光不變，星星旁沒有黑圈；終極版的顆粒最多是自然版的 1.5 倍；兩版的極光色相最多差 3 度；iPad 不能閃退，並回報實測的時間和記憶體。D-078 與 D-079 的門檻全部保留，量法如下。
 - 舊門檻用原預設值量（扣天空底光 100%、暗星保留 50%、星星亮度 100%），證明清理沒有退步。使用者看過數字與對照圖後同意：兩個版本的預設值可以低於舊門檻，想要更多星星就拉滑桿。原因是「暗星保留 5%」本身就會壓掉中等亮度的星（終極版留 19% 到 43%，自然版 80% 到 99.8%），最亮的星兩版都留 100%。兩個版本照樣要通過上面新增的門檻與 0.8% 的上限。
 - 安裝前先備份，並等使用者說 LumaHarbor 已經關閉。
+
+## D-082　LumaHarbor 改名為 Rinascura，並採用「暗穹破曉」圖示
+
+- 日期：2026-12-31（D-081 在另一條還沒合併的分支 `claude/mask-brush-gaps`）
+- 決定：使用者定案。Mac 與 iPad 都顯示 Rinascura，不加 Pad、Pro 等後綴。品牌字標 RINASCURA，圖示名稱「暗穹破曉」，中文標語「讓影像在暗處重生」，英文標語「Bring images to light.」。
+- 兩版圖示分工，不重新設計、不重新投票：
+  - D 版：App 圖示、App Store 圖示、兩端還沒加入照片來源時的首次使用畫面。
+  - A 版：Mac「關於 Rinascura」視窗、iPad 設定裡的「關於 Rinascura」、README、未來官網。
+  - 圖庫、修圖、全螢幕不放 Logo。不加啟動畫面、等待動畫或浮水印。沒有搜尋結果、離線、權限錯誤等畫面保留原本的功能圖示。
+- 正式資產在 [`Resources/Brand`](../../Resources/Brand/README.md)。候選稿留在 `claude/brand-candidates`（`a4a3cd6f`），只作設計來源。
+- **只改看得到的名稱。**下列內部識別都不改，因為舊圖庫、設定與授權靠它們找到資料：
+  - Bundle Identifier（Mac `org.lumaharbor.LumaHarbor`、iPad `org.lumaharbor.LumaHarborPad`）、簽署、權限檔、執行檔名稱、Swift package、module 與 target 名稱。
+  - `Application Support/LumaHarbor`、`library.sqlite`、`.lumaharbor`、偏好設定的 key、預設集與備份檔的格式、快取、照片來源授權、資料庫 schema。
+  - 寫進檔案或用來算識別碼的字串，例如疊圖 DNG 的標記與照片指紋。
+- 不做資料搬移。以後要改上面任何一項，先提出原因、備份、回復與驗證方式，等使用者同意。
+- App 名稱與執行檔名稱分開：Mac 的檔案是 `Rinascura.app`，裡面的執行檔仍是 `LumaHarbor`。安裝腳本會先備份，再把 `/Applications` 裡識別碼相同的舊 `LumaHarbor.app` 移到垃圾桶，所以不會留下兩份。識別碼不同的 App 不會被動到。
+- 圖示只有一份來源 `Resources/AppIcon.icon`，由系統加圓角並產生深色與單色版本。同時放舊式的小圖示時，Xcode 27.2 不會採用，所以 16、24、32 px 的微調版是另外的資產，不在 App 圖示裡。
+- 不註冊商標或網域，不發布 App Store。合併與正式安裝要等使用者看過驗收結果。

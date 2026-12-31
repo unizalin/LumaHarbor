@@ -61,6 +61,7 @@ struct PadLibrarySettingsView: View {
     @AppStorage(FirstEditPreference.storageKey) private var isFirstEditOn = FirstEditPreference.defaultValue
     @State private var selection: PadThumbnailCacheBudget
     @State private var alert: EditorAlert?
+    @State private var isShowingAbout = false
 
     init(services: PadAppServices, userDefaults: UserDefaults = .standard) {
         self.services = services
@@ -84,6 +85,25 @@ struct PadLibrarySettingsView: View {
                 }),
                 options: PadThumbnailCacheBudget.allCases.map { ($0, $0.displayName) }
             )
+            Button { isShowingAbout = true } label: {
+                HStack {
+                    Text(L10n.t("About Rinascura"))
+                    Spacer()
+                    Image(systemName: "chevron.forward").imageScale(.small).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                .touchWindowRow()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .sheet(isPresented: $isShowingAbout) {
+            TouchWindow(
+                L10n.t("About Rinascura"), trailing: TouchWindowAction(L10n.t("Close")) { isShowingAbout = false },
+                fitsContent: true
+            ) {
+                AboutAppContent().padding(.vertical, 24)
+            }
         }
         .alert(item: $alert) { alert in
             Alert(

@@ -112,7 +112,7 @@ struct PadRootView: View {
                         }
                 }
                 .confirmationDialog(
-                    L10n.t("How should LumaHarbor use this photo?"),
+                    L10n.t("How should Rinascura use this photo?"),
                     isPresented: Binding(
                         get: { editor.hasPendingSelection },
                         set: { isPresented in
@@ -334,7 +334,7 @@ struct PadRootView: View {
             ContentUnavailableView {
                 Label(L10n.t("Couldn't reopen your last photo"), systemImage: "questionmark.folder")
             } description: {
-                Text(L10n.t("LumaHarbor no longer has access to this file."))
+                Text(L10n.t("Rinascura no longer has access to this file."))
             } actions: {
                 Button(L10n.t("Choose the file again from Files.")) {
                     presentFilePicker(for: .relink)

@@ -14,7 +14,9 @@ set -euo pipefail
 
 CONFIGURATION="${1:-release}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="LumaHarbor"
+APP_NAME="Rinascura"
+# The program inside keeps its first name, see D-082.
+EXECUTABLE_NAME="LumaHarbor"
 BUILD_DIR="${ROOT_DIR}/build"
 APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
 SCRATCH_PATH="${LUMAHARBOR_SCRATCH_PATH:-}"
@@ -30,10 +32,10 @@ fi
 cd "${ROOT_DIR}"
 
 echo "==> Building ${APP_NAME} (${CONFIGURATION})"
-swift build "${SWIFT_BUILD_ARGS[@]}" --product "${APP_NAME}"
+swift build "${SWIFT_BUILD_ARGS[@]}" --product "${EXECUTABLE_NAME}"
 
 BINARY_DIR="$(swift build "${SWIFT_BUILD_ARGS[@]}" --show-bin-path)"
-BINARY_PATH="${BINARY_DIR}/${APP_NAME}"
+BINARY_PATH="${BINARY_DIR}/${EXECUTABLE_NAME}"
 if [[ ! -x "${BINARY_PATH}" ]]; then
     echo "error: built binary not found at ${BINARY_PATH}" >&2
     exit 1
@@ -44,17 +46,24 @@ rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS"
 mkdir -p "${APP_DIR}/Contents/Resources"
 
-cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/${APP_NAME}"
+cp "${BINARY_PATH}" "${APP_DIR}/Contents/MacOS/${EXECUTABLE_NAME}"
 cp "${ROOT_DIR}/Resources/Info.plist" "${APP_DIR}/Contents/Info.plist"
-cp "${ROOT_DIR}/Resources/LumaHarbor.icns" "${APP_DIR}/Contents/Resources/LumaHarbor.icns"
+# Writes Assets.car for macOS 26 and AppIcon.icns for older systems.
+xcrun actool "${ROOT_DIR}/Resources/AppIcon.icon" --compile "${APP_DIR}/Contents/Resources" \
+    --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon \
+    --output-partial-info-plist "${BINARY_DIR}/AppIcon-partial.plist" >/dev/null
+for icon_file in AppIcon.icns Assets.car; do
+    [[ -f "${APP_DIR}/Contents/Resources/${icon_file}" ]] || { echo "error: ${icon_file} was not built" >&2; exit 1; }
+done
 printf 'APPL????' > "${APP_DIR}/Contents/PkgInfo"
 "${ROOT_DIR}/Scripts/bundle-sky-model.sh" "${APP_DIR}/Contents/Resources"
 
 # App-bundle builds use Bundle.main.resourceURL instead of SwiftPM's generated
-# absolute fallback path. Both bundles are required: Localization is used
-# while the app menu is created, and RawProcessingCore contains the compiled
-# Metal kernels used for rendering.
+# absolute fallback path. All of them are required: Localization is used while
+# the app menu is created, RawProcessingCore contains the compiled Metal
+# kernels used for rendering, and AdjustmentUI contains the brand artwork.
 REQUIRED_RESOURCE_BUNDLES=(
+    "LumaHarbor_AdjustmentUI.bundle"
     "LumaHarbor_Localization.bundle"
     "LumaHarbor_RawProcessingCore.bundle"
 )
@@ -69,7 +78,7 @@ done
 
 if [[ "${CONFIGURATION}" == "release" ]]; then
     echo "==> Stripping release debug symbols"
-    /usr/bin/strip -S "${APP_DIR}/Contents/MacOS/${APP_NAME}"
+    /usr/bin/strip -S "${APP_DIR}/Contents/MacOS/${EXECUTABLE_NAME}"
 fi
 
 # Ad-hoc signature. Enough for local runs; a distribution build needs a real

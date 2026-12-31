@@ -82,7 +82,7 @@ struct ExportSheet: View {
             watermarkSection
 
             Text(L10n.t(
-                "LumaHarbor re-decodes the original RAW at full resolution and tags the result sRGB. If a file with the same name already exists, a number is added — nothing is overwritten."
+                "Rinascura re-decodes the original RAW at full resolution and tags the result sRGB. If a file with the same name already exists, a number is added — nothing is overwritten."
             ))
                 .editorSupportingText()
                 .fixedSize(horizontal: false, vertical: true)

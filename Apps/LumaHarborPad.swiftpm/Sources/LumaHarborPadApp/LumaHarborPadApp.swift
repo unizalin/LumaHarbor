@@ -52,9 +52,9 @@ struct LumaHarborPadApp: App {
             return .ready(try PadAppServices(applicationSupportURL: fallbackURL))
         } catch {
             return .failed(EditorAlert(
-                title: L10n.t("Couldn't start LumaHarbor"),
-                message: L10n.t("LumaHarbor couldn't open local storage."),
-                nextStep: L10n.t("Free up space on your startup disk, then reopen LumaHarbor.")
+                title: L10n.t("Couldn't start Rinascura"),
+                message: L10n.t("Rinascura couldn't open local storage."),
+                nextStep: L10n.t("Free up space on your startup disk, then reopen Rinascura.")
             ))
         }
     }

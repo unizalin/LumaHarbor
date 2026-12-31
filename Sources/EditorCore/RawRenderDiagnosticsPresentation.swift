@@ -39,7 +39,7 @@ public enum RawRenderDiagnosticsPresenter {
         guard let recipe else { return [] }
 
         let modeKey = recipe.effectivePolicy == .native
-            ? "LumaHarbor Native"
+            ? "Rinascura Native"
             : "Lightroom-compatible v1"
         let whiteBalanceKey = recipe.whiteBalance.temperatureOffsetKelvin == 0
             && recipe.whiteBalance.tintOffset == 0

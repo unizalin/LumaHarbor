@@ -165,7 +165,7 @@ extension EditorSession {
             historyState.saveState = .failed(L10n.t("This drive is read-only, so edits can't be saved."))
             alert = EditorAlert(
                 title: L10n.t("Couldn't save your edits"),
-                message: L10n.t("This drive is read-only, so LumaHarbor can't write next to your photos."),
+                message: L10n.t("This drive is read-only, so Rinascura can't write next to your photos."),
                 nextStep: L10n.t("Unlock the drive, or copy the library somewhere writable, then try again.")
             )
             return false

@@ -72,7 +72,8 @@ let package = Package(
         ),
         .target(
             name: "AdjustmentUI",
-            dependencies: ["EditorCore", "PhotoLibraryCore", "RawProcessingCore", "Localization"]
+            dependencies: ["EditorCore", "PhotoLibraryCore", "RawProcessingCore", "Localization"],
+            resources: [.process("Resources")]
         ),
 
         // SwiftUI + AppKit layer. Never touches CIRAWFilter directly.

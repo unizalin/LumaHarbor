@@ -660,7 +660,7 @@ struct PadEditorView: View {
             guard authorization == .authorized || authorization == .limited else {
                 model.alert = EditorAlert(
                     title: L10n.t("Photos access is needed"),
-                    message: L10n.t("Allow LumaHarbor to add exported photos in Settings."),
+                    message: L10n.t("Allow Rinascura to add exported photos in Settings."),
                     nextStep: nil
                 )
                 isSavingToPhotos = false

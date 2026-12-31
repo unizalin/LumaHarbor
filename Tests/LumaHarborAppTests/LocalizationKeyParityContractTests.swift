@@ -228,7 +228,7 @@ final class LocalizationKeyParityContractTests: XCTestCase {
     ]
 
     private static let rawDiagnosticsKeys = [
-        "Render Diagnostics", "Rendering Mode", "LumaHarbor Native",
+        "Render Diagnostics", "Rendering Mode", "Rinascura Native",
         "Lightroom-compatible v1", "White Balance", "As Shot", "Adjusted",
         "Requested Camera Profile", "Resolved Profile", "Decoder", "Metadata",
         "Profile Preserved, Not Applied", "Approximate fallback", "Fallback", "None",

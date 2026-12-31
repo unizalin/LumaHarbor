@@ -91,7 +91,7 @@ git diff --stat origin/main...HEAD
 
 1. 準備發行時，同步 Mac 與 iPad 的產品版本 `MAJOR.MINOR.PATCH` 和內部 build；兩者都要保留在技術證據，但公開產物只使用產品版本。
 2. 以實際推送的同一個 `main` SHA 建置 macOS Release App，不得沿用來源不明或舊 `.build`／Derived Data 產物。
-3. 更新 `/Applications/LumaHarbor.app`；舊安裝版以可復原方式移到垃圾桶，不永久刪除。
+3. 更新 `/Applications/Rinascura.app`（改名前叫 `LumaHarbor.app`，安裝指令會一起處理）；舊安裝版以可復原方式移到垃圾桶，不永久刪除。
 4. 核對 Mac App 的產品版本、內部 build、codesign，並執行啟動 smoke test。
 5. 若已配對的實體 iPad 可透過 USB 或 Wi-Fi 連線，從同一個 SHA 建置 signed iPad Release、覆蓋安裝、核對裝置回報的產品版本與內部 build，並執行啟動 smoke test。
 6. 將 Mac 與 iPad 的 `INSTALLED`、`LAUNCHED`、`BLOCKED` 或 `NOT RUN` 狀態記錄到 `CURRENT.md`；generic Simulator build 不能代替實體裝置安裝證據。
