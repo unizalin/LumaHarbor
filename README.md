@@ -42,7 +42,7 @@ Rinascura 是一套開放原始碼、原生且非破壞式的 macOS／iPadOS RAW
 ## 系統需求
 
 - macOS 14 以上
-- 與 Xcode 版本相符的 Command Line Tools
+- Xcode 26 以上（App 圖示採用 `.icon` 格式）與版本相符的 Command Line Tools
 - Xcode Metal Toolchain（`xcodebuild -downloadComponent MetalToolchain`）
 - iPad 版需要 iOS／iPadOS 17 以上
 

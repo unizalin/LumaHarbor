@@ -197,6 +197,15 @@ fresh; app "${S}/Applications/Rinascura.app" foreign
 plutil -replace CFBundleIdentifier -string com.example.other "${S}/Applications/Rinascura.app/Contents/Info.plist"
 check "install: another app with the new name is not touched" 1 "Rinascura.app is a different app" install_mac
 is "install: it is still there" "$(content Rinascura) $(installed)" "foreign old"
+fresh; ln -s "${S}/repo/prebuilt/Rinascura.app" "${S}/Applications/Rinascura.app"
+check "install: a link with the new name is not touched" 1 "Rinascura.app is a link" install_mac
+fresh; chmod a-w "${S}/Applications"
+check "install: a failed copy is reported" 1 "The old one is still installed" install_mac
+is "install: it leaves the old app in place" "$(ls -A "${S}/Applications") $(installed)" "LumaHarbor.app old"
+chmod u+w "${S}/Applications"
+fresh; app "${S}/Applications/.Rinascura-new.app" interrupted; touch "${S}/Applications/.Rinascura-new.app/extra"
+check "install: the rest of an interrupted copy does no harm" 0 "PASS" install_mac
+is "install: only the new app is there then" "$(ls -A "${S}/Applications") $(content Rinascura)" "Rinascura.app new"
 
 fresh; touch "${S}/running"
 check "install: an open app stops it" 1 "LumaHarbor is open" install_mac

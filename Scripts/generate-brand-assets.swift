@@ -36,18 +36,26 @@ func png(_ artwork: NSImage, crop: CGRect, pixelsPerUnit: CGFloat, opaque: Bool 
     return NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!
 }
 
+/// Stops when the drawing changed so that the text is not there any more.
+func replacing(_ text: String, with new: String, in svg: String) -> String {
+    precondition(svg.contains(text), "the drawing has no \(text)")
+    return svg.replacingOccurrences(of: text, with: new)
+}
+
 let canvas = CGRect(x: 0, y: 0, width: 200, height: 200)
 
 // The layer of the app icon. The system adds the background and the rounded
 // corners, so neither is in the file. The layer needs the size of the canvas.
 write(
-    Data(svgText("D-app/symbol-dark-transparent.svg")
-        .replacingOccurrences(of: #"viewBox="0 0 200 200""#, with: #"width="1024" height="1024" viewBox="0 0 200 200""#).utf8),
+    Data(replacing(
+        #"viewBox="0 0 200 200""#, with: #"width="1024" height="1024" viewBox="0 0 200 200""#,
+        in: svgText("D-app/symbol-dark-transparent.svg")
+    ).utf8),
     "Resources/AppIcon.icon/Assets/symbol.svg"
 )
 
 // The App Store rounds the corners itself, so this one is a full square.
-let square = image(svgText("D-app/symbol-dark.svg").replacingOccurrences(of: #" rx="45""#, with: ""))
+let square = image(replacing(#" rx="45""#, with: "", in: svgText("D-app/symbol-dark.svg")))
 write(png(square, crop: canvas, pixelsPerUnit: 5.12, opaque: true), "Resources/AppIcon-1024.png")
 
 for pixels in [16, 24, 32] {

@@ -43,6 +43,7 @@ if [[ "${TARGET}" == mac ]]; then
     INSTALLED="${APPLICATIONS}/Rinascura.app"
     # LumaHarbor.app is the same app under its first name. Two of them would share one library.
     for name in LumaHarbor Rinascura; do
+        [[ ! -L "${APPLICATIONS}/${name}.app" ]] || stop "${name}.app is a link, so it will not be replaced"
         [[ -e "${APPLICATIONS}/${name}.app" ]] || continue
         [[ "$(plutil -extract CFBundleIdentifier raw "${APPLICATIONS}/${name}.app/Contents/Info.plist" 2>/dev/null)" == org.lumaharbor.LumaHarbor ]] \
             || stop "${name}.app is a different app, so it will not be replaced"
@@ -94,13 +95,17 @@ if [[ "${TARGET}" == mac ]]; then
         ditto "${APPLICATIONS}/${name}.app" "${BACKUP}/${name}.app"
         diff -r "${APPLICATIONS}/${name}.app" "${BACKUP}/${name}.app" || stop "the backup of the old app is not identical"
     done
+    # The new app is complete before the old one goes, so a failed copy leaves the old one in place.
+    STAGED="${APPLICATIONS}/.Rinascura-new.app"
+    [[ ! -e "${STAGED}" ]] || trash "${STAGED}"
+    ditto "${BUILT}" "${STAGED}" || stop "the new app could not be copied. The old one is still installed"
+    diff -r "${BUILT}" "${STAGED}" || stop "the copy differs from the build. The old app is still installed"
+    codesign --verify --deep --strict "${STAGED}" || stop "the signature of the copy is not valid. The old app is still installed"
     if app_is_open; then stop "the app was opened during the backup"; fi
     for name in LumaHarbor Rinascura; do
         [[ ! -e "${APPLICATIONS}/${name}.app" ]] || trash "${APPLICATIONS}/${name}.app"
     done
-    ditto "${BUILT}" "${INSTALLED}"
-    diff -r "${BUILT}" "${INSTALLED}" || stop "the installed app differs from the build"
-    codesign --verify --deep --strict "${INSTALLED}" || stop "the signature of the installed app is not valid"
+    mv "${STAGED}" "${INSTALLED}" || stop "the new app could not be put in place. The old one is in ${BACKUP}"
     open -g "${INSTALLED}"
     sleep "${LUMAHARBOR_LAUNCH_WAIT:-12}"
     # Not grep -q: it closes the pipe early, which counts as a failure here.
