@@ -203,6 +203,9 @@ fresh; chmod a-w "${S}/Applications"
 check "install: a failed copy is reported" 1 "The old one is still installed" install_mac
 is "install: it leaves the old app in place" "$(ls -A "${S}/Applications") $(installed)" "LumaHarbor.app old"
 chmod u+w "${S}/Applications"
+fresh; mkdir "${S}/bin"; printf '#!/bin/bash\n[[ "${*: -1}" != *.Rinascura-new.app ]]\n' >"${S}/bin/codesign"; chmod +x "${S}/bin/codesign"
+PATH="${S}/bin:${PATH}" check "install: a damaged copy is reported" 1 "signature of the copy is not valid" install_mac
+is "install: it leaves only the old app" "$(ls -A "${S}/Applications") $(installed)" "LumaHarbor.app old"
 fresh; app "${S}/Applications/.Rinascura-new.app" interrupted; touch "${S}/Applications/.Rinascura-new.app/extra"
 check "install: the rest of an interrupted copy does no harm" 0 "PASS" install_mac
 is "install: only the new app is there then" "$(ls -A "${S}/Applications") $(content Rinascura)" "Rinascura.app new"

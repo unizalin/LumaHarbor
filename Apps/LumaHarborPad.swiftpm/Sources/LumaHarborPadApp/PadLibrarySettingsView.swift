@@ -90,6 +90,7 @@ struct PadLibrarySettingsView: View {
                     Text(L10n.t("About Rinascura"))
                     Spacer()
                     Image(systemName: "chevron.forward").imageScale(.small).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
                 .touchWindowRow()
                 .contentShape(Rectangle())

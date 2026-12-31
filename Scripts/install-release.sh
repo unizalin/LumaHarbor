@@ -97,13 +97,16 @@ if [[ "${TARGET}" == mac ]]; then
     done
     # The new app is complete before the old one goes, so a failed copy leaves the old one in place.
     STAGED="${APPLICATIONS}/.Rinascura-new.app"
-    [[ ! -e "${STAGED}" ]] || trash "${STAGED}"
+    clear_staged() { [[ ! -e "${STAGED}" && ! -L "${STAGED}" ]] || trash "${STAGED}"; }
+    clear_staged
+    trap clear_staged EXIT
     ditto "${BUILT}" "${STAGED}" || stop "the new app could not be copied. The old one is still installed"
     diff -r "${BUILT}" "${STAGED}" || stop "the copy differs from the build. The old app is still installed"
     codesign --verify --deep --strict "${STAGED}" || stop "the signature of the copy is not valid. The old app is still installed"
     if app_is_open; then stop "the app was opened during the backup"; fi
     for name in LumaHarbor Rinascura; do
-        [[ ! -e "${APPLICATIONS}/${name}.app" ]] || trash "${APPLICATIONS}/${name}.app"
+        [[ ! -e "${APPLICATIONS}/${name}.app" ]] || trash "${APPLICATIONS}/${name}.app" \
+            || stop "${name}.app could not be moved to the Trash. The backup is in ${BACKUP}"
     done
     mv "${STAGED}" "${INSTALLED}" || stop "the new app could not be put in place. The old one is in ${BACKUP}"
     open -g "${INSTALLED}"
