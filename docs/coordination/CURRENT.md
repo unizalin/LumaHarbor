@@ -9,13 +9,15 @@
 2026-12-22 晚間起依 [D-051](DECISIONS.md) 連續執行方案 B Phase 2 至 4。各項結果依完成順序由新到舊列在下面。
 
 <!-- night-2026-12-23 -->
+- 2026-12-31 GitHub 倉庫改名為 `unizalin/Rinascura`（[D-083](DECISIONS.md)）。舊網址會自動轉址，未合併的 PR 都還在。這台 Mac 的 `origin` 已指向新網址。只改文件，不需要重新安裝。
+  - `NOT RUN`：專案資料夾改名。正式圖庫的來源 `Sony-ARW`（82 張）在這個資料夾裡，要先試做，並等使用者同意。
 - 2026-12-31 安裝 `68091dca`（改名 Rinascura）。使用者關閉兩端的 App 並同意後，各安裝一次，安裝前先備份。
   - `PASS`：Mac，執行檔 `e5140622`，和建置結果相同，已啟動，沒有當機紀錄。備份 `mac-before-68091dca`。185 個資料檔相同，6 個來源與 166 筆照片紀錄都在。連得上的 2 個來源，照片檔與修圖檔相同；另外 4 個離線，`NOT RUN`。「應用程式」裡只有 `Rinascura.app`。
   - `PASS`：實體 iPad，執行檔 `cdf6f292`，已啟動，顯示名稱是 Rinascura。備份 `ipad-before-68091dca`。389 個資料檔與 319 個文件安裝前後相同，啟動後只有 10 張照片的「上次看到的時間」改變。14 筆照片紀錄都在。
   - iPad 的 App 滑掉後仍在執行。使用者同意後，從 Mac 正常結束那一個程式一次，才備份與安裝。描述檔沿用舊的，到期日不變。
   - `NOT RUN`：在兩台正式版上實際操作。
   - 下一步：使用者試用，並把 `Rinascura.app` 重新放進 Dock。
-- 2026-12-31 改名 Rinascura，換成「暗穹破曉」圖示。撰寫者 Claude，分支 `claude/rinascura-rebrand`，基底 `1dac3498`，依 [D-082](DECISIONS.md)，[PR #213](https://github.com/unizalin/LumaHarbor/pull/213)，已合併。全部結果、限制、升級與回復方式見[驗收報告](../testing/reports/2026-12-31-rinascura-rename.md)。
+- 2026-12-31 改名 Rinascura，換成「暗穹破曉」圖示。撰寫者 Claude，分支 `claude/rinascura-rebrand`，基底 `1dac3498`，依 [D-082](DECISIONS.md)，[PR #213](https://github.com/unizalin/Rinascura/pull/213)，已合併。全部結果、限制、升級與回復方式見[驗收報告](../testing/reports/2026-12-31-rinascura-rename.md)。
   - 只改看得到的名稱與圖樣。識別碼、執行檔名稱、資料路徑、偏好設定與檔案格式都沒改，沒有搬移資料。
   - `PASS`：舊版建立並修過的圖庫，換成新版後在隔離的 Mac 與 iPad 模擬器打開，照片、修圖、評分、預設集、授權都在，可以繼續修圖、匯出與重開。兩端也能退回舊版。
   - `PASS`：`0d3fad27` 完整測試 4,390 項、跳過 44 項、0 失敗（含天空模型）；安裝腳本測試 66 項；Mac 與 iPad 的 Debug、Release 建置都通過（iPad 未簽署）。
@@ -26,7 +28,7 @@
   - `PASS`：實體 iPad，執行檔 `a3464aa5`，已啟動。備份 `ipad-before-b8dbba25`。395 個資料檔與 319 個文件都在，文件全部相同，18 筆照片紀錄都在。
   - 兩台的安裝腳本最後都回報 `DIFFERENT`，因為索引第一次打開時從第 8 版升到第 9 版（多一欄 `stacked_photo_count`）。逐欄核對後，照片紀錄只有「上次看到的時間」變了。
   - `NOT RUN`：在兩台正式版上操作新視窗。
-- 2026-12-30 星空疊圖第 6 步：iPad 的「星空疊圖」與「星空顏色與星圖」視窗，修圖畫面的星圖。撰寫者 Codex（Sol），Claude 驗收並修正，分支 `codex/pad-star-windows`，基底 `b529944e`，依 [D-080](DECISIONS.md)，[PR #208](https://github.com/unizalin/LumaHarbor/pull/208)，已合併。做法與限制見[規格第 7 節](../superpowers/specs/2026-12-28-star-stacking.md)。
+- 2026-12-30 星空疊圖第 6 步：iPad 的「星空疊圖」與「星空顏色與星圖」視窗，修圖畫面的星圖。撰寫者 Codex（Sol），Claude 驗收並修正，分支 `codex/pad-star-windows`，基底 `b529944e`，依 [D-080](DECISIONS.md)，[PR #208](https://github.com/unizalin/Rinascura/pull/208)，已合併。做法與限制見[規格第 7 節](../superpowers/specs/2026-12-28-star-stacking.md)。
   - `PASS`：`4ad0c70d` 分組與依序測試都是 4,383 項、跳過 44 項、0 失敗（含天空模型）；兩端 Release 建置通過（iPad 未簽署）。
   - `PASS`：iPad 模擬器操作兩個視窗：疊圖、停止、退到背景再回來、100% 預覽、兩個版本、滑桿與重設、極光、按住看調整前、存檔並自動打開、App 複本、存檔失敗的提示、重開後再調、直向、橫向、最大字級、鍵盤。RAW 與舊疊圖前後相同，沒有閃退。最後一行修正（關閉修圖畫面的時機）只有自動測試與審查，沒有再操作。
   - `PASS`：Mac 測試版（`4ad0c70d`）兩個視窗都能存檔，存出的星空照片和 `d0ce5044` 的逐位元相同，舊檔前後相同。
@@ -43,7 +45,7 @@
 | 分支 | HEAD | Owner | 狀態 |
 | --- | --- | --- | --- |
 | `codex/lh-opt-b-15` | `d1d6dab1a63b6bcf399b04d3d384b075b32541a2` | Claude Code（接手 Codex） | 僅本機，未推送，保留為原件。內容已由 `claude/plan-b-docs` 整理送 PR。另有 12 個未提交檔案，是 LH-OPT-B-16 的受驗原件，不得覆寫或清理 |
-| `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/LumaHarbor/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
+| `codex/w3-device-recheck` | `e36585350b05a3a3705dd1cc0de426059509d1b9` | Codex App | [PR #97](https://github.com/unizalin/Rinascura/pull/97) 草稿，僅報告。第 4 輪修正已由 PR #100 合併，待實機複驗後一併處理 |
 
 舊的 `codex/chatgpt-subscription-design` 依 [D-020](DECISIONS.md#d-020--chatgpt-照片分析候選結案移出路線) 結案，本機分支保留為歷史快照。`codex/preview-fluency-2` 與 `codex/local-color-grading` 已分別由 PR #55、#58 合併。
 
@@ -58,7 +60,7 @@
 | `NOT RUN` | 實體 iPad 第一次掃描的速度與記憶體，以及先準備好下一張（量過才開啟） | [方案](../superpowers/plans/2026-12-25-optimization-proposal.md) |
 | `NOT RUN` | 外接磁碟、網路磁碟或雲端資料夾：第一次掃描、快速重掃、新照片、存檔中拔除、對照檔保護 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
 | `NOT RUN` | 和 Lightroom 實際畫面比較、備份還原，以及新增翻譯的母語者檢查 | [歷史紀錄](archive/CURRENT-history-2026-12-27.md) |
-| `NOT RUN` | PR #111 在實體 iPad 的來源重新連接（選對與選錯資料夾）、預設集匯入、備份匯出與還原 | [PR #111](https://github.com/unizalin/LumaHarbor/pull/111) |
+| `NOT RUN` | PR #111 在實體 iPad 的來源重新連接（選對與選錯資料夾）、預設集匯入、備份匯出與還原 | [PR #111](https://github.com/unizalin/Rinascura/pull/111) |
 | `NOT RUN` | IPAD-F2 從唯讀外接 SD 卡批次匯出全解析度照片並量測記憶體峰值。需要 iPad 同時接外接卡與 Mac（USB-C Hub） | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md#結果) |
 | `BLOCKED` | IPAD-F3 在實體 iPad 放大後用 Pencil 平移 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md#結果) |
 | `NOT RUN` | IPAD-F3 在實體 iPad 放大後拖曳遮罩把手與操作筆刷 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md#結果) |
@@ -66,7 +68,7 @@
 | `BLOCKED` | AI-F1 實機複驗從 iPad 加入再移除 SD 卡根目錄來源，接回 Mac 檢查空管理檔是否清理 | [iPad 實機複驗](../testing/reports/2026-12-09-ipad-device-recheck.md#結果) |
 | `BLOCKED` | Mac F4 在數值欄用實體鍵盤進行注音組字 | [AI 補驗](../testing/reports/2026-12-08-ai-acceptance-sweep.md#結果) |
 | `BLOCKED` | iPad 窄窗、最大字級時以 VoiceOver 手指直通繪製與擦除遮罩 | [iPad 驗測報告](../testing/reports/2026-11-28-mac-ipad-input-legibility.md) |
-| `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉。2026-12-09 的下一輪隔離為 `BLOCKED`：缺少 Git 外的私人 reference（[PR #22](https://github.com/unizalin/LumaHarbor/pull/22)） | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
+| `FAIL` | Lightroom Gate 2 正式 neutral 4/4，Adobe renderer 維持關閉。2026-12-09 的下一輪隔離為 `BLOCKED`：缺少 Git 外的私人 reference（[PR #22](https://github.com/unizalin/Rinascura/pull/22)） | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
 | `FAIL` | Lightroom Gate 2 獨立 hold-out，校正產物未接納 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md#layer-isolation-and-independent-hold-out2026-09-22) |
 | `NOT RUN` | Lightroom XMP effect／final、Mac／iPad 像素對等及 renderer 開啟後的實機驗收 | [Lightroom 驗測報告](../testing/reports/2026-09-19-lightroom-neutral-raw-baseline-v1.md) |
 | `BLOCKED` | PR #2 延後的受控四色滴管與晚到結果。缺合格 RAW 灰卡素材 | [筆刷效能驗收](../testing/reports/2026-10-07-brush-preview-performance-fix.md#gate-狀態) |

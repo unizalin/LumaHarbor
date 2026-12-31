@@ -6,7 +6,7 @@ Rinascura (formerly LumaHarbor) is pre-release software. Security fixes are appl
 
 ## Reporting a vulnerability
 
-Please use [GitHub private vulnerability reporting](https://github.com/unizalin/LumaHarbor/security/advisories/new) for vulnerabilities involving:
+Please use [GitHub private vulnerability reporting](https://github.com/unizalin/Rinascura/security/advisories/new) for vulnerabilities involving:
 
 - modification or deletion of source RAW files;
 - path traversal or writes outside a user-selected destination;
