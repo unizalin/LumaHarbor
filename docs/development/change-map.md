@@ -42,6 +42,7 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 修圖檔的格式 | `PhotoLibraryCore/Sidecar/PhotoSidecar.swift`。會影響舊照片，先問使用者 |
 | 修圖檔損壞時 | 不會提示使用者的地方不能移走壞檔，要用 `PhotoLibraryService.readAdjustments` 或 `PhotoDocumentStore.readAppCopyAdjustments` 讀取。iPad 外接資料夾的壞檔，只在開啟或存檔會提示時用 `PhotoDocumentStore.setAsideDamagedEdits` 移走。Mac 由 `LibraryViewModel.handlePhotoSelectionChange` 在提示時移走，而且要在照片可以編輯以前。新的修圖檔要沿用圖庫裡的評分、旗標與關鍵字，App 內照片由 `PhotoDocumentStore.libraryIndex` 查詢 |
 | 介面文字 | `Localization/Resources/` 的八個語言檔，要一起改 |
+| 品牌圖示、字標、首次使用與「關於」的內容 | `AdjustmentUI/BrandViews.swift`；圖檔由 `Scripts/generate-app-icons.sh` 從 `Resources/Brand/` 產生，不要手改；App 圖示是 `Resources/AppIcon.icon`。A、D 兩版的分工見 [D-082](../coordination/DECISIONS.md) |
 
 ## 兩端各有一份，改一邊要問另一邊
 
@@ -61,6 +62,8 @@ LumaHarborApp (Mac)   LumaHarborPadApp (iPad)   畫面，兩端各做各的
 | 篩選視窗 | `LumaHarborApp/Views/LibraryFilterSheets.swift` | `iPad/PadLibraryFilterSheet.swift` |
 | 關鍵字視窗 | `LumaHarborApp/Views/LibraryFilterSheets.swift` | `iPad/PadLibraryGrid.swift` |
 | 設定視窗 | `LumaHarborApp/Views/SettingsView.swift` | `iPad/PadLibrarySettingsView.swift` |
+| 還沒加入照片來源的畫面 | `LumaHarborApp/Views/RootView.swift` | `iPad/PadLibraryGrid.swift` |
+| 「關於 Rinascura」 | `LumaHarborApp/Views/AboutWindow.swift` | `iPad/PadLibrarySettingsView.swift` |
 | 匯出畫面 | `LumaHarborApp/Views/ExportSheet.swift`、`LumaHarborApp/Views/BatchExportSheet.swift` | `iPad/PadEditorExportViews.swift` |
 | 開照片與存檔 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` → `PhotoLibraryCore/Service/PhotoLibraryService.swift` | `EditorCore/PhotoDocumentEditor.swift` → `PhotoLibraryCore/Documents/PhotoDocumentStore.swift` |
 | 圖庫的操作流程 | `LumaHarborApp/ViewModels/LibraryViewModel.swift` | `EditorCore/LibraryBrowserSession.swift` |

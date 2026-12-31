@@ -13,9 +13,9 @@ extension SQLiteError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .openFailed:
-            return L10n.t("LumaHarbor's local index couldn't be opened.")
+            return L10n.t("Rinascura's local index couldn't be opened.")
         case .prepareFailed, .stepFailed, .bindFailed:
-            return L10n.t("LumaHarbor's local index reported an error.")
+            return L10n.t("Rinascura's local index reported an error.")
         }
     }
 

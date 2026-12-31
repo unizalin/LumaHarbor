@@ -1,4 +1,4 @@
-LumaHarbor third-party notices
+Rinascura third-party notices
 
 Apple Core ML DETR ResNet-50 semantic segmentation (F16P8)
 Apple model distribution: https://huggingface.co/apple/coreml-detr-semantic-segmentation
@@ -7,7 +7,7 @@ Upstream weights: https://huggingface.co/facebook/detr-resnet-50-panoptic
 DETR authors: Nicolas Carion, Francisco Massa, Gabriel Synnaeve, Nicolas Usunier,
 Alexander Kirillov, and Sergey Zagoruyko.
 Model license: Apache-2.0.
-LumaHarbor compiles the published model and uses its sky class in the app.
+Rinascura compiles the published model and uses its sky class in the app.
 
                                  Apache License
                            Version 2.0, January 2004

@@ -54,7 +54,7 @@ struct LibraryGridView: View {
         }
         .onChange(of: groupsBursts, initial: true) { _, isOn in model.burstGrouping.isEnabled = isOn }
         .background(Color(nsColor: .underPageBackgroundColor))
-        .navigationTitle(model.selectedLibrary?.displayName ?? "LumaHarbor")
+        .navigationTitle(model.selectedLibrary?.displayName ?? "Rinascura")
         .searchable(text: $model.searchText, placement: .toolbar, prompt: Text(L10n.t("Search by filename")))
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
@@ -318,7 +318,7 @@ struct LibraryGridView: View {
             } else {
                 Text(L10n.t("No RAW files found in this folder"))
                     .font(.headline)
-                Text(L10n.t("LumaHarbor looks for camera RAW files such as Sony .ARW."))
+                Text(L10n.t("Rinascura looks for camera RAW files such as Sony .ARW."))
                     .foregroundStyle(.secondary)
             }
             if model.hasCatalogFilters {

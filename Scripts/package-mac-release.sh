@@ -15,7 +15,7 @@ set -euo pipefail
 CONFIGURATION="${1:-release}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${ROOT_DIR}/Scripts/release-versioning.sh"
-APP_NAME="LumaHarbor"
+APP_NAME="Rinascura"
 BUILD_DIR="${ROOT_DIR}/build"
 APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
 INFO_PLIST="${ROOT_DIR}/Resources/Info.plist"

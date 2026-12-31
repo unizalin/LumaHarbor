@@ -375,7 +375,7 @@ public final class LibraryViewModel: ObservableObject {
     /// action that reads it is reachable before.
     private var batchExportQueue = BatchExportQueue()
     private var hasBootstrapped = false
-    private var hasRestoredLibraries = false
+    @Published private(set) var hasRestoredLibraries = false
 
     /// Only ever holds the most recent request: clicking three thumbnails
     /// quickly should land on the third, not walk through all of them.
@@ -1171,7 +1171,7 @@ public final class LibraryViewModel: ObservableObject {
         } catch {
             startupFailure = (error as? LocalizedError)?.errorDescription
                 ?? (error as NSError).localizedDescription
-            alert = UserAlert(title: L10n.t("LumaHarbor couldn't start up"), error: error)
+            alert = UserAlert(title: L10n.t("Rinascura couldn't start up"), error: error)
         }
     }
 
@@ -1964,7 +1964,7 @@ public final class LibraryViewModel: ObservableObject {
             editor.close()
             alert = UserAlert(
                 title: L10n.t("This drive isn't connected"),
-                message: L10n.t("LumaHarbor can show cached thumbnails, but editing needs the original file."),
+                message: L10n.t("Rinascura can show cached thumbnails, but editing needs the original file."),
                 nextStep: L10n.t("Reconnect the drive, then try again.")
             )
             return

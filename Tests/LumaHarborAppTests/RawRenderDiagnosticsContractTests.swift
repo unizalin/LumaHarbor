@@ -23,7 +23,7 @@ final class RawRenderDiagnosticsContractTests: XCTestCase {
                 "rawRender.metadataFallback",
             ]
         )
-        XCTAssertEqual(rows[0].valueKey, "LumaHarbor Native")
+        XCTAssertEqual(rows[0].valueKey, "Rinascura Native")
         XCTAssertEqual(rows[1].valueKey, "As Shot")
         XCTAssertEqual(rows[2].valueKey, "None")
         XCTAssertEqual(rows[3].valueKey, "None")
@@ -58,7 +58,7 @@ final class RawRenderDiagnosticsContractTests: XCTestCase {
 
         let rows = RawRenderDiagnosticsPresenter.rows(for: recipe)
 
-        XCTAssertEqual(rows.first(where: { $0.identifier == "rawRender.mode" })?.valueKey, "LumaHarbor Native")
+        XCTAssertEqual(rows.first(where: { $0.identifier == "rawRender.mode" })?.valueKey, "Rinascura Native")
         XCTAssertEqual(recipe.policy, .adobeProcess2012V1)
         XCTAssertEqual(recipe.effectivePolicy, .native)
     }

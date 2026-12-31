@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-LumaHarbor is pre-release software. Security fixes are applied to the current `main` branch; older commits and locally shared alpha builds are not maintained as separate release lines.
+Rinascura (formerly LumaHarbor) is pre-release software. Security fixes are applied to the current `main` branch; older commits and locally shared alpha builds are not maintained as separate release lines.
 
 ## Reporting a vulnerability
 
@@ -22,4 +22,4 @@ The maintainers will acknowledge a report, reproduce it where possible, coordina
 
 Development bundles produced by `Scripts/build-app-bundle.sh` are ad-hoc signed. They are not Developer ID signed, hardened, or notarized and should be treated as local or explicitly trusted alpha builds. The current app is not sandboxed.
 
-Shipping targets are intentionally dependency-free and contain no application-level network client, analytics SDK, account system, or cloud backend. LumaHarbor still processes complex, untrusted media and metadata through Apple frameworks, so reports about parser inputs and filesystem boundaries are welcome.
+Shipping targets are intentionally dependency-free and contain no application-level network client, analytics SDK, account system, or cloud backend. Rinascura still processes complex, untrusted media and metadata through Apple frameworks, so reports about parser inputs and filesystem boundaries are welcome.

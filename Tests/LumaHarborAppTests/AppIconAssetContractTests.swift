@@ -35,28 +35,20 @@ final class AppIconAssetContractTests: XCTestCase {
         XCTAssertFalse(alphaBearingModes.contains(image.alphaInfo))
     }
 
-    func testMacBundleDeclaresAndCopiesICNS() throws {
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: url("Resources/LumaHarbor.icns").path)
-        )
+    /// One document makes the icons of both apps. The system adds the rounded
+    /// corners, so the artwork must not have its own.
+    func testBothAppsUseTheIconDocument() throws {
+        let document = try text("Resources/AppIcon.icon/icon.json")
+        XCTAssertTrue(document.contains("symbol.svg"))
+        XCTAssertFalse(try text("Resources/AppIcon.icon/Assets/symbol.svg").contains("<rect"))
 
-        let infoPlist = try text("Resources/Info.plist")
-        XCTAssertTrue(infoPlist.contains("CFBundleIconFile"))
-        XCTAssertTrue(infoPlist.contains("LumaHarbor.icns"))
-
-        let buildScript = try text("Scripts/build-app-bundle.sh")
-        XCTAssertTrue(buildScript.contains("Resources/LumaHarbor.icns"))
-    }
-
-    func testIPadAssetCatalogAndProjectAreWired() throws {
-        let catalog = try text(
-            "Apps/LumaHarborPad.swiftpm/Sources/LumaHarborPadApp/Assets.xcassets/" +
-                "AppIcon.appiconset/Contents.json"
-        )
-        XCTAssertTrue(catalog.contains("AppIcon-1024.png"))
-        XCTAssertTrue(catalog.contains("1024x1024"))
+        let info = try XCTUnwrap(NSDictionary(contentsOf: url("Resources/Info.plist")))
+        XCTAssertEqual(info["CFBundleIconFile"] as? String, "AppIcon")
+        XCTAssertEqual(info["CFBundleIconName"] as? String, "AppIcon")
+        XCTAssertTrue(try text("Scripts/build-app-bundle.sh").contains("Resources/AppIcon.icon"))
 
         let project = try text("Apps/LumaHarborPad.xcodeproj/project.pbxproj")
+        XCTAssertTrue(project.contains("AppIcon.icon in Resources"))
         XCTAssertTrue(project.contains("Assets.xcassets in Resources"))
         XCTAssertTrue(project.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"))
     }

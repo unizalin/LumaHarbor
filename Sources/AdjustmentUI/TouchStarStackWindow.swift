@@ -52,7 +52,7 @@ public struct TouchStarStackWindow: View {
                 ProgressView(value: session.progress?.fraction ?? 0) {
                     Text(StarStackText.progress(session.progress))
                 }.touchWindowRow()
-                nightSkyNote(L10n.t("Keep LumaHarbor open until the work finishes."))
+                nightSkyNote(L10n.t("Keep Rinascura open until the work finishes."))
             case .finished(let outcome):
                 Text(String(format: L10n.t("“%@” is ready, made from %d photos."), outcome.url.lastPathComponent, outcome.frameCount))
                     .fixedSize(horizontal: false, vertical: true)

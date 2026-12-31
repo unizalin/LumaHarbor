@@ -14,8 +14,8 @@ final class LocalizationSmokeTest: XCTestCase {
         let bundle = L10n.resolveBundle(preferences: ["en"])
         XCTAssertEqual(bundle.localizedString(forKey: "Cancel", value: nil, table: "Localizable"), "Cancel")
         XCTAssertEqual(
-            bundle.localizedString(forKey: "Add a photo folder", value: nil, table: "Localizable"),
-            "Add a photo folder"
+            bundle.localizedString(forKey: "Add Photo Folder…", value: nil, table: "Localizable"),
+            "Add Photo Folder…"
         )
     }
 
@@ -23,8 +23,8 @@ final class LocalizationSmokeTest: XCTestCase {
         let bundle = L10n.resolveBundle(preferences: ["zh-Hant-TW", "en-TW"])
         XCTAssertEqual(bundle.localizedString(forKey: "Cancel", value: nil, table: "Localizable"), "取消")
         XCTAssertEqual(
-            bundle.localizedString(forKey: "Add a photo folder", value: nil, table: "Localizable"),
-            "加入照片資料夾"
+            bundle.localizedString(forKey: "Add Photo Folder…", value: nil, table: "Localizable"),
+            "加入照片資料夾…"
         )
     }
 
@@ -43,7 +43,7 @@ final class LocalizationSmokeTest: XCTestCase {
         let bundle = L10n.resolveBundle(preferences: ["zh-Hant-TW"])
         let expected = [
             "Add as New Source": "加入為新來源",
-            "LumaHarbor can't confirm whether this is a source you already added.": "LumaHarbor 無法確認是否已加入這個來源。",
+            "Rinascura can't confirm whether this is a source you already added.": "Rinascura 無法確認是否已加入這個來源。",
             "Confirm whether this is the same source, then try again.": "請先確認是否為同一個來源，再試一次。",
             "File Info": "檔案資訊"
         ]
@@ -88,7 +88,7 @@ final class LocalizationSmokeTest: XCTestCase {
             "No presets yet", "Noise Reduction", "None of the selected files could be read as develop presets.",
             "Orange", "Preserved: kept but not applied", "Preset group", "Preset name", "Presets", "Purple",
             "Reading files…", "Red", "Rename Preset", "Rename…", "Replace", "Save", "Save to", "Search presets",
-            "Sharpening", "Split Toning", "This Library", "This preset has no adjustments LumaHarbor can apply yet.",
+            "Sharpening", "Split Toning", "This Library", "This preset has no adjustments Rinascura can apply yet.",
             "This preset's preview couldn't be rendered right now.",
             "Toggle favorite", "Tone Curve", "Vignette", "Yellow"
         ]
@@ -215,7 +215,7 @@ final class LocalizationSmokeTest: XCTestCase {
             "Backup or restore presets", "Backup Presets", "Restore Presets",
             "Couldn't back up presets", "Couldn't restore this backup", "That file couldn't be read.",
             "Restore complete", "Nothing to restore.", "added", "kept as a copy", "already present", "failed",
-            "Choose one or more .xmp or .lhpreset files to see what LumaHarbor can import."
+            "Choose one or more .xmp or .lhpreset files to see what Rinascura can import."
         ]
         for key in keys {
             let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")

@@ -103,7 +103,7 @@ final class PadLibraryCompositionContractTests: XCTestCase {
             "the app must render a user-visible startup failure view instead of crashing"
         )
         XCTAssertTrue(
-            source.contains("Couldn't start LumaHarbor"),
+            source.contains("Couldn't start Rinascura"),
             "startup failure copy must explain what happened"
         )
     }

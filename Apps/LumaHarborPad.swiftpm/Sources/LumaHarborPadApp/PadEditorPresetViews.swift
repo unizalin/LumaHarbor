@@ -494,7 +494,7 @@ struct PadPresetPanel: View {
         Task {
             do {
                 let data = try await presetLibrary.exportBackup()
-                exportFilename = "LumaHarbor-Presets.lhpresetbackup"
+                exportFilename = "Rinascura-Presets.lhpresetbackup"
                 exportDocument = PadPresetDataFileDocument(data: data)
                 isExportingFile = true
             } catch {

@@ -296,7 +296,7 @@ private struct PadDocumentColorLabelAction: View {
                     let destination = try await coordinator.setColorLabel(value, for: document)
                     label = value
                     onNotice(destination == .libraryIndex
-                        ? L10n.t("Color label saved in LumaHarbor. The XMP file couldn't be written.")
+                        ? L10n.t("Color label saved in Rinascura. The XMP file couldn't be written.")
                         : nil)
                 } catch {
                     onFailure(L10n.t("Couldn't save color label"))

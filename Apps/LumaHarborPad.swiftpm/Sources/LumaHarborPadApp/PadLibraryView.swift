@@ -243,7 +243,7 @@ struct PadLibraryView: View {
         case .addingSource:
             return (
                 L10n.t("Adding source…"),
-                L10n.t("LumaHarbor is registering this folder without moving or changing your RAW files.")
+                L10n.t("Rinascura is registering this folder without moving or changing your RAW files.")
             )
         case .scanningSource:
             return (

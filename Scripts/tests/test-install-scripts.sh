@@ -56,15 +56,15 @@ T="${TMP}/isolated"
 library "${T}/home/Library/Application Support/LumaHarbor" "${T}/photos"
 check "isolated: a good test folder is accepted" 0 "isolated copy is ready" "${ISOLATED}" "${T}" "${TMP}/Built.app"
 is "isolated: the copy has its own identifier" \
-    "$(plutil -extract CFBundleIdentifier raw "${T}/LumaHarborTest.app/Contents/Info.plist")" local.lumaharbor.isolated-test
+    "$(plutil -extract CFBundleIdentifier raw "${T}/RinascuraTest.app/Contents/Info.plist")" local.lumaharbor.isolated-test
 is "isolated: the copy has the test home folder" \
-    "$(plutil -extract LSEnvironment.CFFIXED_USER_HOME raw "${T}/LumaHarborTest.app/Contents/Info.plist")" "${T}/home"
+    "$(plutil -extract LSEnvironment.CFFIXED_USER_HOME raw "${T}/RinascuraTest.app/Contents/Info.plist")" "${T}/home"
 check "isolated: the home folder is refused" 1 "contains the home folder" "${ISOLATED}" "${HOME}" "${TMP}/Built.app"
 check "isolated: the Library folder is refused" 1 "inside the Library folder" "${ISOLATED}" "${HOME}/Library/Caches" "${TMP}/Built.app"
 T="${TMP}/outside"
 library "${T}/home/Library/Application Support/LumaHarbor" "${TMP}/real-photos"
 check "isolated: photos outside the test folder are refused" 1 "outside the test folder" "${ISOLATED}" "${T}" "${TMP}/Built.app"
-check "isolated: nothing was prepared for them" 1 "" test -e "${T}/LumaHarborTest.app"
+check "isolated: nothing was prepared for them" 1 "" test -e "${T}/RinascuraTest.app"
 T="${TMP}/linked"
 library "${TMP}/real-data" "${T}/photos"
 mkdir -p "${T}/home/Library/Application Support"
@@ -116,7 +116,7 @@ chmod +x "${STUBS}/xcrun"
 
 # The test copy, opened with stand-ins for ps, open and lsof
 T="${TMP}/isolated"
-COPY_PROCESS="${T}/LumaHarborTest.app/Contents/MacOS/LumaHarbor"
+COPY_PROCESS="${T}/RinascuraTest.app/Contents/MacOS/LumaHarbor"
 S="${TMP}/open-copy"
 mkdir -p "${S}"
 isolated() { env PATH="${STUBS}:${PATH}" STATE="${S}" "${ISOLATED}" "${T}" "${TMP}/Built.app"; }
@@ -139,8 +139,8 @@ fresh() { # a new repository, installed app and library
     mkdir -p "${S}/repo/Apps"; touch "${S}/repo/Apps/project"
     cp "${ROOT_DIR}"/Scripts/{install-release.sh,app-data.py,ipad-app.py} "${S}/repo/Scripts/"
     cp "${ROOT_DIR}/Resources/Info.plist" "${S}/repo/Resources/"
-    app "${S}/repo/prebuilt/LumaHarbor.app" new
-    printf '#!/bin/bash\nmkdir -p build\nditto prebuilt/LumaHarbor.app build/LumaHarbor.app\n' >"${S}/repo/Scripts/build-app-bundle.sh"
+    app "${S}/repo/prebuilt/Rinascura.app" new
+    printf '#!/bin/bash\nmkdir -p build\nditto prebuilt/Rinascura.app build/Rinascura.app\n' >"${S}/repo/Scripts/build-app-bundle.sh"
     chmod +x "${S}/repo/Scripts/build-app-bundle.sh"
     printf 'build\n.build\n' >"${S}/repo/.gitignore"
     app "${S}/repo/prebuilt/LumaHarborPad.app" new
@@ -172,6 +172,7 @@ install_mac() {
         LUMAHARBOR_DATA_DIR="${S}/data" LUMAHARBOR_BACKUP_DIR="${S}/backups" LUMAHARBOR_SKY_MODEL_DIR="${TMP}/model" \
         "${S}/repo/Scripts/install-release.sh" mac "$@"
 }
+content() { cat "${S}/Applications/$1.app/Contents/Resources/content.txt"; }
 installed() { cat "${S}/Applications/LumaHarbor.app/Contents/Resources/content.txt"; }
 CASE=0
 
@@ -179,9 +180,23 @@ fresh
 check "install: --check changes nothing" 0 "ready to install" install_mac --check
 is "install: the old app is still there after --check" "$(installed)" old
 check "install: the whole way works" 0 "PASS" install_mac
-is "install: the new app is installed" "$(installed)" new
+is "install: the new app is installed" "$(content Rinascura)" new
+is "install: only the new name is left" "$(ls "${S}/Applications")" Rinascura.app
 is "install: the old app is in the backup" "$(cat "${S}"/backups/mac-before-*/LumaHarbor.app/Contents/Resources/content.txt)" old
 check "install: the library is unchanged" 0 "IDENTICAL" python3 "${ROOT_DIR}/Scripts/app-data.py" compare "${S}"/backups/mac-before-*/data "${S}/data" --strict
+
+fresh; app "${S}/Applications/Rinascura.app" newer; mv "${S}/Applications/LumaHarbor.app" "${S}/elsewhere.app"
+check "install: a renamed app is updated" 0 "PASS" install_mac
+is "install: the update is installed" "$(content Rinascura)" new
+is "install: the replaced one is in the backup" "$(cat "${S}"/backups/mac-before-*/Rinascura.app/Contents/Resources/content.txt)" newer
+fresh; app "${S}/Applications/Rinascura.app" newer
+check "install: both names at once become one app" 0 "PASS" install_mac
+is "install: only one app is left then" "$(ls "${S}/Applications")" Rinascura.app
+is "install: both are in the backup" "$(cat "${S}"/backups/mac-before-*/*.app/Contents/Resources/content.txt | tr '\n' ' ')" "old newer "
+fresh; app "${S}/Applications/Rinascura.app" foreign
+plutil -replace CFBundleIdentifier -string com.example.other "${S}/Applications/Rinascura.app/Contents/Info.plist"
+check "install: another app with the new name is not touched" 1 "Rinascura.app is a different app" install_mac
+is "install: it is still there" "$(content Rinascura) $(installed)" "foreign old"
 
 fresh; touch "${S}/running"
 check "install: an open app stops it" 1 "LumaHarbor is open" install_mac
@@ -220,16 +235,16 @@ check "ipad: the new version is on the iPad" 0 "open $(plutil -extract CFBundleS
     env PATH="${STUBS}:${PATH}" STATE="${S}" "${ROOT_DIR}/Scripts/ipad-app.py" state DEVICE-2
 check "ipad: the photos are in the backup" 0 "IDENTICAL" python3 "${ROOT_DIR}/Scripts/app-data.py" compare "${S}/ipad/Documents" "${S}"/backups/ipad-before-*/data/Documents --strict
 fresh; touch "${S}/ipad-running"
-check "ipad: an open app stops it" 1 "LumaHarbor is open on the iPad" install_ipad --check
+check "ipad: an open app stops it" 1 "Rinascura is open on the iPad" install_ipad --check
 fresh; echo 'touch "$STATE/ipad-running"' >"${S}/on-copy"
-check "ipad: an app opened during the backup stops it" 1 "LumaHarbor is open on the iPad" install_ipad
+check "ipad: an app opened during the backup stops it" 1 "Rinascura is open on the iPad" install_ipad
 check "ipad: nothing was installed then" 0 "(1)" \
     env PATH="${STUBS}:${PATH}" STATE="${S}" "${ROOT_DIR}/Scripts/ipad-app.py" state DEVICE-2
 fresh
 IPADS=2 check "ipad: two iPads stop it" 1 "exactly one iPad" install_ipad --check
 IPADS=0 check "ipad: no iPad stops it" 1 "exactly one iPad" install_ipad --check
 fresh; echo 'touch "$STATE/ipad-running"' >"${S}/on-build"
-check "ipad: an app opened during the build stops it before the backup" 1 "LumaHarbor is open on the iPad" install_ipad
+check "ipad: an app opened during the build stops it before the backup" 1 "Rinascura is open on the iPad" install_ipad
 is "ipad: no photos were copied then" "$(find "${S}/backups" -name Documents)" ""
 fresh; mv "${S}/ipad/Documents" "${S}/moved"; mkdir "${S}/ipad/Documents"
 check "ipad: an iPad without photos of its own is fine" 0 "PASS" install_ipad

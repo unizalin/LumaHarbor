@@ -147,7 +147,7 @@ public struct LightroomImportView: View {
     }
 
     private var fileNote: some View {
-        Text(L10n.t("LumaHarbor only reads the .xmp files beside the photos and never changes them. In Lightroom, select the photos and press ⌘S (Ctrl+S) to write these files."))
+        Text(L10n.t("Rinascura only reads the .xmp files beside the photos and never changes them. In Lightroom, select the photos and press ⌘S (Ctrl+S) to write these files."))
             .importNoteFont()
             .foregroundStyle(.secondary)
     }

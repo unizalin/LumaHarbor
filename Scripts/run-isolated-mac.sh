@@ -6,7 +6,7 @@
 # its Info.plist. `open --env` is not enough: macOS can start the app a second
 # time without it, which once opened the real library.
 #
-# Usage: Scripts/run-isolated-mac.sh <test folder> [app, default build/LumaHarbor.app]
+# Usage: Scripts/run-isolated-mac.sh <test folder> [app, default build/Rinascura.app]
 #        CHECK_ONLY=1 prepares and checks the copy without opening it.
 #
 # The app data is in <test folder>/home. Photo sources have to be inside
@@ -28,7 +28,7 @@ copy_pid() {
 }
 
 [[ -n "${1:-}" ]] || stop "name a test folder"
-APP="${2:-${ROOT_DIR}/build/LumaHarbor.app}"
+APP="${2:-${ROOT_DIR}/build/Rinascura.app}"
 [[ -f "${APP}/Contents/Info.plist" ]] || stop "no app at ${APP}"
 mkdir -p "$1"
 TEST="$(cd "$1" && pwd -P)"
@@ -43,15 +43,15 @@ mkdir -p "${DATA}"
 /usr/bin/env python3 "${ROOT_DIR}/Scripts/app-data.py" outside "${DATA}" "${TEST}" \
     || stop "a photo source of the test library is outside the test folder"
 
-COPY="${TEST}/LumaHarborTest.app"
+COPY="${TEST}/RinascuraTest.app"
 if [[ -n "$(copy_pid)" ]]; then stop "the test copy is already open"; fi
 [[ ! -e "${COPY}" ]] || trash "${COPY}"
 ditto "${APP}" "${COPY}"
 PLIST="${COPY}/Contents/Info.plist"
 IDENTIFIER="local.lumaharbor.isolated-test"
 plutil -replace CFBundleIdentifier -string "${IDENTIFIER}" "${PLIST}"
-plutil -replace CFBundleName -string LumaHarborTest "${PLIST}"
-plutil -replace CFBundleDisplayName -string LumaHarborTest "${PLIST}"
+plutil -replace CFBundleName -string RinascuraTest "${PLIST}"
+plutil -replace CFBundleDisplayName -string RinascuraTest "${PLIST}"
 plutil -replace LSEnvironment -json "$(python3 -c 'import json,sys; print(json.dumps({"CFFIXED_USER_HOME": sys.argv[1]}))' "${TEST}/home")" "${PLIST}"
 codesign --force --deep --sign - "${COPY}" 2>/dev/null || stop "signing the copy failed"
 

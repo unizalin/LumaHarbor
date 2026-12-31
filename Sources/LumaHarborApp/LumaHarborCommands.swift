@@ -19,6 +19,10 @@ struct LumaHarborCommands: Commands {
     @AppStorage(FocusPointOverlayPolicy.storageKey) private var showFocusPoint = false
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button(L10n.t("About Rinascura")) { AboutWindow.show() }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button(L10n.t("Add Photo Folder…")) {
                 model.presentAddFolderPanel()

@@ -89,7 +89,7 @@ struct EditorView: View {
         }
         .onDisappear { model.skyMap.use(nil, isStack: false) }
         .background(Color(nsColor: .underPageBackgroundColor))
-        .navigationTitle(model.selectedPhoto?.filename ?? "LumaHarbor")
+        .navigationTitle(model.selectedPhoto?.filename ?? "Rinascura")
         .toolbar { toolbarContent }
         .alert(item: Binding(
             get: { model.editor.alert },

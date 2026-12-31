@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ask the connected iPad about LumaHarbor. Read-only.
+"""Ask the connected iPad about Rinascura. Read-only.
 
 Usage:
   ipad-app.py device
@@ -41,7 +41,7 @@ def state(identifier):
     apps = ask("device", "info", "apps", "--device", identifier)["apps"]
     app = next((a for a in apps if a["bundleIdentifier"] == BUNDLE), None)
     if app is None:
-        sys.exit("LumaHarbor is not installed on the iPad")
+        sys.exit("Rinascura is not installed on the iPad")
     folder = app["url"].rstrip("/").split("/")[-2]
     processes = ask("device", "info", "processes", "--device", identifier)["runningProcesses"]
     is_open = any(folder in p.get("executable", "") for p in processes)

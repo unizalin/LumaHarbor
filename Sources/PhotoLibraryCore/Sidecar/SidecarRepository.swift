@@ -27,7 +27,7 @@ extension SidecarError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsupportedSchemaVersion(let found, let supported):
-            return "\(L10n.t("These edits were saved by a newer version of LumaHarbor")) "
+            return "\(L10n.t("These edits were saved by a newer version of Rinascura")) "
                 + "(format \(found); this version reads up to \(supported))."
         case .corruptSidecar:
             return L10n.t("The saved edits for this photo are damaged.")
@@ -47,7 +47,7 @@ extension SidecarError: LocalizedError {
     public var recoverySuggestion: String? {
         switch self {
         case .unsupportedSchemaVersion:
-            return L10n.t("Update LumaHarbor, or edit this photo on the device that wrote it.")
+            return L10n.t("Update Rinascura, or edit this photo on the device that wrote it.")
         case .corruptSidecar:
             return L10n.t(
                 "The damaged file has been set aside and your RAW is untouched. Start editing again to write fresh settings."
