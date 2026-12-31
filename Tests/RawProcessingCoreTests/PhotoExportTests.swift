@@ -67,14 +67,24 @@ final class DecodeRequestRecorder: @unchecked Sendable {
 
 /// Stands in for `CoreImageRawDecoder` so export behaviour can be tested
 /// without a Sony `.ARW` and without Apple's RAW decoder.
+/// Holds the export open after the temp file is on disk and before the rename.
+/// Deliberately deaf to cancellation.
+final class GatedFileManager: FileManager, @unchecked Sendable {
+    let gate = DecodeGate()
+
+    override func attributesOfItem(atPath path: String) throws -> [FileAttributeKey: Any] {
+        gate.enterAndWait(ignoringCancellation: true)
+        return try super.attributesOfItem(atPath: path)
+    }
+}
+
 struct SyntheticRawDecoder: RawDecoding {
     let identifier = DecoderIdentifier(kind: "synthetic", version: "test")
     var pixelSize = CGSize(width: 64, height: 48)
+    /// The size in the metadata, when the camera was held upright.
+    var sensorSize: CGSize?
     /// Holds the decode stage open.
     var gate: DecodeGate?
-    /// Holds `readMetadata` open — the export's *second* stage, which runs after
-    /// the temp file is already on disk. Deliberately deaf to cancellation.
-    var metadataGate: DecodeGate?
     var failure: RawDecodingError?
     /// EXIF fields the decode reports, beyond pixel size -- `nil` keeps the
     /// old size-only default so every pre-existing test is unaffected.
@@ -86,12 +96,10 @@ struct SyntheticRawDecoder: RawDecoding {
     /// really copied (the flat fixture makes clone/heal invisible).
     var contentImage: CIImage?
 
-    /// Built directly rather than via `readMetadata`, so gating the metadata
-    /// stage doesn't also stall the decode stage.
     private var syntheticMetadata: RawMetadata {
         if var override = metadataOverride {
-            override.pixelWidth = Int(pixelSize.width)
-            override.pixelHeight = Int(pixelSize.height)
+            override.pixelWidth = Int((sensorSize ?? pixelSize).width)
+            override.pixelHeight = Int((sensorSize ?? pixelSize).height)
             return override
         }
         return RawMetadata(pixelWidth: Int(pixelSize.width), pixelHeight: Int(pixelSize.height))
@@ -100,7 +108,6 @@ struct SyntheticRawDecoder: RawDecoding {
     func supportsFile(at url: URL) -> Bool { failure == nil }
 
     func readMetadata(at url: URL) throws -> RawMetadata {
-        metadataGate?.enterAndWait(ignoringCancellation: true)
         if let failure { throw failure }
         return syntheticMetadata
     }
@@ -435,24 +442,24 @@ final class PhotoExportTests: XCTestCase {
         )
     }
 
-    func testCancellingDuringTheMetadataReadStillLosesTheRename() async throws {
+    func testCancellingAfterTheFileIsWrittenStillLosesTheRename() async throws {
         // Regression guard for the window between "temp file written" and
-        // "rename". The decode stage is ungated here, so it finishes and the
-        // JPEG is already on disk as a temp file; the metadata read is then held
-        // open by a gate that ignores cancellation, exactly like a decoder that
-        // never polls. It hands back a valid value after the caller has given
-        // up, and the export must still refuse to publish the .jpg.
-        let metadataGate = DecodeGate()
-        let exporter = PhotoExporter(decoder: SyntheticRawDecoder(metadataGate: metadataGate))
+        // "rename". The JPEG is already on disk as a temp file; reading its byte
+        // count is then held open by a gate that ignores cancellation. It hands
+        // back a valid value after the caller has given up, and the export must
+        // still refuse to publish the .jpg.
+        let files = GatedFileManager()
+        let exporter = PhotoExporter(decoder: SyntheticRawDecoder(), fileManager: files)
 
         let task = Task { try await exporter.export(makeRequest()) }
 
-        // Reaching the metadata gate is proof the decode stage already
-        // completed — no sleeping, no guessing at timings.
-        await waitUntil("the metadata read to start") { metadataGate.started > 0 }
+        // Reaching the gate is proof that the file is written — no sleeping, no
+        // guessing at timings.
+        await waitUntil("the written file to be read") { files.gate.started > 0 }
+        XCTAssertEqual(try leftoverTemporaryFiles().count, 1)
 
         task.cancel()
-        metadataGate.release()
+        files.gate.release()
 
         do {
             _ = try await task.value
@@ -470,16 +477,16 @@ final class PhotoExportTests: XCTestCase {
         XCTAssertEqual(leftovers, [], "The temp file outlived the cancelled export")
     }
 
-    func testAnUncancelledExportStillCompletesWhenTheMetadataGateIsReleased() async throws {
-        // The mirror image of the test above: same gated metadata stage, no
+    func testAnUncancelledExportStillCompletesWhenTheGateIsReleased() async throws {
+        // The mirror image of the test above: same gate, no
         // cancellation, so the rename must go through. Without this, the test
         // above would still pass if the exporter simply never published.
-        let metadataGate = DecodeGate()
-        let exporter = PhotoExporter(decoder: SyntheticRawDecoder(metadataGate: metadataGate))
+        let files = GatedFileManager()
+        let exporter = PhotoExporter(decoder: SyntheticRawDecoder(), fileManager: files)
 
         let task = Task { try await exporter.export(makeRequest()) }
-        await waitUntil("the metadata read to start") { metadataGate.started > 0 }
-        metadataGate.release()
+        await waitUntil("the written file to be read") { files.gate.started > 0 }
+        files.gate.release()
 
         let outcome = try await task.value
         XCTAssertEqual(outcome.url.lastPathComponent, "DSC0001.jpg")
@@ -659,6 +666,131 @@ final class PhotoExportTests: XCTestCase {
         let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         XCTAssertEqual(image.width, 2_000)
         XCTAssertEqual(image.height, 1_500)
+    }
+
+    /// A photo that does not end on a whole pixel had a half transparent last
+    /// row: a bright line in a JPEG, a dark one in a TIFF.
+    func testAResizedExportHasNoLineAtItsEdges() async throws {
+        let wide = CGSize(width: 600, height: 400), tall = CGSize(width: 400, height: 600)
+        let crop = NormalizedCropRect(x: 0.123, y: 0.217, width: 0.6, height: 0.6)
+        let cases: [(native: CGSize, crop: NormalizedCropRect?, expected: CGSize)] = [
+            (wide, nil, CGSize(width: 205, height: 136)),
+            (tall, nil, CGSize(width: 136, height: 205)),
+            (wide, crop, CGSize(width: 205, height: 136))
+        ]
+        for format in [ExportFormat.jpeg, .png, .tiff] {
+            for (index, item) in cases.enumerated() {
+                var adjustments = PhotoAdjustments.neutral
+                adjustments.geometry.crop = item.crop
+                let outcome = try await PhotoExporter(decoder: SyntheticRawDecoder(pixelSize: item.native)).export(
+                    makeRequest(adjustments: adjustments, format: format, maximumWidth: 205, maximumHeight: 205)
+                )
+                let name = "\(format) \(index)"
+                let source = try XCTUnwrap(CGImageSourceCreateWithURL(outcome.url as CFURL, nil))
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                XCTAssertEqual(outcome.pixelSize, item.expected, name)
+                XCTAssertEqual(CGSize(width: image.width, height: image.height), item.expected, name)
+
+                let pixels = try Self.pixels(of: image)
+                let middle = pixels[(image.height / 2) * image.width + image.width / 2]
+                for y in 0..<image.height {
+                    for x in 0..<image.width where x == 0 || y == 0 || x == image.width - 1 || y == image.height - 1 {
+                        let pixel = pixels[y * image.width + x]
+                        for channel in 0..<4 where abs(Int(pixel[channel]) - Int(middle[channel])) > 2 {
+                            return XCTFail("\(name): \(pixel) at \(x), \(y), but \(middle) in the middle")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Four colors, and a crop that is not in the middle: nothing may move, turn or mirror.
+    func testAResizedCropShowsTheCroppedPart() async throws {
+        var adjustments = PhotoAdjustments.neutral
+        adjustments.geometry.crop = NormalizedCropRect(x: 0.4, y: 0.1, width: 0.5, height: 0.5)
+        let size = CGSize(width: 600, height: 400)
+        let content = CIImage(color: CIColor(red: 0, green: 1, blue: 0)).cropped(to: CGRect(x: 0, y: 200, width: 300, height: 200))
+            .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(x: 0, y: 0, width: 300, height: 200)))
+            .composited(over: CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: CGRect(x: 300, y: 0, width: 300, height: 200)))
+            .composited(over: CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: CGRect(origin: .zero, size: size)))
+        let exporter = PhotoExporter(decoder: SyntheticRawDecoder(pixelSize: size, contentImage: content))
+        let outcome = try await exporter.export(makeRequest(adjustments: adjustments, format: .png, maximumWidth: 101))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(outcome.url as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(CGSize(width: image.width, height: image.height), CGSize(width: 101, height: 67))
+        let pixels = try Self.pixels(of: image)
+        func color(_ x: Int, _ y: Int) -> [Bool] { pixels[y * image.width + x].prefix(3).map { $0 > 128 } }
+
+        XCTAssertEqual(color(3, 3), [false, true, false], "green at the top left")
+        XCTAssertEqual(color(97, 3), [true, true, true], "white at the top right")
+        XCTAssertEqual(color(3, 63), [false, false, true], "blue at the bottom left")
+        XCTAssertEqual(color(97, 63), [true, false, false], "red at the bottom right")
+        // The middle of the photo is at a fifth of the width and four fifths of the height.
+        let right = try XCTUnwrap((0..<image.width).first { color($0, 3) == [true, true, true] })
+        let bottom = try XCTUnwrap((0..<image.height).first { color(97, $0) == [true, false, false] })
+        XCTAssertEqual(Double(right), 0.2 * 101, accuracy: 1)
+        XCTAssertEqual(Double(bottom), 0.8 * 67, accuracy: 1)
+    }
+
+    /// A quarter of a pixel or 1.9 pixels high: the one row that is left shows both halves.
+    func testAVeryNarrowPhotoKeepsItsColor() async throws {
+        for height in [10.0, 76] {
+            let size = CGSize(width: 4_000, height: height)
+            let upper = CGRect(x: 0, y: height / 2, width: 4_000, height: height / 2)
+            let content = CIImage(color: CIColor(red: 1, green: 0, blue: 0)).cropped(to: upper)
+                .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 1)).cropped(to: CGRect(origin: .zero, size: size)))
+            let exporter = PhotoExporter(decoder: SyntheticRawDecoder(pixelSize: size, contentImage: content))
+            let outcome = try await exporter.export(makeRequest(format: .png, maximumWidth: 100))
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(outcome.url as CFURL, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+
+            XCTAssertEqual(outcome.pixelSize, CGSize(width: 100, height: 1))
+            XCTAssertEqual(CGSize(width: image.width, height: image.height), outcome.pixelSize)
+            let wrong = try Self.pixels(of: image).filter {
+                abs(Int($0[0]) - Int($0[2])) > 20 || $0[0] < 150 || $0[1] > 20 || $0[3] != 255
+            }
+            XCTAssertEqual(wrong, [], "as much red as blue, \(height)")
+        }
+    }
+
+    /// Also when the metadata only knows the size of the preview or the size
+    /// before the photo was turned, and when a crop ends on half a pixel.
+    func testTheReportedSizeIsThatOfTheFile() async throws {
+        var cropped = PhotoAdjustments.neutral
+        cropped.geometry.crop = NormalizedCropRect(x: 0.25, y: 0, width: 0.75, height: 1)
+        let upright = SyntheticRawDecoder(
+            pixelSize: CGSize(width: 40, height: 60), sensorSize: CGSize(width: 30, height: 20),
+            metadataOverride: RawMetadata(orientation: 6)
+        )
+        let wide = SyntheticRawDecoder(pixelSize: CGSize(width: 602, height: 400))
+        for (decoder, adjustments, height, expected) in [
+            (upright, PhotoAdjustments.neutral, nil, CGSize(width: 40, height: 60)),
+            (upright, .neutral, 30, CGSize(width: 20, height: 30)),
+            (wide, cropped, 300, CGSize(width: 338, height: 300))
+        ] {
+            for format in ExportFormat.allCases where format.isSupported() {
+                let outcome = try await PhotoExporter(decoder: decoder).export(
+                    makeRequest(adjustments: adjustments, format: format, maximumHeight: height)
+                )
+                let source = try XCTUnwrap(CGImageSourceCreateWithURL(outcome.url as CFURL, nil))
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                XCTAssertEqual(CGSize(width: image.width, height: image.height), expected, "\(format)")
+                XCTAssertEqual(outcome.pixelSize, expected, "\(format)")
+            }
+        }
+    }
+
+    /// Red, green, blue and alpha, from the top left.
+    private static func pixels(of image: CGImage) throws -> [[UInt8]] {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return stride(from: 0, to: bytes.count, by: 4).map { Array(bytes[$0..<($0 + 4)]) }
     }
 
     func testNoResizeCapKeepsTheFullNativeSize() async throws {

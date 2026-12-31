@@ -217,6 +217,8 @@ public final class ImageRenderService: @unchecked Sendable {
     /// above can't simply grow more options. `CGImageDestinationAddImage`'s
     /// properties dictionary is the documented, general mechanism for
     /// writing this metadata, for every format ImageIO can encode.
+    ///
+    /// Returns the size of the written picture in pixels.
     public func writeExport(
         _ image: CIImage,
         to url: URL,
@@ -225,7 +227,7 @@ public final class ImageRenderService: @unchecked Sendable {
         bitDepth: ExportBitDepth,
         dpi: Double?,
         exifProperties: [CFString: Any]
-    ) throws {
+    ) throws -> CGSize {
         guard !image.extent.isInfinite, !image.extent.isEmpty else {
             throw ImageRenderError.renderFailed
         }
@@ -276,6 +278,7 @@ public final class ImageRenderService: @unchecked Sendable {
         guard CGImageDestinationFinalize(destination) else {
             throw ImageRenderError.encodingFailed
         }
+        return CGSize(width: cgImage.width, height: cgImage.height)
     }
 
     /// Releases GPU-side caches. Called when the app switches photos so a long

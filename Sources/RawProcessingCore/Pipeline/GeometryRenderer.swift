@@ -200,9 +200,7 @@ public enum GeometryRenderer {
     }
 
     /// Predicts the pixel dimensions `apply(_:to:)` would produce for a
-    /// decode of `nativeSize`, without rendering anything -- `PhotoExporter`
-    /// uses this to report an export's final size from a cheap metadata
-    /// read alone, without a second full decode. Crop and the 90/270 rotate
+    /// decode of `nativeSize`, without rendering anything. Crop and the 90/270 rotate
     /// swap change dimensions predictably from `nativeSize` alone;
     /// straighten and perspective are clamped back to their input canvas by
     /// `apply(_:to:)` (see `straightened`/`perspectiveCorrected`'s own doc

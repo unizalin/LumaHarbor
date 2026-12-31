@@ -42,6 +42,23 @@ final class ExportResizingTests: XCTestCase {
         XCTAssertEqual(size, native)
     }
 
+    /// 4900 x (100 / 4900) is a little less than 100.
+    func testTheCapItselfIsNotRoundedDown() {
+        let wrong = (101...5_000).filter { width in
+            ExportResizing.fittedSize(
+                nativeSize: CGSize(width: width, height: width), maximumWidth: 100, maximumHeight: nil
+            ) != CGSize(width: 100, height: 100)
+        }
+        XCTAssertEqual(wrong, [])
+    }
+
+    func testAVeryNarrowPictureKeepsOneRow() {
+        let size = ExportResizing.fittedSize(
+            nativeSize: CGSize(width: 4_000, height: 10), maximumWidth: 100, maximumHeight: nil
+        )
+        XCTAssertEqual(size, CGSize(width: 100, height: 1))
+    }
+
     func testFittingTransformAppliedToTheNativeExtentProducesTheFittedSize() {
         let transform = ExportResizing.fittingTransform(nativeSize: native, maximumWidth: 2_000, maximumHeight: nil)
         let transformed = CGRect(origin: .zero, size: native).applying(transform)
