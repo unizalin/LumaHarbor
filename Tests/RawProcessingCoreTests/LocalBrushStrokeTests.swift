@@ -79,6 +79,24 @@ final class LocalBrushStrokeTests: XCTestCase {
         XCTAssertEqual(mask[100 * width + 150], 0)
     }
 
+    /// A cropped picture keeps its place, so its corner is not at zero.
+    func testStrokeIsTheSameInAPictureThatDoesNotStartAtZero() {
+        let geometry = stroke([(0.1, 0.3), (0.6, 0.7), (1, 0.2)], feather: 50)
+        let moved = gray().transformed(by: CGAffineTransform(translationX: 1300, y: -700))
+        let expected = floats(LocalAdjustmentRenderer.makeMask(.brush, geometry: geometry, in: gray()))
+        let actual = floats(LocalAdjustmentRenderer.makeMask(.brush, geometry: geometry, in: moved))
+        XCTAssertLessThan(zip(actual, expected).map { abs($0 - $1) }.max() ?? 1, 0.001)
+    }
+
+    /// Holding the pointer still records the same point again.
+    func testRepeatedPointsAreDrawnAsBefore() {
+        let geometry = stroke([(0.4, 0.5), (0.4, 0.5), (0.4, 0.5)], feather: 50)
+        XCTAssertEqual(
+            floats(LocalAdjustmentRenderer.makeMask(.brush, geometry: geometry, in: gray())),
+            floats(preFixMask(geometry, extent: gray().extent))
+        )
+    }
+
     func testPressureChangesEvenlyBetweenPoints() {
         var geometry = LocalAdjustmentGeometry()
         geometry.brushStrokes = [BrushStroke(
