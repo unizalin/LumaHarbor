@@ -317,6 +317,27 @@ float4 localLuminanceRange(sample_t pixel, float lower, float upper, float feath
     return float4(weight, weight, weight, 1.0f);
 }
 
+/// The dots from one point of a mask stroke to the next, evenly spaced. The
+/// last dot is the next point. The first point is not drawn again. The result
+/// equals one radial gradient per dot, each composited over the one before.
+/// `ends` holds both centers, `radii` the radius at each, and `feather` the
+/// soft share of the radius.
+float4 localBrushSegment(float4 ends, float2 radii, float count, float feather, destination dest) {
+    const float2 step = (ends.zw - ends.xy) / count;
+    const float2 offset = dest.coord() - ends.xy;
+    const float spacing = length(step);
+    const float nearest = dot(offset, step) / (spacing * spacing);
+    const float reach = max(radii.x, radii.y) / spacing;
+    const float last = min(floor(nearest + reach), count);
+    float uncovered = 1.0f;
+    for (float index = max(ceil(nearest - reach), 1.0f); index <= last; index += 1.0f) {
+        const float radius = mix(radii.x, radii.y, index / count);
+        const float edge = max(feather * radius, 0.5f);
+        uncovered *= 1.0f - clamp((radius - distance(offset, step * index)) / edge, 0.0f, 1.0f);
+    }
+    return float4(1.0f - uncovered);
+}
+
 // Mask generators can emit opaque gray or premultiplied white with coverage
 // in alpha. In both cases the premultiplied red channel carries coverage.
 float4 localMaskWeight(sample_t mask, float inverted) {

@@ -382,18 +382,51 @@ public enum LocalAdjustmentRenderer {
         var accumulatedMask = CIImage(color: .clear).cropped(to: extent)
         for stroke in strokes {
             let radiusPixels = max(CGFloat(stroke.radius), 0.001) * min(extent.width, extent.height)
+            var previous: (center: CGPoint, radius: CGFloat)?
             for point in stroke.points {
                 let center = imagePoint(x: point.x, y: point.y, extent: extent)
                 let pressureScale = CGFloat(point.pressure ?? 1.0)
                 let effectiveRadius = max(radiusPixels * pressureScale, 1.0)
-                let dotMask = healMask(center: center, radius: effectiveRadius, feather: stroke.feather, extent: extent)
+                let segmentMask = previous.flatMap {
+                    brushSegmentMask(from: $0, to: (center, effectiveRadius), feather: stroke.feather, extent: extent)
+                }
+                previous = (center, effectiveRadius)
                 let composite = CIFilter.sourceOverCompositing()
-                composite.inputImage = dotMask
+                composite.inputImage = segmentMask
+                    ?? healMask(center: center, radius: effectiveRadius, feather: stroke.feather, extent: extent)
                 composite.backgroundImage = accumulatedMask
                 accumulatedMask = composite.outputImage?.cropped(to: extent) ?? accumulatedMask
             }
         }
         return accumulatedMask
+    }
+
+    private static let brushSegmentKernel: CIColorKernel? = {
+        guard let library = AdjustmentPipeline.kernelLibrary else { return nil }
+        return try? CIColorKernel(functionName: "localBrushSegment", fromMetalLibraryData: library)
+    }()
+
+    /// The dot at `end` and the dots that close the gap before it, or `nil` if
+    /// there is no gap. A fast drag records points further apart than the brush
+    /// is wide. The dots are at most a quarter of the radius apart, as in
+    /// `BrushMaskRenderer`. One kernel draws them all, because each composited
+    /// image slows the preview down.
+    private static func brushSegmentMask(
+        from start: (center: CGPoint, radius: CGFloat), to end: (center: CGPoint, radius: CGFloat),
+        feather: Double, extent: CGRect
+    ) -> CIImage? {
+        let distance = hypot(end.center.x - start.center.x, end.center.y - start.center.y)
+        let count = (distance / (min(start.radius, end.radius) / 4)).rounded(.up)
+        let reach = max(start.radius, end.radius)
+        let bounds = CGRect(
+            x: min(start.center.x, end.center.x), y: min(start.center.y, end.center.y),
+            width: abs(end.center.x - start.center.x), height: abs(end.center.y - start.center.y)
+        ).insetBy(dx: -reach, dy: -reach).integral.intersection(extent)
+        guard count > 1, !bounds.isEmpty else { return nil }
+        return brushSegmentKernel?.apply(extent: bounds, arguments: [
+            CIVector(x: start.center.x, y: start.center.y, z: end.center.x, w: end.center.y),
+            CIVector(x: start.radius, y: end.radius), count, min(max(feather / 100, 0), 1),
+        ])
     }
 
     private static let luminanceRangeKernel: CIColorKernel? = {
