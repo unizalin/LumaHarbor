@@ -55,7 +55,7 @@ public struct LightroomImportView: View {
     }
 
     public var body: some View {
-        window
+        host
             .interactiveDismissDisabled(isImporting || isPastImport)
             .task { await model.look() }
     }
@@ -69,6 +69,8 @@ public struct LightroomImportView: View {
     private var startTitle: String { String(format: L10n.t("Bring Over %d Photos"), model.items.count) }
 
     #if os(iOS)
+    private var host: some View { window }
+
     private var window: some View {
         TouchWindow(
             L10n.t("Bring Over Lightroom Edits"), leading: isPastImport ? nil : leadingAction,
@@ -85,9 +87,11 @@ public struct LightroomImportView: View {
         return TouchWindowAction(L10n.t(model.items.isEmpty ? "Close" : "Cancel")) { dismiss() }
     }
     #else
+    private var host: some View { SheetHost { window } }
+
     private var window: some View {
         SheetWindow(
-            L10n.t("Bring Over Lightroom Edits"), width: 620, leave: isPastImport ? nil : leaveAction,
+            L10n.t("Bring Over Lightroom Edits"), width: 620, leave: isPastImport ? nil : leave,
             main: isPastImport || isImporting || model.items.isEmpty
                 ? nil : SheetAction(startTitle, isEnabled: model.phase == .ready, run: start),
             mainNote: leftOutNote
@@ -100,14 +104,21 @@ public struct LightroomImportView: View {
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(idealHeight: contentHeight, maxHeight: contentHeight)
+            // Not an ideal height: the window kept the height of the first step
+            // and hid nearly all of the photos.
+            .frame(height: contentHeight.map { min($0, tallest) })
         }
-        .frame(maxHeight: 680)
     }
 
-    private var leaveAction: SheetAction {
-        if isImporting { return SheetAction(L10n.t("Stop")) { model.stop() } }
-        return SheetAction(L10n.t(model.items.isEmpty ? "Close" : "Cancel")) { dismiss() }
+    /// Leaves room for the title and the buttons, also on a small screen.
+    private var tallest: CGFloat { max(200, min(540, (NSScreen.main?.visibleFrame.height ?? 800) - 190)) }
+
+    /// The Escape key can keep the action that the button had at first, so this
+    /// looks at the step when it runs. See `StarStackWindow`.
+    var leave: SheetAction {
+        SheetAction(L10n.t(isImporting ? "Stop" : model.items.isEmpty ? "Close" : "Cancel")) {
+            if isImporting { model.stop() } else { dismiss() }
+        }
     }
     #endif
 

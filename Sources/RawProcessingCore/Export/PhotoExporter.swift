@@ -238,28 +238,17 @@ public actor PhotoExporter {
         )
 
         do {
-            let recipe = try await renderToDisk(request, temporaryURL: temporaryURL)
+            let (recipe, pixelSize) = try await renderToDisk(request, temporaryURL: temporaryURL)
             try checkCancellation(cleaningUp: temporaryURL)
 
             let attributes = try? fileManager.attributesOfItem(atPath: temporaryURL.path)
             let byteCount = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-            let nativePixelSize = try await fullResolutionPixelSize(of: request.sourceURL)
-            let geometryAdjustedSize = GeometryRenderer.appliedPixelSize(
-                of: nativePixelSize,
-                geometry: request.adjustments.geometry
-            )
-            let pixelSize = ExportResizing.fittedSize(
-                nativeSize: geometryAdjustedSize,
-                maximumWidth: request.maximumWidth,
-                maximumHeight: request.maximumHeight
-            )
 
-            // Re-check right before the rename. Cancellation can land during the
-            // metadata read above, and a decoder that doesn't poll for it will
-            // return a value anyway — at which point the move would publish a
-            // finished-looking output file for an export the user already
-            // stopped. The rename is the only irreversible step, so it is the
-            // one that must lose the race.
+            // Checked again right before the rename (in `publish`). Cancellation
+            // can land during the read above — at which point the move would
+            // publish a finished-looking output file for an export the user
+            // already stopped. The rename is the only irreversible step, so it
+            // is the one that must lose the race.
             let finalURL = try publish(temporaryURL, to: initialURL, for: request)
             return ExportOutcome(
                 url: finalURL,
@@ -310,7 +299,7 @@ public actor PhotoExporter {
     private func renderToDisk(
         _ request: ExportRequest,
         temporaryURL: URL
-    ) async throws -> ResolvedRawRenderRecipe {
+    ) async throws -> (recipe: ResolvedRawRenderRecipe, pixelSize: CGSize) {
         let parameters = AdjustmentMapping.renderParameters(for: request.adjustments)
         let cameraProfileRequest = request.cameraProfileRequest
             ?? request.adjustments.rawCameraProfile.requestedName.map { RawCameraProfileRequest(sourceName: $0) }
@@ -355,7 +344,7 @@ public actor PhotoExporter {
 
         // Spec §11: no decoding or encoding on the main thread. Spec §6.3: the
         // export stays cancellable while it runs.
-        try await runOffActor(priority: .userInitiated) {
+        let pixelSize = try await runOffActor(priority: .userInitiated) {
             try Task.checkCancellation()
             // `.full` -- always the native-resolution decode, never the
             // screen-sized preview (plan: "ensure export renders from
@@ -405,21 +394,11 @@ public actor PhotoExporter {
             let withLocalAdjustments = LocalAdjustmentRenderer.apply(
                 request.adjustments.localAdjustments, to: withGeometry, scaleFactor: decoded.scaleFactor, skyMask: skyMask
             )
-            let resizeTransform = ExportResizing.fittingTransform(
-                // The *geometry-adjusted* extent, not `decoded.nativePixelSize`:
-                // a crop/rotate changes what "native size" means for the
-                // max-width/max-height fit, and this is the real rendered
-                // extent, not a prediction (`GeometryRenderer
-                // .appliedPixelSize(of:geometry:)` is only for the
-                // metadata-only size report below, which has no decoded
-                // image to read an extent from). Local adjustments never
-                // change the extent, so reusing it here is exact, not a
-                // second prediction.
-                nativeSize: withLocalAdjustments.extent.size,
-                maximumWidth: maximumWidth,
-                maximumHeight: maximumHeight
-            )
-            let resized = resizeTransform == .identity ? withLocalAdjustments : withLocalAdjustments.transformed(by: resizeTransform)
+            // Fitted against the *geometry-adjusted* extent, not
+            // `decoded.nativePixelSize`: a crop/rotate changes what "native
+            // size" means for the max-width/max-height fit, and this is the
+            // real rendered extent, not a prediction.
+            let resized = Self.resized(withLocalAdjustments, maximumWidth: maximumWidth, maximumHeight: maximumHeight)
             // Watermarked last, against the final output pixel size --
             // `sizeFraction`/position are meant to read consistently on the
             // actual exported dimensions, not the pre-resize native ones.
@@ -427,7 +406,7 @@ public actor PhotoExporter {
 
             try Task.checkCancellation()
             let exifProperties = ExportMetadataBuilder.imageProperties(from: exifPolicy.apply(to: decoded.metadata))
-            try renderService.writeExport(
+            return try renderService.writeExport(
                 watermarked,
                 to: temporaryURL,
                 format: format,
@@ -437,15 +416,26 @@ public actor PhotoExporter {
                 exifProperties: exifProperties
             )
         }
-        return recipe
+        return (recipe, pixelSize)
     }
 
-    private func fullResolutionPixelSize(of url: URL) async throws -> CGSize {
-        let decoder = self.decoder
-        let metadata = try await runOffActor(priority: .utility) {
-            try decoder.readMetadata(at: url)
-        }
-        return CGSize(width: metadata.pixelWidth, height: metadata.pixelHeight)
+    /// `image` within the caps, in whole pixels.
+    ///
+    /// A scaled picture rarely ends on a whole pixel. Its last row was then half
+    /// transparent, which a JPEG shows as a bright line and a TIFF as a dark one.
+    private static func resized(_ image: CIImage, maximumWidth: Int?, maximumHeight: Int?) -> CIImage {
+        let extent = image.extent
+        let size = ExportResizing.fittedSize(
+            nativeSize: extent.size, maximumWidth: maximumWidth, maximumHeight: maximumHeight
+        )
+        guard size != extent.size else { return image }
+        // Each side fills its whole pixels exactly, so nothing is cut off. A crop
+        // does not begin at zero, and its scaled corner is no whole pixel either.
+        return image
+            .clampedToExtent()
+            .transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY)
+                .concatenating(CGAffineTransform(scaleX: size.width / extent.width, y: size.height / extent.height)))
+            .cropped(to: CGRect(origin: .zero, size: size))
     }
 
     private func checkCancellation(cleaningUp url: URL) throws {

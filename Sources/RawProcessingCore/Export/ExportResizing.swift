@@ -35,8 +35,14 @@ public enum ExportResizing {
         maximumHeight: Int?
     ) -> CGSize {
         let transform = fittingTransform(nativeSize: nativeSize, maximumWidth: maximumWidth, maximumHeight: maximumHeight)
-        let fitted = nativeSize.applying(transform)
         guard transform != .identity else { return nativeSize }
-        return CGSize(width: fitted.width.rounded(.down), height: fitted.height.rounded(.down))
+        let fitted = nativeSize.applying(transform)
+        return CGSize(width: wholePixels(fitted.width), height: wholePixels(fitted.height))
+    }
+
+    /// 4900 x (100 / 4900) is 99.99999999999999, which means 100. A very long
+    /// and narrow picture keeps at least one row.
+    private static func wholePixels(_ length: CGFloat) -> CGFloat {
+        max(1, (length + 1e-6).rounded(.down))
     }
 }
